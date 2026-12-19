@@ -15,7 +15,7 @@ logger = setup_logging()
 
 class VADProvider(VADProviderBase):
     def __init__(self, config):
-        logger.bind(tag=TAG).info("SileroVAD", config)
+        logger.bind(tag=TAG).info("SileroVAD")
 
         model_path = os.path.join(
             config["model_dir"], "src", "silero_vad", "data", "silero_vad.onnx"

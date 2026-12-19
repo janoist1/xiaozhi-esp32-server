@@ -42,7 +42,7 @@ class VLLMProvider(VLLMProviderBase):
 
         model_key_msg = check_model_key("VLLM", self.api_key)
         if model_key_msg:
-            logger.bind(tag=TAG).error(model_key_msg)
+            logger.bind(tag=TAG).error("VLLM API key is missing or invalid")
         self.client = openai.OpenAI(
             api_key=self.api_key, base_url=self.base_url, timeout=self.timeout, max_retries=0
         )

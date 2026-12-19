@@ -14,6 +14,7 @@ from aiohttp import web
 
 from core.auth import AuthManager
 from core import households as known_devices
+from core.utils.log_redact import redact
 from core.utils.util import get_local_ip, get_vision_url
 from core.api.base_handler import BaseHandler
 
@@ -123,7 +124,7 @@ class OTAHandler(BaseHandler):
             signature = hmac_obj.digest()
             return base64.b64encode(signature).decode("utf-8")
         except Exception as e:
-            self.logger.bind(tag=TAG).error(f"生成MQTT密码签名失败: {e}")
+            self.logger.bind(tag=TAG).error(f"生成MQTT密码签名失败: {type(e).__name__}")
             return ""
 
     def _get_websocket_url(self, local_ip: str, port: int) -> str:
@@ -156,23 +157,22 @@ class OTAHandler(BaseHandler):
         try:
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
-            self.logger.bind(tag=TAG).debug(f"OTA请求头: {request.headers}")
-            self.logger.bind(tag=TAG).debug(f"OTA请求数据: {data}")
 
             device_id = request.headers.get("device-id", "")
             if device_id:
-                self.logger.bind(tag=TAG).info(f"OTA请求设备ID: {device_id}")
+                log_device_id = redact(device_id)
+                self.logger.bind(tag=TAG).info(f"OTA请求设备ID: {log_device_id}")
             else:
                 raise Exception("OTA请求设备ID为空")
 
             client_id = request.headers.get("client-id", "")
             if client_id:
-                self.logger.bind(tag=TAG).info(f"OTA请求ClientID: {client_id}")
+                self.logger.bind(tag=TAG).info(f"OTA请求ClientID: {redact(client_id)}")
             else:
                 raise Exception("OTA请求ClientID为空")
 
             if not known_devices.is_known(self.config, device_id):
-                self.logger.bind(tag=TAG).warning(f"OTA: unknown device {device_id}, refused")
+                self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 # the `finally` below returns `response`, so set it instead of returning another object
                 response = web.json_response({"success": False, "message": "unknown device"}, status=403)
                 return response
@@ -287,7 +287,7 @@ class OTAHandler(BaseHandler):
                     "publish_topic": "device-server",
                     "subscribe_topic": f"devices/p2p/{mac_address_safe}",
                 }
-                self.logger.bind(tag=TAG).info(f"为设备 {device_id} 下发MQTT网关配置")
+                self.logger.bind(tag=TAG).info(f"为设备 {log_device_id} 下发MQTT网关配置")
 
             else:  # 未配置 mqtt_gateway，下发 WebSocket
                 # 如果开启了认证，则进行认证校验
@@ -304,7 +304,7 @@ class OTAHandler(BaseHandler):
                     "token": token,
                 }
                 self.logger.bind(tag=TAG).info(
-                    f"未配置MQTT网关，为设备 {device_id} 下发WebSocket配置"
+                    f"未配置MQTT网关，为设备 {log_device_id} 下发WebSocket配置"
                 )
 
             # Now check firmware files for updates
@@ -314,7 +314,7 @@ class OTAHandler(BaseHandler):
                 candidates = files_by_model.get(device_model, [])
 
                 self.logger.bind(tag=TAG).info(
-                    f"查找型号 {device_model} 的固件，找到 {len(candidates)} 个候选"
+                    f"查找型号 {redact(device_model)} 的固件，找到 {len(candidates)} 个候选"
                 )
 
                 chosen_url = ""
@@ -337,11 +337,11 @@ class OTAHandler(BaseHandler):
                     return_json["firmware"]["version"] = chosen_version
                     return_json["firmware"]["url"] = chosen_url
                     self.logger.bind(tag=TAG).info(
-                        f"为设备 {device_id} 下发固件 {chosen_version} [如果地址前缀有误，请检查配置文件中的server.vision_explain]-> {chosen_url} "
+                        f"为设备 {log_device_id} 下发固件 {redact(chosen_version)}"
                     )
                 else:
                     self.logger.bind(tag=TAG).info(
-                        f"设备 {device_id} 固件已是最新: {device_version}"
+                        f"设备 {log_device_id} 固件已是最新: {redact(device_version)}"
                     )
 
             except Exception as e:

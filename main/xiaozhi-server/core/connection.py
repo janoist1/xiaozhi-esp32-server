@@ -17,11 +17,11 @@ import websockets
 import opuslib_next
 import numpy as np
 
+from core.utils.log_redact import redact, safe_headers
 from core.utils.util import (
     extract_json_from_string,
     check_vad_update,
     check_asr_update,
-    filter_sensitive_info,
 )
 from typing import Dict, Any
 from collections import deque
@@ -233,7 +233,7 @@ class ConnectionHandler:
             else:
                 self.client_ip = ws.remote_address[0]
             self.logger.bind(tag=TAG).info(
-                f"{self.client_ip} conn - Headers: {self.headers}"
+                f"{redact(self.client_ip)} conn - Headers: {safe_headers(self.headers)}"
             )
 
             self.device_id = self.headers.get("device-id", None)
@@ -953,7 +953,8 @@ class ConnectionHandler:
                 self._ai_robot_meter_llm()
                 return
             self.logger.bind(tag=TAG).info(
-                f"ai-robot profile for {self.headers.get('device-id')}: {private_config['selected_module']}"
+                f"ai-robot profile for {redact(self.headers.get('device-id'))}: "
+                f"{redact(private_config['selected_module'])}"
             )
         else:
             try:
@@ -966,7 +967,7 @@ class ConnectionHandler:
                 private_config["delete_audio"] = bool(self.config.get("delete_audio", True))
                 private_config["tts_timeout"] = self.config.get("tts_timeout", 15)
                 self.logger.bind(tag=TAG).info(
-                    f"{time.time() - begin_time} 秒，异步获取差异化配置成功: {json.dumps(filter_sensitive_info(private_config), ensure_ascii=False)}"
+                    f"{time.time() - begin_time} 秒，异步获取差异化配置成功"
                 )
                 self.need_bind = False
                 self.bind_completed_event.set()
@@ -1233,7 +1234,7 @@ class ConnectionHandler:
         current_sentence_id = None
 
         if query is not None:
-            self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {query}")
+            self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
@@ -1332,7 +1333,7 @@ class ConnectionHandler:
                     ),
                 )
         except Exception as e:
-            self.logger.bind(tag=TAG).error(f"LLM 处理出错 {query}: {e}")
+            self.logger.bind(tag=TAG).error(f"LLM 处理出错 {redact(query)}: {redact(str(e))}")
             return None
 
         # 处理流式响应
@@ -1453,7 +1454,7 @@ class ConnectionHandler:
                     response_message.append(content_arguments)
                 if bHasError:
                     self.logger.bind(tag=TAG).error(
-                        f"function call error: {content_arguments}"
+                        f"function call error: {redact(content_arguments)}"
                     )
 
             if not bHasError and len(tool_calls_list) > 0:
@@ -1517,7 +1518,7 @@ class ConnectionHandler:
                 futures_with_data = []
                 for tool_call_data in tool_calls_list:
                     self.logger.bind(tag=TAG).debug(
-                        f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, function_arguments={tool_call_data['arguments']}"
+                        f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, function_arguments={redact(tool_call_data['arguments'])}"
                     )
 
                     # 使用公共方法上报工具调用
@@ -1546,7 +1547,7 @@ class ConnectionHandler:
 
                     except Exception as e:
                         self.logger.bind(tag=TAG).error(
-                            f"工具调用超时或异常: {tool_call_data['name']}, 错误: {e}"
+                            f"工具调用超时或异常: {tool_call_data['name']}, 错误: {redact(str(e))}"
                         )
                         # 超时时返回错误响应，避免整个流程卡死
                         tool_results.append((
@@ -1577,7 +1578,7 @@ class ConnectionHandler:
             # 使用lambda延迟计算，只有在DEBUG级别时才执行get_llm_dialogue()
             self.logger.bind(tag=TAG).debug(
                 lambda: json.dumps(
-                    self.dialogue.get_llm_dialogue(), indent=4, ensure_ascii=False
+                    redact(self.dialogue.get_llm_dialogue()), indent=4, ensure_ascii=False
                 )
             )
 

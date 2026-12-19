@@ -5,6 +5,7 @@ import asyncio
 import re
 from core.utils.util import get_vision_url
 from core.utils.auth import AuthToken
+from core.utils.log_redact import redact
 from config.logger import setup_logging
 from .mcp_client import MCPClient
 from typing import TYPE_CHECKING
@@ -25,7 +26,9 @@ async def send_mcp_message(conn: "ConnectionHandler", payload: dict):
 
     try:
         await conn.websocket.send(message)
-        logger.bind(tag=TAG).debug(f"成功发送MCP消息: {message}")
+        logger.bind(tag=TAG).debug(
+            f"成功发送MCP消息: method={redact(payload.get('method'))}, id={redact(payload.get('id'))}"
+        )
     except Exception as e:
         logger.bind(tag=TAG).error(f"发送MCP消息失败: {e}")
 
@@ -34,11 +37,13 @@ async def handle_mcp_message(
     conn: "ConnectionHandler", mcp_client: MCPClient, payload: dict
 ):
     """处理MCP消息,包括初始化、工具列表和工具调用响应等"""
-    logger.bind(tag=TAG).debug(f"处理MCP消息: {str(payload)[:100]}")
-
     if not isinstance(payload, dict):
         logger.bind(tag=TAG).error("MCP消息缺少payload字段或格式错误")
         return
+
+    logger.bind(tag=TAG).debug(
+        f"处理MCP消息: method={redact(payload.get('method'))}, id={redact(payload.get('id'))}"
+    )
 
     # Handle result
     if "result" in payload:
@@ -48,7 +53,7 @@ async def handle_mcp_message(
         # Check for tool call response first
         if msg_id in mcp_client.call_results:
             logger.bind(tag=TAG).debug(
-                f"收到工具调用响应，ID: {msg_id}, 结果: {result}"
+                f"收到工具调用响应，ID: {msg_id}, 结果: {str(redact(result))[:300]}"
             )
             await mcp_client.resolve_call_result(msg_id, result)
             return
@@ -60,7 +65,7 @@ async def handle_mcp_message(
                 name = server_info.get("name")
                 version = server_info.get("version")
                 logger.bind(tag=TAG).debug(
-                    f"客户端MCP服务器信息: name={name}, version={version}"
+                    f"客户端MCP服务器信息: name={redact(name)}, version={redact(version)}"
                 )
             return
 
@@ -98,7 +103,7 @@ async def handle_mcp_message(
                         "inputSchema": input_schema,
                     }
                     await mcp_client.add_tool(new_tool)
-                    logger.bind(tag=TAG).debug(f"客户端工具 #{i+1}: {name}")
+                    logger.bind(tag=TAG).debug(f"客户端工具 #{i+1}: {redact(name)}")
 
                 # 替换所有工具描述中的工具名称
                 for tool_data in mcp_client.tools.values():
@@ -116,7 +121,7 @@ async def handle_mcp_message(
 
                 next_cursor = result.get("nextCursor", "")
                 if next_cursor:
-                    logger.bind(tag=TAG).debug(f"有更多工具，nextCursor: {next_cursor}")
+                    logger.bind(tag=TAG).debug("有更多工具")
                     await send_mcp_tools_list_continue_request(conn, next_cursor)
                 else:
                     await mcp_client.set_ready(True)
@@ -131,12 +136,12 @@ async def handle_mcp_message(
     # Handle method calls (requests from the client)
     elif "method" in payload:
         method = payload["method"]
-        logger.bind(tag=TAG).info(f"收到MCP客户端请求: {method}")
+        logger.bind(tag=TAG).info(f"收到MCP客户端请求: {redact(method)}")
 
     elif "error" in payload:
         error_data = payload["error"]
         error_msg = error_data.get("message", "未知错误")
-        logger.bind(tag=TAG).error(f"收到MCP错误响应: {error_msg}")
+        logger.bind(tag=TAG).error(f"收到MCP错误响应: {redact(error_msg)}")
 
         msg_id = int(payload.get("id", 0))
         if msg_id in mcp_client.call_results:
@@ -199,7 +204,7 @@ async def send_mcp_tools_list_continue_request(conn: "ConnectionHandler", cursor
         "method": "tools/list",
         "params": {"cursor": cursor},
     }
-    logger.bind(tag=TAG).info(f"发送带cursor的MCP工具列表请求: {cursor}")
+    logger.bind(tag=TAG).info("发送带cursor的MCP工具列表请求")
     await send_mcp_message(conn, payload)
 
 
@@ -256,7 +261,7 @@ async def call_mcp_tool(
                             raise ValueError(f"参数JSON解析失败: {args}")
                     except Exception as e:
                         logger.bind(tag=TAG).error(
-                            f"参数JSON解析失败: {str(e)}, 原始参数: {args}"
+                            f"参数JSON解析失败: {str(e)}, 原始参数: {redact(args)}"
                         )
                         raise ValueError(f"参数JSON解析失败: {str(e)}")
         elif isinstance(args, dict):
@@ -281,14 +286,14 @@ async def call_mcp_tool(
         "params": {"name": actual_name, "arguments": arguments},
     }
 
-    logger.bind(tag=TAG).info(f"发送客户端mcp工具调用请求: {actual_name}，参数: {args}")
+    logger.bind(tag=TAG).info(f"发送客户端mcp工具调用请求: {redact(actual_name)}，参数: {redact(args)}")
     await send_mcp_message(conn, payload)
 
     try:
         # Wait for response or timeout
         raw_result = await asyncio.wait_for(result_future, timeout=timeout)
         logger.bind(tag=TAG).info(
-            f"客户端mcp工具调用 {actual_name} 成功，原始结果: {raw_result}"
+            f"客户端mcp工具调用 {redact(actual_name)} 成功，原始结果: {str(redact(raw_result))[:300]}"
         )
 
         if isinstance(raw_result, dict):
