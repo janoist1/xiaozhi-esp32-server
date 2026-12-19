@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.utils.dialogue import Message
+from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
 from core.providers.tts.dto.dto import ContentType
 from core.handle.helloHandle import checkWakeupWords
 from plugins_func.register import Action, ActionResponse
@@ -28,6 +29,21 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     except (json.JSONDecodeError, TypeError):
         pass
 
+    # Match Hungarian before remove_punctuation_and_length removes word boundaries.
+    if (
+        conn.config.get("exit_phrase_fallback", True)
+        and is_exit_phrase(text)
+        and not (is_greeting_only(text) and not _has_user_turn(conn))
+    ):
+        conn.logger.bind(tag=TAG).info(f"Hungarian exit request: {text}")
+        await send_stt_message(conn, text)
+        conn.dialogue.put(Message(role="user", content=text))
+        conn.sentence_id = uuid.uuid4().hex
+        conn.client_abort = False
+        conn.close_after_chat = True
+        speak_txt(conn, "Rendben, pihenek. Szólj, ha kellek!")
+        return True
+
     # 检查是否有明确的退出命令
     _, filtered_text = remove_punctuation_and_length(text)
     if await check_direct_exit(conn, filtered_text):
@@ -48,6 +64,13 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     conn.sentence_id = str(uuid.uuid4().hex)
     # 处理各种意图
     return await process_intent_result(conn, intent_result, text, speaker=speaker)
+
+
+def _has_user_turn(conn: "ConnectionHandler") -> bool:
+    messages = getattr(conn.dialogue, "dialogue", None)
+    if not isinstance(messages, list):
+        return False
+    return any(getattr(m, "role", None) == "user" for m in messages)
 
 
 async def check_direct_exit(conn: "ConnectionHandler", text):

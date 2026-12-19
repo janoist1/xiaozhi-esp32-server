@@ -85,6 +85,9 @@ exit_commands:
   - "退出"
   - "关闭"
 
+# Recognize standalone Hungarian exit phrases before calling the LLM.
+exit_phrase_fallback: true
+
 xiaozhi:
   type: hello
   version: 1
