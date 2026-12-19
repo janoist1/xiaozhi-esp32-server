@@ -1,3 +1,6 @@
+# ai-robot patch (mounted over core/connection.py): per-device profiles from core/households.py when no
+# manager-api is used (LLM/ASR/TTS chosen by the device's household), and usage metering/limits
+# (LLM calls, ASR seconds) per device and household. Search "ai-robot" for the changed spots.
 import os
 import sys
 import copy
@@ -39,6 +42,7 @@ from plugins_func.loadplugins import auto_import_modules
 from plugins_func.register import Action, ActionResponse, all_function_registry, module_func_map
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
+from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
@@ -899,6 +903,10 @@ class ConnectionHandler:
             # 因为远程ASR，涉及到websocket连接和接收线程，需要每个连接一个实例
             asr = initialize_asr(self.config)
 
+        # ai-robot: count ASR seconds / enforce limits on per-connection (remote) ASR instances
+        if households.enabled(self.common_config) and asr is not self._asr and asr is not None:
+            asr = households.meter_asr(asr, self.common_config, self.headers.get("device-id"),
+                                       self.logger.bind(tag=TAG))
         return asr
 
     def _initialize_voiceprint(self):
@@ -930,34 +938,48 @@ class ConnectionHandler:
     async def _initialize_private_config_async(self):
         """从接口异步获取差异化配置（异步版本，不阻塞主循环）"""
         if not self.read_config_from_api:
+            # ai-robot: local per-device profile (households.yaml) instead of the manager-api
             self.need_bind = False
             self.bind_completed_event.set()
-            return
-        try:
-            begin_time = time.time()
-            private_config = await get_private_config_from_api(
-                self.config,
-                self.headers.get("device-id"),
-                self.headers.get("client-id", self.headers.get("device-id")),
-            )
-            private_config["delete_audio"] = bool(self.config.get("delete_audio", True))
-            private_config["tts_timeout"] = self.config.get("tts_timeout", 15)
+            try:
+                private_config = households.private_config(
+                    self.common_config, self.headers.get("device-id")
+                )
+            except Exception as e:
+                self.logger.bind(tag=TAG).error(f"ai-robot profile error: {e}")
+                private_config = {}
+            if not private_config:
+                self._ai_robot_meter_llm()
+                return
             self.logger.bind(tag=TAG).info(
-                f"{time.time() - begin_time} 秒，异步获取差异化配置成功: {json.dumps(filter_sensitive_info(private_config), ensure_ascii=False)}"
+                f"ai-robot profile for {self.headers.get('device-id')}: {private_config['selected_module']}"
             )
-            self.need_bind = False
-            self.bind_completed_event.set()
-        except DeviceNotFoundException as e:
-            self.need_bind = True
-            private_config = {}
-        except DeviceBindException as e:
-            self.need_bind = True
-            self.bind_code = e.bind_code
-            private_config = {}
-        except Exception as e:
-            self.need_bind = True
-            self.logger.bind(tag=TAG).error(f"异步获取差异化配置失败: {e}")
-            private_config = {}
+        else:
+            try:
+                begin_time = time.time()
+                private_config = await get_private_config_from_api(
+                    self.config,
+                    self.headers.get("device-id"),
+                    self.headers.get("client-id", self.headers.get("device-id")),
+                )
+                private_config["delete_audio"] = bool(self.config.get("delete_audio", True))
+                private_config["tts_timeout"] = self.config.get("tts_timeout", 15)
+                self.logger.bind(tag=TAG).info(
+                    f"{time.time() - begin_time} 秒，异步获取差异化配置成功: {json.dumps(filter_sensitive_info(private_config), ensure_ascii=False)}"
+                )
+                self.need_bind = False
+                self.bind_completed_event.set()
+            except DeviceNotFoundException as e:
+                self.need_bind = True
+                private_config = {}
+            except DeviceBindException as e:
+                self.need_bind = True
+                self.bind_code = e.bind_code
+                private_config = {}
+            except Exception as e:
+                self.need_bind = True
+                self.logger.bind(tag=TAG).error(f"异步获取差异化配置失败: {e}")
+                private_config = {}
 
         init_llm, init_tts, init_memory, init_intent = (
             False,
@@ -1097,6 +1119,16 @@ class ConnectionHandler:
             self.intent = modules["intent"]
         if modules.get("memory", None) is not None:
             self.memory = modules["memory"]
+        self._ai_robot_meter_llm()  # ai-robot
+
+    def _ai_robot_meter_llm(self):
+        """ai-robot: wrap this connection's LLM in a per-device usage meter / limit (core/households.py)."""
+        if households.enabled(self.common_config) and not isinstance(self.llm, households.MeteredLLM) \
+                and self.llm is not None:
+            text = self.common_config.get("server", {}).get("auth", {}).get(
+                "limit_text", "Bocsi, mára elfogyott a beszélgetős keretem. Holnap folytassuk!")
+            self.llm = households.MeteredLLM(self.llm, self.common_config, self.headers.get("device-id"),
+                                             self.logger.bind(tag=TAG), text)
 
     def _initialize_memory(self):
         if self.memory is None:
