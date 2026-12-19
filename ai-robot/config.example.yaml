@@ -113,6 +113,8 @@ TTS:
     language: Hungarian
     rate: 0
     output_dir: tmp/
+    first_segment_min_chars: 14  # Minimum length for a first cut at a comma
+    first_segment_force_chars: 48  # Try a safe first word break at this length (0 disables)
   EdgeTTS:
     type: edge
     voice: hu-HU-NoemiNeural

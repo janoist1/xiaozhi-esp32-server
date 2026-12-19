@@ -11,7 +11,8 @@ Config (TTS section, type: azure):
   language: Hungarian        (used by the prompt template's {{language}})
   rate:     prosody rate in percent, e.g. 0 / 10 / -10
   pitch:    prosody pitch in percent
-  first_segment_min_chars: first segment may end at a comma only after this many chars (default 20)
+  first_segment_min_chars: first segment may end at a comma only after this many chars (default 14)
+  first_segment_force_chars: try a safe word break on the first segment (default 48, 0 disables)
   soft_segment_max_chars:  later segments may end at a comma once this long (default 50)
   robot_fx: optional robot-timbre effect on the PCM before Opus, e.g. {comb_ms: 8, comb_fb: 0.65, comb_mix: 0.7,
             gain: 1.5} (see robot_fx.py; installed as core/providers/tts/robot_fx.py)
@@ -30,6 +31,7 @@ emotion per reply, from the first LLM chunk; that one still goes out at the star
 import io
 import json
 import os
+import re
 import time
 import wave
 from email.utils import parsedate_to_datetime
@@ -51,6 +53,12 @@ except ImportError:  # robot_fx.py not installed: effect off
 
 TAG = __name__
 logger = setup_logging()
+
+_AVOID_FIRST_END = {
+    "a", "az", "egy", "és", "s", "meg", "hogy", "de", "mert", "vagy", "ha",
+    "is", "nem", "már", "még", "csak", "the",
+}
+
 
 def _segment_emotion(raw):
     """First emoji of the server's emotion list in a raw LLM segment, or None."""
@@ -112,7 +120,8 @@ class TTSProvider(TTSProviderBase):
         self.audio_file_type = "wav"
         self.url = f"https://{self.region}.tts.speech.microsoft.com/cognitiveservices/v1"
         self.http = requests.Session()  # keep-alive: saves the TLS handshake on every segment
-        self.first_min_chars = int(config.get("first_segment_min_chars") or 20)
+        self.first_min_chars = int(config.get("first_segment_min_chars") or 14)
+        self.first_force_chars = int(config.get("first_segment_force_chars", 48))
         self.soft_max_chars = int(config.get("soft_segment_max_chars") or 50)
         self.robot_fx_cfg = config.get("robot_fx") if RobotFx else None
         if self.robot_fx_cfg:
@@ -165,6 +174,30 @@ class TTSProvider(TTSProviderBase):
             return bool(rest) and rest[0].isupper()
         return nxt.isspace() or nxt in "\"'”»)]"
 
+    def _forced_first_cut(self, text):
+        """Last safe word end before the possibly incomplete final token."""
+        if self.first_force_chars <= 0 or len(text.strip()) < self.first_force_chars:
+            return -1
+        words = list(re.finditer(r"\S+", text))
+        # Upstream pairs “…” but uses „ only for German quotes. Accept Hungarian „…” too.
+        quote_text = text.replace("„", "“")
+        latest_end = len(text)
+        for word in reversed(words[:-1]):
+            if word.end() - words[0].start() < self.first_min_chars:
+                break
+            if word.end() > latest_end:
+                continue
+            last = textUtils.get_string_no_punctuation_or_emoji(word.group())
+            last = last.strip(self._END_TRAIL + "„“«(").casefold()
+            if not last or last[-1].isdigit() or last in _AVOID_FIRST_END:
+                continue  # keep e.g. '19. december' and '3 500 forint' together
+            cut = word.end() - 1
+            if self._quote_safe_cut(quote_text, cut, ()) == cut:
+                return cut
+            # Quote balance cannot change until we back up past a quote.
+            latest_end = max(quote_text.rfind(ch, 0, word.end()) for ch in self._QUOTE_CHARS)
+        return -1
+
     def _get_segment_text(self):
         full_text = "".join(self.tts_text_buff)
         current_text = full_text[self.processed_chars :]
@@ -179,9 +212,10 @@ class TTSProvider(TTSProviderBase):
             ):
                 cut = i
                 break
-        if cut == -1:
-            return None
-        cut = self._quote_safe_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT)
+        if cut != -1:
+            cut = self._quote_safe_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT)
+        if cut == -1 and self.is_first_sentence:
+            cut = self._forced_first_cut(current_text)
         if cut == -1:
             return None
         while cut + 1 < len(current_text) and current_text[cut + 1] in self._END_TRAIL:
