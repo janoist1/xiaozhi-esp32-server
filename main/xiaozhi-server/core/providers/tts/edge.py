@@ -1,8 +1,13 @@
+import asyncio
 import os
 import uuid
 import edge_tts
 from datetime import datetime
 from core.providers.tts.base import TTSProviderBase
+from config.logger import setup_logging
+
+TAG = __name__
+logger = setup_logging()
 
 
 class TTSProvider(TTSProviderBase):
@@ -42,33 +47,81 @@ class TTSProvider(TTSProviderBase):
             f"tts-{datetime.now().date()}@{uuid.uuid4().hex}{extension}",
         )
 
+    # ---- ai-robot patch -------------------------------------------------------------------------------
+    # The free Edge endpoint occasionally stalls for many seconds. To avoid audible gaps we hedge:
+    # start one request; if it has produced no audio after HEDGE_AFTER seconds, start a second one and use
+    # whichever finishes first. Each attempt is capped at ATTEMPT_TIMEOUT.
+    HEDGE_AFTER = 1.2
+    ATTEMPT_TIMEOUT = 6.0
+    # Long sentences are also cut at commas (once they are this long) so the next chunk is ready in time.
+    COMMA_SPLIT_MIN_CHARS = 45
+
+    async def _attempt(self, text, first_audio: asyncio.Event) -> bytes:
+        communicate = edge_tts.Communicate(
+            text, voice=self.voice, rate=self.edge_rate, volume=self.edge_volume, pitch=self.edge_pitch,
+        )
+        buf = bytearray()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                buf += chunk["data"]
+                first_audio.set()
+        if not buf:
+            raise Exception("Edge TTS returned no audio")
+        return bytes(buf)
+
+    async def _hedged(self, text) -> bytes:
+        tasks = []
+        first = asyncio.Event()
+
+        def launch():
+            tasks.append(asyncio.ensure_future(asyncio.wait_for(self._attempt(text, first), self.ATTEMPT_TIMEOUT)))
+
+        launch()
+        try:
+            await asyncio.wait_for(first.wait(), self.HEDGE_AFTER)
+        except asyncio.TimeoutError:
+            logger.bind(tag=TAG).warning(f"Edge TTS slow (> {self.HEDGE_AFTER}s), hedging: {text[:30]}")
+            launch()
+        try:
+            pending = set(tasks)
+            last_err = None
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    if t.exception() is None:
+                        return t.result()
+                    last_err = t.exception()
+                if not pending and len(tasks) < 2:
+                    launch()
+                    pending = {tasks[-1]}
+            raise Exception(f"Edge TTS failed: {last_err}")
+        finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+
     async def text_to_speak(self, text, output_file):
         try:
-            communicate = edge_tts.Communicate(
-                text,
-                voice=self.voice,
-                rate=self.edge_rate,
-                volume=self.edge_volume,
-                pitch=self.edge_pitch,
-            )
-            if output_file:
-                # 确保目录存在并创建空文件
-                os.makedirs(os.path.dirname(output_file), exist_ok=True)
-                with open(output_file, "wb") as f:
-                    pass
-
-                # 流式写入音频数据
-                with open(output_file, "ab") as f:  # 改为追加模式避免覆盖
-                    async for chunk in communicate.stream():
-                        if chunk["type"] == "audio":  # 只处理音频数据块
-                            f.write(chunk["data"])
-            else:
-                # 返回音频二进制数据
-                audio_bytes = b""
-                async for chunk in communicate.stream():
-                    if chunk["type"] == "audio":
-                        audio_bytes += chunk["data"]
-                return audio_bytes
+            audio = await self._hedged(text)
         except Exception as e:
-            error_msg = f"Edge TTS请求失败: {e}"
-            raise Exception(error_msg)  # 抛出异常，让调用方捕获
+            raise Exception(f"Edge TTS请求失败: {e}")
+        if output_file:
+            os.makedirs(os.path.dirname(output_file), exist_ok=True)
+            with open(output_file, "wb") as f:
+                f.write(audio)
+            return None
+        return audio
+
+    def _get_segment_text(self):
+        seg = super()._get_segment_text()
+        if seg is not None or self.is_first_sentence:
+            return seg
+        full_text = "".join(self.tts_text_buff)
+        current = full_text[self.processed_chars:]
+        for i, ch in enumerate(current):
+            if ch in ",，" and i >= self.COMMA_SPLIT_MIN_CHARS and not self._is_numeric_separator(current, i):
+                raw = current[: i + 1]
+                self.processed_chars += len(raw)
+                from core.utils import textUtils
+                return textUtils.get_string_no_punctuation_or_emoji(raw)
+        return None
