@@ -33,7 +33,7 @@ from core.utils.modules_initialize import (
 )
 from core.handle.reportHandle import report, enqueue_tool_report
 from core.providers.tts.default import DefaultTTS
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from core.utils.dialogue import Message, Dialogue
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.textHandle import handleTextMessage
@@ -1233,18 +1233,29 @@ class ConnectionHandler:
         # 更新系统prompt至上下文
         self.dialogue.update_system_message(self.prompt)
 
-    def chat(self, query, depth=0, speaker=None):
+    def _turn_cancelled(self, current_sentence_id):
+        return self.client_abort or current_sentence_id != self.sentence_id
+
+    def chat(self, query, depth=0, speaker=None, current_sentence_id=None):
         # speaker: 本轮声纹身份快照，随工具调用下传
         # 保存当前任务的sentence_id到局部变量，避免被新任务覆盖
-        current_sentence_id = None
+        # Only direct top-level callers can claim a turn. A delayed worker must
+        # never reclaim its old ID or inherit a newer one during recursion.
+        if current_sentence_id is None:
+            if depth != 0:
+                self.logger.bind(tag=TAG).error("Recursive chat missing current_sentence_id")
+                return None
+            current_sentence_id = uuid.uuid4().hex
+            self.sentence_id = current_sentence_id
+
+        if self._turn_cancelled(current_sentence_id):
+            return True
 
         if query is not None:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
-            current_sentence_id = str(uuid.uuid4().hex)
-            self.sentence_id = current_sentence_id  # 更新共享属性
             self.dialogue.put(Message(role="user", content=query))
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
@@ -1255,9 +1266,6 @@ class ConnectionHandler:
             )
             turn_timing.begin_reply(self, current_sentence_id)
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
-        else:
-            # 递归调用时，使用当前的sentence_id
-            current_sentence_id = self.sentence_id
 
         # 设置最大递归深度，避免无限循环，可根据实际需求调整
         MAX_DEPTH = 5
@@ -1293,6 +1301,8 @@ class ConnectionHandler:
         response_message = []
 
         def queue_llm_error():
+            if self._turn_cancelled(current_sentence_id):
+                return
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
@@ -1301,7 +1311,7 @@ class ConnectionHandler:
                     content_detail=get_system_error_response(self.config),
                 )
             )
-            if depth == 0:
+            if depth == 0 and not self._turn_cancelled(current_sentence_id):
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
@@ -1319,6 +1329,9 @@ class ConnectionHandler:
                     self.memory.query_memory(query), self.loop
                 )
                 memory_str = future.result()
+
+            if self._turn_cancelled(current_sentence_id):
+                return True
 
             # 仅在该说话人首次出现时把身份注入 system，之后靠对话历史首轮保留，
             # 避免每轮在 system 重复出现名字诱导模型反复称呼
@@ -1357,6 +1370,8 @@ class ConnectionHandler:
                     ),
                 )
         except Exception as e:
+            if self._turn_cancelled(current_sentence_id):
+                return True
             self.logger.bind(tag=TAG).error(f"LLM 处理出错 {redact(query)}: {redact(str(e))}")
             queue_llm_error()
             return None
@@ -1368,8 +1383,10 @@ class ConnectionHandler:
         content_arguments = ""
         emotion_flag = True
         try:
+            if self._turn_cancelled(current_sentence_id):
+                return True
             for response in llm_responses:
-                if self.client_abort:
+                if self._turn_cancelled(current_sentence_id):
                     break
                 if self.intent_type == "function_call" and functions is not None:
                     content, tools_call = response
@@ -1403,6 +1420,8 @@ class ConnectionHandler:
                                     # 清理 delta 中可能泄漏的 JSON 闭合垃圾
                                     new_part = self._clean_response_garbage(new_part)
                                     if new_part:
+                                        if self._turn_cancelled(current_sentence_id):
+                                            return True
                                         tc["_da_sent"] = safe_end
                                         self.tts.tts_text_queue.put(
                                             TTSMessageDTO(
@@ -1428,6 +1447,8 @@ class ConnectionHandler:
 
                 if content is not None and len(content) > 0:
                     if not tool_call_flag:
+                        if self._turn_cancelled(current_sentence_id):
+                            return True
                         response_message.append(content)
                         self.tts.tts_text_queue.put(
                             TTSMessageDTO(
@@ -1438,9 +1459,32 @@ class ConnectionHandler:
                             )
                         )
         except Exception as e:
-            self.logger.bind(tag=TAG).error(f"LLM stream processing error: {e}")
+            if self._turn_cancelled(current_sentence_id):
+                return True
+            self.logger.bind(tag=TAG).error(f"LLM stream processing error: {redact(str(e))}")
             queue_llm_error()
             return
+        finally:
+            # Closing the provider generator runs its HTTP stream cleanup.
+            close_stream = getattr(llm_responses, "close", None)
+            if close_stream is not None:
+                try:
+                    close_stream()
+                except Exception as e:
+                    self.logger.bind(tag=TAG).debug(f"LLM stream close failed: {redact(str(e))}")
+
+        # Even a complete-looking tool call may belong to an interrupted stream.
+        if self._turn_cancelled(current_sentence_id):
+            # Plain abort (no newer turn yet): keep the spoken part of a text reply in history, as latest upstream
+            # does, so the next request does not carry two user messages in a row. Never for a superseded turn
+            # (its new user message may already be in the dialogue) and never for tool calls.
+            if (depth == 0 and response_message and not tool_call_flag
+                    and current_sentence_id == self.sentence_id):
+                partial = "".join(response_message)
+                self.tts.store_tts_text(current_sentence_id, partial)
+                self.dialogue.put(Message(role="assistant", content=partial))
+            return True
+
         # 处理function call
         if tool_call_flag:
             bHasError = False
@@ -1481,6 +1525,8 @@ class ConnectionHandler:
                         f"模型选择 direct_answer，流式已播报，写入对话历史"
                     )
                     for tc in direct_answer_calls:
+                        if self._turn_cancelled(current_sentence_id):
+                            return True
                         da_response = self._extract_direct_answer_response(tc.get("arguments", "{}"))
                         if da_response:
                             # 刷新流式缓冲区中未发送的部分
@@ -1489,6 +1535,8 @@ class ConnectionHandler:
                             if remaining:
                                 remaining = self._clean_response_garbage(remaining)
                                 if remaining:
+                                    if self._turn_cancelled(current_sentence_id):
+                                        return True
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
                                             sentence_id=current_sentence_id,
@@ -1498,12 +1546,14 @@ class ConnectionHandler:
                                         )
                                     )
                             # 写入对话历史
+                            if self._turn_cancelled(current_sentence_id):
+                                return True
                             da_response = self._clean_response_garbage(da_response)
                             self.tts.store_tts_text(current_sentence_id, da_response)
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
-                        if depth == 0:
+                        if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
                                     sentence_id=current_sentence_id,
@@ -1525,12 +1575,27 @@ class ConnectionHandler:
                 if len(response_message) > 0:
                     streamed_text = "".join(response_message)
                     self.tts.store_tts_text(current_sentence_id, streamed_text)
-                    self.dialogue.put(Message(role="assistant", content=streamed_text))
                 response_message.clear()
 
                 # 收集所有工具调用的 Future
                 futures_with_data = []
+
+                def cancel_pending_tools():
+                    for pending, _, _ in futures_with_data:
+                        pending.cancel()
+
+                async def invoke_tool(data):
+                    # The turn may have changed while waiting for the event loop.
+                    if self._turn_cancelled(current_sentence_id):
+                        return None
+                    return await self.func_handler.handle_llm_function_call(
+                        self, data, speaker=speaker
+                    )
+
                 for tool_call_data in tool_calls_list:
+                    if self._turn_cancelled(current_sentence_id):
+                        cancel_pending_tools()
+                        return True
                     self.logger.bind(tag=TAG).debug(
                         f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, function_arguments={redact(tool_call_data['arguments'])}"
                     )
@@ -1540,10 +1605,7 @@ class ConnectionHandler:
                     enqueue_tool_report(self, tool_call_data['name'], tool_input)
 
                     future = asyncio.run_coroutine_threadsafe(
-                        self.func_handler.handle_llm_function_call(
-                            self, tool_call_data, speaker=speaker
-                        ),
-                        self.loop,
+                        invoke_tool(tool_call_data), self.loop
                     )
                     futures_with_data.append((future, tool_call_data, tool_input))
 
@@ -1554,12 +1616,41 @@ class ConnectionHandler:
 
                 for future, tool_call_data, tool_input in futures_with_data:
                     try:
-                        result = future.result(timeout=tool_call_timeout)
+                        # Poll for barge-in without resetting the per-tool timeout.
+                        deadline = time.monotonic() + tool_call_timeout
+                        while True:
+                            if self._turn_cancelled(current_sentence_id):
+                                cancel_pending_tools()
+                                return True
+                            remaining = max(0, deadline - time.monotonic())
+                            try:
+                                result = future.result(timeout=min(0.2, remaining))
+                                break
+                            except FutureTimeoutError:
+                                if future.done():
+                                    # Completion raced the poll, or the tool itself timed out.
+                                    result = future.result()
+                                    break
+                                if time.monotonic() >= deadline:
+                                    raise
+                        if self._turn_cancelled(current_sentence_id):
+                            cancel_pending_tools()
+                            return True
+                        if result is None:
+                            self.logger.bind(tag=TAG).error(
+                                f"Tool {tool_call_data['name']} returned no result"
+                            )
+                            result = ActionResponse(
+                                action=Action.ERROR, result="工具没有返回结果，请稍后再试下！"
+                            )
                         tool_results.append((result, tool_call_data))
                         # 使用公共方法上报工具调用结果
                         enqueue_tool_report(self, tool_call_data['name'], tool_input, str(result.result) if result.result else None, report_tool_call=False)
 
                     except Exception as e:
+                        if self._turn_cancelled(current_sentence_id):
+                            cancel_pending_tools()
+                            return True
                         self.logger.bind(tag=TAG).error(
                             f"工具调用超时或异常: {tool_call_data['name']}, 错误: {redact(str(e))}"
                         )
@@ -1572,16 +1663,27 @@ class ConnectionHandler:
                         enqueue_tool_report(self, tool_call_data['name'], tool_input, str(e), report_tool_call=False)
 
                 # 统一处理工具调用结果
+                if self._turn_cancelled(current_sentence_id):
+                    return True
+                # Commit the preamble only if the turn survived the tool wait.
+                if streamed_text:
+                    self.dialogue.put(Message(role="assistant", content=streamed_text))
                 if tool_results:
-                    self._handle_function_result(tool_results, depth=depth, streamed_text=streamed_text, speaker=speaker)
+                    self._handle_function_result(
+                        tool_results, depth=depth, streamed_text=streamed_text,
+                        speaker=speaker, current_sentence_id=current_sentence_id,
+                    )
 
         # 存储对话内容
+        if self._turn_cancelled(current_sentence_id):
+            return True
         if len(response_message) > 0:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)
             self.dialogue.put(Message(role="assistant", content=text_buff))
 
-        if depth == 0:
+        # Abort already sent stop. Only the active outer turn can send LAST.
+        if depth == 0 and not self._turn_cancelled(current_sentence_id):
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
@@ -1598,11 +1700,15 @@ class ConnectionHandler:
 
         return True
 
-    def _handle_function_result(self, tool_results, depth, streamed_text="", speaker=None):
+    def _handle_function_result(
+        self, tool_results, depth, streamed_text="", speaker=None, *, current_sentence_id
+    ):
         need_llm_tools = []
         record_tools = []
 
         for result, tool_call_data in tool_results:
+            if self._turn_cancelled(current_sentence_id):
+                return
             if result.action in [
                 Action.RESPONSE,
                 Action.NOTFOUND,
@@ -1614,8 +1720,12 @@ class ConnectionHandler:
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
                     )
                 else:
-                    self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text)
-                    self.tts.store_tts_text(self.sentence_id, text)
+                    self.tts.tts_one_sentence(
+                        self, ContentType.TEXT, content_detail=text, sentence_id=current_sentence_id
+                    )
+                    self.tts.store_tts_text(current_sentence_id, text)
+                if self._turn_cancelled(current_sentence_id):
+                    return
                 self.dialogue.put(Message(role="assistant", content=text))
             elif result.action == Action.REQLLM:
                 need_llm_tools.append((result, tool_call_data))
@@ -1626,6 +1736,8 @@ class ConnectionHandler:
 
         # Action.RECORD：写入完整工具调用链（assistant(tool_calls) → tool(result) → assistant(response)）
         # 模型从历史中学到工具调用模式，不额外调用LLM
+        if self._turn_cancelled(current_sentence_id):
+            return
         if record_tools:
             # 构造 assistant 消息（含 tool_calls），记录"模型调用了哪些工具"
             all_tool_calls = [
@@ -1671,6 +1783,8 @@ class ConnectionHandler:
                 self.dialogue.put(Message(role="assistant", content="，".join(response_parts)))
 
         if need_llm_tools:
+            if self._turn_cancelled(current_sentence_id):
+                return
             all_tool_calls = [
                 {
                     "id": tool_call_data["id"],
@@ -1704,7 +1818,10 @@ class ConnectionHandler:
                         )
                     )
 
-            self.chat(None, depth=depth + 1, speaker=speaker)
+            self.chat(
+                None, depth=depth + 1, speaker=speaker,
+                current_sentence_id=current_sentence_id,
+            )
 
     def _report_worker(self):
         """聊天记录上报工作线程"""
