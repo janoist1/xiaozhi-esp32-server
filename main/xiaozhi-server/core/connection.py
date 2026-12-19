@@ -272,8 +272,14 @@ class ConnectionHandler:
             try:
                 async for message in self.websocket:
                     await self._route_message(message)
-            except websockets.exceptions.ConnectionClosed:
-                self.logger.bind(tag=TAG).info("客户端断开连接")
+            except websockets.exceptions.ConnectionClosed as e:
+                # ai-robot: say who closed and how (1006 = no close frame: the TCP/tunnel stream dropped).
+                rcvd, sent = getattr(e, "rcvd", None), getattr(e, "sent", None)
+                self.logger.bind(tag=TAG).info(
+                    f"客户端断开连接 (rcvd={getattr(rcvd, 'code', None)} {getattr(rcvd, 'reason', '') or ''} "
+                    f"sent={getattr(sent, 'code', None)} rcvd_then_sent={getattr(e, 'rcvd_then_sent', None)} "
+                    f"{type(e).__name__})"
+                )
 
         except AuthenticationError as e:
             self.logger.bind(tag=TAG).error(f"Authentication failed: {str(e)}")
