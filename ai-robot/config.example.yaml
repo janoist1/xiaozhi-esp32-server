@@ -142,3 +142,24 @@ wakeup_words:
   - Figyeljrobi
 # Optional: answer the wake word with one random short phrase instead of silence (no LLM). Empty = silent.
 wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
+
+# Server-side tools. Enable with `Intent: function_call` above. home_control (Home Assistant: lights, thermostat,
+# temperatures) is offered only to devices whose household has a home_assistant block in households.yaml, e.g.
+#   households:
+#     home:
+#       profile: own
+#       home_assistant:
+#         url: http://homeassistant:8123          # from the HA add-on; http://<ip>:8123 elsewhere
+#         devices:                                # the allowlist; only light / climate / sensor entities work
+#           - {name: nappali lámpa, entity: light.nappali, area: nappali, aliases: [nagy lámpa]}
+#           - {name: fűtés, entity: climate.panel, area: nappali, min: 15, max: 26}
+#           - {name: nappali hőmérséklet, entity: sensor.panel_temperature, area: nappali}
+# The long-lived access token goes into tokens_file as HA_TOKEN_<HOUSEHOLD>=... (or HA_TOKEN=..., or the key named
+# by home_assistant.token_env). Never into this file or households.yaml.
+# Intent:
+#   function_call:
+#     type: function_call
+#     functions: [get_departures, home_control]
+# plugins:
+#   get_departures: {tokens_file: data/homestop.env}
+#   home_control: {tokens_file: data/home_assistant.env}
