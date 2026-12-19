@@ -1,3 +1,6 @@
+# ai-robot patch (over upstream core/providers/vllm/openai.py): the answer language and style come from the
+# config (`system_prompt`) instead of the hard-coded Chinese suffix, `max_tokens`/`temperature` are really sent,
+# and a request timeout keeps a slow vision call from hanging the robot's take_photo tool.
 import openai
 import json
 from config.logger import setup_logging
@@ -34,15 +37,24 @@ class VLLMProvider(VLLMProviderBase):
             except (ValueError, TypeError):
                 setattr(self, param, default)
 
+        self.system_prompt = config.get("system_prompt") or ""
+        self.timeout = float(config.get("timeout") or 30)
+
         model_key_msg = check_model_key("VLLM", self.api_key)
         if model_key_msg:
             logger.bind(tag=TAG).error(model_key_msg)
-        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url)
+        self.client = openai.OpenAI(
+            api_key=self.api_key, base_url=self.base_url, timeout=self.timeout, max_retries=0
+        )
 
     def response(self, question, base64_image):
-        question = question + "(请使用中文回复)"
+        if not self.system_prompt:
+            question = question + "(请使用中文回复)"  # upstream behaviour when no system_prompt is configured
         try:
-            messages = [
+            messages = [] if not self.system_prompt else [
+                {"role": "system", "content": self.system_prompt}
+            ]
+            messages += [
                 {
                     "role": "user",
                     "content": [
@@ -58,7 +70,11 @@ class VLLMProvider(VLLMProviderBase):
             ]
 
             response = self.client.chat.completions.create(
-                model=self.model_name, messages=messages, stream=False
+                model=self.model_name,
+                messages=messages,
+                stream=False,
+                max_tokens=self.max_tokens,
+                temperature=self.temperature,
             )
 
             return response.choices[0].message.content
