@@ -32,6 +32,7 @@ import json
 import os
 import time
 import wave
+from email.utils import parsedate_to_datetime
 from xml.sax.saxutils import escape
 
 import requests
@@ -199,6 +200,36 @@ class TTSProvider(TTSProviderBase):
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
         return text
 
+    def _cancelled(self, sentence_id) -> bool:
+        # A new reply can clear client_abort while the old request is still in flight.
+        current = getattr(self.conn, "sentence_id", None)
+        return bool(getattr(self.conn, "client_abort", False)) or (
+            sentence_id is not None and current is not None and sentence_id != current
+        )
+
+    @staticmethod
+    def _retry_delay(attempt, error, error_response):
+        """Seconds before retrying, or None for a permanent failure."""
+        backoff = 0.3 * attempt
+        if error_response is None:
+            transient = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
+            return backoff if isinstance(error, transient) else None
+        status = error_response.status_code
+        if status != 429:
+            return backoff if 500 <= status < 600 else None
+
+        header = error_response.headers.get("Retry-After")
+        if not header:
+            return backoff
+        try:
+            delay = float(header)
+        except ValueError:
+            try:
+                delay = parsedate_to_datetime(header).timestamp() - time.time()
+            except (ValueError, OverflowError, OSError):
+                return backoff
+        return delay if 0 <= delay <= 2 else backoff
+
     # Streaming path used for every LLM segment.
     def to_tts_stream(self, text, opus_handler=None) -> None:
         encoder = self.ensure_encoder()
@@ -219,14 +250,27 @@ class TTSProvider(TTSProviderBase):
         chunk_bytes = int(rate * 0.06) * 2
         started = False
         fx = RobotFx.from_config(self.robot_fx_cfg, rate) if self.robot_fx_cfg else None  # fresh state per segment
+
+        def abort():
+            logger.bind(tag=TAG).info(f"Azure TTS aborted: {original_text[:40]}")
+            encoder.reset_state()  # discard buffered PCM without sending a padded final frame
+
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            if self._cancelled(sentence_id):
+                return abort()
             t0 = time.time()
+            error_response = None
             try:
                 with self._post(text, rate) as resp:
+                    if self._cancelled(sentence_id):
+                        return abort()
                     if resp.status_code != 200:
-                        raise Exception(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                        error_response = resp
+                        raise requests.HTTPError(f"HTTP {resp.status_code}: {resp.text[:200]}")
                     pending = b""
                     for chunk in resp.iter_content(chunk_size=chunk_bytes):
+                        if self._cancelled(sentence_id):
+                            return abort()
                         if not chunk:
                             continue
                         if not started:
@@ -241,15 +285,30 @@ class TTSProvider(TTSProviderBase):
                         if cut:
                             out = fx.process(data[:cut]) if fx else data[:cut]
                             encoder.encode_pcm_to_opus_stream(out, end_of_stream=False, callback=opus_handler)
+                    if self._cancelled(sentence_id):
+                        return abort()
                     encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
                 return None
             except Exception as e:
+                if self._cancelled(sentence_id):
+                    return abort()
                 if started:
                     # Audio already went out: retrying would repeat words. Close the stream and move on.
                     logger.bind(tag=TAG).error(f"Azure TTS broke mid-stream: {e}")
                     encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
                     return None
+                delay = self._retry_delay(attempt, e, error_response)
+                if delay is None:
+                    logger.bind(tag=TAG).error(f"Azure TTS failed: {e}")
+                    return None
                 logger.bind(tag=TAG).warning(f"Azure TTS try {attempt} failed after {time.time() - t0:.2f}s: {e}")
+            if attempt < self.MAX_ATTEMPTS:
+                while delay > 0:
+                    if self._cancelled(sentence_id):
+                        return abort()
+                    step = min(0.05, delay)
+                    time.sleep(step)
+                    delay -= step
         logger.bind(tag=TAG).error(f"Azure TTS gave up: {original_text}")
         return None
 
