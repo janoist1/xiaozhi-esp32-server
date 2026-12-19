@@ -1,4 +1,5 @@
 import re  # ai-robot
+import random  # ai-robot
 import time
 import uuid
 import asyncio
@@ -20,6 +21,22 @@ from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 
 
 TAG = __name__
+
+
+def _wake_short_reply(config):
+    """ai-robot: a random phrase from wake_short_replies (e.g. ["Igen?", "Hallgatlak", "Mondd!"]), or None."""
+    replies = [r.strip() for r in (config.get("wake_short_replies") or []) if isinstance(r, str) and r.strip()]
+    return random.choice(replies) if replies else None
+
+
+def _speak_once(conn, text):
+    """One fixed sentence through TTS, kept out of the dialogue (it is not an answer to anything)."""
+    conn.tts.store_tts_text(conn.sentence_id, text)
+    conn.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=conn.sentence_id, sentence_type=SentenceType.FIRST,
+                                              content_type=ContentType.ACTION))
+    conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=text)
+    conn.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=conn.sentence_id, sentence_type=SentenceType.LAST,
+                                              content_type=ContentType.ACTION))
 
 # ai-robot: scheduled announcements use one-shot TTS, outside the dialogue.
 def _proactive_filters(text):
@@ -209,8 +226,15 @@ class ListenTextMessageHandler(TextMessageHandler):
                 if is_wakeup_words and not enable_greeting:
                     # 如果是唤醒词，且关闭了唤醒词回复，就不用回答
                     await send_stt_message(conn, original_text)
-                    await send_tts_message(conn, "stop", None)
-                    conn.client_is_speaking = False
+                    # ai-robot: optional one-word reply picked at random (no LLM); off unless wake_short_replies is set.
+                    reply = _wake_short_reply(conn.config)
+                    if reply and conn.tts:
+                        conn.sentence_id = uuid.uuid4().hex
+                        conn.client_abort = False
+                        _speak_once(conn, reply)
+                    else:
+                        await send_tts_message(conn, "stop", None)
+                        conn.client_is_speaking = False
                 elif is_wakeup_words:
                     conn.just_woken_up = True
                     # 上报纯文字数据（复用ASR上报功能，但不提供音频数据）

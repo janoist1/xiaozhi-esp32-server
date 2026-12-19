@@ -140,3 +140,5 @@ wakeup_words:
   - FigyeljRobi
   - figyeljrobi
   - Figyeljrobi
+# Optional: answer the wake word with one random short phrase instead of silence (no LLM). Empty = silent.
+wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
