@@ -1,3 +1,6 @@
+# ai-robot patch (mounted over core/websocket_server.py): only allowlisted devices may connect
+# (server.auth.households_file or known_devices_file, see core/households.py); with the allowlist on, `allowed_devices`
+# no longer skips the token check.
 import asyncio
 import logging
 
@@ -33,6 +36,7 @@ _setup_websockets_logger()
 from core.connection import ConnectionHandler
 from config.config_loader import get_config_from_api_async
 from core.auth import AuthManager, AuthenticationError
+from core import households as known_devices
 from core.utils.modules_initialize import initialize_modules
 from core.utils.util import check_vad_update, check_asr_update
 
@@ -209,11 +213,17 @@ class WebSocketServer:
 
     async def _handle_auth(self, websocket: websockets.ServerConnection):
         # 先认证，后建立连接
+        if known_devices.enabled(self.config):
+            device_id = dict(websocket.request.headers).get("device-id", None)
+            if not known_devices.is_known(self.config, device_id):
+                self.logger.bind(tag=TAG).warning(f"WS: unknown device {device_id}, refused")
+                raise AuthenticationError("Unknown device")
         if self.auth_enable:
             headers = dict(websocket.request.headers)
             device_id = headers.get("device-id", None)
             client_id = headers.get("client-id", None)
-            if self.allowed_devices and device_id in self.allowed_devices:
+            if (self.allowed_devices and device_id in self.allowed_devices
+                    and not known_devices.enabled(self.config)):
                 # 如果属于白名单内的设备，不校验token，直接放行
                 return
             else:

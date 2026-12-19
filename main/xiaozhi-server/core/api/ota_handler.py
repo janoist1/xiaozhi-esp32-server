@@ -1,3 +1,6 @@
+# ai-robot patch (mounted over core/api/ota_handler.py): OTA hands out a WebSocket config + token only to
+# devices on the allowlist (server.auth.households_file or known_devices_file, see core/households.py), and with auth enabled
+# every device gets a token (upstream `allowed_devices` would let listed devices in without one).
 import json
 import time
 import base64
@@ -10,6 +13,7 @@ from typing import Dict, List, Tuple
 from aiohttp import web
 
 from core.auth import AuthManager
+from core import households as known_devices
 from core.utils.util import get_local_ip, get_vision_url
 from core.api.base_handler import BaseHandler
 
@@ -167,6 +171,12 @@ class OTAHandler(BaseHandler):
             else:
                 raise Exception("OTA请求ClientID为空")
 
+            if not known_devices.is_known(self.config, device_id):
+                self.logger.bind(tag=TAG).warning(f"OTA: unknown device {device_id}, refused")
+                # the `finally` below returns `response`, so set it instead of returning another object
+                response = web.json_response({"success": False, "message": "unknown device"}, status=403)
+                return response
+
             data_json = {}
             try:
                 data_json = json.loads(data) if data else {}
@@ -283,7 +293,7 @@ class OTAHandler(BaseHandler):
                 # 如果开启了认证，则进行认证校验
                 token = ""
                 if self.auth_enable:
-                    if self.allowed_devices:
+                    if self.allowed_devices and not known_devices.enabled(self.config):
                         if device_id not in self.allowed_devices:
                             token = self.auth.generate_token(client_id, device_id)
                     else:
