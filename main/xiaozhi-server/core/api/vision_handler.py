@@ -1,3 +1,5 @@
+# ai-robot patch over upstream core/api/vision_handler.py (see _verify_auth_token).
+import asyncio
 import json
 import copy
 from aiohttp import web
@@ -33,8 +35,9 @@ class VisionHandler(BaseHandler):
         auth_header = request.headers.get("Authorization", "")
         client_id = request.headers.get("Client-Id", "")
 
-        # 允许测试客户端跳过认证
-        if client_id == "web_test_client":
+        # ai-robot patch: the upstream "web_test_client" bypass (no token needed) is off unless
+        # server.vision_test_client is true; the endpoint is public (mikrobi) and the vision LLM costs money.
+        if client_id == "web_test_client" and self.config["server"].get("vision_test_client", False):
             device_id = request.headers.get("Device-Id", "test_device")
             return True, device_id
 
@@ -127,7 +130,8 @@ class VisionHandler(BaseHandler):
                 vllm_type, current_config["VLLM"][select_vllm_module]
             )
 
-            result = vllm.response(question, image_base64)
+            # ai-robot patch: the provider is synchronous; keep the event loop (robot audio) free meanwhile
+            result = await asyncio.to_thread(vllm.response, question, image_base64)
 
             return_json = {
                 "success": True,
