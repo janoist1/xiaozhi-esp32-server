@@ -128,3 +128,15 @@ TTS:
 
 log:
   log_level: DEBUG
+
+# Wake word (sent by the robot as listen/detect text) starts listening silently: no LLM greeting, no cached reply.
+# Compared after removing punctuation and spaces ("Figyelj, Robi" -> "FigyeljRobi"). device_call / [proactive]
+# announcements use their own paths and are still spoken.
+enable_greeting: false
+enable_wakeup_words_response_cache: false
+wakeup_words:
+  - Mikrobi
+  - mikrobi
+  - FigyeljRobi
+  - figyeljrobi
+  - Figyeljrobi
