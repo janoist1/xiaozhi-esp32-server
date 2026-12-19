@@ -1,0 +1,121 @@
+# Local overrides for xiaozhi-esp32-server (dev on the Mac). Contains the API key: never commit.
+server:
+  ip: 0.0.0.0
+  port: 8000
+  http_port: 8003
+  websocket: ws://192.168.0.150:8000/xiaozhi/v1/
+  vision_explain: http://192.168.0.150:8003/mcp/vision/explain
+  timezone_offset: +1
+
+prompt: |
+  You are Robi, a small, friendly desk robot in a Hungarian home.
+  Always answer in Hungarian, in short spoken sentences (1-3 sentences), no lists, no markdown, no emojis.
+  You are cheerful, curious and a little playful.
+
+prompt_template: prompts/agent-prompt.txt
+
+system_error_response: "Bocsi, most egy kicsit elakadtam, próbáljuk újra kicsit később."
+end_prompt:
+  enable: false
+
+selected_module:
+  VAD: SileroVAD
+  ASR: AzureASR
+  LLM: ClaudeBridgeLLM
+  VLLM: RobotVLLM
+  TTS: AzureTTS
+  Memory: nomem
+  Intent: nointent
+
+ASR:
+  AzureASR:
+    type: azure
+    language: hu-HU
+    output_dir: tmp/
+  # Streaming Azure (Speech SDK): audio goes to Azure while the user speaks, phrase list, smart end of turn.
+  # Select with `ASR: AzureStreamASR`. Same key/region env as AzureASR; falls back to it (REST) when the SDK or the
+  # connection fails. See patches/asr_azure_stream.py, asr_turn_end.py, asr_phrases.py.
+  AzureStreamASR:
+    type: azure_stream
+    language: hu-HU
+    output_dir: tmp/
+    segmentation_silence_ms: 600   # Azure segment end; the turn end is decided by turn_end below
+    final_wait_ms: 400             # after the turn ends: wait this long for Azure's final, else use the partial
+    phrase_limit: 300
+    phrases:                       # added to the built-in list + prompt/tool/context/learned phrases
+      - Mikrobi
+      - Nándi táskája
+    turn_end:                      # silence (ms) that ends the turn, by what was heard so far
+      short_ms: 350                # finished sentence
+      long_ms: 1500                # ends in an article/conjunction/filler ("mesélj egy", "mondd, hogy")
+      vocative_ms: 1800            # only a name/greeting ("Robi,")
+      empty_ms: 1200               # nothing recognized yet
+      max_wait_ms: 2000            # end even if Azure's text never catches up
+      fresh_tolerance_ms: 150
+      stable_ms: 450
+  NanoGPTASR:
+    type: openai
+    api_key: <NANOGPT_API_KEY>
+    base_url: https://nano-gpt.com/api/v1/audio/transcriptions
+    model_name: whisper-large-v3
+    language: hu
+    prompt: "Magyar nyelvű beszélgetés egy otthoni robottal."
+    output_dir: tmp/
+
+LLM:
+  ClaudeBridgeLLM:
+    # Claude subscription through an OpenAI-compatible endpoint (name kept for households.yaml profiles).
+    # Pi: the ha-perczel AI Gateway add-on: base_url http://local-ai-gateway:8080/v1, model_name claude | claude/opus.
+    # Mac dev fallback: claude-bridge/run-mac.sh (logged-in CLI): base_url http://host.docker.internal:8080/v1, model_name opus.
+    type: openai
+    base_url: http://local-ai-gateway:8080/v1
+    model_name: claude
+    api_key: not-needed
+    max_tokens: 400
+  NanoGPTLLM:
+    type: openai
+    base_url: https://nano-gpt.com/api/v1
+    model_name: anthropic/claude-haiku-5.5
+    api_key: <NANOGPT_API_KEY>
+    temperature: 0.7
+    max_tokens: 400
+
+# "Mit látsz?": the robot's self.camera.take_photo posts the photo to server.vision_explain, which asks this model.
+# Gateway claude/* takes images since AI gateway 0.2.1 (Claude subscription, ~2.5 s). Paid fallback if needed:
+# nanogpt/anthropic/claude-sonnet-5.5 (2-11 s). system_prompt/timeout: patches/vllm_openai.py.
+VLLM:
+  RobotVLLM:
+    type: openai
+    base_url: http://local-ai-gateway:8080/v1
+    model_name: claude/sonnet
+    api_key: not-needed
+    max_tokens: 300
+    temperature: 0.3
+    timeout: 25
+    system_prompt: >-
+      You see a photo from the camera of Robi, a small toy robot in a Hungarian home; the photo is what is in front of
+      the robot right now. Answer the question about it in Hungarian, in 1-2 short spoken sentences (about 25 words at most), as if you were
+      looking yourself ("Egy ... -t látok"). Mention the main thing first, then one or two details (colours, people,
+      objects, text). No lists, markdown or emojis. If the photo is dark or blurry, say so briefly.
+
+# Robot mic is quiet: give Silero +12 dB (VAD only, patches/vad_silero.py) and allow 700 ms pauses inside a sentence.
+VAD:
+  SileroVAD:
+    min_silence_duration_ms: 700
+    pre_gain_db: 12
+
+TTS:
+  AzureTTS:
+    type: azure
+    voice: hu-HU-NoemiNeural
+    language: Hungarian
+    rate: 0
+    output_dir: tmp/
+  EdgeTTS:
+    type: edge
+    voice: hu-HU-NoemiNeural
+    language: Hungarian
+    output_dir: tmp/
+
+log:
+  log_level: DEBUG
