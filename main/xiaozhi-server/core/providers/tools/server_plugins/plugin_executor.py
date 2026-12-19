@@ -130,9 +130,19 @@ class ServerPluginExecutor(ToolExecutor):
                 if func_name == "get_news_from_newsnow":
                     self._init_news_source_description(func_item, func_name)
 
+                description = func_item.description
+                # ai-robot: per-household Home Assistant devices; hidden where the household has none.
+                if func_name == "home_control":
+                    from plugins_func.functions.home_control import tool_description
+
+                    description = tool_description(self.conn)
+                    if description is None:
+                        continue
+                # end ai-robot
+
                 tools[func_name] = ToolDefinition(
                     name=func_name,
-                    description=func_item.description,
+                    description=description,
                     tool_type=ToolType.SERVER_PLUGIN,
                 )
 
