@@ -21,7 +21,7 @@ _EXIT_PHRASE = re.compile(
         rf"(?:(?:figyelj robi|mondom hogy|{_FILLER}) )*"
         r"(?:"
         r"ne figyelj(?: tovább| rám)?|most ne figyelj|"
-        r"aludj|menj aludni|pihenj(?: le)?|menj pihenni|elég|elég lesz|kész|"
+        r"aludj|menj aludni|pihenj(?: le)?|menj pihenni|elég|elég lesz|"  # not "kész": kids say it in games ("Kész!")
         r"ennyi|ennyi volt|szia|viszlát|jó éjt|jó éjszakát|csá|"
         r"kapcsolj ki|kapcsold ki magad|hagyj békén|ne zavarj|"
         r"lépj(?:él)? ki(?: figyelő üzemmódból)?|befejeztük"
