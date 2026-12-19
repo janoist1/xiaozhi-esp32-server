@@ -1,3 +1,7 @@
+# ai-robot patch over upstream core/providers/vad/silero.py (xiaozhi-esp32-server 0.9.9, md5 2fb3e6ee):
+# - pre_gain_db (VAD config, default 0): fixed gain applied ONLY to the audio Silero sees (ASR gets the original).
+#   The robot mic is quiet (Azure ASR normalizes it by +15..+24 dB); on such audio Silero rarely reaches 0.5
+#   (offline test on robot clips: 3-10% of windows raw, 38-39% with +12 dB), so words got cut and lost.
 import time
 import os
 import numpy as np
@@ -36,6 +40,13 @@ class VADProvider(VADProviderBase):
 
         self.frame_window_threshold = 3
 
+        pre_gain_db = float(config.get("pre_gain_db") or 0)
+        self.pre_gain = 10 ** (pre_gain_db / 20) if pre_gain_db else 0.0
+        logger.bind(tag=TAG).info(
+            f"SileroVAD: threshold={self.vad_threshold} low={self.vad_threshold_low} "
+            f"silence={self.silence_threshold_ms}ms pre_gain={pre_gain_db:+.1f}dB"
+        )
+
     def _init_connection_state(self, conn):
         """为连接初始化独立的 VAD 状态"""
         if not hasattr(conn, "_vad_state"):
@@ -70,6 +81,8 @@ class VADProvider(VADProviderBase):
 
                 audio_int16 = np.frombuffer(chunk, dtype=np.int16)
                 audio_float32 = audio_int16.astype(np.float32) / 32768.0
+                if self.pre_gain:
+                    audio_float32 = np.clip(audio_float32 * self.pre_gain, -1.0, 1.0)
                 audio_input = np.concatenate(
                     [conn._vad_context, audio_float32.reshape(1, -1)], axis=1
                 ).astype(np.float32)
