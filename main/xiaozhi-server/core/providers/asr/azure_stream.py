@@ -3,13 +3,14 @@
 Uses the same credentials, language, output_dir and corrections as azure.py.
 Additional options: phrases, phrase_limit, segmentation_silence_ms,
 segmentation_strategy, final_wait_ms, max_turn_s and turn_end (see turn_end.py,
-plus names, fresh_tolerance_ms, stable_ms and max_wait_ms).
+plus names, fresh_tolerance_ms, stable_ms, max_wait_ms and cutoff_window_ms).
 """
 import asyncio
 import json
 import math
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from itertools import islice
 
@@ -25,7 +26,9 @@ from core.providers.asr.phrases import (
     DEFAULT_PHRASE_LIMIT, build_phrases, extract_context_phrases, extract_prompt_phrases,
     extract_tool_phrases, extract_tool_results,
 )
-from core.providers.asr.turn_end import DEFAULT_NAMES, turn_end_wait
+from core.providers.asr.turn_end import (
+    ADAPTIVE_MAX_MS, DEFAULT_NAMES, DEFAULTS, MIN_SHORT_MS, adapt_short_ms, pause_p75, turn_end_wait,
+)
 
 logger = setup_logging().bind(tag=__name__)
 
@@ -68,7 +71,7 @@ class _Transcript:
         self.status = "Empty"
         self.offset = None
         self.covered = 0.0
-        self.heard_sound = False
+        self.no_match = False
         self.last_event = time.monotonic()
 
     def text(self):
@@ -104,10 +107,9 @@ class _Transcript:
                     self.status = "Success"
                 else:
                     self.status = "InitialSilenceTimeout" if initial else "NoMatch"
-                self.heard_sound |= not initial
+                self.no_match |= not initial
             else:
                 self.status = "Success"
-                self.heard_sound = True
                 if text:
                     self.finals.append(text)
             self._notify()
@@ -135,6 +137,7 @@ class _Transcript:
 @dataclass
 class _Turn:
     conn: object
+    started: float = field(default_factory=time.monotonic)
     result: _Transcript = field(default_factory=_Transcript)
     delivered: asyncio.Event = field(default_factory=asyncio.Event)
     watchdog: asyncio.Task = None
@@ -142,6 +145,7 @@ class _Turn:
     recognizer: object = None
     finishing: bool = False
     audio_bytes: int = 0
+    in_silence: bool = False
     last_voice: float = 0.0
     speech_end: float = 0.0
     decision: float = 0.0
@@ -149,6 +153,9 @@ class _Turn:
     wait_ms: int = 0
     peak: float = 0.0
     gain: float = 0.0
+    rest_path: str = None
+    raw_text: str = ""
+    fixed_text: str = ""
 
     def normalize(self, frame):
         samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
@@ -217,17 +224,39 @@ class ASRProvider(ASRProviderBase):
         self.phrase_limit = int(limit) if limit is not None else DEFAULT_PHRASE_LIMIT
         self.segmentation_ms = config.get("segmentation_silence_ms", 600)
         self.strategy = config.get("segmentation_strategy")
-        self.params = config.get("turn_end") or {}
+        self.params = dict(config.get("turn_end") or {})
+        base = self.params.get("short_ms")
+        self.base_short_ms = DEFAULTS["short_ms"] if base is None else int(base)
+        self.min_short_ms = int(self.params.get("min_short_ms", MIN_SHORT_MS))
+        self.adaptive_max_ms = int(self.params.get("adaptive_max_ms", ADAPTIVE_MAX_MS))
+        self.params["short_ms"] = min(self.base_short_ms, self.adaptive_max_ms)
+        self.pauses_ms = deque(maxlen=8)
+        self.bumps = 0
+        self.clean_turns = 0   # turns with words and no cut-off since the last bump; 5 in a row give one back
+        self.cutoff_window = float(self.params.get("cutoff_window_ms", 1500)) / 1000
+        self._last_end = self._last_word_end = -math.inf
         self.names = self.params.get("names")
         if self.names is None:
             self.names = DEFAULT_NAMES
         self.tolerance = float(self.params.get("fresh_tolerance_ms", 150)) / 1000
         self.stable = float(self.params.get("stable_ms", 450)) / 1000
-        self.max_wait = float(self.params.get("max_wait_ms", 2000)) / 1000
+        self.max_wait = float(self.params.get("max_wait_ms", 2500)) / 1000
         self.max_turn = float(config.get("max_turn_s", self.params.get("max_turn_s", 30)))
         self.final_wait = float(config.get("final_wait_ms", self.params.get("final_wait_ms", 400))) / 1000
         self._turn = None
         self._closed = False
+
+    def _adapt_short_wait(self):
+        old = self.params["short_ms"]
+        new = adapt_short_ms(
+            self.base_short_ms, self.pauses_ms, self.bumps,
+            max_ms=self.adaptive_max_ms, min_short_ms=self.min_short_ms,
+        )
+        if new != old:
+            self.params["short_ms"] = new
+            logger.info(
+                f"turn_end: short_ms {old} -> {new} (pauses p75 {pause_p75(self.pauses_ms)}, bumps {self.bumps})"
+            )
 
     def _phrases_for_turn(self, conn):
         def dialogue():
@@ -297,7 +326,7 @@ class ASRProvider(ASRProviderBase):
         if turn is None:
             if not audio_have_voice:
                 return
-            self._turn = turn = _Turn(conn)
+            self._turn = turn = _Turn(conn, started=now)
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
                 try:
@@ -310,10 +339,14 @@ class ASRProvider(ASRProviderBase):
 
         turn.audio_bytes += sum(map(len, frames))
         if audio_have_voice:
+            if turn.in_silence and now - turn.last_voice >= 0.250:
+                self.pauses_ms.append(round((now - turn.last_voice) * 1000))
+                self._adapt_short_wait()
             turn.last_voice = now
             turn.speech_end = turn.audio_bytes / 32000
             # Silero latches this flag, even if speech resumes during a long wait.
             conn.client_voice_stop = False
+        turn.in_silence = not audio_have_voice
         with turn.result.lock:
             failed = turn.result.failed
         if not failed:
@@ -408,59 +441,91 @@ class ASRProvider(ASRProviderBase):
             frames = conn.asr_audio.copy()
             conn.reset_audio_states()
             if frames:
-                await self.handle_voice_stop(conn, frames)
+                await self._deliver(turn, frames)
         finally:
             self._release(turn)
             if self._turn is turn:
                 self._turn = None
             turn.delivered.set()
 
+    def save_audio_to_file(self, pcm_data, session_id):
+        # REST needs the path early for its normalized debug WAV. Reuse it in the base wrapper.
+        if self._turn and self._turn.rest_path:
+            return self._turn.rest_path
+        return super().save_audio_to_file(pcm_data, session_id)
+
+    async def _deliver(self, turn, frames):
+        # handle_voice_stop is metered, so resolve even the REST fallback before entering it.
+        conn, result = turn.conn, turn.result
+        session_id = conn.session_id
+        clip = turn.audio_bytes / 32000
+        if result.failed:
+            # REST speech_to_text merges empty Success and NoMatch. Keep the actual status.
+            try:
+                if not self.delete_audio_file:
+                    turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, session_id)
+                reason, text, fixed, offset, _, gain = await asyncio.to_thread(
+                    self.rest._recognize, b"".join(frames), turn.rest_path
+                )
+            except Exception as exc:
+                logger.error(f"Azure ASR REST failed: {exc}")
+                reason, text, fixed, offset, gain = "Error", "", "", 0, 0
+            if self._closed or conn.stop_event.is_set() or conn.session_id != session_id:
+                return
+            no_match = reason == "NoMatch"
+            status = "REST"
+        else:
+            text = result.text()
+            fixed = _correct(text, self.corrections)
+            no_match = result.no_match
+            status, offset, gain = result.status, result.offset, turn.gain
+
+        now = time.monotonic()
+        since_previous = turn.started - self._last_end
+        self._last_end = now
+        has_words = any(ch.isalnum() for ch in fixed or "")
+        logger.info(
+            f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
+            f"speech_from={offset or 0:.1f}s status={status if has_words else 'Empty'} "
+            f"eot={turn.kind}/{turn.wait_ms}ms short={self.params['short_ms']} "
+            f"silence={turn.decision - turn.last_voice:.2f}s: {text}"
+        )
+        if not has_words:
+            if no_match and clip >= NOT_UNDERSTOOD_MIN_CLIP_S and since_previous > 2:
+                await self._send_not_understood(conn)
+            return
+
+        # Use the start time, even if the words arrived only when we closed the stream.
+        if turn.started - self._last_word_end < self.cutoff_window:
+            self.bumps += 1
+            self.clean_turns = 0
+            self._adapt_short_wait()
+        elif self.bumps:
+            self.clean_turns += 1
+            if self.clean_turns >= 5:
+                self.bumps -= 1
+                self.clean_turns = 0
+                self._adapt_short_wait()
+        self._last_word_end = now
+        marks = getattr(conn, "turn_t", None)
+        if isinstance(marks, dict):
+            marks.update(speech_end=turn.last_voice, eot=turn.decision, asr_final=now)
+        if fixed != text:
+            logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
+        turn.raw_text, turn.fixed_text = text, fixed
+        await self.handle_voice_stop(conn, frames)
+
     async def speech_to_text(self, opus_data, session_id, artifacts=None):
         turn = self._turn
         if not turn or not artifacts or not artifacts.pcm_bytes:
             return "", None
-        result = turn.result
-        clip = len(artifacts.pcm_bytes) / 32000
-        if result.failed:
-            # The async REST implementation uses blocking requests.post.
-            text, path = await asyncio.to_thread(
-                asyncio.run, self.rest.speech_to_text(opus_data, session_id, artifacts)
-            )
-            status = "REST"
-        else:
-            text, path = result.text(), artifacts.file_path
-            status = result.status
-        took = time.monotonic() - turn.last_voice
-        # per-turn timing (server review P2-5): monotonic marks for the conn.turn_t helper, if it exists
-        marks = getattr(turn.conn, "turn_t", None)
-        if isinstance(marks, dict):
-            marks.update(speech_end=turn.last_voice, eot=turn.decision, asr_final=time.monotonic())
-        logger.info(
-            f"Azure ASR stream {took:.2f}s gain={turn.gain:+.1f}dB clip={clip:.1f}s "
-            f"speech_from={result.offset or 0:.1f}s status={status} "
-            f"eot={turn.kind}/{turn.wait_ms}ms silence={turn.decision - turn.last_voice:.2f}s: {text}"
-        )
-        # REST already applies corrections and marks no-match before returning.
-        fixed = text
-        if not result.failed:
-            fixed = _correct(text, self.corrections)
-            if fixed != text:
-                logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
-            if (clip >= NOT_UNDERSTOOD_MIN_CLIP_S and (result.heard_sound or text)
-                    and not any(ch.isalnum() for ch in fixed)):
-                self.rest._not_understood.add(session_id)
         if phrase_learning is not None:
             # Learning can write to disk. Finish it before the dialogue receives this turn.
-            await asyncio.to_thread(_record_phrase_learning, turn.conn, fixed, text)
-        return fixed, path
+            await asyncio.to_thread(_record_phrase_learning, turn.conn, turn.fixed_text, turn.raw_text)
+        return turn.fixed_text, artifacts.file_path
 
-    async def handle_voice_stop(self, conn, asr_audio_task):
-        signals = self.rest._not_understood
-        signals.discard(conn.session_id)
-        await super().handle_voice_stop(conn, asr_audio_task)
-        if conn.session_id not in signals:
-            return
-        signals.discard(conn.session_id)
+    @staticmethod
+    async def _send_not_understood(conn):
         if not (getattr(conn, "features", None) or {}).get("emoji", True):
             return
         try:
