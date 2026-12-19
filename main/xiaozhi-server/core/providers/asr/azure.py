@@ -32,6 +32,7 @@ import requests
 from config.logger import setup_logging
 from core.providers.asr.base import ASRProviderBase
 from core.providers.asr.dto.dto import InterfaceType
+from core.utils import turn_timing
 
 TAG = __name__
 logger = setup_logging()
@@ -144,6 +145,8 @@ class ASRProvider(ASRProviderBase):
             if conn is not None and (conn.stop_event.is_set() or conn.session_id != session_id):
                 logger.bind(tag=TAG).info("Azure ASR result dropped (stale)")
                 return "", None
+            if conn is not None and fixed:
+                turn_timing.mark(conn, "asr_final")
             # clip = audio the server VAD collected for this turn (16 kHz s16); speech_from = where Azure heard the
             # first word (Offset, 100 ns ticks; its Duration is unreliable). A clip far longer than the spoken words
             # means the end-of-speech detection was late.

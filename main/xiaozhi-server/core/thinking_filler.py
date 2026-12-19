@@ -82,6 +82,7 @@ def _fire(conn, st):
         phrase = random.choice([p for p in PHRASES if p != last] or PHRASES)
         conn._robot_filler_last = phrase
         logger.bind(tag=TAG).info(f"thinking filler: {phrase}")
+        st["filler_end"] = len("🤔 " + phrase)  # raw TTS buffer offset, before the trailing space
         q._robot_filler_put(
             TTSMessageDTO(
                 sentence_id=st["sid"],

@@ -7,7 +7,9 @@ import os
 import numpy as np
 import onnxruntime
 from config.logger import setup_logging
+from core.providers.asr.dto.dto import InterfaceType
 from core.providers.vad.base import VADProviderBase
+from core.utils import turn_timing
 
 TAG = __name__
 logger = setup_logging()
@@ -120,6 +122,10 @@ class VADProvider(VADProviderBase):
                     stop_duration = time.time() * 1000 - conn.vad_last_voice_time
                     if stop_duration >= self.silence_threshold_ms:
                         conn.client_voice_stop = True
+                        if getattr(getattr(conn, "asr", None), "interface_type", None) != InterfaceType.STREAM:
+                            now = time.monotonic()
+                            turn_timing.mark(conn, "speech_end", now - stop_duration / 1000)
+                            turn_timing.mark(conn, "eot", now)
                 if client_have_voice:
                     conn.client_have_voice = True
                     conn.vad_last_voice_time = time.time() * 1000

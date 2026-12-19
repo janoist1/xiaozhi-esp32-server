@@ -42,7 +42,7 @@ import requests
 from config.logger import setup_logging
 from core.providers.tts.base import TTSProviderBase
 from core.providers.tts.dto.dto import SentenceType
-from core.utils import textUtils
+from core.utils import textUtils, turn_timing
 from core.utils.tts import MarkdownCleaner
 import core.handle.sendAudioHandle as _send_audio_handle
 
@@ -277,6 +277,27 @@ class TTSProvider(TTSProviderBase):
                 self.conn._robot_emotions = {}  # entries of aborted replies are never popped
             self.conn._robot_emotions[original_text] = emoji
         sentence_id = getattr(self, "current_sentence_id", None)
+        marks = getattr(self.conn, "turn_t", None)
+        time_reply = False
+        if sentence_id is not None and isinstance(marks, dict) and marks.get("sid") == sentence_id:
+            state = getattr(self.conn, "_robot_filler", None)
+            # A low first-segment threshold can split the filler at the comma after "Hmm".
+            filler = isinstance(state, dict) and state.get("sid") == sentence_id and "filler_end" in state
+            if filler and getattr(self, "processed_chars", state["filler_end"]) >= state["filler_end"]:
+                state.pop("filler_end", None)
+            time_reply = not filler
+            forward = opus_handler
+
+            def first_packet(packet):
+                nonlocal opus_handler
+                opus_handler = forward  # subsequent frames bypass timing
+                name = "filler" if filler else "opus_first"
+                if turn_timing.mark(self.conn, name, only_once=True, sid=sentence_id) and not filler:
+                    turn_timing.report(self.conn, sid=sentence_id)
+                return forward(packet)
+
+            if forward is not None:
+                opus_handler = first_packet
         rate = getattr(self.conn, "sample_rate", 24000)
         if rate not in _RAW_FORMATS:
             rate = 24000
@@ -292,6 +313,8 @@ class TTSProvider(TTSProviderBase):
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
             if self._cancelled(sentence_id):
                 return abort()
+            if time_reply and attempt == 1:
+                turn_timing.mark(self.conn, "seg_first", only_once=True, sid=sentence_id)
             t0 = time.time()
             error_response = None
             try:
@@ -308,6 +331,8 @@ class TTSProvider(TTSProviderBase):
                         if not chunk:
                             continue
                         if not started:
+                            if time_reply:
+                                turn_timing.mark(self.conn, "pcm_first", only_once=True, sid=sentence_id)
                             started = True
                             logger.bind(tag=TAG).info(
                                 f"Azure TTS first audio {time.time() - t0:.2f}s (try {attempt}): {original_text[:40]}"

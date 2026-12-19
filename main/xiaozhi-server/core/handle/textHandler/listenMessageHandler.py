@@ -7,6 +7,7 @@ from typing import Dict, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 
+from core.utils import turn_timing
 from core.utils.dialogue import Message
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.receiveAudioHandle import startToChat
@@ -134,6 +135,10 @@ class ListenTextMessageHandler(TextMessageHandler):
             conn.discard_queued_audio()
             conn.reset_audio_states()
         elif msg_json["state"] == "stop":
+            if getattr(conn, "client_listen_mode", None) == "manual":
+                now = time.monotonic()
+                turn_timing.mark(conn, "speech_end", now, only_once=True)
+                turn_timing.mark(conn, "eot", now)
             if conn.asr is None:
                 conn.mark_pending_voice_stop()
                 # 仅确认失败才提示，加载中不提示

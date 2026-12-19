@@ -51,7 +51,7 @@ from config.manage_api_client import DeviceNotFoundException, DeviceBindExceptio
 from core.utils.prompt_manager import PromptManager
 from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
-from core.utils import textUtils
+from core.utils import textUtils, turn_timing
 
 
 TAG = __name__
@@ -186,6 +186,7 @@ class ConnectionHandler:
 
         # tts相关变量
         self.sentence_id = None
+        self.turn_t = {}  # ai-robot: shared with streaming ASR for the lifetime of the connection
         # 处理TTS响应没有文本返回
         self.tts_MessageText = ""
 
@@ -1252,6 +1253,7 @@ class ConnectionHandler:
                     content_type=ContentType.ACTION,
                 )
             )
+            turn_timing.begin_reply(self, current_sentence_id)
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
         else:
             # 递归调用时，使用当前的sentence_id
@@ -1374,6 +1376,8 @@ class ConnectionHandler:
                     if "content" in response:
                         content = response["content"]
                         tools_call = None
+                    if content or tools_call:
+                        turn_timing.mark(self, "llm_first", only_once=True, sid=current_sentence_id)
                     if content is not None and len(content) > 0:
                         content_arguments += content
 
@@ -1410,6 +1414,8 @@ class ConnectionHandler:
                                         )
                 else:
                     content = response
+                    if content:
+                        turn_timing.mark(self, "llm_first", only_once=True, sid=current_sentence_id)
 
                 # 在llm回复中获取情绪表情，一轮对话只在开头获取一次
                 if emotion_flag and content is not None and content.strip():
