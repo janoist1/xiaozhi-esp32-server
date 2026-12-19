@@ -1,8 +1,5 @@
 """Offline tests for the shared Azure REST provider."""
-import sys as _sys
-from pathlib import Path as _P
-_sys.path.insert(0, str(_P(__file__).resolve().parent))
-from ai_robot_paths import ROOT, patch_path, patch_dir_for  # noqa: E402
+from tests.ai_robot_paths import ROOT, patch_path, patch_dir_for  # noqa: E402
 import asyncio
 import importlib.util
 import json

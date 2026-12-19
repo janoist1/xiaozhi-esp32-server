@@ -3,7 +3,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core" / "providers" / "asr"))
+from tests.ai_robot_paths import load_module
+
+load_module("asr_turn_end", "turn_end")
 from turn_end import adapt_short_ms, classify, turn_end_wait
 
 

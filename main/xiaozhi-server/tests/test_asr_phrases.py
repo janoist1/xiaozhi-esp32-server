@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core" / "providers" / "asr"))
+from tests.ai_robot_paths import load_module
+
+load_module("asr_phrases", "phrases")
 from phrases import (
     build_phrases,
     extract_context_phrases,
