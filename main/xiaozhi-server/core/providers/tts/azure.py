@@ -1,0 +1,280 @@
+"""ai-robot: Azure Speech TTS provider (streaming).
+
+Streams raw PCM from the Azure TTS REST endpoint straight into the Opus encoder, so playback of a segment
+starts as soon as the first bytes arrive (~0.3-1 s) instead of after the whole clip is synthesized.
+
+Config (TTS section, type: azure):
+  api_key:  optional, defaults to env AZURE_SPEECH_KEY
+  region:   optional, defaults to env AZURE_SPEECH_REGION (e.g. northeurope)
+  voice:    hu-HU-NoemiNeural | hu-HU-TamasNeural, or a multilingual voice (e.g. de-DE-Mia:MAI-Voice-2.1-Flash)
+  speak_lang: language a multilingual voice must speak (default hu-HU)
+  language: Hungarian        (used by the prompt template's {{language}})
+  rate:     prosody rate in percent, e.g. 0 / 10 / -10
+  pitch:    prosody pitch in percent
+  first_segment_min_chars: first segment may end at a comma only after this many chars (default 20)
+  soft_segment_max_chars:  later segments may end at a comma once this long (default 50)
+  robot_fx: optional robot-timbre effect on the PCM before Opus, e.g. {comb_ms: 8, comb_fb: 0.65, comb_mix: 0.7,
+            gain: 1.5} (see robot_fx.py; installed as core/providers/tts/robot_fx.py)
+
+Segmenting (overrides TTSProviderBase._get_segment_text): upstream cuts the first segment at the first comma
+("Ó," / "Egyszer volt,") and every later one only at . ? ! ; : - so a short first clip is followed by a gap
+while the LLM writes a long sentence. Here the first cut needs a minimum length and later segments may break
+at a comma once they are long enough.
+
+Emotion per sentence: the LLM may start any sentence with one emoji from the server's list (textUtils.EMOJI_MAP).
+The segmenter remembers the first listed emoji of each segment, and when that segment's audio starts playing the
+robot gets {"type": "llm", "emotion": ...} right before the matching "sentence_start" (send_tts_message is wrapped
+once at import; the emotion travels via conn._robot_emotions keyed by the segment text). Upstream only sends one
+emotion per reply, from the first LLM chunk; that one still goes out at the start.
+"""
+import io
+import json
+import os
+import time
+import wave
+from xml.sax.saxutils import escape
+
+import requests
+
+from config.logger import setup_logging
+from core.providers.tts.base import TTSProviderBase
+from core.providers.tts.dto.dto import SentenceType
+from core.utils import textUtils
+from core.utils.tts import MarkdownCleaner
+import core.handle.sendAudioHandle as _send_audio_handle
+
+try:
+    from core.providers.tts.robot_fx import RobotFx
+except ImportError:  # robot_fx.py not installed: effect off
+    RobotFx = None
+
+TAG = __name__
+logger = setup_logging()
+
+def _segment_emotion(raw):
+    """First emoji of the server's emotion list in a raw LLM segment, or None."""
+    return next((ch for ch in raw if ch in textUtils.EMOJI_MAP), None)
+
+
+def _install_emotion_hook():
+    original = _send_audio_handle.send_tts_message
+    if getattr(original, "_robot_emotion_hook", False):
+        return
+
+    # Pass-through signature: the deployed upstream is (conn, state, text=None), newer ones add sentence_id.
+    async def send_tts_message(conn, state, text=None, *args, **kwargs):
+        if state == "sentence_start" and text:
+            emotions = getattr(conn, "_robot_emotions", None)
+            emoji = emotions.pop(text, None) if emotions else None
+            sentence_id = args[0] if args else kwargs.get("sentence_id")
+            current = not conn.client_abort and (sentence_id is None or sentence_id == getattr(conn, "sentence_id", None))
+            if emoji and current and (getattr(conn, "features", None) or {}).get("emoji", True):
+                try:
+                    await conn.websocket.send(json.dumps({
+                        "type": "llm", "text": emoji, "emotion": textUtils.EMOJI_MAP[emoji],
+                        "session_id": conn.session_id,
+                    }))
+                except Exception as e:
+                    logger.bind(tag=TAG).warning(f"sentence emotion send failed: {e}")
+        return await original(conn, state, text, *args, **kwargs)
+
+    send_tts_message._robot_emotion_hook = True
+    _send_audio_handle.send_tts_message = send_tts_message
+
+
+_install_emotion_hook()
+
+_RAW_FORMATS = {
+    8000: "raw-8khz-16bit-mono-pcm",
+    16000: "raw-16khz-16bit-mono-pcm",
+    22050: "raw-22050hz-16bit-mono-pcm",
+    24000: "raw-24khz-16bit-mono-pcm",
+    44100: "raw-44100hz-16bit-mono-pcm",
+    48000: "raw-48khz-16bit-mono-pcm",
+}
+
+
+class TTSProvider(TTSProviderBase):
+    CONNECT_TIMEOUT = 3.0
+    READ_TIMEOUT = 4.0  # max silence between chunks before we retry
+    MAX_ATTEMPTS = 3
+
+    def __init__(self, config, delete_audio_file):
+        super().__init__(config, delete_audio_file)
+        self.api_key = config.get("api_key") or os.environ.get("AZURE_SPEECH_KEY")
+        self.region = config.get("region") or os.environ.get("AZURE_SPEECH_REGION", "northeurope")
+        self.voice = config.get("private_voice") or config.get("voice") or "hu-HU-NoemiNeural"
+        self.voice_lang = "-".join(self.voice.split("-")[:2])
+        self.xml_lang = config.get("speak_lang") or "hu-HU"
+        self.rate = int(config.get("rate") or 0)
+        self.pitch = int(config.get("pitch") or 0)
+        self.audio_file_type = "wav"
+        self.url = f"https://{self.region}.tts.speech.microsoft.com/cognitiveservices/v1"
+        self.http = requests.Session()  # keep-alive: saves the TLS handshake on every segment
+        self.first_min_chars = int(config.get("first_segment_min_chars") or 20)
+        self.soft_max_chars = int(config.get("soft_segment_max_chars") or 50)
+        self.robot_fx_cfg = config.get("robot_fx") if RobotFx else None
+        if self.robot_fx_cfg:
+            logger.bind(tag=TAG).info(f"Azure TTS robot_fx: {self.robot_fx_cfg}")
+        if not self.api_key:
+            raise ValueError("Azure TTS: missing api_key / AZURE_SPEECH_KEY")
+
+    def _ssml(self, text):
+        body = escape(text)
+        if self.rate or self.pitch:
+            body = f"<prosody rate='{self.rate:+d}%' pitch='{self.pitch:+d}%'>{body}</prosody>"
+        if self.voice_lang.lower() != self.xml_lang.lower():  # multilingual voice: make it speak our language
+            body = f"<lang xml:lang='{self.xml_lang}'>{body}</lang>"
+        return (
+            f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{self.xml_lang}'>"
+            f"<voice name='{self.voice}'>{body}</voice></speak>"
+        )
+
+    def _post(self, text, sample_rate):
+        return self.http.post(
+            self.url,
+            headers={
+                "Ocp-Apim-Subscription-Key": self.api_key,
+                "Content-Type": "application/ssml+xml",
+                "X-Microsoft-OutputFormat": _RAW_FORMATS.get(sample_rate, "raw-24khz-16bit-mono-pcm"),
+                "User-Agent": "ai-robot",
+            },
+            data=self._ssml(text).encode("utf-8"),
+            stream=True,
+            timeout=(self.CONNECT_TIMEOUT, self.READ_TIMEOUT),
+        )
+
+    _WEAK_PUNCT = ("，", ",", "、", "~")
+    _END_TRAIL = ".!?…\"'”»)]"
+
+    @staticmethod
+    def _is_sentence_dot(text, i):
+        """ASCII '.' as a sentence end (upstream only knows the Chinese '。').
+
+        Needs to see the next char: '3.5', 'istvan.io' and the Hungarian ordinal '19. december' are not ends.
+        After a digit it is an end only before whitespace + an uppercase letter ('... 19. Holnap')."""
+        j = i + 1
+        if j >= len(text):
+            return False  # wait for the next token (the final flush handles a trailing dot)
+        nxt = text[j]
+        if text[i - 1:i].isdigit():
+            if not nxt.isspace():
+                return False
+            rest = text[j:].lstrip()
+            return bool(rest) and rest[0].isupper()
+        return nxt.isspace() or nxt in "\"'”»)]"
+
+    def _get_segment_text(self):
+        full_text = "".join(self.tts_text_buff)
+        current_text = full_text[self.processed_chars :]
+        strong = self.punctuations + ("…",)
+        limit = self.first_min_chars if self.is_first_sentence else self.soft_max_chars
+        cut = -1
+        for i, ch in enumerate(current_text):
+            if self._is_numeric_separator(current_text, i):
+                continue
+            if ch in strong or (ch == "." and self._is_sentence_dot(current_text, i)) or (
+                ch in self._WEAK_PUNCT and len(current_text[:i].strip()) >= limit
+            ):
+                cut = i
+                break
+        if cut == -1:
+            return None
+        cut = self._quote_safe_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT)
+        if cut == -1:
+            return None
+        while cut + 1 < len(current_text) and current_text[cut + 1] in self._END_TRAIL:
+            cut += 1  # take '...', '?!' and closing quotes along
+        raw = current_text[: cut + 1]
+        self.processed_chars += len(raw)
+        self.is_first_sentence = False
+        emoji = _segment_emotion(raw)
+        if emoji:
+            self._segment_emoji = emoji  # consumed by to_tts_stream for this segment
+        return textUtils.get_string_no_punctuation_or_emoji(raw)
+
+    def _clean(self, text):
+        text = textUtils.check_emoji(MarkdownCleaner.clean_markdown(text))  # never speak an emoji
+        if self._correct_words_pattern:
+            text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
+        return text
+
+    # Streaming path used for every LLM segment.
+    def to_tts_stream(self, text, opus_handler=None) -> None:
+        encoder = self.ensure_encoder()
+        original_text = text
+        text = self._clean(text)
+        if not text.strip():
+            return None  # an emoji-only segment keeps its emotion for the next one
+        emoji, self._segment_emoji = getattr(self, "_segment_emoji", None), None
+        if emoji and original_text:
+            if getattr(self.conn, "_robot_emotions", None) is None or len(self.conn._robot_emotions) > 50:
+                self.conn._robot_emotions = {}  # entries of aborted replies are never popped
+            self.conn._robot_emotions[original_text] = emoji
+        sentence_id = getattr(self, "current_sentence_id", None)
+        rate = getattr(self.conn, "sample_rate", 24000)
+        if rate not in _RAW_FORMATS:
+            rate = 24000
+        # 16-bit mono -> 2 bytes per sample; feed the encoder in 60 ms pieces
+        chunk_bytes = int(rate * 0.06) * 2
+        started = False
+        fx = RobotFx.from_config(self.robot_fx_cfg, rate) if self.robot_fx_cfg else None  # fresh state per segment
+        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            t0 = time.time()
+            try:
+                with self._post(text, rate) as resp:
+                    if resp.status_code != 200:
+                        raise Exception(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                    pending = b""
+                    for chunk in resp.iter_content(chunk_size=chunk_bytes):
+                        if not chunk:
+                            continue
+                        if not started:
+                            started = True
+                            logger.bind(tag=TAG).info(
+                                f"Azure TTS first audio {time.time() - t0:.2f}s (try {attempt}): {original_text[:40]}"
+                            )
+                            self.tts_audio_queue.put((SentenceType.FIRST, None, original_text, sentence_id))
+                        data = pending + chunk
+                        cut = len(data) - (len(data) % 2)  # keep whole samples only
+                        pending = data[cut:]
+                        if cut:
+                            out = fx.process(data[:cut]) if fx else data[:cut]
+                            encoder.encode_pcm_to_opus_stream(out, end_of_stream=False, callback=opus_handler)
+                    encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
+                return None
+            except Exception as e:
+                if started:
+                    # Audio already went out: retrying would repeat words. Close the stream and move on.
+                    logger.bind(tag=TAG).error(f"Azure TTS broke mid-stream: {e}")
+                    encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
+                    return None
+                logger.bind(tag=TAG).warning(f"Azure TTS try {attempt} failed after {time.time() - t0:.2f}s: {e}")
+        logger.bind(tag=TAG).error(f"Azure TTS gave up: {original_text}")
+        return None
+
+    # Non-streaming path (used by to_tts, e.g. for test playback / file output).
+    async def text_to_speak(self, text, output_file):
+        rate = 24000
+        resp = self._post(text, rate)
+        try:
+            if resp.status_code != 200:
+                raise Exception(f"Azure TTS HTTP {resp.status_code}: {resp.text[:200]}")
+            pcm = resp.content
+            if self.robot_fx_cfg:
+                pcm = RobotFx.from_config(self.robot_fx_cfg, rate).process(pcm)
+        finally:
+            resp.close()
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(pcm)
+        audio = buf.getvalue()
+        if output_file:
+            os.makedirs(os.path.dirname(output_file), exist_ok=True)
+            with open(output_file, "wb") as f:
+                f.write(audio)
+            return None
+        return audio
