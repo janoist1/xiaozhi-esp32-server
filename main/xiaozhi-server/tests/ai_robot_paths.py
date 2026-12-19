@@ -40,3 +40,22 @@ def patch_path(name: str) -> Path:
 
 def patch_dir_for(name: str) -> Path:
     return patch_path(name).parent
+
+
+def load_module(name: str, alias: str = None):
+    """Import one ai-robot module by file path under a flat name, e.g. load_module("asr_phrases", "phrases").
+
+    Never put tests/ or a source folder on sys.path: tests/core/ (upstream) would shadow the real `core`
+    package, and core/providers/asr/ holds openai.py / azure.py, which would shadow the real packages.
+    """
+    import importlib.util
+    import sys
+
+    alias = alias or (name[:-3] if name.endswith(".py") else name)
+    if alias in sys.modules:
+        return sys.modules[alias]
+    spec = importlib.util.spec_from_file_location(alias, patch_path(name))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[alias] = module
+    spec.loader.exec_module(module)
+    return module

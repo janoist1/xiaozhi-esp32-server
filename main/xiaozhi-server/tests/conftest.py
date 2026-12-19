@@ -338,9 +338,15 @@ def _install_mock_layer() -> None:
     # 短化 asyncio.sleep 避免重试循环拖时间。
     import asyncio
 
-    async def _fast_sleep(_seconds):
-        return None
+    # ai-robot: still yield to the event loop once (sleep(0)): a sleep that never yields freezes every
+    # polling loop (`while not task.done(): await asyncio.sleep(...)`) and background watcher task.
+    _real_sleep = getattr(asyncio.sleep, "_real_sleep", asyncio.sleep)
 
+    async def _fast_sleep(_seconds, result=None):
+        await _real_sleep(0)
+        return result
+
+    _fast_sleep._real_sleep = _real_sleep
     asyncio.sleep = _fast_sleep  # type: ignore[assignment]
 
     # 网络层 mock：如果真实 httpx 已加载，把它的 send 替换成

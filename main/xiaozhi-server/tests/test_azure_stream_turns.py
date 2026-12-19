@@ -9,9 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 ASR = Path(__file__).resolve().parents[1] / "core" / "providers" / "asr"
-sys.path.insert(0, str(ASR))
-import phrases
-import turn_end
+from tests.ai_robot_paths import load_module
+
+phrases = load_module("asr_phrases", "phrases")
+turn_end = load_module("asr_turn_end", "turn_end")
 
 
 class FakeBase:

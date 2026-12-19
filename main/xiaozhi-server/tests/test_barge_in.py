@@ -1,7 +1,4 @@
 """Offline turn ownership tests using the real chat and tool dispatch paths."""
-import sys as _sys
-from pathlib import Path as _P
-_sys.path.insert(0, str(_P(__file__).resolve().parent))
 import asyncio
 import sys
 from types import SimpleNamespace
@@ -9,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from test_llm_guard import load_patch, make_connection
+from tests.test_llm_guard import load_patch, make_connection
 
 
 @pytest.fixture
