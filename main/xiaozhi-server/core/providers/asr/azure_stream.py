@@ -1,0 +1,488 @@
+"""Per-connection Azure Speech streaming ASR for 16 kHz mono s16 PCM.
+
+Uses the same credentials, language, output_dir and corrections as azure.py.
+Additional options: phrases, phrase_limit, segmentation_silence_ms,
+segmentation_strategy, final_wait_ms, max_turn_s and turn_end (see turn_end.py,
+plus names, fresh_tolerance_ms, stable_ms and max_wait_ms).
+"""
+import asyncio
+import json
+import math
+import threading
+import time
+from dataclasses import dataclass, field
+from itertools import islice
+
+import numpy as np
+
+from config.logger import setup_logging
+from core.providers.asr.azure import (
+    ASRProvider as RestProvider, NOT_UNDERSTOOD_MIN_CLIP_S, DEFAULT_CORRECTIONS, _build_corrections, _correct,
+)
+from core.providers.asr.base import ASRProviderBase
+from core.providers.asr.dto.dto import InterfaceType
+from core.providers.asr.phrases import (
+    DEFAULT_PHRASE_LIMIT, build_phrases, extract_context_phrases, extract_prompt_phrases,
+    extract_tool_phrases, extract_tool_results,
+)
+from core.providers.asr.turn_end import DEFAULT_NAMES, turn_end_wait
+
+logger = setup_logging().bind(tag=__name__)
+
+try:
+    import azure.cognitiveservices.speech as sdk
+except (ImportError, OSError, RuntimeError) as exc:
+    sdk = None
+    logger.error(f"Azure Speech SDK unavailable, using REST: {exc}")
+
+try:
+    from core.utils import phrase_learning
+except ImportError:
+    phrase_learning = None
+
+LEARNED_PHRASE_LIMIT = 50
+
+DEFAULT_PHRASES = (
+    "mondd újra", "ismételd meg", "Mikrobi", "Robi", "Nándi", "Nándi táskája",
+    "Kamilla", "Kamilla táskája", "Viola", "Viola táskája", "varázsolj",
+    "varázsolj a táskára", "mit látsz", "mikor jön a busz", "mikor jön a villamos",
+    "hangosabban", "halkabban", "mesélj", "mesélj egy mesét",
+    "táska", "kijelzős táska", "hátizsák", "LED-es táska", "animáció", "fényerő",
+    "kapcsold ki", "kapcsold be", "tegyél fel", "pillangót", "galéria",
+    "BKV", "villamos", "busz", "metró", "HÉV", "megálló", "menetrend",
+    "fotózd le", "mi van előtted", "mit tartok a kezemben",
+)
+
+
+class _Transcript:
+    """SDK threads only see this turn's transcript. Never touch the connection here."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.loop = asyncio.get_running_loop()
+        self.ready = asyncio.Event()
+        self.waiting = self.sealed = self.stopped = False
+        self.failed = sdk is None
+        self.finals = []
+        self.partial = ""
+        self.status = "Empty"
+        self.offset = None
+        self.covered = 0.0
+        self.heard_sound = False
+        self.last_event = time.monotonic()
+
+    def text(self):
+        # Caller holds lock or has sealed the transcript.
+        return " ".join(self.finals + [self.partial]).strip()
+
+    def _notify(self):
+        # Only wake a waiter for events *after* the decision. Earlier finals
+        # may already have been superseded by a partial for a new segment.
+        if self.waiting and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self.ready.set)
+
+    def update(self, event, final):
+        r = event.result
+        with self.lock:
+            if self.sealed or self.failed:
+                return
+            self.last_event = time.monotonic()
+            text = (r.text or "").strip()
+            offset = (r.offset or 0) / 1e7
+            self.covered = offset + (r.duration or 0) / 1e7
+            if text and not self.finals:
+                self.offset = offset
+            if not final:
+                self.partial = text
+                self.status = "Partial"
+                return
+            self.partial = ""
+            if r.reason == sdk.ResultReason.NoMatch:
+                details = getattr(r, "no_match_details", None)
+                initial = details and details.reason == sdk.NoMatchReason.InitialSilenceTimeout
+                if self.finals:
+                    self.status = "Success"
+                else:
+                    self.status = "InitialSilenceTimeout" if initial else "NoMatch"
+                self.heard_sound |= not initial
+            else:
+                self.status = "Success"
+                self.heard_sound = True
+                if text:
+                    self.finals.append(text)
+            self._notify()
+
+    def fail(self, reason):
+        with self.lock:
+            if self.sealed or self.failed:
+                return
+            self.failed = True
+            self._notify()
+        logger.warning(f"Azure ASR stream failed, using REST for this turn: {reason}")
+
+    def canceled(self, event):
+        details = event.cancellation_details
+        if details.reason == sdk.CancellationReason.Error:
+            self.fail(details.error_details or details.reason)
+
+    def session_stopped(self, event):
+        with self.lock:
+            if not self.sealed:
+                self.stopped = True
+                self._notify()
+
+
+@dataclass
+class _Turn:
+    conn: object
+    result: _Transcript = field(default_factory=_Transcript)
+    delivered: asyncio.Event = field(default_factory=asyncio.Event)
+    watchdog: asyncio.Task = None
+    stream: object = None
+    recognizer: object = None
+    finishing: bool = False
+    audio_bytes: int = 0
+    last_voice: float = 0.0
+    speech_end: float = 0.0
+    decision: float = 0.0
+    kind: str = ""
+    wait_ms: int = 0
+    peak: float = 0.0
+    gain: float = 0.0
+
+    def normalize(self, frame):
+        samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
+        peak = float(np.max(np.abs(samples))) if samples.size else 0
+        if peak > self.peak:
+            self.peak = peak
+            self.gain = min(24.0, -3.0 - 20 * math.log10(peak / 32768))
+        if not self.gain:
+            return frame
+        return np.clip(samples * (10 ** (self.gain / 20)), -32768, 32767).astype("<i2").tobytes()
+
+
+def _device_id(conn):
+    return getattr(conn, "device_id", None) or (getattr(conn, "headers", None) or {}).get("device-id")
+
+
+def _learned_phrases(conn):
+    if phrase_learning is None:
+        return ()
+    phrases = phrase_learning.learned_phrases(_device_id(conn), limit=LEARNED_PHRASE_LIMIT)
+    return islice(phrases, LEARNED_PHRASE_LIMIT)
+
+
+def _record_phrase_learning(conn, text, raw_text):
+    try:
+        bot_reply = phrase_learning.last_bot_reply(conn)
+    except Exception as exc:
+        logger.debug(f"phrase learning last_bot_reply failed ({type(exc).__name__})")
+        bot_reply = None
+    try:
+        events = phrase_learning.record_turn(_device_id(conn), text, raw_text=raw_text, bot_reply=bot_reply)
+        if events:
+            logger.info(f"phrase learning events: {events}")
+    except Exception as exc:
+        logger.debug(f"phrase learning record_turn failed ({type(exc).__name__})")
+
+
+def _wait_for_start(future, result):
+    try:
+        future.get()
+    except Exception as exc:
+        result.fail(exc)
+
+
+def _stop(recognizer):
+    try:
+        recognizer.stop_continuous_recognition_async().get()
+    except Exception as exc:
+        logger.warning(f"Azure ASR stream stop failed: {exc}")
+
+
+class ASRProvider(ASRProviderBase):
+    def __init__(self, config: dict, delete_audio_file: bool):
+        super().__init__()
+        self.interface_type = InterfaceType.STREAM
+        self.rest = RestProvider(config, delete_audio_file)
+        self.output_dir = self.rest.output_dir
+        self.delete_audio_file = delete_audio_file
+        self.corrections = _build_corrections(config.get("corrections"))
+        self.misheard = tuple({**DEFAULT_CORRECTIONS, **(config.get("corrections") or {})})
+        configured = config.get("phrases") or ()
+        if isinstance(configured, str):
+            configured = (configured,)
+        self.config_phrases = (*configured, *DEFAULT_PHRASES)
+        limit = config.get("phrase_limit")
+        self.phrase_limit = int(limit) if limit is not None else DEFAULT_PHRASE_LIMIT
+        self.segmentation_ms = config.get("segmentation_silence_ms", 600)
+        self.strategy = config.get("segmentation_strategy")
+        self.params = config.get("turn_end") or {}
+        self.names = self.params.get("names")
+        if self.names is None:
+            self.names = DEFAULT_NAMES
+        self.tolerance = float(self.params.get("fresh_tolerance_ms", 150)) / 1000
+        self.stable = float(self.params.get("stable_ms", 450)) / 1000
+        self.max_wait = float(self.params.get("max_wait_ms", 2000)) / 1000
+        self.max_turn = float(config.get("max_turn_s", self.params.get("max_turn_s", 30)))
+        self.final_wait = float(config.get("final_wait_ms", self.params.get("final_wait_ms", 400))) / 1000
+        self._turn = None
+        self._closed = False
+
+    def _phrases_for_turn(self, conn):
+        def dialogue():
+            return getattr(getattr(conn, "dialogue", None), "dialogue", ()) or ()
+
+        def tool_schemas():
+            handler = getattr(conn, "func_handler", None)
+            return extract_tool_phrases(handler.get_functions()) if handler is not None else ()
+
+        readers = (
+            ("learned", 50, lambda: _learned_phrases(conn)),
+            ("config", 40, lambda: self.config_phrases),
+            ("prompt", 30, lambda: extract_prompt_phrases(getattr(conn, "prompt", None))),
+            ("tools", 20, lambda: extract_tool_results(dialogue())),
+            ("tools", 20, tool_schemas),
+            # TODO: add household names when they are exposed on the connection.
+            ("households", 10, tuple),
+            ("context", 0, lambda: extract_context_phrases(dialogue())),
+        )
+        sources = []
+        for name, priority, read in readers:
+            try:
+                # Materialize each source here so iterator failures stay isolated.
+                sources.append((name, priority, tuple(read())))
+            except Exception as exc:
+                logger.debug(f"phrase source {name} skipped ({type(exc).__name__})")
+        phrases, counts = build_phrases(sources, self.phrase_limit, exclude=self.misheard)
+        breakdown = ", ".join(f"{name} {count}" for name, count in counts.items() if count)
+        logger.debug(f"phrases: {len(phrases)}" + (f" ({breakdown})" if breakdown else ""))
+        return phrases
+
+    def _start(self, turn):
+        cfg = sdk.SpeechConfig(subscription=self.rest.api_key, region=self.rest.region)
+        cfg.speech_recognition_language = self.rest.language
+        cfg.set_profanity(sdk.ProfanityOption.Raw)
+        if self.segmentation_ms:
+            cfg.set_property(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, str(self.segmentation_ms))
+        if self.strategy:
+            cfg.set_property(sdk.PropertyId.Speech_SegmentationStrategy, self.strategy)
+        fmt = sdk.audio.AudioStreamFormat(samples_per_second=16000, bits_per_sample=16, channels=1)
+        turn.stream = sdk.audio.PushAudioInputStream(fmt)
+        rec = turn.recognizer = sdk.SpeechRecognizer(cfg, audio_config=sdk.audio.AudioConfig(stream=turn.stream))
+        grammar = sdk.PhraseListGrammar.from_recognizer(rec)
+        for phrase in self._phrases_for_turn(turn.conn):
+            grammar.addPhrase(phrase)
+        result = turn.result
+        rec.recognizing.connect(lambda e: result.update(e, False))
+        rec.recognized.connect(lambda e: result.update(e, True))
+        rec.canceled.connect(result.canceled)
+        rec.session_stopped.connect(result.session_stopped)
+        future = rec.start_continuous_recognition_async()
+        # The push stream accepts audio while Azure is still connecting.
+        asyncio.get_running_loop().run_in_executor(None, _wait_for_start, future, result)
+
+    async def receive_audio(self, conn, pcm_frame, audio_have_voice):
+        if self._turn and self._turn.finishing:
+            # Backpressure the base audio consumer until metering/chat returns.
+            await self._turn.delivered.wait()
+        if self._closed:
+            return
+        # A new listen/start can clear the previous buffer between watchdog ticks.
+        if self._turn and not conn.asr_audio:
+            self.stop_ws_connection()
+        await super().receive_audio(conn, pcm_frame, audio_have_voice)
+        now = time.monotonic()
+        turn = self._turn
+        if turn is None:
+            if not audio_have_voice:
+                return
+            self._turn = turn = _Turn(conn)
+            frames = conn.asr_audio  # includes the triggering frame exactly once
+            if sdk is not None:
+                try:
+                    self._start(turn)
+                except Exception as exc:
+                    turn.result.fail(exc)
+            turn.watchdog = asyncio.create_task(self._watch(turn))
+        else:
+            frames = (pcm_frame,)
+
+        turn.audio_bytes += sum(map(len, frames))
+        if audio_have_voice:
+            turn.last_voice = now
+            turn.speech_end = turn.audio_bytes / 32000
+            # Silero latches this flag, even if speech resumes during a long wait.
+            conn.client_voice_stop = False
+        with turn.result.lock:
+            failed = turn.result.failed
+        if not failed:
+            try:
+                for frame in frames:
+                    turn.stream.write(turn.normalize(frame))
+            except Exception as exc:
+                turn.result.fail(exc)
+                failed = True
+        if conn.client_listen_mode != "manual":
+            if turn.audio_bytes >= self.max_turn * 32000:
+                await self._finish(turn, "max_turn", 0)
+            elif failed and conn.client_voice_stop:
+                await self._finish(turn, "vad", 0)
+
+    async def _watch(self, turn):
+        while True:
+            await asyncio.sleep(0.04)
+            if self._turn is not turn or turn.finishing:
+                return
+            conn = turn.conn
+            if conn.stop_event.is_set() or not conn.asr_audio:
+                self.stop_ws_connection()
+                return
+            if conn.client_listen_mode == "manual":
+                continue
+            result = turn.result
+            with result.lock:
+                failed, text, covered, last_event = result.failed, result.text(), result.covered, result.last_event
+            if failed:
+                if conn.client_voice_stop:
+                    await self._finish(turn, "vad", 0)
+                    return
+                continue
+            wait_ms, kind = turn_end_wait(text, self.params, self.names)
+            silence = time.monotonic() - turn.last_voice
+            # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
+            # after the speech ended – the VAD hears noisy robot-mic tails longer than the words)
+            now = time.monotonic()
+            fresh = covered >= turn.speech_end - self.tolerance or (
+                now - last_event >= self.stable and now - turn.last_voice >= self.stable)
+            if silence >= wait_ms / 1000 and (fresh or silence >= self.max_wait):
+                await self._finish(turn, kind, wait_ms)
+                return
+
+    async def _send_stop_request(self):
+        if self._turn:
+            await self._finish(self._turn, "stop", 0)
+
+    @staticmethod
+    def _close_input(turn):
+        stream, turn.stream = turn.stream, None
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception as exc:
+                turn.result.fail(exc)
+
+    def _release(self, turn):
+        with turn.result.lock:
+            if turn.result.sealed:
+                return
+            turn.result.sealed = True
+        self._close_input(turn)
+        if turn.recognizer is not None:
+            asyncio.get_running_loop().run_in_executor(None, _stop, turn.recognizer)
+            turn.recognizer = None
+        if turn.watchdog and turn.watchdog is not asyncio.current_task():
+            turn.watchdog.cancel()
+
+    async def _finish(self, turn, kind, wait_ms):
+        if self._turn is not turn or turn.finishing:
+            return
+        turn.finishing = True
+        turn.decision = time.monotonic()
+        turn.kind, turn.wait_ms = kind, wait_ms
+        result = turn.result
+        conn = turn.conn
+        try:
+            # Arm before closing, as close() itself can cause a final callback.
+            with result.lock:
+                result.waiting = not (result.failed or result.stopped) and result.status in ("Empty", "Partial")
+            self._close_input(turn)
+            if result.waiting:
+                try:
+                    await asyncio.wait_for(result.ready.wait(), self.final_wait)
+                except asyncio.TimeoutError:
+                    pass  # keep the latest partial
+            self._release(turn)
+            if self._closed or conn.stop_event.is_set() or self._turn is not turn:
+                return
+            frames = conn.asr_audio.copy()
+            conn.reset_audio_states()
+            if frames:
+                await self.handle_voice_stop(conn, frames)
+        finally:
+            self._release(turn)
+            if self._turn is turn:
+                self._turn = None
+            turn.delivered.set()
+
+    async def speech_to_text(self, opus_data, session_id, artifacts=None):
+        turn = self._turn
+        if not turn or not artifacts or not artifacts.pcm_bytes:
+            return "", None
+        result = turn.result
+        clip = len(artifacts.pcm_bytes) / 32000
+        if result.failed:
+            # The async REST implementation uses blocking requests.post.
+            text, path = await asyncio.to_thread(
+                asyncio.run, self.rest.speech_to_text(opus_data, session_id, artifacts)
+            )
+            status = "REST"
+        else:
+            text, path = result.text(), artifacts.file_path
+            status = result.status
+        took = time.monotonic() - turn.last_voice
+        # per-turn timing (server review P2-5): monotonic marks for the conn.turn_t helper, if it exists
+        marks = getattr(turn.conn, "turn_t", None)
+        if isinstance(marks, dict):
+            marks.update(speech_end=turn.last_voice, eot=turn.decision, asr_final=time.monotonic())
+        logger.info(
+            f"Azure ASR stream {took:.2f}s gain={turn.gain:+.1f}dB clip={clip:.1f}s "
+            f"speech_from={result.offset or 0:.1f}s status={status} "
+            f"eot={turn.kind}/{turn.wait_ms}ms silence={turn.decision - turn.last_voice:.2f}s: {text}"
+        )
+        # REST already applies corrections and marks no-match before returning.
+        fixed = text
+        if not result.failed:
+            fixed = _correct(text, self.corrections)
+            if fixed != text:
+                logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
+            if (clip >= NOT_UNDERSTOOD_MIN_CLIP_S and (result.heard_sound or text)
+                    and not any(ch.isalnum() for ch in fixed)):
+                self.rest._not_understood.add(session_id)
+        if phrase_learning is not None:
+            # Learning can write to disk. Finish it before the dialogue receives this turn.
+            await asyncio.to_thread(_record_phrase_learning, turn.conn, fixed, text)
+        return fixed, path
+
+    async def handle_voice_stop(self, conn, asr_audio_task):
+        signals = self.rest._not_understood
+        signals.discard(conn.session_id)
+        await super().handle_voice_stop(conn, asr_audio_task)
+        if conn.session_id not in signals:
+            return
+        signals.discard(conn.session_id)
+        if not (getattr(conn, "features", None) or {}).get("emoji", True):
+            return
+        try:
+            await conn.websocket.send(json.dumps({
+                "type": "llm", "text": "", "emotion": "dont_understand", "session_id": conn.session_id,
+            }))
+        except Exception as exc:
+            logger.warning(f"not-understood signal failed: {exc}")
+
+    def stop_ws_connection(self):
+        turn = self._turn
+        if not turn or turn.result.sealed:
+            return
+        self._release(turn)
+        self._turn = None
+        turn.result.ready.set()
+        turn.delivered.set()
+
+    async def close(self):
+        self._closed = True
+        self.stop_ws_connection()
+        try:
+            self.rest.http.close()
+        except Exception as exc:
+            logger.warning(f"Azure ASR REST close failed: {exc}")
