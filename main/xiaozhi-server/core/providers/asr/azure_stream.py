@@ -233,6 +233,8 @@ class ASRProvider(ASRProviderBase):
         self.pauses_ms = deque(maxlen=8)
         self.bumps = 0
         self.clean_turns = 0   # turns with words and no cut-off since the last bump; 5 in a row give one back
+        self.retry_min_clip = float(self.params.get("empty_retry_min_clip_ms", 1500)) / 1000
+        self.echo_guard = float(self.params.get("echo_guard_ms", 2000)) / 1000
         self.cutoff_window = float(self.params.get("cutoff_window_ms", 1500)) / 1000
         self._last_end = self._last_word_end = -math.inf
         self.names = self.params.get("names")
@@ -454,22 +456,27 @@ class ASRProvider(ASRProviderBase):
             return self._turn.rest_path
         return super().save_audio_to_file(pcm_data, session_id)
 
+    async def _rest_recognize(self, turn, frames):
+        """(reason, text, fixed, offset, gain) from the REST provider; never raises."""
+        # REST speech_to_text merges empty Success and NoMatch. Keep the actual status.
+        try:
+            if not self.delete_audio_file and not turn.rest_path:
+                turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, turn.conn.session_id)
+            reason, text, fixed, offset, _, gain = await asyncio.to_thread(
+                self.rest._recognize, b"".join(frames), turn.rest_path
+            )
+            return reason, text, fixed, offset, gain
+        except Exception as exc:
+            logger.error(f"Azure ASR REST failed: {exc}")
+            return "Error", "", "", 0, 0
+
     async def _deliver(self, turn, frames):
         # handle_voice_stop is metered, so resolve even the REST fallback before entering it.
         conn, result = turn.conn, turn.result
         session_id = conn.session_id
         clip = turn.audio_bytes / 32000
         if result.failed:
-            # REST speech_to_text merges empty Success and NoMatch. Keep the actual status.
-            try:
-                if not self.delete_audio_file:
-                    turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, session_id)
-                reason, text, fixed, offset, _, gain = await asyncio.to_thread(
-                    self.rest._recognize, b"".join(frames), turn.rest_path
-                )
-            except Exception as exc:
-                logger.error(f"Azure ASR REST failed: {exc}")
-                reason, text, fixed, offset, gain = "Error", "", "", 0, 0
+            reason, text, fixed, offset, gain = await self._rest_recognize(turn, frames)
             if self._closed or conn.stop_event.is_set() or conn.session_id != session_id:
                 return
             no_match = reason == "NoMatch"
@@ -490,8 +497,18 @@ class ASRProvider(ASRProviderBase):
             f"eot={turn.kind}/{turn.wait_ms}ms short={self.params['short_ms']} "
             f"silence={turn.decision - turn.last_voice:.2f}s: {text}"
         )
+        if not has_words and not result.failed and clip >= self.retry_min_clip and since_previous > self.echo_guard:
+            # Azure streaming sometimes returns nothing for real speech (seen live: the user then asked "Nem
+            # hallasz?"). One REST retry on the same audio; the echo guard keeps the robot's own voice / the tail of
+            # the previous turn out (those come < 2 s after a turn).
+            reason, text, fixed, offset, gain = await self._rest_recognize(turn, frames)
+            if self._closed or conn.stop_event.is_set() or conn.session_id != session_id:
+                return
+            no_match = no_match or reason == "NoMatch"
+            has_words = any(ch.isalnum() for ch in fixed or "")
+            logger.info(f"stream empty → REST retry: {text if has_words else '(' + str(reason) + ')'}")
         if not has_words:
-            if no_match and clip >= NOT_UNDERSTOOD_MIN_CLIP_S and since_previous > 2:
+            if no_match and clip >= NOT_UNDERSTOOD_MIN_CLIP_S and since_previous > self.echo_guard:
                 await self._send_not_understood(conn)
             return
 

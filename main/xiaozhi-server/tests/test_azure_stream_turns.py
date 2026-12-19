@@ -116,12 +116,13 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         await self.finish(2, "Igen.")
         marks = self.conn.turn_t.copy()
         self.provider.handle_voice_stop.reset_mock()
+        self.provider.rest._recognize.return_value = ("Success", "", "", 0, 0, 0)  # the REST retry hears nothing too
         for start, text, reason in [(2.1, "", "NoMatch"), (8, "...", "Success")]:
             self.assertIsNotNone(await self.frame(start, data=bytes(64000)))
             await self.finish(start + 2, text, reason)
             self.assertFalse(self.conn.asr_audio)
             self.assertEqual(self.conn.turn_t, marks)
-            self.assertIn("status=Empty", self.stream.logger.info.call_args.args[0])
+            self.assertTrue(any("status=Empty" in c.args[0] for c in self.stream.logger.info.call_args_list))
         self.assertEqual(self.provider.bumps, 0)
         self.assertEqual(self.provider.params["short_ms"], 800)
         self.provider.handle_voice_stop.assert_not_awaited()
@@ -210,6 +211,35 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         provider.bumps = 3
         provider._adapt_short_wait()
         self.assertEqual(provider.params["short_ms"], 1000)
+
+    async def test_empty_stream_result_retries_rest_once_and_delivers(self):
+        await self.frame(1)
+        await self.finish(2, "Igen.")
+        self.provider.handle_voice_stop.reset_mock()
+        recognize = self.provider.rest._recognize
+        recognize.reset_mock()
+        recognize.side_effect = None
+        recognize.return_value = ("Success", "Nem hallasz?", "Nem hallasz?", 0.3, 0, 12)
+        await self.frame(10, data=bytes(64000))      # 2 s clip, 8 s after the previous turn
+        await self.finish(12, "", "Success")         # Azure streaming returned nothing
+        recognize.assert_called_once()
+        self.provider.handle_voice_stop.assert_awaited_once()   # metered like any turn
+        self.assertEqual(self.conn.text, "Nem hallasz?")
+        self.stream.logger.info.assert_any_call("stream empty → REST retry: Nem hallasz?")
+
+    async def test_empty_echo_or_short_clip_gets_no_rest_retry(self):
+        await self.frame(1)
+        await self.finish(2, "Igen.")
+        self.provider.handle_voice_stop.reset_mock()
+        recognize = self.provider.rest._recognize
+        recognize.reset_mock()
+        recognize.return_value = ("Success", "Igen, és az ott a robot", "Igen, és az ott a robot", 0, 0, 0)
+        await self.frame(2.6, data=bytes(64000))     # echo / tail: starts 0.6 s after the turn → no retry
+        await self.finish(4.6, "", "Success")
+        await self.frame(10, data=bytes(32000))      # real gap, but only a 1 s clip → no retry
+        await self.finish(11, "", "Success")
+        recognize.assert_not_called()
+        self.provider.handle_voice_stop.assert_not_awaited()
 
     async def test_rest_fallback_checks_words_and_reason_before_metering(self):
         self.stream.sdk = None
