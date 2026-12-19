@@ -1,6 +1,7 @@
 import asyncio
 from aiohttp import web
 from config.logger import setup_logging
+from core.api.departures_line_handler import DeparturesLineHandler  # ai-robot
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 
@@ -78,6 +79,13 @@ class SimpleHttpServer:
                             "/mcp/vision/explain", self.vision_handler.handle_options
                         ),
                     ]
+                )
+
+                # ai-robot: authenticated eyes-display departures.
+                app.router.add_get(
+                    "/xiaozhi/departures/line",
+                    DeparturesLineHandler(self.config).handle_get,
+                    allow_head=False,
                 )
 
                 # 运行服务
