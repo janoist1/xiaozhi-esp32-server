@@ -44,6 +44,7 @@ from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
+from core import thinking_filler
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
 from core.utils.prompt_manager import PromptManager
@@ -1246,6 +1247,7 @@ class ConnectionHandler:
                     content_type=ContentType.ACTION,
                 )
             )
+            thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
         else:
             # 递归调用时，使用当前的sentence_id
             current_sentence_id = self.sentence_id
