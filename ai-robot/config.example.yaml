@@ -72,6 +72,8 @@ LLM:
     model_name: claude
     api_key: not-needed
     max_tokens: 400
+    timeout: {connect: 3, read: 20, write: 5, pool: 2}   # read = max silence between streamed chunks
+    max_retries: 0                                        # the openai SDK default (2) triples a hang
   NanoGPTLLM:
     type: openai
     base_url: https://nano-gpt.com/api/v1

@@ -17,6 +17,7 @@ import websockets
 import opuslib_next
 import numpy as np
 
+from core.utils.llm_guard import harden_llm_client, selected_llm_config
 from core.utils.log_redact import redact, safe_headers
 from core.utils.util import (
     extract_json_from_string,
@@ -1116,6 +1117,7 @@ class ConnectionHandler:
         if modules.get("asr", None) is not None:
             self.asr = modules["asr"]
         if modules.get("llm", None) is not None:
+            harden_llm_client(modules["llm"], selected_llm_config(private_config))
             self.llm = modules["llm"]
         if modules.get("intent", None) is not None:
             self.intent = modules["intent"]
@@ -1165,6 +1167,7 @@ class ConnectionHandler:
                 memory_llm = llm_utils.create_instance(
                     memory_llm_type, memory_llm_config
                 )
+                harden_llm_client(memory_llm, memory_llm_config)
                 self.logger.bind(tag=TAG).info(
                     f"为记忆总结创建了专用LLM: {memory_llm_name}, 类型: {memory_llm_type}"
                 )
@@ -1207,6 +1210,7 @@ class ConnectionHandler:
                 intent_llm = llm_utils.create_instance(
                     intent_llm_type, intent_llm_config
                 )
+                harden_llm_client(intent_llm, intent_llm_config)
                 self.logger.bind(tag=TAG).info(
                     f"为意图识别创建了专用LLM: {intent_llm_name}, 类型: {intent_llm_type}"
                 )
@@ -1286,6 +1290,24 @@ class ConnectionHandler:
 
         response_message = []
 
+        def queue_llm_error():
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(
+                    sentence_id=current_sentence_id,
+                    sentence_type=SentenceType.MIDDLE,
+                    content_type=ContentType.TEXT,
+                    content_detail=get_system_error_response(self.config),
+                )
+            )
+            if depth == 0:
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.LAST,
+                        content_type=ContentType.ACTION,
+                    )
+                )
+
         try:
             # 使用带记忆的对话
             memory_str = None
@@ -1334,6 +1356,7 @@ class ConnectionHandler:
                 )
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"LLM 处理出错 {redact(query)}: {redact(str(e))}")
+            queue_llm_error()
             return None
 
         # 处理流式响应
@@ -1410,22 +1433,7 @@ class ConnectionHandler:
                         )
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {e}")
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.TEXT,
-                    content_detail=get_system_error_response(self.config),
-                )
-            )
-            if depth == 0:
-                self.tts.tts_text_queue.put(
-                    TTSMessageDTO(
-                        sentence_id=current_sentence_id,
-                        sentence_type=SentenceType.LAST,
-                        content_type=ContentType.ACTION,
-                    )
-                )
+            queue_llm_error()
             return
         # 处理function call
         if tool_call_flag:

@@ -37,6 +37,7 @@ from core.connection import ConnectionHandler
 from config.config_loader import get_config_from_api_async
 from core.auth import AuthManager, AuthenticationError
 from core import households as known_devices
+from core.utils.llm_guard import harden_llm_client, selected_llm_config
 from core.utils.modules_initialize import initialize_modules
 from core.utils.util import check_vad_update, check_asr_update
 
@@ -61,6 +62,8 @@ class WebSocketServer:
         self._vad = modules["vad"] if "vad" in modules else None
         self._asr = modules["asr"] if "asr" in modules else None
         self._llm = modules["llm"] if "llm" in modules else None
+        if self._llm is not None:
+            harden_llm_client(self._llm, selected_llm_config(config))
         self._intent = modules["intent"] if "intent" in modules else None
         self._memory = modules["memory"] if "memory" in modules else None
 
@@ -200,6 +203,7 @@ class WebSocketServer:
                 if "asr" in modules:
                     self._asr = modules["asr"]
                 if "llm" in modules:
+                    harden_llm_client(modules["llm"], selected_llm_config(new_config))
                     self._llm = modules["llm"]
                 if "intent" in modules:
                     self._intent = modules["intent"]
