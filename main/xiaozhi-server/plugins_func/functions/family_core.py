@@ -2,8 +2,10 @@
 
 Kept in one JSON file (default data/family.json), per household:
   {"households": {"home": {"members": [
-      {"name": "Peti", "relation": "Anna öccse", "age": 7, "age_set": "2026-12-20",
-       "facts": ["szereti a dínókat"], "updated": "2026-12-20"}]}}}
+      {"name": "Peti", "source": "introduced", "relation": "Anna öccse", "age": 7, "age_set": "2026-12-20",
+       "facts": ["szereti a dínókat"], "heard": ["van egy kutyája"], "updated": "2026-12-20"}]}}}
+"introduced" people are acquaintances; "heard" ones (and "heard" facts) were only talked about and stay
+unconfirmed until an introduction. An introduction always wins over hearsay.
 The family_memory tool writes it; the prompt gets render() as the <family> block at the start of each
 conversation. Adults can edit the file by hand (it is re-read when it changes). Never commit it.
 """
@@ -20,6 +22,8 @@ MAX_MEMBERS = 24
 MAX_FACTS = 8
 MAX_TEXT = 120
 MAX_NAME = 40
+INTRODUCED = "introduced"  # they introduced themselves, or were introduced to Mikrobi: an acquaintance
+HEARD = "heard"            # someone talked about them: remembered, but not an acquaintance yet
 
 
 def _clean(text, limit):
@@ -98,11 +102,17 @@ class FamilyStore:
         return [m for m in members if isinstance(m, dict) and m.get("name")] if isinstance(members, list) else []
 
     # --- changes --------------------------------------------------------------
-    def remember(self, household, name, relation="", age=None, fact="", today=None):
-        """Add or update one person. Returns (ok, short Hungarian status for the LLM)."""
+    def remember(self, household, name, relation="", age=None, fact="", source=HEARD, today=None):
+        """Add or update one person. Returns (ok, short Hungarian status for the LLM).
+
+        source=introduced (they introduced themselves or were introduced): the person becomes an acquaintance,
+        relation/age are overwritten, the fact is confirmed. source=heard (someone talked about them): never
+        overrides what an introduction said; facts go to the "heard" list until confirmed.
+        """
         name = _clean(name, MAX_NAME)
         if not name:
             return False, "Hiányzik a név, nem mentettem semmit."
+        source = INTRODUCED if source == INTRODUCED else HEARD
         relation, fact = _clean(relation, MAX_TEXT), _clean(fact, MAX_TEXT)
         try:
             age = int(age) if age not in (None, "") else None
@@ -120,23 +130,40 @@ class FamilyStore:
             if member is None:
                 if len(members) >= MAX_MEMBERS:
                     return False, "Már túl sok embert jegyeztem meg, nem fér el több."
-                member = {"name": name, "facts": []}
+                member = {"name": name, "source": source, "facts": []}
                 members.append(member)
-            if relation:
+            primary = level(member) == INTRODUCED
+            if source == INTRODUCED:
+                member["source"] = INTRODUCED
+                if _key(name) == _key(member["name"]):
+                    member["name"] = name  # the person's own spelling wins
+            overwrite = source == INTRODUCED or not primary
+            if relation and (overwrite or not member.get("relation")):
                 member["relation"] = relation
-            if age is not None:
+            if age is not None and (overwrite or not isinstance(member.get("age"), int)):
                 member["age"], member["age_set"] = age, day
+            facts = [f for f in member.get("facts") or [] if isinstance(f, str)]
+            heard = [f for f in member.get("heard") or [] if isinstance(f, str)]
             if fact:
-                facts = [f for f in member.get("facts") or [] if isinstance(f, str)]
-                if _key(fact) not in {_key(f) for f in facts}:
-                    facts.append(fact)
-                member["facts"] = facts[-MAX_FACTS:]
+                if source == INTRODUCED:
+                    heard = [f for f in heard if _key(f) != _key(fact)]  # confirmed now
+                    if _key(fact) not in {_key(f) for f in facts}:
+                        facts.append(fact)
+                elif _key(fact) not in {_key(f) for f in facts + heard}:
+                    heard.append(fact)
+            member["facts"] = facts[-MAX_FACTS:]
+            if heard:
+                member["heard"] = heard[-MAX_FACTS:]
+            else:
+                member.pop("heard", None)
             member["updated"] = day
             self._save(data)
-        return True, f"Megjegyeztem: {describe(member, today)}"
+        if level(member) == INTRODUCED:
+            return True, f"Megjegyeztem, ismerős: {describe(member, today)}"
+        return True, f"Megjegyeztem, de csak hallottam róla, még nem mutatkozott be: {describe(member, today)}"
 
     def forget(self, household, name, fact=""):
-        """Forget one fact about a person, or the whole person when fact is empty."""
+        """Forget one fact about a person (confirmed or heard), or the whole person when fact is empty."""
         name, fact = _clean(name, MAX_NAME), _clean(fact, MAX_TEXT)
         with self._lock:
             data = json.loads(json.dumps(self._load()))
@@ -149,13 +176,23 @@ class FamilyStore:
                 members.remove(member)
                 self._save(data)
                 return True, f"Elfelejtettem mindent, amit {member['name']} személyről tudtam."
-            facts = member.get("facts") or []
-            keep = [f for f in facts if _key(fact) not in _key(f)]
-            if len(keep) == len(facts):
+            changed = False
+            for field in ("facts", "heard"):
+                items = member.get(field) or []
+                keep = [f for f in items if _key(fact) not in _key(f)]
+                changed |= len(keep) != len(items)
+                member[field] = keep
+            if not member.get("heard"):
+                member.pop("heard", None)
+            if not changed:
                 return False, f"Ezt nem tudtam {member['name']} személyről, nincs mit elfelejteni."
-            member["facts"] = keep
             self._save(data)
             return True, f"Elfelejtettem. Most ennyit tudok: {describe(member)}"
+
+
+def level(member):
+    """introduced (an acquaintance) or heard; entries from before the levels count as introduced."""
+    return HEARD if member.get("source") == HEARD else INTRODUCED
 
 
 def describe(member, today=None):
@@ -164,10 +201,16 @@ def describe(member, today=None):
     if age is not None:
         parts.append(f"{age} éves")
     parts += [f for f in member.get("facts") or [] if isinstance(f, str)]
+    heard = [f for f in member.get("heard") or [] if isinstance(f, str)]
     text = ", ".join(p for p in parts if p)
+    if heard:
+        text = (text + "; " if text else "") + "hallottam: " + ", ".join(heard)
     return f"{member['name']}: {text}" if text else member["name"]
 
 
 def render(members, today=None):
-    """Prompt lines, one per person ("- Peti: Anna öccse, 7 éves, szereti a dínókat")."""
-    return "\n".join(f"- {describe(m, today)}" for m in members)
+    """Prompt lines: acquaintances first, then people Mikrobi only heard about."""
+    lines = [f"- {describe(m, today)}" for m in members if level(m) == INTRODUCED]
+    lines += [f"- (csak hallottam róla, még nem mutatkozott be) {describe(m, today)}"
+              for m in members if level(m) == HEARD]
+    return "\n".join(lines)

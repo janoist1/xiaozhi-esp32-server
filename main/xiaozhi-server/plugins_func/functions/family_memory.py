@@ -24,13 +24,14 @@ DESC = {
         "description": (
             "Long-term memory about the people of this home. action=remember: save or update one person "
             "(name, who they are in the family, age, one fact worth remembering such as a favourite thing, "
-            "a pet or a birthday). action=forget: forget one fact (fact given) or the whole person (no fact). "
+            "a pet or a birthday), only when it was said clearly; source tells whether they were introduced or only talked about. action=forget: forget one fact (fact given) or the whole person (no fact). "
             "One person per call."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["remember", "forget"]},
+                "source": {"type": "string", "enum": ["introduced", "heard"], "description": "introduced: they introduced themselves or were introduced to you (an acquaintance). heard: someone only talked about them. Default heard."},
                 "name": {"type": "string", "description": "The person's name in nominative, e.g. Peti (not Petit)."},
                 "relation": {"type": "string", "description": "Who they are, in Hungarian, tied to a named person or a plain role, e.g. 'Anna öccse', 'anya', 'nagymama'; never relative to the speaker."},
                 "age": {"type": "integer", "description": "Age in years, only if said."},
@@ -90,7 +91,7 @@ def _arm_follow_up(conn, config, question):
 
 @register_function("family_memory", DESC, ToolType.SYSTEM_CTL)
 def family_memory(conn, action: str = "remember", name: str = "", relation: str = "", age=None,
-                  fact: str = "", reply: str = "", follow_up: str = ""):
+                  fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard"):
     config = _config(conn)
     try:
         household = household_of(config, (conn.headers or {}).get("device-id"))
@@ -98,7 +99,7 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
         if action == "forget":
             ok, status = store.forget(household, name, fact)
         else:
-            ok, status = store.remember(household, name, relation, age, fact)
+            ok, status = store.remember(household, name, relation, age, fact, source)
         logger.bind(tag=TAG).info(f"family_memory {action} ok={ok}")
     except Exception as exc:
         logger.bind(tag=TAG).error(f"family_memory failed ({type(exc).__name__})")
