@@ -1,9 +1,29 @@
 """Offline tests for story mode (core/utils/story_mode.py and its TTS / tts-start hooks)."""
 
+import importlib
+import os
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from core.utils import story_mode
+
+
+def _import(name):
+    """Import a module that sets up logging from data/.config.yaml at import, without that file."""
+    if os.path.exists(os.path.join(os.path.dirname(__file__), "..", "data", ".config.yaml")):
+        return importlib.import_module(name)
+    from loguru import logger
+    import config.logger as config_logger
+    import config.config_loader as config_loader
+    real_read = config_loader.read_config
+
+    def read_config(path):
+        return {} if path.endswith("data/.config.yaml") and not os.path.exists(path) else real_read(path)
+
+    with patch.object(config_logger, "setup_logging", lambda *a, **k: logger), \
+            patch.object(config_loader, "read_config", read_config):
+        return importlib.import_module(name)
 
 
 def conn(**kw):
@@ -53,7 +73,7 @@ class DetectionTests(unittest.TestCase):
 
 class SsmlTests(unittest.TestCase):
     def provider(self, **conn_kw):
-        from core.providers.tts.azure import TTSProvider
+        TTSProvider = _import("core.providers.tts.azure").TTSProvider
         p = TTSProvider.__new__(TTSProvider)
         p.rate, p.pitch, p.voice, p.voice_lang, p.xml_lang = 0, 0, "hu-HU-NoemiNeural", "hu-HU", "hu-HU"
         p.conn = conn(**conn_kw)
@@ -78,7 +98,7 @@ class TtsStartTests(unittest.IsolatedAsyncioTestCase):
     async def send(self, story):
         from unittest.mock import AsyncMock
         import json
-        from core.handle import sendAudioHandle
+        sendAudioHandle = _import("core.handle.sendAudioHandle")
         sent = []
         c = conn(story_active=story, session_id="s1", websocket=SimpleNamespace(send=AsyncMock(side_effect=sent.append)))
         await sendAudioHandle.send_tts_message(c, "start")
@@ -90,7 +110,7 @@ class TtsStartTests(unittest.IsolatedAsyncioTestCase):
     async def test_stt_decides_before_tts_start(self):
         from unittest.mock import AsyncMock
         import json
-        from core.handle import sendAudioHandle
+        sendAudioHandle = _import("core.handle.sendAudioHandle")
         sent = []
         c = conn(session_id="s1", websocket=SimpleNamespace(send=AsyncMock(side_effect=sent.append)))
         await sendAudioHandle.send_stt_message(c, "Mesélj egy mesét!")
