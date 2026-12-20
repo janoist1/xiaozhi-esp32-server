@@ -61,6 +61,7 @@ class FamilyStore:
     def __init__(self, path=None):
         self.path = path or os.getenv("FAMILY_MEMORY_FILE") or "data/family.json"
         self._lock = threading.Lock()
+        self.on_forget = None
         self._cache = (None, None)  # (mtime, data)
 
     # --- file ---------------------------------------------------------------
@@ -237,6 +238,8 @@ class FamilyStore:
                 return False, f"{name or 'Őt'} nem ismerem, nincs mit elfelejteni."
             if not fact:
                 members.remove(member)
+                if self.on_forget:
+                    self.on_forget(household, member["name"])
                 self._save(data)
                 return True, f"Elfelejtettem mindent, amit {member['name']} személyről tudtam."
             changed = False

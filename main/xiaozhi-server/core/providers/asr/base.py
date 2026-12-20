@@ -12,6 +12,7 @@ import traceback
 import threading
 
 from abc import ABC, abstractmethod
+from core import voiceid
 from config.logger import setup_logging
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.receiveAudioHandle import startToChat
@@ -78,6 +79,7 @@ class ASRProviderBase(ABC):
 
     # 接收音频
     async def receive_audio(self, conn: "ConnectionHandler", pcm_frame, audio_have_voice):
+        voiceid.feed(conn, pcm_frame, audio_have_voice)
         if conn.client_listen_mode == "manual":
             # 手动模式：缓存音频用于ASR识别
             conn.asr_audio.append(pcm_frame)
@@ -119,6 +121,8 @@ class ASRProviderBase(ABC):
                 asr_audio_task, conn.session_id
             )
 
+            # Overlap the bounded local wait with REST ASR. The HTTP provider remains independent.
+            local_task = voiceid.begin(conn, asr_audio_task, combined_pcm_data)
             if conn.voiceprint_provider and wav_data:
                 voiceprint_task = conn.voiceprint_provider.identify_speaker_detail(
                     wav_data, conn.session_id
@@ -179,7 +183,8 @@ class ASRProviderBase(ABC):
             logger.bind(tag=TAG).debug(f"总处理耗时: {total_time:.3f}s")
 
             # 检查文本长度
-            text_len, _ = remove_punctuation_and_length(content_for_length_check)
+            text_len, _ = remove_punctuation_and_length(content_for_length_check or "")
+            local_turn = await voiceid.finish(conn, local_task, combined_pcm_data, accepted=text_len > 0)
             self.stop_ws_connection()
 
             if text_len > 0:
@@ -189,6 +194,9 @@ class ASRProviderBase(ABC):
                     if isinstance(voiceprint_result, SpeakerIdentification)
                     else None
                 )
+                if local_turn is not None:
+                    local_turn.upstream = speaker
+                    speaker = local_turn
                 audio_snapshot = asr_audio_task.copy()
                 enqueue_asr_report(conn, enhanced_text, audio_snapshot)
                 # 使用自定义模块进行上报

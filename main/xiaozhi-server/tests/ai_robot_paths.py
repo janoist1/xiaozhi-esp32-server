@@ -3,6 +3,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]  # main/xiaozhi-server
 _MAP = {
+    "admin_voices": "core/admin/voices.py",
+    "voice_profile": "plugins_func/functions/voice_profile.py",
+    "asr_base": "core/providers/asr/base.py",
+    "tts_base": "core/providers/tts/base.py",
+    "mcp_endpoint_executor": "core/providers/tools/mcp_endpoint/mcp_endpoint_executor.py",
+    "voiceid_init": "core/voiceid/__init__.py",
+    "voiceid_archive": "core/voiceid/archive.py",
+    "voiceid_cluster": "core/voiceid/cluster.py",
+    "voiceid_decide": "core/voiceid/decide.py",
+    "voiceid_engine": "core/voiceid/engine.py",
+    "voiceid_enrollment": "core/voiceid/enrollment.py",
+    "voiceid_service": "core/voiceid/service.py",
+    "voiceid_store": "core/voiceid/store.py",
+    "voiceid_tracker": "core/voiceid/tracker.py",
+    "test_voiceid_core": "tests/test_voiceid_core.py",
+    "test_voiceid_integration": "tests/test_voiceid_integration.py",
+    "test_voiceid_e2e": "tests/test_voiceid_e2e.py",
     "app": "app.py",
     "admin_init": "core/admin/__init__.py",
     "admin_diagnostics": "core/admin/diagnostics.py",

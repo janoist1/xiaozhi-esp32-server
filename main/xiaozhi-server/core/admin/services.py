@@ -25,22 +25,37 @@ class Services:
         self.memories = MemoryDigest(config, self.history)
         self.family = self.memories.family
         self.stop = threading.Event()
+        self.voice = None
+        if self.history.voice_archive:
+            from core.voiceid.service import VoiceService
+            self.voice = VoiceService(config, self.history)
+            self.family.on_forget = self.voice.profiles.delete
 
     def start(self):
         threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True).start()
 
     def _hourly(self):
+        cluster_at = time.monotonic() + 86400
         while not self.stop.is_set():
             try:
                 self.history.housekeeping()
                 self.memories.run()
             except Exception as exc:
                 log.warning("Housekeeping failed (%s)", type(exc).__name__)
+            if self.voice and self.voice.enabled and time.monotonic() >= cluster_at:
+                try:
+                    self.voice.clusters.run()
+                except Exception:
+                    log.exception("voiceid: clustering failed")
+                cluster_at += 86400
             self.stop.wait(3600)
 
     def close(self):
         self.stop.set()
         self.history.close()
+        if self.voice:
+            self.family.on_forget = None
+            self.voice.close()
         self.devices.flush()
 
     def overview(self):

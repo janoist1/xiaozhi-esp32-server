@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
+from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.dialogue import Message
 from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
@@ -38,17 +39,17 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     ):
         conn.logger.bind(tag=TAG).info(f"Hungarian exit request: {text}")
         await send_stt_message(conn, text)
-        conn.dialogue.put(Message(role="user", content=text))
+        conn.dialogue.put(Message(role="user", content=voiceid.user_message(text, speaker)))
         conn.sentence_id = uuid.uuid4().hex
         conn.client_abort = False
         conn.close_after_chat = True
-        turn_record.begin(conn, conn.sentence_id, text)  # ai-robot: Hungarian farewell
+        turn_record.begin(conn, conn.sentence_id, text, speaker=speaker)  # ai-robot: Hungarian farewell
         speak_txt(conn, "Rendben, pihenek. Szólj, ha kellek!")
         return True
 
     # 检查是否有明确的退出命令
     _, filtered_text = remove_punctuation_and_length(text)
-    if await check_direct_exit(conn, filtered_text):
+    if await check_direct_exit(conn, filtered_text, speaker):
         return True
 
     # 检查是否是唤醒词
@@ -75,7 +76,7 @@ def _has_user_turn(conn: "ConnectionHandler") -> bool:
     return any(getattr(m, "role", None) == "user" for m in messages)
 
 
-async def check_direct_exit(conn: "ConnectionHandler", text):
+async def check_direct_exit(conn: "ConnectionHandler", text, speaker=None):
     """检查是否有明确的退出命令"""
     _, text = remove_punctuation_and_length(text)
     cmd_exit = conn.cmd_exit
@@ -83,7 +84,7 @@ async def check_direct_exit(conn: "ConnectionHandler", text):
         if text == cmd:
             conn.logger.bind(tag=TAG).info(f"识别到明确的退出命令: {text}")
             await send_stt_message(conn, text)
-            turn_record.begin(conn, conn.sentence_id, text)  # ai-robot: silent exit
+            turn_record.begin(conn, conn.sentence_id, text, speaker=speaker)  # ai-robot: silent exit
             turn_record.finish(conn)
             await conn.close()
             return True
@@ -129,10 +130,10 @@ async def process_intent_result(
                 await send_stt_message(conn, original_text)
                 conn.client_abort = False
 
-                turn_record.begin(conn, conn.sentence_id, original_text)  # ai-robot: context answer
+                turn_record.begin(conn, conn.sentence_id, original_text, speaker=speaker)  # ai-robot: context answer
 
                 def process_context_result():
-                    conn.dialogue.put(Message(role="user", content=original_text))
+                    conn.dialogue.put(Message(role="user", content=voiceid.user_message(original_text, speaker)))
 
                     from core.utils.current_time import get_current_time_info
 
@@ -192,12 +193,12 @@ async def process_intent_result(
             enqueue_tool_report(conn, function_name, tool_input)
             # ai-robot: legacy intent-based tool calls also bypass chat().
             sid = conn.sentence_id
-            turn_record.begin(conn, sid, original_text)
+            turn_record.begin(conn, sid, original_text, speaker=speaker)
             call = turn_record.tool_start(conn, sid, function_call_data, tool_input)
 
             # 使用executor执行函数调用和结果处理
             def process_function_call():
-                conn.dialogue.put(Message(role="user", content=original_text))
+                conn.dialogue.put(Message(role="user", content=voiceid.user_message(original_text, speaker)))
                 
                 # 工具调用超时时间
                 tool_call_timeout = int(conn.config.get("tool_call_timeout", 30))

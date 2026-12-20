@@ -6,8 +6,8 @@ from pathlib import Path
 
 from aiohttp import web
 
-from core.admin import diagnostics
-from core.admin.services import Services
+from core.admin import diagnostics, voices
+from core.admin.services import Services, household_name
 from core.utils import turn_record
 
 log = logging.getLogger(__name__)
@@ -74,8 +74,27 @@ def create_app(services):
     get("history", services.turns)
     get("memories", lambda _: services.memories.list())
     get("family", lambda _: services.families())
+    get("voices", lambda _: voices.summary(services))
     get("log", diagnostics.log_tail)
     get("settings", lambda _: diagnostics.settings(services.config))
+
+    async def sound(request):
+        if not services.voice:
+            raise web.HTTPNotFound()
+        path = await asyncio.to_thread(services.voice.archive.audio_path, request.query["path"])
+        if not await asyncio.to_thread(path.is_file):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Content-Type": "audio/flac"})
+
+    async def voice_change(request):
+        body = request[BODY]
+        action = request.match_info.get("action", "delete")
+        await asyncio.to_thread(voices.change, services, action, household_name(body), body)
+        return web.json_response({"ok": True})
+
+    app.router.add_get("/api/voices/audio", sound)
+    app.router.add_delete("/api/voices", voice_change)
+    app.router.add_post("/api/voices/{action:feedback|cluster|assign|dismiss|rebuild}", voice_change)
 
     async def bag(request):
         return web.json_response(await diagnostics.jobs(services.config))

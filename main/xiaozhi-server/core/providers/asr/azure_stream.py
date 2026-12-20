@@ -16,6 +16,7 @@ from itertools import islice
 
 import numpy as np
 
+from core import voiceid
 from config.logger import setup_logging
 from core.providers.asr.azure import (
     ASRProvider as RestProvider, NOT_UNDERSTOOD_MIN_CLIP_S, DEFAULT_CORRECTIONS, _build_corrections, _correct,
@@ -440,7 +441,7 @@ class ASRProvider(ASRProviderBase):
             self._release(turn)
             if self._closed or conn.stop_event.is_set() or self._turn is not turn:
                 return
-            frames = conn.asr_audio.copy()
+            frames = voiceid.capture(conn, turn.decision)
             conn.reset_audio_states()
             if frames:
                 await self._deliver(turn, frames)
@@ -508,6 +509,10 @@ class ASRProvider(ASRProviderBase):
             has_words = any(ch.isalnum() for ch in fixed or "")
             logger.info(f"stream empty → REST retry: {text if has_words else '(' + str(reason) + ')'}")
         if not has_words:
+            # Empty recognitions bypass the metered chat path but still belong in the archive.
+            if getattr(frames, "tracker", None):
+                pcm = b"".join(frames)
+                await voiceid.finish(conn, voiceid.begin(conn, frames, pcm), pcm, accepted=False)
             if no_match and clip >= NOT_UNDERSTOOD_MIN_CLIP_S and since_previous > self.echo_guard:
                 await self._send_not_understood(conn)
             return

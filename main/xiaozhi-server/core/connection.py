@@ -51,6 +51,7 @@ from config.manage_api_client import DeviceNotFoundException, DeviceBindExceptio
 from core.utils.prompt_manager import PromptManager
 from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
+from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import textUtils, turn_timing
 
@@ -495,7 +496,7 @@ class ConnectionHandler:
             asyncio.run_coroutine_threadsafe(self.asr._send_stop_request(), self.loop)
             return
 
-        audio = self.asr_audio.copy()
+        audio = voiceid.capture(self)
         self.reset_audio_states()
         if audio:
             asyncio.run_coroutine_threadsafe(
@@ -814,12 +815,14 @@ class ConnectionHandler:
         except Exception as e:
             self.logger.bind(tag=TAG).warning(f"family block skipped: {type(e).__name__}")
             family = None
+        local_voice = voiceid.get_service()
         enhanced_prompt = self.prompt_manager.build_enhanced_prompt(
             self.config["prompt"],
             self.device_id,
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
             family=family,
+            voice_active=bool(local_voice and local_voice.active(self.device_id)),
             memories=turn_record.memories(self),  # ai-robot: household digest
         )
         if enhanced_prompt:
@@ -1266,7 +1269,7 @@ class ConnectionHandler:
                 return None
             current_sentence_id = uuid.uuid4().hex
             self.sentence_id = current_sentence_id
-            turn_record.begin(self, current_sentence_id, query)  # ai-robot: direct chat callers
+            turn_record.begin(self, current_sentence_id, query, speaker=speaker)  # ai-robot: direct chat callers
 
         if self._turn_cancelled(current_sentence_id):
             return True
@@ -1276,7 +1279,7 @@ class ConnectionHandler:
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
-            self.dialogue.put(Message(role="user", content=query))
+            self.dialogue.put(Message(role="user", content=voiceid.user_message(query, speaker)))
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
@@ -1359,8 +1362,9 @@ class ConnectionHandler:
             speaker_for_system = None
             # 展示名只取本轮数据（声纹快照 → query JSON），不读并发下会被覆盖的连接态
             cs = ""
-            if speaker is not None:
-                cs = (speaker.name or "").strip()
+            upstream = getattr(speaker, "upstream", speaker)
+            if upstream is not None:
+                cs = (upstream.name or "").strip()
             if not cs and depth == 0 and query:
                 q = query.strip()
                 if q.startswith("{") and q.endswith("}"):
@@ -2055,6 +2059,7 @@ class ConnectionHandler:
         self.last_is_voice = False
         self.vad_last_voice_time = 0.0
 
+        self.voice_tracker = None
         # Clear ASR buffers
         self.asr_audio.clear()
 

@@ -32,6 +32,7 @@ It ignores forwarded addresses for authorization. Relative links work under the
 | Előzmények | Search days, including archives, by text, device, household and tool. Inspect replies, tool details, latency and flags. Delete one turn, a whole day, or all history by typing **TÖRLÉS** |
 | Emlékek | Edit the text, date or importance of a household note, delete it, summarize a completed day now or reset it for automatic processing |
 | Család | Add, edit and delete family members and facts using the same store as the family tool |
+| Hangok | Household voice profiles, deletion, recent recognition and audio playback, corrections, seven-day accuracy, unknown speaker groups and archive storage |
 | Eszközök (HA) | Home control requests and results for the last seven calendar days by default |
 | Táska | Bag tool calls and the latest 30 cloud jobs when configured |
 | Napló | Redacted tail of `tmp/server.log`, 300 lines by default, with text and level filters and optional five-second refresh |
@@ -65,6 +66,26 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
 * `data/family.json` is the family tool's atomic store. Its existing override is
   `plugins.family_memory.file` or `FAMILY_MEMORY_FILE`. The limits are 24 members,
   eight facts per member, 40 characters per name and 120 per fact or relationship.
+* Local voice recognition is opt-in under `voiceprint_local` in `config.example.yaml`.
+  The first start downloads the verified model unless the file is already installed or
+  `model_url` is empty. Identification and clustering run locally. A short Hungarian
+  speaker tag in the model input can disclose a name to the configured LLM.
+  Enable the `voice_profile` and `family_memory` tools for spoken enrollment and
+  introductions. Identification is a hint, never a form of authentication.
+* `data/audio/YYYY-MM-DD/` holds FLAC recordings, including unrecognised turns.
+  `data/voiceprint/` contains profiles, daily turn vectors, clusters and feedback.
+  These are sensitive family data. No automatic audio expiry applies. Recording
+  pauses below the free-space limit. History deletion removes corresponding recordings
+  and turn vectors, including for compressed days. Separately saved profiles remain,
+  but rebuilding a profile requires its original audio. Deleting a profile removes its
+  current sample recordings and leaves the family entry and turn analysis in place.
+  Forgetting a whole family member also deletes their voice profile.
+* In **Hangok**, review the last 50 turns and mark a result correct, select the actual
+  family member to train on that turn, or mark the speaker unknown. The latest vote
+  per turn counts for seven days. A missed identification means a known person was
+  left unnamed. Group unknown voices on demand or daily after 24 hours of uptime.
+  Assigning a group saves its most representative samples. Dismissing it excludes
+  those turns from future grouping. To clear a household’s profiles type **TÖRLÉS**.
 * `data/admin/devices.json` is a coalesced snapshot. Live connection counts reset
   when the server restarts. `data/usage.json` and the configured households file
   supply read-only settings.

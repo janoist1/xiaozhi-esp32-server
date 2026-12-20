@@ -108,7 +108,7 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     # Publish the new owner before clearing abort or scheduling the worker.
     sentence_id = uuid.uuid4().hex
     conn.sentence_id = sentence_id
-    turn_record.begin(conn, sentence_id, actual_text)  # ai-robot: capture before scheduling
+    turn_record.begin(conn, sentence_id, actual_text, speaker=speaker)  # ai-robot: capture before scheduling
     conn.client_abort = False
     conn.executor.submit(
         conn.chat, actual_text, depth=0, speaker=speaker,

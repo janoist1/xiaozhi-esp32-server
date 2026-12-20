@@ -37,6 +37,9 @@ class ServerPluginExecutor(ToolExecutor):
             func_type = getattr(func_item, "type", None)
             if func_type is not None and func_type.code in [3, 4, 5]:
                 # CHANGE_SYS_PROMPT, SYSTEM_CTL, IOT_CTL (需要conn参数)
+                if tool_name in ("family_memory", "voice_profile"):
+                    from core.voiceid import VoiceTurn
+                    arguments = dict(arguments, _voice=speaker if isinstance(speaker, VoiceTurn) else None)
                 call = functools.partial(func_item.func, conn, **arguments)
             else:  # WAIT 等不传conn（含 type 未指定的插件）
                 call = functools.partial(func_item.func, **arguments)
@@ -132,6 +135,8 @@ class ServerPluginExecutor(ToolExecutor):
 
                 description = func_item.description
                 # ai-robot: per-household Home Assistant devices; hidden where the household has none.
+                if func_name == "voice_profile" and not (self.config.get("voiceprint_local") or {}).get("enabled"):
+                    continue
                 if func_name == "home_control":
                     from plugins_func.functions.home_control import tool_description
 

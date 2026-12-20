@@ -5,7 +5,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
-  ["Család", family], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Eszközök (HA)", home], ["Táska", bag],
   ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -303,6 +303,93 @@ async function family(view) {
       content.append(card(title(person.name || "Új családtag"),
         row(field("Név", name), field("Kapcsolat", relation), field("Életkor", age), field("Szint", source)),
         facts, heard, actions));
+    }
+  });
+}
+
+async function voices(view) {
+  const [data, families] = await Promise.all([api("voices"), api("family")]);
+  if (!data.homes) return view.append(small("A helyi hangfelismerés ki van kapcsolva."));
+  const a = data.archive;
+  view.append(card(row(title("Hangarchívum"), badge(data.ready ? "Felismerés aktív" :
+    data.enabled ? "A modell még nem érhető el" : "Kikapcsolva", !data.ready)),
+    small((a.bytes / 1048576).toFixed(1) + " MiB · " + a.days + " nap · " + a.free.toFixed(1) + " GB szabad hely"),
+    a.low ? el("strong", "warning", "Kevés a szabad hely, a hangfelvételek mentése szünetel.") :
+      small(a.enabled ? "A felvételek törlésig megmaradnak." : "A hangfelvételek mentése ki van kapcsolva.")));
+  const levels = {sure: "Biztos", probable: "Valószínű", unknown: "Ismeretlen", too_short: "Túl rövid",
+    unavailable: "Nincs eredmény"};
+  const sources = {enroll: "tanított", auto: "automatikus", adapt: "frissítés", admin: "kézi"};
+  const labels = {correct: "Helyes", wrong: "Téves", missed: "Kimaradt"};
+  const names = [...new Set([...Object.keys(families), ...Object.keys(data.homes)])];
+  householdPicker(view, names, (content, household) => {
+    const group = data.homes[household] || {};
+    const people = group.people || [];
+    const members = (families[household] || []).map(m => [m.name, m.name]);
+    const f = group.feedback || {correct: 0, wrong: 0, missed: 0};
+    const n = f.correct + f.wrong + f.missed;
+    content.append(card(row(title("Visszajelzések · 7 nap"), badge(n ? Math.round(100*f.correct/n) + "% helyes" :
+      "Még nincs értékelés", !n)), row(...Object.entries(labels).map(([k, label]) => small(label + " · " + f[k])))));
+    const grid = el("div", "grid");
+    for (const p of people) {
+      const target = {household, name: p.name};
+      const s = p.stats;
+      const box = card(row(title(p.name), badge(p.count + " minta · " + p.seconds.toFixed(1) + " s")),
+        small(Object.entries(p.sources).map(([k, count]) => sources[k] + " " + count).join(" · ")),
+        small("Létrehozva " + when(p.created) + " · Frissítve " + when(p.updated)),
+        small("Utoljára " + when(s.last_seen) + " · Biztos " + s.sure + " · Valószínű " + s.probable));
+      if (p.mismatch) box.append(el("strong", "warning", "Eltérő modell, a régi minták nem használhatók. " + p.model),
+        button("Újraszámítás a felvételekből", () => {
+          if (confirm("Csak a még elérhető felvételek maradnak a minták között. Folytatod?"))
+            return change("voices/rebuild", "POST", target);
+        }));
+      box.append(row(remove("Hangminta törlése", "Törlöd a hangmintákat és a hozzájuk tartozó felvételeket? " +
+        p.name, "voices", target)));
+      grid.append(box);
+    }
+    content.append(title("Mentett hangok"), people.length ? grid : empty());
+    if (people.length) content.append(row(button("Összes hangminta törlése", () => {
+      if (prompt("A háztartás összes hangmintájának és a hozzájuk tartozó felvételek törléséhez írd be a TÖRLÉS szót.") === "TÖRLÉS")
+        return change("voices", "DELETE", {household, confirm: "TÖRLÉS"});
+    }, "danger")));
+    content.append(row(title("Ismeretlen hangok"), button("Hangok csoportosítása", () => {
+      statusLine.textContent = "Csoportosítás folyamatban…";
+      return change("voices/cluster", "POST", {household});
+    })));
+    if (!group.clusters?.length) content.append(empty());
+    for (const c of group.clusters || []) {
+      const target = {household, id: c.id};
+      const actions = row();
+      if (members.length) {
+        const who = select(members);
+        actions.append(field("Családtag", who), button("Hozzárendelés", () =>
+          change("voices/assign", "POST", {...target, name: who.value}), "primary"));
+      } else actions.append(small("Előbb adj hozzá valakit a Család lapon."));
+      actions.append(button("Elvetés", () => change("voices/dismiss", "POST", target)));
+      content.append(card(row(badge(c.size + " forduló"), small(when(c.start) + " – " + when(c.end))),
+        ...c.texts.map(t => el("p", "", t)), actions));
+    }
+    content.append(title("Legutóbbi fordulók"));
+    if (!group.recent?.length) content.append(empty());
+    for (const t of group.recent || []) {
+      const d = t.decision;
+      const box = card(row(title(d.name || levels[d.level]), badge((d.name ? levels[d.level] + " · " : "") +
+        d.score.toFixed(2) + " · " + t.speech_s.toFixed(1) + " s")), small(when(t.ts)), el("p", "", t.text));
+      if (t.audio) box.append(Object.assign(el("audio"), {controls: true, preload: "none",
+        src: "api/voices/audio?" + new URLSearchParams({path: t.audio})}));
+      const vote = (kind, name) => change("voices/feedback", "POST",
+        {household, date: t.ts.slice(0, 10), id: t.id, kind, name});
+      const actions = row(button("Helyes", () => vote("correct"), "primary"),
+        button("Ismeretlen volt", () => vote("unknown")));
+      if (members.length && t.can_assign) {
+        const who = select(members);
+        const fix = button("", () => vote("person", who.value));
+        who.onchange = () => { fix.textContent = "Rossz: ez " + who.value; };
+        who.onchange();
+        actions.append(field("Családtag", who), fix);
+      }
+      if (t.feedback) actions.append(small("Értékelés · " + labels[t.feedback]));
+      box.append(actions);
+      content.append(box);
     }
   });
 }

@@ -53,6 +53,11 @@ class HistoryStore:
         self.archive_after = int(options.get("archive_after_days", 3))
         self.max_days = int(options.get("max_days", 0))
         self.devices = devices
+        # Keep deletion working if recording was switched off after collecting data.
+        self.voice_archive = None
+        if config.get("voiceprint_local") or Path("data/voiceprint").is_dir():
+            from core.voiceid.archive import Archive
+            self.voice_archive = Archive(config.get("voiceprint_local") or {})
         self.lock = threading.RLock()
         self.index = {}
         self.pending = queue.Queue(256)
@@ -62,7 +67,7 @@ class HistoryStore:
     def append(self, turn):
         try:
             if self.enabled or self.devices:
-                self.pending.put_nowait(dict(turn, id=uuid.uuid4().hex,
+                self.pending.put_nowait(dict(turn, id=turn.get("id") or uuid.uuid4().hex,
                                              ts=turn.get("ts") or local_ts()))
         except Exception as exc:
             log.warning("History enqueue failed (%s)", type(exc).__name__)
@@ -103,6 +108,15 @@ class HistoryStore:
     def _write(self, turn):
         # Allowlist turn fields. Never serialize connection objects, packets or audio.
         row = {key: turn[key] for key in ("id", "ts", "session_id", "latency", "flags") if key in turn}
+        if isinstance(turn.get("voice"), dict):
+            row["voice"] = {key: turn["voice"].get(key) for key in
+                            ("name", "level", "score", "margin", "speech_s", "wait_ms")}
+            snapshot = turn.get("_voice_turn")
+            if snapshot:
+                snapshot.audio_ready.wait()
+                row["audio"] = snapshot.row["audio"]
+            elif isinstance(turn.get("audio"), str):
+                row["audio"] = turn["audio"]
         for key in ("device_id", "household", "user", "assistant"):
             row[key] = safe_text(turn.get(key, ""))
         row["tools"] = []
@@ -185,6 +199,8 @@ class HistoryStore:
             keep = [r for r in rows if r["id"] != turn_id]
             if len(rows) == len(keep):
                 raise KeyError("turn")
+            if self.voice_archive:
+                self.voice_archive.delete(day, turn_id)
             if not keep:
                 self._remove(day)
                 return
@@ -206,11 +222,15 @@ class HistoryStore:
     def delete_day(self, day):
         self.pending.join()
         with self.lock:
+            if self.voice_archive:
+                self.voice_archive.delete(valid_day(day))
             self._remove(day)
 
     def delete_all(self):
         self.pending.join()
         with self.lock:
+            if self.voice_archive:
+                self.voice_archive.delete()
             for day in self.dates():
                 self._remove(day)
 

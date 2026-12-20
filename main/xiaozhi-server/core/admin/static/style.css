@@ -28,7 +28,8 @@ button, input, select, textarea {
 button { font-size: .91rem; font-weight: 600; cursor: pointer; min-height: 42px }
 button:hover, input:focus, select:focus, textarea:focus { border-color: var(--accent) }
 button:disabled { opacity: .6; cursor: wait }
-button.danger, #status { color: var(--danger) }
+audio { max-width: 100% }
+.warning, button.danger, #status { color: var(--danger) }
 nav button { border-color: transparent }
 nav button[aria-current], .primary, .badge { background: var(--tint); color: var(--accent); border-color: transparent }
 main { padding: 1.6rem 0 4rem; overflow-wrap: anywhere }

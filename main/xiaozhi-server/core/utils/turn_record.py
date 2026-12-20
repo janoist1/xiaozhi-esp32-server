@@ -32,7 +32,7 @@ def _active(conn, sid):
 
 
 @observe
-def begin(conn, sid, user, wake=False):
+def begin(conn, sid, user, wake=False, speaker=None):
     if sid != conn.sentence_id or _active(conn, sid):
         return
     finish(conn, aborted=True)
@@ -45,6 +45,9 @@ def begin(conn, sid, user, wake=False):
                               device_id=conn.device_id or "", user=user or "", assistant="", tools=[],
                               flags=dict(wake=wake, aborted=False, filler=False, error=False),
                               latency={})
+    from core.voiceid import VoiceTurn
+    if isinstance(speaker, VoiceTurn):
+        conn._history_turn.update(speaker.history())
 
 
 @observe
@@ -104,6 +107,7 @@ def finish(conn, sid=None, aborted=False):
 
 
 def disconnected(conn, ws):
+    conn.voice_enrollment = conn.voice_saved = conn.voice_previous = conn.voice_tracker = None
     finish(conn, aborted=True)
     if services:
         protocol = getattr(ws, "protocol", None)

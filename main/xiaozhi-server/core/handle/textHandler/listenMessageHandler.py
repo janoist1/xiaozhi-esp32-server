@@ -8,6 +8,7 @@ from typing import Dict, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 
+from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import turn_timing
 from core.utils.dialogue import Message
@@ -171,7 +172,7 @@ class ListenTextMessageHandler(TextMessageHandler):
             else:
                 # 非流式模式：直接触发ASR识别
                 if len(conn.asr_audio) > 0:
-                    asr_audio_task = conn.asr_audio.copy()
+                    asr_audio_task = voiceid.capture(conn)
                     conn.reset_audio_states()
 
                     if len(asr_audio_task) > 0:

@@ -70,6 +70,9 @@ class MCPEndpointExecutor(ToolExecutor):
             import json
 
             meta = None
+            from core.voiceid import VoiceTurn
+            if isinstance(speaker, VoiceTurn):
+                speaker = speaker.upstream
             if speaker is not None and should_forward_speaker(
                 getattr(conn, "config", None)
             ):

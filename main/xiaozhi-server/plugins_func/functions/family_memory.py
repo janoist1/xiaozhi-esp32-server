@@ -87,7 +87,7 @@ def _arm_follow_up(conn, config, question):
 
 @register_function("family_memory", DESC, ToolType.SYSTEM_CTL)
 def family_memory(conn, action: str = "remember", name: str = "", relation: str = "", age=None,
-                  fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard"):
+                  fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard", _voice=None):
     config = _config(conn)
     try:
         household = household_of(config, (conn.headers or {}).get("device-id"))
@@ -100,6 +100,15 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
     except Exception as exc:
         logger.bind(tag=TAG).error(f"family_memory failed ({type(exc).__name__})")
         ok, status = False, "Most nem sikerült megjegyeznem, bocsi."
+    if ok and action == "remember" and source == "introduced" and _voice:
+        try:
+            from core import voiceid
+            local = voiceid.get_service()
+            if local and _voice.row["household"] == household:
+                from core.voiceid.enrollment import start
+                start(conn, local.profiles, _voice, name, auto=True)
+        except Exception as exc:
+            logger.bind(tag=TAG).warning(f"family voice update failed ({type(exc).__name__})")
     text = (reply or "").strip() if ok and (reply or "").strip() else status
     if ok and action != "forget" and (follow_up or "").strip():
         _arm_follow_up(conn, config, follow_up)

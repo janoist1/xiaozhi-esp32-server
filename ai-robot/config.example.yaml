@@ -159,7 +159,7 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # Intent:
 #   function_call:
 #     type: function_call
-#     functions: [get_departures, home_control, family_memory]
+#     functions: [get_departures, home_control, family_memory, voice_profile]
 # plugins:
 #   get_departures: {tokens_file: data/homestop.env}
 #   home_control: {tokens_file: data/home_assistant.env}
@@ -178,3 +178,48 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   enabled: true
 #   max_chars: 1500
 #   llm: null  # optional module name, defaults to selected_module.LLM
+
+# Local family speaker recognition. Off unless explicitly enabled. Protect recordings and backups.
+# voiceprint_local:
+#   enabled: true
+#   dir: data/voiceprint        # turns/, feedback.jsonl, clusters.json
+#   profiles_path: data/voiceprint/profiles.json
+#   model_path: data/voiceprint/models/wespeaker_en_voxceleb_CAM++_LM.onnx
+#   model_url: https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM++_LM.onnx  # "" for offline install
+#   model_sha256: 0be5daa2973ccf935ff75016ac908e78a2b8bba6b0d92a4d51474a6f4e767704
+#   num_threads: 2
+#   max_audio_s: 10
+#   hangover_frames: 2
+#   min_speech_s: 1.0
+#   wait_budget_ms: 150
+#   min_coverage: 0.70
+#   sure_threshold: 0.55
+#   sure_margin: 0.10
+#   probable_threshold: 0.45
+#   probable_margin: 0.06
+#   carry_s: 90
+#   carry_discount: 0.05
+#   enroll_min_s: 8
+#   enroll_min_turns: 2
+#   enroll_next_turns: 4
+#   enroll_timeout_s: 120
+#   enroll_consistency: 0.50
+#   auto_intro_s: 1.5
+#   auto_min_s: 8
+#   auto_min_turns: 3
+#   max_enroll: 20
+#   max_adapt: 40
+#   adapt_threshold: 0.62
+#   adapt_margin: 0.15
+#   adapt_min_s: 2
+#   adapt_interval_s: 300
+#   archive:
+#     enabled: true             # unlimited retention, independent of text history
+#     dir: data/audio
+#     min_free_gb: 5
+#     queue_size: 32
+#   cluster_days: 30
+#   cluster_min_s: 1.5
+#   cluster_min_turns: 5
+#   cluster_distance: 0.45
+#   cluster_samples: 10
