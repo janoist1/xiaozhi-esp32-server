@@ -14,6 +14,7 @@ from core.handle.intentHandler import handle_user_intent
 from core.utils.output_counter import check_device_output_limit
 from core.handle.sendAudioHandle import send_stt_message, SentenceType
 from core.utils import follow_up  # ai-robot
+from core.utils import barge_in  # ai-robot
 
 TAG = __name__
 
@@ -27,6 +28,9 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
         # 设置一个短暂延迟后恢复VAD检测
         if not hasattr(conn, "vad_resume_task") or conn.vad_resume_task.done():
             conn.vad_resume_task = asyncio.create_task(resume_vad_detection(conn))
+        return
+    # ai-robot: microphone frames streamed during playback go to the stop-phrase spotter only
+    if barge_in.intercept(conn, pcm_frame, have_voice):
         return
     # 服务端AEC功能需要实时触发打断
     if conn.client_aec and have_voice:

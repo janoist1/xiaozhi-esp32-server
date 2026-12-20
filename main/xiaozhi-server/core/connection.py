@@ -53,6 +53,7 @@ from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_N
 from core.utils.util import get_system_error_response
 from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import barge_in  # ai-robot
 from core.utils import textUtils, turn_timing
 
 
@@ -2014,6 +2015,7 @@ class ConnectionHandler:
                 await self.tts.close()
             if self.asr:
                 await self.asr.close()
+            barge_in.close(self)  # ai-robot
 
             # 最后关闭线程池（避免阻塞）
             if self.executor:

@@ -1,0 +1,146 @@
+"""Offline tests for server-side barge-in (core/utils/stop_phrases.py, core/utils/barge_in.py)."""
+
+import asyncio
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from core.utils import barge_in
+from core.utils.stop_phrases import StopSpotter, fold
+
+
+class StopSpotterTests(unittest.TestCase):
+    def setUp(self):
+        self.s = StopSpotter()
+        self.s.add_spoken("🙂 Egyszer volt, hol nem volt, élt egy kis róka, Pipacs.")
+        self.s.add_spoken("Elindult az erdőbe, és elég sokáig ment.")
+
+    def test_fold(self):
+        self.assertEqual(fold("Állj meg, Robi!"), "allj meg robi")
+
+    def test_child_phrases(self):
+        self.assertEqual(self.s.match("Figyelj, Robi!"), "figyelj robi")
+        self.assertEqual(self.s.match("Állj meg!"), "allj meg")
+        self.assertEqual(self.s.match("Hagyd abba a mesét"), "hagyd abba")
+
+    def test_phrase_inside_echo_transcript(self):
+        # Azure often puts the robot's echo and the child's word in one transcript.
+        self.assertEqual(self.s.match("elindult az erdőbe állj"), "allj")
+
+    def test_robot_saying_it_is_ignored(self):
+        self.assertIsNone(self.s.match("elég sokáig ment"))
+        self.assertIsNone(self.s.match("egy kis róka"))
+
+    def test_window_forgets_old_sentences(self):
+        for i in range(4):
+            self.s.add_spoken(f"Ez a {i}. mondat.")
+        self.assertEqual(self.s.match("elég"), "eleg")
+
+    def test_echo_share(self):
+        self.assertTrue(self.s.is_echo(fold("elindult az erdőbe és")))
+        self.assertFalse(self.s.is_echo(fold("figyelj robi állj")))
+
+
+class FakeStream:
+    def __init__(self):
+        self.frames = []
+
+    def write(self, frame):
+        self.frames.append(frame)
+
+    def close(self):
+        pass
+
+
+async def drain():
+    """Wait for the tasks barge_in scheduled (a fixed sleep is too short on a slow box)."""
+    tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    await asyncio.gather(*tasks)
+
+
+def make_conn(**kw):
+    ws = SimpleNamespace(send=AsyncMock())
+    c = SimpleNamespace(features={"barge_in": True}, config={}, client_is_speaking=True,
+                        websocket=ws, session_id="s1", asr=None, logger=Mock())
+    c.__dict__.update(kw)
+    return c
+
+
+class InterceptTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.streams = []
+
+        def start(session):
+            session.stream = FakeStream()
+            session.recognizer = None
+            self.streams.append(session.stream)
+
+        patcher = patch.object(barge_in._Session, "_start", start)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher2 = patch.object(barge_in, "sdk", object())
+        patcher2.start()
+        self.addCleanup(patcher2.stop)
+
+    async def test_unsupported_device_passes_through(self):
+        c = make_conn(features={})
+        self.assertFalse(barge_in.intercept(c, b"x", True))
+
+    async def test_frames_during_speech_are_kept_from_asr_and_gated_by_vad(self):
+        c = make_conn()
+        for _ in range(7):
+            self.assertTrue(barge_in.intercept(c, b"q", False))
+        self.assertEqual(self.streams, [])  # silence only: nothing sent to Azure
+        self.assertTrue(barge_in.intercept(c, b"v", True))
+        frames = self.streams[0].frames
+        self.assertEqual(frames, [b"q"] * barge_in.PREROLL_FRAMES + [b"v"])
+        for _ in range(barge_in.HANGOVER_FRAMES + 2):
+            barge_in.intercept(c, b"t", False)
+        self.assertEqual(frames.count(b"t"), barge_in.HANGOVER_FRAMES)
+
+    async def test_tail_after_speech_is_swallowed_then_released(self):
+        c = make_conn()
+        barge_in.intercept(c, b"v", True)
+        c.client_is_speaking = False
+        self.assertTrue(barge_in.intercept(c, b"v", True))
+        self.assertIsNone(getattr(c, "_barge"))
+        c._barge_tail_until = 0.0
+        self.assertFalse(barge_in.intercept(c, b"v", True))
+
+    async def test_stop_phrase_sends_barge_in_once(self):
+        c = make_conn()
+        barge_in.spoken(c, "A róka elindult az erdőbe.")
+        barge_in.intercept(c, b"v", True)
+        session = c._barge
+        with patch.object(barge_in, "FALLBACK_ABORT_S", 0):
+            session.on_text("a róka elindult", False)
+            c.websocket.send.assert_not_called()
+            session.on_text("a róka elindult figyelj robi", False)
+            session.on_text("figyelj robi állj", True)
+            c.client_is_speaking = False  # the device aborted on its own
+            await drain()
+        c.websocket.send.assert_awaited_once()
+        sent = json.loads(c.websocket.send.await_args.args[0])
+        self.assertEqual(sent["type"], "barge_in")
+        self.assertEqual(sent["text"], "figyelj robi")
+
+    async def test_server_aborts_if_device_keeps_speaking(self):
+        c = make_conn()
+        barge_in.intercept(c, b"v", True)
+        abort = AsyncMock()
+        with patch.object(barge_in, "FALLBACK_ABORT_S", 0), \
+                patch.object(barge_in, "_abort_handler", return_value=abort):
+            c._barge.on_text("állj", False)
+            await drain()
+        abort.assert_awaited_once_with(c)
+
+    async def test_disabled_keeps_frames_from_asr_without_spotting(self):
+        c = make_conn(config={"barge_in": {"enabled": False}})
+        self.assertTrue(barge_in.intercept(c, b"v", True))
+        self.assertIsNone(getattr(c, "_barge", None))
+        self.assertEqual(self.streams, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
