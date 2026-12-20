@@ -145,6 +145,16 @@ class ToolTests(unittest.TestCase):
         self.households.device_info.assert_called_with(self.config, "robot")
         self.assertIn("- Peti: ", self.plugin.prompt_block(self.config, "robot"))
 
+    def test_follow_up_is_armed_only_after_a_save(self):
+        armed = []
+        fake = SimpleNamespace(arm=lambda conn, text, delay=None: armed.append((text, delay)))
+        self.config["plugins"]["family_memory"]["follow_up_ms"] = 3000
+        with patch.dict(sys.modules, {"core.utils": SimpleNamespace(follow_up=fake), "core.utils.follow_up": fake}):
+            self.plugin.family_memory(self.conn, name="Peti", reply="Szia!", follow_up="Hány éves vagy?")
+            self.plugin.family_memory(self.conn, action="forget", name="Senki", follow_up="Ki az?")
+            self.plugin.family_memory(self.conn, name="Anna")
+        self.assertEqual(armed, [("Hány éves vagy?", 3000)])
+
     def test_failure_speaks_status_not_reply(self):
         _, status, spoken = self.plugin.family_memory(self.conn, action="forget", name="Senki", reply="Kész!")
         self.assertEqual(spoken, status)
