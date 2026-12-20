@@ -433,6 +433,58 @@ async function logs(view) {
 }
 // Remote audio tuning (firmware r28+): the robot is reachable only while it talks (WebSocket open).
 const MICLEVEL_DB = {1: "−6 dB", 2: "−3 dB", 3: "0 dB (alap)", 4: "+4 dB", 5: "+8 dB"};
+// Mic uplink (firmware r33+): encoder live, audio front end after a reboot. -1 = firmware default.
+const ONOFF = [[0, "Ki"], [1, "Be"]];
+const range = (from, to, step = 1, label = v => String(v)) => {
+  const out = [];
+  for (let v = from; v <= to; v += step) out.push([v, label(v)]);
+  return out;
+};
+const UPLINK = [
+  ["enc_complexity", "Kódoló bonyolultsága", range(0, 10), "Nagyobb: jobb hangminőség ugyanakkora adatból, de több processzoridő."],
+  ["enc_bitrate_kbps", "Bitráta", [[0, "automatikus"], ...range(6, 64, 2, v => v + " kbps")], "Több adat: tisztább hang a felismerésnek, de gyengébb Wi-Fi-n akadhat."],
+  ["enc_vbr", "Változó bitráta", ONOFF, "Bekapcsolva a hang bonyolultságához igazítja az adatmennyiséget."],
+  ["enc_dtx", "Csendben nem küld", ONOFF, "Bekapcsolva a csendes részeket alig küldi, ez kíméli a hálózatot."],
+  ["aec_listen", "Visszhangszűrés hallgatás közben", ONOFF, "Kikapcsolva nyersebb a hang, de lejátszás közben nem küldi a mikrofont."],
+  ["afe_gain_x10", "Hangfeldolgozó erősítése", range(1, 100, 1, v => (v / 10).toLocaleString("hu-HU") + "×"), "Digitális erősítés a feldolgozás előtt.", true],
+  ["ns", "Zajszűrés", ONOFF, "Csökkenti az állandó háttérzajt, de kicsit torzíthatja a beszédet.", true],
+  ["agc", "Automatikus hangerő", ONOFF, "Halk és hangos beszédet is egy szintre hoz.", true],
+  ["agc_gain_db", "Automatikus hangerő: max. erősítés", range(0, 90, 1, v => v + " dB"), "Csak bekapcsolt automatikus hangerővel számít.", true],
+  ["agc_target_dbfs", "Automatikus hangerő: célszint", range(0, 31, 1, v => "−" + v + " dBFS"), "Ennyire hangosra húzza a beszédet; kisebb szám = hangosabb.", true],
+  ["vad_mode", "Beszédérzékelés szigorúsága", range(0, 4), "Nagyobb: kevésbé veszi beszédnek a zajt, de a halk beszédet is kihagyhatja.", true],
+];
+function uplinkCard(t, send) {
+  const values = t.uplink, defaults = t.uplink_defaults || {};
+  const pending = new Set(Array.isArray(t.uplink_pending_reboot) ? t.uplink_pending_reboot : []);
+  const controls = {};
+  const box = card(title("Mikrofon-adás (haladó)"),
+    small("Hogyan küldi a robot a hangot a szervernek. A kódoló beállításai azonnal érvényesek, a hangfeldolgozóé a robot újraindítása után."));
+  for (const [key, label, options, help, reboot] of UPLINK) {
+    if (!(key in values)) continue;
+    const opts = options.map(([v, text]) => [v, text + (v === defaults[key] ? " (gyári)" : "")]);
+    if (!opts.some(([v]) => v === values[key])) opts.push([values[key], String(values[key])]);
+    controls[key] = select(opts, values[key]);
+    box.append(field(label, controls[key]),
+      small(help + (reboot ? " Újraindítás után lép életbe." : "")));
+    if (pending.has(key)) box.append(badge("újraindítás kell", true));
+  }
+  box.append(row(button("Mentés", () => {
+    const body = {};
+    for (const [key, control] of Object.entries(controls)) {
+      if (Number(control.value) !== values[key]) body[key] = Number(control.value);
+    }
+    if (!Object.keys(body).length) throw new Error("Nincs változás.");
+    return send(body);
+  }, "primary"), button("Mind gyárira", () => {
+    const body = {};
+    for (const key of Object.keys(controls)) if (key in defaults && values[key] !== defaults[key]) body[key] = -1;
+    if (!Object.keys(body).length) throw new Error("Már minden a gyári értéken áll.");
+    if (confirm("Visszaállítod a mikrofon-adás összes beállítását gyárira?")) return send(body);
+  })));
+  if (pending.size) box.append(small("Az „újraindítás kell” jelű beállítások elmentve, de csak a robot ki-bekapcsolása után hatnak."));
+  return box;
+}
+
 async function tuning(view) {
   const info = await api("overview");
   const devices = Object.entries(info.devices);
@@ -520,6 +572,7 @@ async function tuning(view) {
       })));
     stats = statusCard(t);
     content.append(form, stats, aec);
+    if (t.uplink && typeof t.uplink === "object") content.append(uplinkCard(t, send));
   }
   async function poll() {
     if (!stats || !stats.isConnected) return;

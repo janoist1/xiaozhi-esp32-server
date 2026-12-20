@@ -29,7 +29,9 @@ class FakeClient:
 
 
 STATE = {"micpga": 6, "micpga_default": 6, "post_gain_db": 18, "miclevel": 3, "wwecho": 40, "wwecho_default": 40,
-         "aeclead_pending": 0, "post_gain_playback_db": 6, "post_gain_playback_default": 6, "soft_ref": {"queue_avg": 447, "dropped": 0, "echo_delay_ms": 55, "echo_delay_corr": 0.72},
+         "aeclead_pending": 0, "post_gain_playback_db": 6, "post_gain_playback_default": 6,
+         "uplink": {"enc_complexity": 0, "ns": 1}, "uplink_defaults": {"enc_complexity": 0, "ns": 0},
+         "uplink_pending_reboot": ["ns"], "soft_ref": {"queue_avg": 447, "dropped": 0, "echo_delay_ms": 55, "echo_delay_corr": 0.72},
          "echo_input": {"age_s": 12, "mic_peak": 15000, "mic_mean": 2100, "clipped_pct": 0.0,
                         "ref_peak": 17000, "ref_mean": 2000}}
 
@@ -63,6 +65,12 @@ def test_validate():
     assert audio.validate({"wwecho": -1}) == {"wwecho": -1}  # back to the firmware default
     assert audio.validate({"aeclead": -2400}) == {"aeclead": -2400}  # delay the reference
     assert audio.validate({"post_gain_playback_db": 3}) == {"post_gain_playback_db": 3}
+    assert audio.validate({"enc_bitrate_kbps": 0, "agc": -1, "afe_gain_x10": 100, "vad_mode": 4}) == \
+        {"enc_bitrate_kbps": 0, "agc": -1, "afe_gain_x10": 100, "vad_mode": 4}
+    for bad in [{"enc_bitrate_kbps": 5}, {"enc_bitrate_kbps": 65}, {"enc_dtx": 2}, {"afe_gain_x10": 0},
+                {"agc_gain_db": 91}, {"vad_mode": -2}, {"ns": True}]:
+        with pytest.raises(ValueError):
+            audio.validate(bad)
     for bad in [{}, {"micpga": 25}, {"micpga": 7}, {"miclevel": 0}, {"wwecho": -2}, {"aeclead": 4801},
                 {"micpga": "3"}, {"micpga": True}, {"micpga": 1.5}, {"aeclead": -2401}, {"post_gain_playback_db": 25}, {"post_gain_playback_db": -1}]:
         with pytest.raises(ValueError):
@@ -95,6 +103,7 @@ def test_read_and_write(monkeypatch):
     data = asyncio.run(audio.read("aa:bb"))
     assert data["supported"] and data["tuning"]["micpga"] == 6 and data["tuning"]["echo_input"]["mic_peak"] == 15000
     assert data["tuning"]["soft_ref"]["echo_delay_corr"] == 0.72
+    assert data["tuning"]["uplink"]["ns"] == 1 and data["tuning"]["uplink_pending_reboot"] == ["ns"]
     assert sent[-1]["method"] == "tools/call" and sent[-1]["params"] == {"name": "self.audio.get_tuning", "arguments": {}}
     assert "x" * 40 not in json.dumps(data)  # opaque values masked
     data = asyncio.run(audio.write("aa:bb", {"device": "aa:bb", "micpga": 12, "aeclead": 480}))
