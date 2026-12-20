@@ -125,6 +125,48 @@ def find_device(cfg: HomeConfig, spoken: str) -> Device | None:
     return hits[0] if len(hits) == 1 else None
 
 
+_VOWELS = "aáeéiíoóöőuúüű"
+_FRONT = set("eéiíöőüű")
+
+
+def accusative(name: str) -> str:
+    """Hungarian accusative of a device name's last word: 'álló lámpa' -> 'álló lámpát'."""
+    head, _, word = name.rpartition(" ")
+    low = word.lower()
+    if not low:
+        return name
+    if low[-1] == "a":
+        word = word[:-1] + "át"
+    elif low[-1] == "e":
+        word = word[:-1] + "ét"
+    elif low[-1] in _VOWELS or low.endswith(("s", "z", "n", "ny", "l", "ly", "r", "j")):
+        word += "t"
+    else:
+        vowels = [c for c in low if c in _VOWELS]
+        last = vowels[-1] if vowels else "a"
+        word += ("öt" if last in "öőüű" else "et") if last in _FRONT else "ot"
+    return f"{head} {word}" if head else word
+
+
+def spoken_examples(cfg: HomeConfig) -> list:
+    """Quoted Hungarian commands for the schema: the ASR phrase list picks them up (extract_tool_phrases), so
+    the short verb prefixes (le/fel/ki/be) are recognized inside a whole phrase, both directions equally."""
+    out = []
+    for d in cfg.devices:
+        if d.domain == "light":
+            obj = f"{art(d.name)} {accusative(d.name)}"
+            out += [f"kapcsold fel {obj}", f"kapcsold le {obj}", f"kapcsold ki {obj}"]
+        elif d.domain == "climate":
+            out += [f"állítsd {art(d.name)} {accusative(d.name)}", f"kapcsold ki {art(d.name)} {accusative(d.name)}"]
+    out += ["kapcsold le", "kapcsold fel", "kapcsold ki", "kapcsold be", "hány fok van"]
+    seen, uniq = set(), []
+    for phrase in out:
+        if phrase not in seen and len(phrase.split()) <= 5:
+            seen.add(phrase)
+            uniq.append(phrase)
+    return uniq
+
+
 def describe(cfg: HomeConfig) -> dict:
     """OpenAI tool schema for this household (device names as an enum)."""
     lines = []
@@ -148,7 +190,8 @@ def describe(cfg: HomeConfig) -> dict:
                     "device": {"type": "string", "enum": [d.name for d in cfg.devices],
                                "description": "Which device."},
                     "action": {"type": "string", "enum": list(ACTIONS),
-                               "description": "status = read state/temperature."},
+                               "description": "status = read state/temperature. Spoken e.g. "
+                               + ", ".join(f"„{p}”" for p in spoken_examples(cfg)) + "."},
                     "value": {"type": "number",
                               "description": "set_brightness: percent 1-100; set_temperature: °C."},
                 },

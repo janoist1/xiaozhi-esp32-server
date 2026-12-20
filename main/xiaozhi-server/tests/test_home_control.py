@@ -98,6 +98,22 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("zár", d["description"])
 
 
+class PhraseTests(unittest.TestCase):
+    def test_accusative(self):
+        for name, acc in [("álló lámpa", "álló lámpát"), ("fűtés", "fűtést"), ("termosztát", "termosztátot"),
+                          ("kis fény", "kis fényt"), ("csillár", "csillárt"), ("izzó", "izzót"),
+                          ("led", "ledet"), ("tűzhely", "tűzhelyt"), ("ötös", "ötöst"), ("lüktető", "lüktetőt")]:
+            self.assertEqual(core.accusative(name), acc, name)
+
+    def test_asr_hints_from_schema(self):
+        phrases = load_module("asr_phrases", "phrases")
+        got = list(phrases.extract_tool_phrases([core.describe(cfg())]))
+        for want in ("kapcsold le az álló lámpát", "kapcsold fel az álló lámpát", "kapcsold ki a folyosó lámpát",
+                     "állítsd a fűtést", "kapcsold le", "álló lámpa", "nappali hőmérséklet"):
+            self.assertIn(want, got)
+        self.assertFalse([p for p in core.spoken_examples(cfg()) if len(p.split()) > 5])
+
+
 class PlanTests(unittest.TestCase):
     def test_service_calls(self):
         c = cfg()
