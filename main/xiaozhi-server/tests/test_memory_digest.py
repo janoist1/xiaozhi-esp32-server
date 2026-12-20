@@ -153,3 +153,16 @@ def test_digest_provider_selection(monkeypatch, digest, override):
     options = digest.config["LLM"][override or "main"]
     factory.create_instance.assert_called_once_with("alternate" if override else "main", options)
     guard.harden_llm_client.assert_called_once_with(provider, options)
+
+
+def test_digest_today_partial(digest):
+    today = date.today().isoformat()
+    digest.llm.response_no_stream.return_value = json.dumps([dict(text="Ma dínókról beszélgettek.", importance=2)])
+    digest.digest("home", today, force=True, partial=True)
+    entry = digest.list()["home"]
+    assert [n["date"] for n in entry["notes"]] == [today]
+    assert today not in entry["digested_days"]  # redone in full after midnight
+    with pytest.raises(ValueError):
+        digest.digest("home", "2020-05-01", force=True, partial=True)  # partial is only for today
+    with pytest.raises(ValueError):
+        digest.digest("home", today)  # a normal digest still refuses an unfinished day

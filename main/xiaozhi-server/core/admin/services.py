@@ -129,6 +129,8 @@ class Services:
             self.memories.reset(household, body["date"])
         elif action == "digest":
             self.memories.digest(household, body["date"], force=True)
+        elif action == "today":
+            self.memories.digest(household, date.today().isoformat(), force=True, partial=True)
         else:
             self.memories.change(household, body["id"], body if action == "PUT" else None)
 

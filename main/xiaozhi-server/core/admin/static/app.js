@@ -260,7 +260,16 @@ async function memories(view) {
           return change("memories/reset", "POST", {household, date: date.value});
       })));
     }
-    if (!data.notes.length) content.append(empty());
+    // Today so far: not marked done, so after midnight the whole day is summarized again.
+    if (days.some(d => d.date === info.today && d.households.includes(household))) {
+      content.append(el("div", "filters", button("Összefoglalás most (mai nap)", async () => {
+        if (!confirm("Összefoglalom a mai beszélgetéseket. Éjfél után a teljes napból újra elkészül, a kézi módosítások megmaradnak. Folytatod?")) return;
+        statusLine.textContent = "Összefoglalás folyamatban…";
+        await change("memories/today", "POST", {household});
+      }, "primary")));
+    }
+    if (!data.notes.length) content.append(small(
+      "Még nincs emlék. A nap beszélgetéseiből éjfél után, az első óránkénti feldolgozáskor készülnek el."));
     for (const note of data.notes.sort((a, b) => b.date.localeCompare(a.date))) {
       const text = Object.assign(el("textarea"), {value: note.text, maxLength: 160});
       const date = input("date", note.date, {max: info.today});

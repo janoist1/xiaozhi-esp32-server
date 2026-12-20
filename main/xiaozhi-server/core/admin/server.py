@@ -125,7 +125,7 @@ def create_app(services):
     for method in ("PUT", "DELETE"):
         app.router.add_route(method, "/api/family", member)
         app.router.add_route(method, "/api/memories", memory)
-    app.router.add_post("/api/memories/{action:digest|reset}", memory)
+    app.router.add_post("/api/memories/{action:digest|reset|today}", memory)
     return app
 
 

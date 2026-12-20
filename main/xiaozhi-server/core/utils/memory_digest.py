@@ -178,8 +178,11 @@ class MemoryDigest:
             self._reset(self._entry(data, household), valid_day(day))
             atomic_json(self.path, data)
 
-    def digest(self, household, day, force=False):
-        if not self.enabled or valid_day(day) >= date.today().isoformat():
+    def digest(self, household, day, force=False, partial=False):
+        """partial=True: today so far ("Összefoglalás most"). Not marked digested, so after midnight the whole
+        day is summarized again and its machine notes are replaced (owner edits stay)."""
+        today = date.today().isoformat()
+        if not self.enabled or (valid_day(day) != today if partial else day >= today):
             raise ValueError("Only completed days can be digested")
         with self.job:
             if not force and day in self.list().get(household, {}).get("digested_days", []):
@@ -205,8 +208,9 @@ class MemoryDigest:
                         entry["notes"].append(dict(note, id=uuid.uuid4().hex, date=day,
                                                    created=local_ts(), edited=False))
                         seen.add(key)
-                entry["digested_days"].append(day)
-                entry.get("failed", {}).pop(day, None)
+                if not partial:
+                    entry["digested_days"].append(day)
+                    entry.get("failed", {}).pop(day, None)
                 atomic_json(self.path, data)
 
     def _failed(self, household, day):

@@ -188,6 +188,9 @@ def test_archived_search_and_memory_roundtrip(services):
         assert (await client.delete("/api/memories", headers=GUARD, json=body)).status == 200
         assert (await client.post("/api/memories/reset", headers=GUARD, json=target)).status == 200
         assert services.memories.list()["home"]["digested_days"] == []
+        # "Összefoglalás most": no turns today yet -> 400; never marks today as digested
+        assert (await client.post("/api/memories/today", headers=GUARD, json=dict(household="home"))).status == 400
+        assert (await client.post("/api/memories/today", json=dict(household="home"))).status == 403
         assert (await client.delete("/api/history", headers=GUARD, json=dict(date=day, id=record["id"]))).status == 200
         assert await client.json("/api/days") == []
     run(services, check)
