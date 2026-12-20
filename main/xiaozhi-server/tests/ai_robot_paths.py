@@ -24,6 +24,7 @@ _MAP = {
     "app": "app.py",
     "admin_init": "core/admin/__init__.py",
     "admin_diagnostics": "core/admin/diagnostics.py",
+    "admin_audio": "core/admin/audio.py",
     "admin_services": "core/admin/services.py",
     "admin_server": "core/admin/server.py",
     "admin_html": "core/admin/static/index.html",

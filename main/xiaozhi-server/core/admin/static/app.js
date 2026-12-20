@@ -5,7 +5,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Eszközök (HA)", home], ["Táska", bag],
   ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -431,6 +431,63 @@ async function logs(view) {
     field("Frissítés 5 mp-enként", auto), button("Szűrés", load, "primary")), card(output));
   await load();
 }
+// Remote audio tuning: the robot is reachable only while it talks (WebSocket open).
+const TUNING = [
+  ["micpga", "Mikrofon-erősítés (dB)", 0, 24,
+    "Az analóg előerősítés. Nagyobb érték: messzebbről is hall, de több a zaj és a torzítás."],
+  ["miclevel", "Mikrofonszint", 1, 5,
+    "Digitális szint a felismerés előtt. Ha a beszédet halknak érzékeli, emeld egy fokkal."],
+  ["wwecho", "Közbeszólás érzékenysége", -1, 99,
+    "Mennyire figyel az ébresztőszóra, miközben beszél. Nagyobb: könnyebb közbeszólni, de a saját hangjára is reagálhat. -1 = kikapcsolva."],
+  ["aeclead", "Visszhangszűrő időzítése", 0, 4800,
+    "A visszhangszűrő ennyivel tolja el a hangszóró jelét. Csak akkor állítsd, ha a robot a saját hangját hallja vissza."],
+];
+async function tuning(view) {
+  const info = await api("overview");
+  const devices = Object.entries(info.devices);
+  if (!devices.length) return view.append(empty());
+  const picker = select(devices.map(([id, d]) => [id, d.name || id]));
+  const content = el("div", "stack");
+  async function load() {
+    content.replaceChildren(small("Lekérdezés…"));
+    const data = await api("audio?" + new URLSearchParams({device: picker.value}));
+    content.replaceChildren();
+    if (!data.connected) {
+      return content.append(card(title("A robot alszik"),
+        small("Ébreszd fel („Szia, Mikrobi!”), és amíg beszélgettek, itt lehet hangolni. Utána nyomd meg az Újra gombot."),
+        button("Újra", load, "primary")));
+    }
+    if (!data.supported) return content.append(card(small("Ez a firmware még nem tud távoli hangolást.")));
+    const values = data.tuning || {};
+    const inputs = {};
+    const form = card(title("Hangolás"), small("Csak beszélgetés közben állítható. A változás azonnal érvényes."));
+    for (const [key, label, min, max, help] of TUNING) {
+      inputs[key] = input("number", values[key] ?? "", {min, max, step: 1});
+      form.append(field(label + " (" + min + "–" + max + ")", inputs[key]), small(help));
+    }
+    form.append(row(button("Mentés", async () => {
+      const body = {device: picker.value};
+      for (const [key, , min, max] of TUNING) {
+        const raw = inputs[key].value.trim();
+        if (raw === "" || Number(raw) === values[key]) continue;
+        const value = Number(raw);
+        if (!Number.isInteger(value) || value < min || value > max) throw new Error("Érvénytelen érték: " + key);
+        body[key] = value;
+      }
+      if (Object.keys(body).length === 1) throw new Error("Nincs változás.");
+      const result = await api("audio", "PUT", body);
+      if (!result.connected) throw new Error("A robot közben elaludt, nem mentettem.");
+      await load();
+    }, "primary"), button("Frissítés", load)));
+    content.append(form);
+    const rest = Object.fromEntries(Object.entries(values).filter(([k]) => !TUNING.some(([t]) => t === k)));
+    if (Object.keys(rest).length) content.append(card(title("Állapot és statisztika"), pretty(rest)));
+  }
+  picker.onchange = () => load().catch(showError);
+  view.append(el("div", "filters", field("Robot", picker)), content);
+  await load();
+}
+
 async function settings(view) {
   const data = await api("settings");
   view.append(small("Csak olvasható · A bizalmas értékeket elrejtettük."));

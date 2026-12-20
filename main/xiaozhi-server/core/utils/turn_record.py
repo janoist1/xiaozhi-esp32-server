@@ -109,7 +109,28 @@ def finish(conn, sid=None, aborted=False):
     services.history.append(turn)
 
 
+# ai-robot: live connections by device, for the admin panel's device MCP calls (audio tuning).
+_live = {}
+
+
+def connected(conn):
+    device = getattr(conn, "device_id", None)
+    if device:
+        _live[str(device).lower()] = conn
+
+
+def live_connection(device):
+    conn = _live.get(str(device or "").lower())
+    websocket = getattr(conn, "websocket", None)
+    if conn is None or getattr(getattr(websocket, "state", None), "name", "OPEN") != "OPEN":
+        return None
+    return conn
+
+
 def disconnected(conn, ws):
+    device = str(getattr(conn, "device_id", None) or "").lower()
+    if _live.get(device) is conn:
+        del _live[device]
     from core.voiceid import disconnect
     disconnect(conn)
     finish(conn, aborted=True)

@@ -247,6 +247,7 @@ class ConnectionHandler:
                 voiceid.household(self, self.common_config)
             if turn_record.services:  # ai-robot: only authenticated sockets reach here
                 turn_record.services.devices.connect(self.device_id, self.client_ip)
+            turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
 
             # 认证通过,继续处理
             self.websocket = ws
