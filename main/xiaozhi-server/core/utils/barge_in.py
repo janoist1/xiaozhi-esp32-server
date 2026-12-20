@@ -170,6 +170,10 @@ class _Session:
             _log(conn).info(f"barge-in heard: {text}")
             if self.rec is not None:
                 self.rec.event("heard", text=text)
+        else:
+            _log(conn).debug(f"barge-in partial: {text}")
+            if self.rec is not None:
+                self.rec.event("partial", text=text)  # what Azure made of each attempt, for tuning
         phrase = _spotter(conn).match(text)
         if phrase:
             self.fired = phrase

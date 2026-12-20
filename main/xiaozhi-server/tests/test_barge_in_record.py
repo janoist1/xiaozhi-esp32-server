@@ -94,6 +94,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         barge_in.spoken(c, "Élt egy kis csillag.")
         for _ in range(5):
             barge_in.intercept(c, FRAME, True)
+        c._barge.on_text("élt egy kis", False)
         c._barge.on_text("élt egy kis csillag állj", True)
         barge_in.intercept(c, FRAME, True)  # recorded after the stop too
         c.client_is_speaking = False
@@ -101,10 +102,10 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.saved), 1)
         rec, extra = self.saved[0]
         self.assertEqual(len(rec.pcm), 16 * len(FRAME))
-        self.assertEqual([e["type"] for e in rec.events], ["tts", "tts", "heard", "stop"])
+        self.assertEqual([e["type"] for e in rec.events], ["tts", "tts", "partial", "heard", "stop"])
         self.assertEqual(rec.events[0]["t"], 0.0)
         self.assertEqual(rec.events[1]["t"], 0.6)
-        self.assertEqual(rec.events[3]["phrase"], "allj")
+        self.assertEqual(rec.events[4]["phrase"], "allj")
         self.assertEqual(extra["ended"], "stop")
         self.assertEqual(extra["stop"], "allj")
 
