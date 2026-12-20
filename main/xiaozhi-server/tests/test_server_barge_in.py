@@ -177,8 +177,10 @@ class InterceptTests(unittest.IsolatedAsyncioTestCase):
     async def test_story_pause_stop_needs_no_second_partial(self):
         c = make_conn()
         barge_in.intercept(c, b"v", True)
-        c._barge.on_text("a róka állj", False)
-        await drain()
+        with patch.object(barge_in, "_abort_handler", return_value=AsyncMock()):
+            c._barge.on_text("a róka állj", False)
+            c.client_is_speaking = False  # the device aborted on its own
+            await drain()
         sent = json.loads(c.websocket.send.await_args.args[0])
         self.assertEqual((sent["type"], sent["text"]), ("barge_in", "allj"))
 
