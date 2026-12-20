@@ -267,6 +267,7 @@ def test_admin_routes_clusters_feedback_and_deletion(setup):
     archive = svc.voice.archive
     svc.family.remember("default", "Anna", source="introduced")
     svc.family.remember("default", "Peti", source="introduced")
+    svc.voice.options["cluster_samples"] = 2
     turns = [record(setup, axis=i//6) for i in range(12)]
     first = turns[0].row
     target = dict(household="default")
@@ -289,7 +290,7 @@ def test_admin_routes_clusters_feedback_and_deletion(setup):
         assert (await post("dismiss", id=b["id"])).status == 200
         assert (await post("cluster")).status == 200
         data = await home()
-        assert not data["clusters"] and data["people"][0]["sources"] == {"admin": 6}
+        assert not data["clusters"] and data["people"][0]["sources"] == {"admin": 2}
         assert len(data["recent"]) == 12
         url = path + "/audio?"
         assert (await client.get(url + urlencode({"path": first["audio"]}))).status == 200
@@ -305,11 +306,15 @@ def test_admin_routes_clusters_feedback_and_deletion(setup):
         assert len(svc.family.members("default")) == 2
         assert (await client.delete(path, headers=GUARD, json=dict(target, confirm="TÖRLÉS"))).status == 200
         assert not (await home())["people"]
+        # The four unselected members of the assigned cluster cannot resurface.
+        assert (await post("cluster")).status == 200
+        assert not (await home())["clusters"]
+        assert sum(not row["emb"] for row in archive.read(first["ts"][:10])) >= 6
     run(svc, check)
 
 
 @pytest.mark.parametrize("stream", [True, False])
-@pytest.mark.parametrize("event", ["normal", "abort", "listen", "replacement", "barge_in", "disabled", "absent"])
+@pytest.mark.parametrize("event", ["normal", "abort", "listen", "detect", "replacement", "barge_in", "disabled", "absent"])
 def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
     svc, conn = setup
     seed = record(setup)
@@ -370,6 +375,22 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
             from tests.test_wake_short_reply import mod
             conn.discard_queued_audio = Mock()
             await mod.ListenTextMessageHandler().handle(conn, {"state": "start", "mode": "manual"})
+        elif event == "detect":
+            from tests.test_wake_short_reply import mod
+            with patch.dict(sys.modules, {
+                "core.utils.util": Mock(), "core.utils.output_counter": Mock(), "core.handle.abortHandle": Mock(),
+                "core.handle.intentHandler": SimpleNamespace(handle_user_intent=AsyncMock(return_value=False)),
+                "core.handle.sendAudioHandle": Mock(send_stt_message=AsyncMock()),
+            }):
+                receive = load_module("receiveAudioHandle", "voiceid_detect")
+            conn.need_bind = conn.client_is_speaking = False
+            conn.max_output_size, conn.config["wakeup_words"] = 0, []
+            conn.executor, conn.chat = Mock(), Mock()
+            handler = mod.ListenTextMessageHandler()
+            with patch.dict(handler.handle.__globals__, startToChat=receive.startToChat, enqueue_asr_report=Mock()):
+                await handler.handle(conn, {"state": "detect", "text": "Mennyi az idő?"})
+            assert conn.voice_user_turn == 1
+            conn.executor.submit.assert_called_once()
         elif event == "replacement":
             conn.sentence_id = "next"
         return turn
@@ -402,7 +423,7 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
         chat.assert_awaited_once_with(conn, "Szia", speaker=None)
         return
     svc.voice.engine.submit.assert_called_once()
-    if event in ("abort", "listen"):
+    if event in ("abort", "listen", "detect"):
         chat.assert_not_awaited()
         report.assert_not_called()
         assert len(conn.voice_enrollment.rows) == 1

@@ -229,6 +229,7 @@ class ListenTextMessageHandler(TextMessageHandler):
                 enable_greeting = conn.config.get("enable_greeting", True)
 
                 if is_wakeup_words and not enable_greeting:
+                    voiceid.new_user_turn(conn)  # Only this wake path bypasses startToChat.
                     # 如果是唤醒词，且关闭了唤醒词回复，就不用回答
                     await send_stt_message(conn, original_text)
                     # ai-robot: optional one-word reply picked at random (no LLM); off unless wake_short_replies is set.

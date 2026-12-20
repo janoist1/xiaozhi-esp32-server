@@ -348,8 +348,12 @@ async function voices(view) {
           if (confirm("Csak a még elérhető felvételek maradnak a minták között. Folytatod?"))
             return change("voices/rebuild", "POST", target);
         }));
-      box.append(row(remove("Hangminta törlése", "Törlöd a hangmintákat és a hozzájuk tartozó felvételeket? " +
-        p.name, "voices", target)));
+      box.append(row(
+        remove("Hangminta törlése", p.name + " hangmintáit és a minták felvételeit törlöd? A többi felvétel megmarad.",
+          "voices", target),
+        remove("Hangminta és felvételei törlése", p.name + " hangmintáin kívül az összes biztos vagy valószínű " +
+          "találat felvételét is törlöd? Téves találat esetén más hangja is elveszhet.",
+          "voices", {...target, delete_audio: true})));
       grid.append(box);
     }
     content.append(title("Mentett hangok"), people.length ? grid : empty());

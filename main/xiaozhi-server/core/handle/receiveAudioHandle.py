@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
+from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.util import audio_to_conn_data
 from core.handle.abortHandle import handleAbortMessage
@@ -46,6 +47,7 @@ async def resume_vad_detection(conn: "ConnectionHandler"):
 
 async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     """speaker: 本轮声纹身份快照，随调用链传递。"""
+    voiceid.new_user_turn(conn)  # Includes questions from listen/detect.
     follow_up.cancel(conn)  # ai-robot: a new turn replaces any pending follow-up question
     # 检查输入是否是JSON格式（包含说话人信息）
     speaker_name = None

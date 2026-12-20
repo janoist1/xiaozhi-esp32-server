@@ -190,6 +190,7 @@ async def process_intent_result(
                     tool_input = function_args
 
             # 上报工具调用
+            tool_input = voiceid.output(conn, tool_input)
             enqueue_tool_report(conn, function_name, tool_input)
             # ai-robot: legacy intent-based tool calls also bypass chat().
             sid = conn.sentence_id
@@ -221,14 +222,15 @@ async def process_intent_result(
                     # ai-robot: associate result with the originating turn
                     turn_record.tool_end(conn, sid, call, result.result or result.response,
                                          result.action in (Action.NOTFOUND, Action.ERROR))
-                    enqueue_tool_report(conn, function_name, tool_input, str(result.result) if result.result else None, report_tool_call=False)
+                    report = voiceid.output(conn, str(result.result)) if result.result else None
+                    enqueue_tool_report(conn, function_name, tool_input, report, report_tool_call=False)
 
                     if result.action == Action.RESPONSE:  # 直接回复前端
                         text = result.response
                         if text is not None:
                             speak_txt(conn, text)
                     elif result.action == Action.REQLLM:  # 调用函数后再请求llm生成回复
-                        text = result.result
+                        text = voiceid.output(conn, result.result)
                         conn.dialogue.put(Message(role="tool", content=text))
                         # 使用异步调用避免阻塞事件循环，影响其他设备的音频播放
                         try:

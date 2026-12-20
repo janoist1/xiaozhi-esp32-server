@@ -379,6 +379,8 @@ def test_disabled_output_preserves_literal_brackets_and_memory(turn, configured,
     _, conn = turn
     if configured:
         conn.config["voiceprint_local"] = {"enabled": False}
+    voiceid.new_user_turn(conn)
+    assert not hasattr(conn, "voice_user_turn")
     literal = "[hang: Anna][hangtanulás: kész]Szia Peti!["
     if kind == "stream":
         chunks = [("[han", None), (literal[4:], None)]
@@ -587,3 +589,127 @@ def test_disabled_tools_hide_voice_profile_and_self_introduction_parameter():
     assert "voice_profile" not in tools.get_tools() and "about_speaker" not in properties()
     cfg["voiceprint_local"] = {"enabled": True}
     assert "voice_profile" in tools.get_tools() and "about_speaker" in properties()
+
+
+def test_fallback_enrollment_links_late_flac_before_forget(setup):
+    svc, conn = setup
+    voice = svc.voice
+    queue = []
+    profile, _ = plugins()
+
+    def delayed(turn, pcm, callback):
+        turn.audio_ready.set()
+        if queue:
+            return False
+        queue.append((turn, pcm, callback))
+        return True
+
+    with patch.object(voice.archive, "enqueue", delayed):
+        first = record(setup, 4, history=False)
+        profile(conn, "enroll", "Anna", _voice=first)
+        record(setup, 4, history=False)
+    assert voice.profiles.read()["default"]["anna"]["samples"][0]["audio"] is None
+    voice.archive.enqueue(*queue[0])
+    voice.archive.pending.join()
+    assert voice.profiles.read()["default"]["anna"]["samples"][0]["audio"] == first.row["audio"]
+    path = voice.archive.audio_path(first.row["audio"])
+    assert path.is_file()
+    profile(conn, "forget", "Anna")
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("route", ["profile", "family", "admin", "admin_audio"])
+def test_person_erasure_is_household_scoped_and_audio_is_opt_in(setup, route):
+    from tests.test_admin_api import GUARD, run
+
+    svc, conn = setup
+    voice = svc.voice
+    archive = voice.archive
+    svc.family.remember("default", "Anna", source="introduced")
+    seed = record(setup).row
+    voice.profiles.add("default", "Anna", [sample(seed, "enroll")])
+    voice.options["adapt_threshold"] = 2
+    sure = record(setup).row
+    voice.options["sure_threshold"] = 2
+    probable = record(setup).row
+    assert [r["decision"]["level"] for r in (sure, probable)] == ["sure", "probable"]
+    day = seed["ts"][:10]
+    guest = dict(sure, id="guest", household="guest", audio=None)
+    append(archive.turns / (day + ".jsonl"), guest)
+    votes = archive.root / "feedback.jsonl"
+    for home in ("default", "guest"):
+        append(votes, dict(id=sure["id"], household=home, predicted="Anna", actual="Peti"))
+    clusters = archive.root / "clusters.json"
+    clusters.write_text(json.dumps([dict(household=h, turn_ids=[seed["id"]]) for h in ("default", "guest")]))
+    if route.startswith("admin"):
+        async def erase(client):
+            body = dict(household="default", name="Anna")
+            if route == "admin_audio":
+                body["delete_audio"] = True
+            assert (await client.delete("/api/voices", headers=GUARD, json=body)).status == 200
+        run(svc, erase)
+    else:
+        plugins()[int(route == "family")](conn, action="forget", name="Anna")
+    rows = {r["id"]: r for r in archive.read(day)}
+    assert rows["guest"] == guest
+    assert not archive.audio_path(seed["audio"]).exists()
+    for row in (seed, sure, probable):
+        clean = rows[row["id"]]
+        assert clean["emb"] is None and not clean["decision"]["name"]
+        assert archive.audio_path(row["audio"]).exists() == (row is not seed and route != "admin_audio")
+    assert [r["predicted"] for r in lines(votes)] == ["", "Anna"]
+    assert [r["actual"] for r in lines(votes)] == ["Peti", "Peti"]
+    assert [r["household"] for r in voice.clusters.read()] == ["guest"]
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_escaped_nested_tool_arguments_and_memory(turn, active):
+    module, conn = turn
+    conn.config["voiceprint_local"] = {"enabled": active}
+    raw = json.dumps({"nested": [{"value": "[hangtanulás: kész]Szia"}]})
+    assert r"\u00e1" in raw
+    call = dict(id="one", name="family_memory", arguments=raw)
+    result = SimpleNamespace(action=module.Action.RECORD, response="Ok", result=raw)
+    conn._handle_function_result([(result, call)], 0, current_sentence_id=conn.sentence_id)
+    assistant, tool_msg, _ = [c.args[0] for c in conn.dialogue.put.call_args_list]
+    messages = [dict(tool_calls=[dict(function=call)]), SimpleNamespace(content=raw)]
+    exported = voiceid.memory_messages(conn, messages)
+    for value in (assistant.tool_calls[0]["function"]["arguments"], tool_msg.content,
+                  exported[0]["tool_calls"][0]["function"]["arguments"], exported[1].content):
+        assert json.loads(value)["nested"][0]["value"] == ("Szia" if active else "[hangtanulás: kész]Szia")
+    assert call["arguments"] == raw
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_legacy_intent_filters_tool_history_only_when_enabled(setup, active):
+    _, conn = setup
+    conn.config["voiceprint_local"]["enabled"] = active
+    action = SimpleNamespace(RESPONSE="reply", REQLLM="ask", NOTFOUND="none", ERROR="error")
+    report = Mock()
+    with patch.dict(sys.modules, {
+        "core.utils.dialogue": SimpleNamespace(Message=SimpleNamespace),
+        "core.handle.helloHandle": Mock(), "plugins_func.register": Mock(Action=action),
+        "core.handle.sendAudioHandle": Mock(send_stt_message=AsyncMock()),
+        "core.handle.reportHandle": Mock(enqueue_tool_report=report), "core.utils.util": Mock(),
+    }):
+        intent = load_module("intentHandler", "voiceid_legacy_intent")
+    intent.speak_txt = Mock()
+    conn.logger, conn.executor, conn.dialogue = Mock(), Mock(), Mock()
+    conn.intent = Mock(replyResult=AsyncMock(return_value="OK"))
+    raw = json.dumps({"key": ["[hangtanulás: kész]Szia"]})
+    result = SimpleNamespace(action=action.REQLLM, result=raw)
+    conn.func_handler = Mock(handle_llm_function_call=AsyncMock(return_value=result))
+    request = json.dumps(dict(function_call=dict(name="family_memory", arguments=raw)))
+
+    async def run():
+        conn.loop = asyncio.get_running_loop()
+        assert await intent.process_intent_result(conn, request, "Szia")
+        await asyncio.to_thread(conn.executor.submit.call_args.args[0])
+
+    asyncio.run(run())
+    expected = {"key": ["Szia"]} if active else json.loads(raw)
+    call, = conn._history_turn["tools"]
+    assert call["arguments"] == report.call_args.args[2] == expected
+    assert json.loads(call["result"]) == json.loads(report.call_args.args[3]) == expected
+    assert json.loads(conn.dialogue.put.call_args.args[0].content) == expected
+    assert conn.func_handler.handle_llm_function_call.call_args.args[1]["arguments"] == raw

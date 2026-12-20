@@ -234,6 +234,61 @@ class Archive:
             finally:
                 Path(out.name).unlink(missing_ok=True)
 
+    def erase_person(self, home, key, samples, assigned, protected, delete_audio):
+        """Under archive.lock. Keep transcripts and non-sample recordings by default."""
+        from plugins_func.functions.family_core import _key
+
+        def matches(name):
+            return bool(name) and (key is None or _key(name) == key)
+
+        self.revision += 1  # discard any clustering result built from pre-erasure vectors
+        erased = set(samples) | assigned
+        votes = self.root / "feedback.jsonl"
+        feedback = list(lines(votes))
+        for vote in feedback:
+            if vote["household"] != home:
+                continue
+            if matches(vote.get("actual")):
+                erased.add(vote["id"])
+                vote["actual"] = ""
+            if matches(vote.get("predicted")):
+                vote["predicted"] = ""
+        if feedback:
+            self._rewrite(votes, feedback)
+
+        sample_audio = {a for a in samples.values() if a and a not in protected}
+        for audio in sample_audio:
+            self.unlink(audio)
+        for day in self.days():
+            rows = self.read(day)
+            changed = False
+            for row in rows:
+                if row["household"] != home:
+                    continue
+                decision = row["decision"]
+                identified = matches(decision.get("name"))
+                if not identified and row["id"] not in erased:
+                    continue
+                changed = True
+                erased.add(row["id"])
+                row["emb"] = None
+                if identified:
+                    decision["name"] = ""
+                audio = row.get("audio")
+                remove_match = delete_audio and identified and decision["level"] in ("sure", "probable")
+                if audio and audio not in protected and (row["id"] in samples or remove_match):
+                    if audio not in sample_audio:  # Includes older samples saved without a path.
+                        self.unlink(audio)
+                    row["audio"] = None
+            if changed:
+                self._rewrite(self.turns / (day + ".jsonl"), rows)
+
+        clusters = self.root / "clusters.json"
+        if clusters.exists():
+            items = json.loads(clusters.read_text(encoding="utf-8"))
+            atomic_json(clusters, [c for c in items if c["household"] != home or
+                                   (not matches(c.get("assigned_to")) and erased.isdisjoint(c["turn_ids"]))])
+
     def delete(self, day=None, turn_id=None, history_ids=()):
         if day is not None:
             valid_day(day)

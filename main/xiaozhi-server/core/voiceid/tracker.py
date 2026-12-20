@@ -14,7 +14,9 @@ def trim(pcm):
         return b""
     blocks = data[:n * 320].astype(np.float32).reshape(n, 320)
     rms = np.sqrt(np.mean(blocks ** 2, axis=1))
-    found = np.flatnonzero(rms >= max(10, rms.max() * .08))
+    # Relative to the noise floor, not to the peak: one loud click (robot mic, seen live at 0 dBFS) must not
+    # push the threshold above the speech and cut it away.
+    found = np.flatnonzero(rms >= max(10, min(rms.max() * .08, np.quantile(rms, .2) * 3)))
     if not len(found):
         return b""
     return pcm[max(0, int(found[0]) - 1) * 640:(int(found[-1]) + 2) * 640]
@@ -98,7 +100,9 @@ class VoiceTracker:
         eot = start if self.eot is None else self.eot
         deadline = eot + self.options.get("wait_budget_ms", 150) / 1000
         self.prepare([full_pcm])
-        if self.jobs:
+        # Never hold the previous push-to-talk delivery open for inference.
+        # A second manual stop could otherwise target that finishing recording.
+        if self.jobs and not self.manual:
             latest = self.jobs[-1][1]
             remaining = deadline - time.monotonic()
             if not latest.done() and remaining > 0:

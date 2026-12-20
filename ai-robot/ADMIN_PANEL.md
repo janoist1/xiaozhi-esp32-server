@@ -77,9 +77,18 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
   These are sensitive family data. No automatic audio expiry applies. Recording
   pauses below the free-space limit. History deletion removes corresponding recordings
   and turn vectors, including for compressed days. Separately saved profiles remain,
-  but rebuilding a profile requires its original audio. Deleting a profile removes its
-  current sample recordings and leaves the family entry and turn analysis in place.
-  Forgetting a whole family member also deletes their voice profile.
+  but rebuilding a profile requires its original audio.
+* **Hangminta törlése** removes the profile and its sample recordings. It clears the
+  person's name from voice decisions and feedback, erases associated turn vectors
+  and removes linked clusters. Other input audio, conversation history and the family
+  entry remain. **Hangminta és felvételei törlése** also deletes recordings identified
+  as that person with sure or probable confidence. A mistaken match can delete someone
+  else's recording. Recordings still used by another profile are protected.
+  Forgetting a family member also performs the standard voice deletion.
+* Spoken forget requires recognition to be enabled because the server hides the
+  voice tool when disabled. Stored profiles can still be deleted in **Hangok**.
+  As in the base server, buffered speech at startup can reach the initial prompt
+  before the enhanced prompt and its voice instructions are ready.
 * In **Hangok**, review the last 50 turns and mark a result correct, select the actual
   family member to train on that turn, or mark the speaker unknown. The latest vote
   per turn counts for seven days. A missed identification means a known person was

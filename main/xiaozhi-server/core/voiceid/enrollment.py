@@ -123,6 +123,10 @@ class Enrollment:
 
     def save(self, profiles):
         with profiles.lock:
+            # An admin correction can predate registration of a delayed tool.
+            owned = {s["id"] for key, p in profiles.read().get(self.home, {}).items()
+                     if key != family_core._key(self.name) for s in p["samples"]}
+            self.remove_samples(owned)
             if not self.valid() or not self.ready() or (self.retry and self.timed_out()):
                 return False
             # Snapshot only after acquiring the lock: a correction may have

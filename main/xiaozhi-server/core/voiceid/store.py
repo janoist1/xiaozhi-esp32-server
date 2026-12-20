@@ -116,7 +116,7 @@ class Profiles:
                 raise
             self._invalidate(home, old, name)
 
-    def reassign(self, home, rows, name=None):
+    def reassign(self, home, rows, name=None, cluster_ids=()):
         """Correct a turn or cluster with one atomic write. Unknown leaves the recording archived."""
         with self.lock:
             data = copy.deepcopy(self.read())
@@ -125,6 +125,8 @@ class Profiles:
             for key, profile in list(people.items()):
                 if name and key == _key(name):
                     continue
+                if profile.get("cluster_turn_ids"):
+                    profile["cluster_turn_ids"] = [i for i in profile["cluster_turn_ids"] if i not in ids]
                 samples = profile["samples"]
                 keep = [s for s in samples if s["id"] not in ids]
                 if not keep:
@@ -133,6 +135,11 @@ class Profiles:
                     profile.update(samples=keep, updated=local_ts())
             if name:
                 self._merge(people, name, [sample(row, "admin") for row in rows])
+                if cluster_ids:
+                    # Assignment removes the cluster. Retain its IDs for erasure,
+                    # including members outside the ten representative samples.
+                    profile = people[_key(name)]
+                    profile["cluster_turn_ids"] = sorted(set(profile.get("cluster_turn_ids", ())).union(cluster_ids))
             self._save(data)
             for session in list(self.sessions):
                 if session.home == home:
@@ -171,6 +178,21 @@ class Profiles:
         count = self.options.get("max_adapt", 40)
         return fixed[-self.options.get("max_enroll", 20):] + (adapt[-count:] if count else [])
 
+    def attach_audio(self, row):
+        """A queue-full enrollment can reach disk before a previous sample's FLAC."""
+        if not row.get("audio"):
+            return
+        with self.lock:
+            data = self.read()
+            home = row["household"]
+            missing = [(key, i) for key, p in data.get(home, {}).items()
+                       for i, s in enumerate(p["samples"]) if not s.get("audio") and s["id"] == row["id"]]
+            if missing:
+                data = copy.deepcopy(data)
+                for key, i in missing:
+                    data[home][key]["samples"][i]["audio"] = row["audio"]
+                self._save(data)
+
     def observe(self, row):
         d = row["decision"]
         if not d["name"]:
@@ -195,23 +217,26 @@ class Profiles:
                     p["updated"] = row["ts"]
             self._save(data)
 
-    def delete(self, home, name=None):
-        with self.lock:
+    def delete(self, home, name=None, *, delete_audio=False):
+        # Drain queued recordings before erasure. Match the writer/feedback lock
+        # order, and never wait for the queue while holding either lock.
+        self.archive.pending.join()
+        with self.archive.lock, self.lock:
             data = copy.deepcopy(self.read())
             people = data.get(home, {})
             key = _key(name) if name is not None else None
-            removed = list(data.pop(home, {}).values()) if key is None else [people.pop(key, None)]
-            if any(removed):
+            if key is None:
+                removed = list(data.pop(home, {}).values())
+            else:
+                removed = [people.pop(key)] if key in people else []
+            if removed:
                 self._save(data)
             self._invalidate(home, key)
-            if not any(removed):
-                return False
-            referenced = {s.get("audio") for group in data.values() for p in group.values() for s in p["samples"]}
-            for profile in removed:
-                for s in profile["samples"]:
-                    if s.get("audio") and s["audio"] not in referenced:
-                        self.archive.unlink(s["audio"])
-            return True
+            protected = {s.get("audio") for group in data.values() for p in group.values() for s in p["samples"]}
+            samples = {s["id"]: s.get("audio") for p in removed for s in p["samples"]}
+            assigned = {i for p in removed for i in p.get("cluster_turn_ids", ())}
+            self.archive.erase_person(home, key, samples, assigned, protected, delete_audio)
+            return bool(removed)
 
     def rebuild(self, home, name, engine):
         """Admin thread. Submit one at a time so live jobs can interleave."""

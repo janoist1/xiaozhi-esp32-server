@@ -83,6 +83,7 @@ class VoiceService:
 
         def persist(record):
             try:
+                self.profiles.attach_audio(record)
                 if accepted:
                     self.profiles.observe(record)
             finally:

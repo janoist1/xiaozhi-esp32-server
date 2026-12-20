@@ -1,6 +1,7 @@
 """Small integration surface shared by ASR, history, tools and chat."""
 import asyncio
 import copy
+import json
 import logging
 import re
 import threading
@@ -40,6 +41,12 @@ def household(conn, config):
         else:
             conn.voice_household = "default"
     return conn.voice_household
+
+
+def new_user_turn(conn):
+    """Output-only activity such as a follow-up must not preempt recognition."""
+    if enabled(conn):
+        conn.voice_user_turn = getattr(conn, "voice_user_turn", 0) + 1
 
 
 def invalidate(conn):
@@ -150,7 +157,7 @@ def begin(conn, frames, pcm):
         tracker.manual = getattr(conn, "client_listen_mode", None) == "manual"
         conn.voice_tracker = None
     task = asyncio.create_task(local.recognize(conn, tracker, pcm))
-    return task, owner(conn), local.profiles.generation
+    return task, owner(conn), local.profiles.generation, getattr(conn, "voice_user_turn", 0)
 
 
 STALE = object()
@@ -159,7 +166,7 @@ STALE = object()
 async def finish(conn, job, pcm, accepted=True):
     if job is None:
         return
-    task, origin, versions = job
+    task, origin, versions, user_turn = job
     # Guard only the extra await introduced by voice ID. Upstream abort windows
     # before EOT of buffered speech and during intent analysis are out of scope.
     generation = getattr(conn, "input_generation", 0)
@@ -168,7 +175,8 @@ async def finish(conn, job, pcm, accepted=True):
     except Exception:
         log.exception("voiceid: recognition failed")
         turn = None
-    if generation != getattr(conn, "input_generation", 0) or not current(conn, origin):
+    if (generation != getattr(conn, "input_generation", 0) or not current(conn, origin)
+            or user_turn != getattr(conn, "voice_user_turn", 0)):
         return STALE
     try:
         local = get_service()
@@ -203,6 +211,16 @@ class TagFilter:
 def clean(value):
     """Remove input-only tags from assistant text and structured tool records."""
     if isinstance(value, str):
+        # Tool arguments and results can themselves be serialized JSON. Filter
+        # decoded values, preserving the original wire format when unchanged.
+        if value.lstrip().startswith(("{", "[")) and ("[" in value or "\\u" in value):
+            try:
+                decoded = json.loads(value)
+            except ValueError:
+                pass
+            else:
+                filtered = clean(decoded)
+                return value if filtered == decoded else json.dumps(filtered, ensure_ascii=False)
         return TagFilter().push(value) if "[" in value else value
     if isinstance(value, dict):
         return {key: clean(item) for key, item in value.items()}

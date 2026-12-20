@@ -225,3 +225,29 @@ def test_manual_selection_excludes_silence_between_words():
     silent.manual = True
     silent.prepare([quiet, quiet])
     assert silent.speech_s == 0 and len(sent) == 1
+
+
+def test_manual_skips_pending_embedding_but_uses_ready_result():
+    pending = Future()
+    tracker = VoiceTracker(SimpleNamespace(submit=lambda _: pending), {})
+    tracker.manual = True
+    pcm = b"\x00\x10" * 16000
+    with patch("asyncio.wait", side_effect=AssertionError("manual must not wait")):
+        assert asyncio.run(tracker.finish(pcm))[0] is None
+        pending.set_result((A, time.monotonic()))
+        assert asyncio.run(tracker.finish(pcm))[0] is A
+
+
+def test_delayed_enrollment_cannot_copy_corrected_sample(tmp_path):
+    profiles = Profiles({}, Archive({"dir": tmp_path}), "fake:3")
+    first = dict(sample(1), household="home")
+    profiles.reassign("home", [first], "Peti")
+    session = Enrollment(profiles, "home", "Anna")
+    for i in range(1, 4):
+        row = dict(sample(i), household="home")
+        session.add(voiceid.VoiceTurn(row, VoiceDecision("unknown"), A, 0, ""))
+    assert not session.save(profiles)  # two remaining samples are only six seconds
+    assert [r["id"] for r in session.rows] == ["2", "3"]
+    session.add(voiceid.VoiceTurn(dict(sample(4), household="home"), VoiceDecision("unknown"), A, 0, ""))
+    assert session.save(profiles)
+    assert [r["id"] for r in profiles.read()["home"]["anna"]["samples"]] == ["2", "3", "4"]

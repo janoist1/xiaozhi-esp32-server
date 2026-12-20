@@ -71,7 +71,7 @@ def change(service, action, home, body):
         if "name" in body:
             if not isinstance(name, str) or not name.strip():
                 raise ValueError("name")
-            voice.profiles.delete(home, name)
+            voice.profiles.delete(home, name, delete_audio=body.get("delete_audio") is True)
         elif body.get("confirm") == "TÖRLÉS":
             voice.profiles.delete(home)
         else:
