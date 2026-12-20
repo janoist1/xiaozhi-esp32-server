@@ -7,10 +7,10 @@ server:
   vision_explain: http://192.168.0.150:8003/mcp/vision/explain
   timezone_offset: +1
 
+# Goes into <identity> of prompts/agent-prompt.txt. Mikrobi's name, personality and backstory live in the template;
+# keep this to household-level notes. Style rules (emojis, length) belong to the template, not here.
 prompt: |
-  You are Robi, a small, friendly desk robot in a Hungarian home.
-  Always answer in Hungarian, in short spoken sentences (1-3 sentences), no lists, no markdown, no emojis.
-  You are cheerful, curious and a little playful.
+  Always answer in Hungarian.
 
 prompt_template: prompts/agent-prompt.txt
 
