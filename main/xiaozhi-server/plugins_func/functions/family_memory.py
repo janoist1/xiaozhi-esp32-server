@@ -15,7 +15,7 @@ from . import family_core as core
 
 TAG = __name__
 logger = setup_logging()
-_stores = {}
+_stores = core._stores
 
 DESC = {
     "type": "function",
@@ -47,11 +47,7 @@ def _config(conn):
     return getattr(conn, "common_config", None) or conn.config
 
 
-def _store(config):
-    path = ((config.get("plugins") or {}).get("family_memory") or {}).get("file") or None
-    if path not in _stores:
-        _stores[path] = core.FamilyStore(path)
-    return _stores[path]
+_store = core.configured_store
 
 
 def household_of(config, device_id):

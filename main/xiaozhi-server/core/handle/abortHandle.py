@@ -1,3 +1,4 @@
+from core.utils import turn_record  # ai-robot: local turn observation
 import json
 from typing import TYPE_CHECKING
 
@@ -11,6 +12,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     # 设置成打断状态，会自动打断llm、tts任务
     conn.close_after_chat = False
     conn.client_abort = True
+    turn_record.finish(conn, aborted=True)  # ai-robot: keep only segments already sent
     conn.clear_queues()
     # 打断客户端说话状态
     await conn.websocket.send(

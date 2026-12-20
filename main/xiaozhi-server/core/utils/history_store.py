@@ -1,0 +1,239 @@
+"""Local turn log. Only the writer touches disk on behalf of voice turns."""
+import gzip
+import json
+import logging
+import os
+import queue
+import re
+import shutil
+import tempfile
+import threading
+import uuid
+from datetime import date, datetime
+from pathlib import Path
+
+from core import households
+from core.utils.log_redact import safe_payload, safe_text
+
+log = logging.getLogger(__name__)
+
+
+def local_ts():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def valid_day(day):
+    if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+        raise ValueError("Invalid date")
+    return day
+
+
+def household_of(config, device):
+    info = households.device_info(config, device)
+    return info[1] if info else "default"
+
+
+def atomic_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as out:
+        try:
+            json.dump(data, out, ensure_ascii=False, indent=2)
+            out.close()
+            os.replace(out.name, path)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
+class HistoryStore:
+    def __init__(self, config, devices=None):
+        self.config = config
+        options = config.get("history") or {}
+        self.enabled = options.get("enabled", True)
+        self.root = Path(options.get("dir") or "data/history")
+        self.archive_after = int(options.get("archive_after_days", 3))
+        self.max_days = int(options.get("max_days", 0))
+        self.devices = devices
+        self.lock = threading.RLock()
+        self.index = {}
+        self.pending = queue.Queue(256)
+        self.worker = threading.Thread(target=self._write_loop, daemon=True, name="history")
+        self.worker.start()
+
+    def append(self, turn):
+        try:
+            if self.enabled or self.devices:
+                self.pending.put_nowait(dict(turn, id=uuid.uuid4().hex,
+                                             ts=turn.get("ts") or local_ts()))
+        except Exception as exc:
+            log.warning("History enqueue failed (%s)", type(exc).__name__)
+
+    def _write_loop(self):
+        while True:
+            turn = self.pending.get()
+            try:
+                if turn is None:
+                    return
+                device = turn.get("device_id", "")
+                turn.setdefault("household", household_of(self.config, device))
+                if self.devices and device:
+                    self.devices.turn(device, turn)
+                if self.enabled:
+                    self._write(turn)
+            except Exception as exc:
+                log.warning("History write failed (%s)", type(exc).__name__)
+            finally:
+                self.pending.task_done()
+
+    def close(self):
+        self.pending.put(None)
+        self.worker.join()
+
+    def _paths(self, day):
+        name = valid_day(day) + ".jsonl"
+        return self.root / name, self.root / "archive" / (name + ".gz")
+
+    def _path(self, day):
+        plain, archive = self._paths(day)
+        return plain if plain.exists() or not archive.exists() else archive
+
+    @staticmethod
+    def _open(path, mode):
+        return (gzip.open if path.suffix == ".gz" else open)(path, mode, encoding="utf-8")
+
+    def _write(self, turn):
+        # Allowlist turn fields. Never serialize connection objects, packets or audio.
+        row = {key: turn[key] for key in ("id", "ts", "session_id", "latency", "flags") if key in turn}
+        for key in ("device_id", "household", "user", "assistant"):
+            row[key] = safe_text(turn.get(key, ""))
+        row["tools"] = []
+        for call in turn.get("tools", []):
+            clean = safe_payload(call)
+            # MCP maps dots to underscores. These public tool identifiers can look
+            # like long base64 strings; keep the original spelling for filtering.
+            name = call.get("name", "")
+            if re.fullmatch(r"self[._]bag[._][a-z_]{1,32}", name):
+                clean["name"] = name
+            for key in ("result", "error"):
+                if key in clean:
+                    clean[key] = str(clean[key] if clean[key] is not None else "")[:400]
+            row["tools"].append(clean)
+        line = json.dumps(row, ensure_ascii=False) + "\n"
+        with self.lock:
+            day = row["ts"][:10]
+            path = self._path(day)
+            self.index.pop(day, None)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with self._open(path, "at") as out:
+                out.write(line)
+
+    def read(self, day):
+        self.pending.join()
+        with self.lock:
+            return self._read_locked(day)
+
+    def _read_locked(self, day):
+        path = self._path(day)
+        if not path.exists():
+            return []
+        rows = []
+        with self._open(path, "rt") as source:
+            for line in source:
+                try:
+                    row = json.loads(line)
+                    if not isinstance(row, dict) or not {"id", "ts", "household", "device_id", "user", "assistant", "tools"} <= row.keys():
+                        raise ValueError("Invalid history record")
+                    rows.append(row)
+                except ValueError:
+                    log.warning("Skipping malformed history line")
+        return rows
+
+    def dates(self):
+        with self.lock:
+            dates = set()
+            for folder, suffix in ((self.root, ".jsonl"), (self.root / "archive", ".jsonl.gz")):
+                for path in folder.glob("*" + suffix):
+                    try:
+                        dates.add(valid_day(path.name[:-len(suffix)]))
+                    except ValueError:
+                        pass
+            return sorted(dates, reverse=True)
+
+    def days(self):
+        self.pending.join()
+        results = []
+        for day in self.dates():
+            with self.lock:
+                path = self._path(day)
+                if not path.exists():
+                    continue
+                stat = path.stat()
+                key = (stat.st_mtime_ns, stat.st_size, path)
+                if self.index.get(day, (None,))[0] != key:
+                    rows = self._read_locked(day)
+                    self.index[day] = key, dict(date=day, count=len(rows), size=stat.st_size,
+                                                archived=path.suffix == ".gz",
+                                                devices=sorted({r["device_id"] for r in rows}),
+                                                households=sorted({r["household"] for r in rows}))
+                results.append(self.index[day][1])
+        return results
+
+    def delete_turn(self, day, turn_id):
+        self.pending.join()
+        with self.lock:
+            path = self._path(day)
+            rows = self._read_locked(day)
+            keep = [r for r in rows if r["id"] != turn_id]
+            if len(rows) == len(keep):
+                raise KeyError("turn")
+            if not keep:
+                self._remove(day)
+                return
+            tmp = path.with_name(".rewrite" + path.suffix)
+            try:
+                with self._open(tmp, "wt") as out:
+                    for row in keep:
+                        out.write(json.dumps(row, ensure_ascii=False) + "\n")
+                os.replace(tmp, path)
+                self.index.pop(day, None)
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    def _remove(self, day):
+        for path in self._paths(day):
+            path.unlink(missing_ok=True)
+        self.index.pop(day, None)
+
+    def delete_day(self, day):
+        self.pending.join()
+        with self.lock:
+            self._remove(day)
+
+    def delete_all(self):
+        self.pending.join()
+        with self.lock:
+            for day in self.dates():
+                self._remove(day)
+
+    def housekeeping(self, today=None):
+        self.pending.join()
+        for day in self.dates():
+            age = ((today or date.today()) - date.fromisoformat(day)).days
+            try:
+                with self.lock:
+                    if self.max_days > 0 and age > self.max_days:
+                        self._remove(day)
+                        continue
+                    plain, archive = self._paths(day)
+                    if age <= self.archive_after or not plain.exists():
+                        continue
+                    archive.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = archive.with_suffix(".tmp")
+                    try:
+                        with plain.open("rb") as source, gzip.open(tmp, "wb") as out:
+                            shutil.copyfileobj(source, out)
+                        os.replace(tmp, archive)
+                        plain.unlink()
+                    finally:
+                        tmp.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("History archive failed (%s)", type(exc).__name__)

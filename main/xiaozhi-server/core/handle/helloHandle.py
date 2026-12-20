@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.utils.dialogue import Message
 from core.providers.tts.dto.dto import SentenceType
+from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.wakeup_word import WakeupWordsConfig
 from core.handle.sendAudioHandle import sendAudioMessage, send_tts_message
 from core.handle.reportHandle import pcm_to_wav
@@ -136,6 +137,7 @@ async def checkWakeupWords(conn: "ConnectionHandler", text):
     # 将唤醒词回复视为新会话，生成新的 sentence_id，确保流控器重置
     conn.sentence_id = str(uuid.uuid4().hex)
 
+    turn_record.begin(conn, conn.sentence_id, text, wake=True)  # ai-robot: cached greeting
     # 补充对话
     conn.dialogue.put(Message(role="assistant", content=response.get("text")))
     conn.logger.bind(tag=TAG).info(f"播放唤醒词回复: {response.get('text')}")

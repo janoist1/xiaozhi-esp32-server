@@ -33,6 +33,7 @@ def _setup_websockets_logger():
 _setup_websockets_logger()
 
 
+from core.utils import turn_record  # ai-robot: local turn observation
 from core.connection import ConnectionHandler
 from config.config_loader import get_config_from_api_async
 from core.auth import AuthManager, AuthenticationError
@@ -153,6 +154,8 @@ class WebSocketServer:
                 self.logger.bind(tag=TAG).error(
                     f"服务器端强制关闭连接时出错: {close_error}"
                 )
+
+            turn_record.disconnected(handler, websocket)  # ai-robot: close side and any unfinished turn
 
     async def _http_response(self, websocket, request_headers):
         # 检查是否为 WebSocket 升级请求

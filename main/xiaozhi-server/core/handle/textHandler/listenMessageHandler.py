@@ -8,6 +8,7 @@ from typing import Dict, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 
+from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import turn_timing
 from core.utils.dialogue import Message
 from core.providers.asr.dto.dto import InterfaceType
@@ -231,6 +232,7 @@ class ListenTextMessageHandler(TextMessageHandler):
                     if reply and conn.tts:
                         conn.sentence_id = uuid.uuid4().hex
                         conn.client_abort = False
+                        turn_record.begin(conn, conn.sentence_id, original_text, wake=True)  # ai-robot: canned
                         _speak_once(conn, reply)
                     else:
                         await send_tts_message(conn, "stop", None)

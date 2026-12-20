@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Robi · Vezérlőpult</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
+        <path d="M24 7v9M4 23v9m40-9v9" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="24" cy="6" r="4" fill="currentColor"/>
+        <rect x="7" y="13" width="34" height="28" rx="10" fill="currentColor"/>
+        <path d="M17 23v3m14-3v3m-12 6q5 4 10 0" fill="none" stroke="var(--card)" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <strong>Robi</strong><span>Vezérlőpult</span>
+      <button id="refresh">Frissítés</button>
+    </div>
+    <nav aria-label="Oldalak"></nav>
+  </header>
+  <main>
+    <h1></h1>
+    <div id="status" role="status"></div>
+    <div id="page"></div>
+  </main>
+</body>
+</html>

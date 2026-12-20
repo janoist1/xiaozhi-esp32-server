@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
+from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.dialogue import Message
 from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
 from core.providers.tts.dto.dto import ContentType
@@ -41,6 +42,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
         conn.sentence_id = uuid.uuid4().hex
         conn.client_abort = False
         conn.close_after_chat = True
+        turn_record.begin(conn, conn.sentence_id, text)  # ai-robot: Hungarian farewell
         speak_txt(conn, "Rendben, pihenek. Szólj, ha kellek!")
         return True
 
@@ -81,6 +83,8 @@ async def check_direct_exit(conn: "ConnectionHandler", text):
         if text == cmd:
             conn.logger.bind(tag=TAG).info(f"识别到明确的退出命令: {text}")
             await send_stt_message(conn, text)
+            turn_record.begin(conn, conn.sentence_id, text)  # ai-robot: silent exit
+            turn_record.finish(conn)
             await conn.close()
             return True
     return False
@@ -124,6 +128,8 @@ async def process_intent_result(
             if function_name == "result_for_context":
                 await send_stt_message(conn, original_text)
                 conn.client_abort = False
+
+                turn_record.begin(conn, conn.sentence_id, original_text)  # ai-robot: context answer
 
                 def process_context_result():
                     conn.dialogue.put(Message(role="user", content=original_text))
@@ -184,6 +190,10 @@ async def process_intent_result(
 
             # 上报工具调用
             enqueue_tool_report(conn, function_name, tool_input)
+            # ai-robot: legacy intent-based tool calls also bypass chat().
+            sid = conn.sentence_id
+            turn_record.begin(conn, sid, original_text)
+            call = turn_record.tool_start(conn, sid, function_call_data, tool_input)
 
             # 使用executor执行函数调用和结果处理
             def process_function_call():
@@ -207,6 +217,9 @@ async def process_intent_result(
 
                 # 上报工具调用结果
                 if result:
+                    # ai-robot: associate result with the originating turn
+                    turn_record.tool_end(conn, sid, call, result.result or result.response,
+                                         result.action in (Action.NOTFOUND, Action.ERROR))
                     enqueue_tool_report(conn, function_name, tool_input, str(result.result) if result.result else None, report_tool_call=False)
 
                     if result.action == Action.RESPONSE:  # 直接回复前端

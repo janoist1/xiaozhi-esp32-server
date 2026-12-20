@@ -1,0 +1,117 @@
+"""Local application services shared by ingress and the robot's observation hooks."""
+import logging
+import threading
+import time
+from datetime import date
+from pathlib import Path
+
+from core import households
+from core.utils.device_status import DeviceStatus
+from core.utils.history_store import HistoryStore, valid_day
+from core.utils.log_redact import safe_text
+from core.utils.memory_digest import MemoryDigest
+from plugins_func.functions import family_core
+
+log = logging.getLogger(__name__)
+
+
+class Services:
+    def __init__(self, config, version=""):
+        self.config = config
+        self.started = time.monotonic()
+        self.version = version
+        self.devices = DeviceStatus(config)
+        self.history = HistoryStore(config, self.devices)
+        self.memories = MemoryDigest(config, self.history)
+        self.family = self.memories.family
+        self.stop = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True).start()
+
+    def _hourly(self):
+        while not self.stop.is_set():
+            try:
+                self.history.housekeeping()
+                self.memories.run()
+            except Exception as exc:
+                log.warning("Housekeeping failed (%s)", type(exc).__name__)
+            self.stop.wait(3600)
+
+    def close(self):
+        self.stop.set()
+        self.history.close()
+        self.devices.flush()
+
+    def overview(self):
+        ref = Path("/opt/ai-robot/FORK_REF")
+        mem = self.memories.path
+        days = self.history.days()
+        devices = self.devices.snapshot()
+        setup = households._data(self.config) or {}
+        for device, info in setup.get("devices", {}).items():
+            entry = devices.setdefault(device, {"online": 0, "turns_today": 0})
+            entry.update(name=info.get("name", ""), household=info.get("household", "default"))
+        return dict(version=self.version, fork=ref.read_text().strip()[:100] if ref.is_file() else "",
+                    uptime=int(time.monotonic() - self.started), devices=devices,
+                    history_bytes=sum(item["size"] for item in days),
+                    memory_bytes=mem.stat().st_size if mem.exists() else 0,
+                    today=date.today().isoformat())
+
+    def turns(self, query):
+        start = valid_day(query.get("from", date.today().isoformat()))
+        end = valid_day(query.get("to", start))
+        if end < start:
+            raise ValueError("Invalid range")
+        results = []
+        needle = query.get("q", "").casefold()
+        tool = query.get("tool", "").casefold()
+        for day in self.history.dates():
+            if start <= day <= end:
+                for row in reversed(self.history.read(day)):
+                    if any(query.get(k) and query[k] != row.get(k) for k in ("device_id", "household")):
+                        continue
+                    if needle and needle not in (row["user"] + " " + row["assistant"]).casefold():
+                        continue
+                    if tool:
+                        calls = [c for c in row["tools"] if tool.replace(".", "_") in
+                                 c["name"].casefold().replace(".", "_")]
+                        if not calls:
+                            continue
+                        row["tools"] = calls
+                    results.append(row)
+        return results
+
+    def families(self):
+        setup = households._data(self.config) or {}
+        names = set(setup.get("households", {})) | set(self.family.households()) | set(self.memories.list())
+        names.update(info.get("household") or "default" for info in setup.get("devices", {}).values())
+        return {h: [dict(m, age=family_core.current_age(m)) for m in self.family.members(h)]
+                for h in sorted(names or {"default"})}
+
+    def member(self, method, body):
+        household = household_name(body)
+        if method == "DELETE":
+            name = body["name"]
+            if not isinstance(name, str) or not name.strip() or len(name) > family_core.MAX_NAME:
+                raise ValueError("Invalid name")
+            if not self.family.forget(household, name)[0]:
+                raise KeyError("member")
+        else:
+            self.family.replace_member(household, body.get("original"), body)
+
+    def memory(self, action, body):
+        household = household_name(body)
+        if action == "reset":
+            self.memories.reset(household, body["date"])
+        elif action == "digest":
+            self.memories.digest(household, body["date"], force=True)
+        else:
+            self.memories.change(household, body["id"], body if action == "PUT" else None)
+
+
+def household_name(body):
+    name = body["household"]
+    if not isinstance(name, str) or not name.strip() or len(name) > 100 or safe_text(name) != name:
+        raise ValueError("Invalid household")
+    return name

@@ -164,3 +164,17 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   get_departures: {tokens_file: data/homestop.env}
 #   home_control: {tokens_file: data/home_assistant.env}
 #   family_memory: {file: data/family.json}   # people Mikrobi remembers, per household; hand-editable
+
+# Robi admin panel and local history (see ADMIN_PANEL.md).
+# admin:
+#   port: 8099
+#   taska_env: data/taska.env
+# history:
+#   enabled: true
+#   dir: data/history
+#   archive_after_days: 3
+#   max_days: 0  # 0 keeps all days
+# memories:
+#   enabled: true
+#   max_chars: 1500
+#   llm: null  # optional module name, defaults to selected_module.LLM

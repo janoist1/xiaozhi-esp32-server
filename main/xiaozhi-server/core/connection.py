@@ -51,6 +51,7 @@ from config.manage_api_client import DeviceNotFoundException, DeviceBindExceptio
 from core.utils.prompt_manager import PromptManager
 from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
+from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import textUtils, turn_timing
 
 
@@ -239,6 +240,8 @@ class ConnectionHandler:
             )
 
             self.device_id = self.headers.get("device-id", None)
+            if turn_record.services:  # ai-robot: only authenticated sockets reach here
+                turn_record.services.devices.connect(self.device_id, self.client_ip)
 
             # 认证通过,继续处理
             self.websocket = ws
@@ -817,6 +820,7 @@ class ConnectionHandler:
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
             family=family,
+            memories=turn_record.memories(self),  # ai-robot: household digest
         )
         if enhanced_prompt:
             self.change_system_prompt(enhanced_prompt)
@@ -1262,6 +1266,7 @@ class ConnectionHandler:
                 return None
             current_sentence_id = uuid.uuid4().hex
             self.sentence_id = current_sentence_id
+            turn_record.begin(self, current_sentence_id, query)  # ai-robot: direct chat callers
 
         if self._turn_cancelled(current_sentence_id):
             return True
@@ -1316,6 +1321,7 @@ class ConnectionHandler:
         response_message = []
 
         def queue_llm_error():
+            turn_record.flag(self, current_sentence_id, "error")  # ai-robot: LLM failure
             if self._turn_cancelled(current_sentence_id):
                 return
             self.tts.tts_text_queue.put(
@@ -1526,6 +1532,7 @@ class ConnectionHandler:
                     bHasError = True
                     response_message.append(content_arguments)
                 if bHasError:
+                    turn_record.flag(self, current_sentence_id, "error")  # ai-robot: malformed call
                     self.logger.bind(tag=TAG).error(
                         f"function call error: {redact(content_arguments)}"
                     )
@@ -1594,6 +1601,7 @@ class ConnectionHandler:
 
                 # 收集所有工具调用的 Future
                 futures_with_data = []
+                observations = {}  # ai-robot: keep metadata out of the tool payload
 
                 def cancel_pending_tools():
                     for pending, _, _ in futures_with_data:
@@ -1618,6 +1626,9 @@ class ConnectionHandler:
                     # 使用公共方法上报工具调用
                     tool_input = json.loads(tool_call_data.get("arguments") or "{}")
                     enqueue_tool_report(self, tool_call_data['name'], tool_input)
+                    # ai-robot: track calls even when the turn is interrupted.
+                    observations[id(tool_call_data)] = turn_record.tool_start(
+                        self, current_sentence_id, tool_call_data, tool_input)
 
                     future = asyncio.run_coroutine_threadsafe(
                         invoke_tool(tool_call_data), self.loop
@@ -1659,6 +1670,10 @@ class ConnectionHandler:
                                 action=Action.ERROR, result="工具没有返回结果，请稍后再试下！"
                             )
                         tool_results.append((result, tool_call_data))
+                        # ai-robot: the spoken reply may differ from this tool result.
+                        turn_record.tool_end(self, current_sentence_id, observations[id(tool_call_data)],
+                                             result.result or result.response,
+                                             result.action in (Action.ERROR, Action.NOTFOUND))
                         # 使用公共方法上报工具调用结果
                         enqueue_tool_report(self, tool_call_data['name'], tool_input, str(result.result) if result.result else None, report_tool_call=False)
 
@@ -1669,6 +1684,9 @@ class ConnectionHandler:
                         self.logger.bind(tag=TAG).error(
                             f"工具调用超时或异常: {tool_call_data['name']}, 错误: {redact(str(e))}"
                         )
+                        # ai-robot: store exception type only.
+                        turn_record.tool_end(self, current_sentence_id, observations[id(tool_call_data)],
+                                             type(e).__name__, True)
                         # 超时时返回错误响应，避免整个流程卡死
                         tool_results.append((
                             ActionResponse(action=Action.ERROR, result="哎呀，网络遇到点问题，请稍后再试下！"),

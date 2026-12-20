@@ -13,6 +13,7 @@ from typing import Dict, List, Tuple
 from aiohttp import web
 
 from core.auth import AuthManager
+from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
 from core.utils.util import get_local_ip, get_vision_url
@@ -229,6 +230,10 @@ class OTAHandler(BaseHandler):
                     device_version = ""
             if not device_version:
                 device_version = "0.0.0"
+
+            # ai-robot: only keep the allowlisted model/version, never the OTA body.
+            if turn_record.services:
+                turn_record.services.devices.ota(device_id, device_version, device_model, request.remote)
 
             return_json = {
                 "server_time": {

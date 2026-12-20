@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
+from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import textUtils
 from core.utils.util import audio_to_conn_data
 from core.providers.tts.dto.dto import SentenceType
@@ -311,6 +312,11 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
             conn.audio_rate_controller.stop_sending()
         conn.clearSpeakStatus()
 
+    # ai-robot: observe the text actually sent (including tool responses), never audio.
+    if state == "sentence_start":
+        turn_record.spoken(conn, conn.sentence_id, message.get("text"))
+    elif state == "stop":
+        turn_record.finish(conn, current_sentence_id)
     # 发送消息到客户端
     await conn.websocket.send(json.dumps(message))
 

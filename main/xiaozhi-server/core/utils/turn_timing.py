@@ -52,6 +52,28 @@ def begin_reply(conn, sentence_id):
         pass
 
 
+# ai-robot: expose the same deltas (seconds) even when playback was interrupted.
+def _breakdown(times):
+    result = {}
+    previous = times.get("speech_end")
+    fields = ("eot", "asr", "llm_start", "first_token", "first_seg", "first_pcm", "first_opus")
+    for (name, _), field in zip(_STEPS, fields):
+        current = times.get(name)
+        result[field] = None if current is None or previous is None else round(current - previous, 3)
+        if current is not None:
+            previous = current
+    start = times.get("speech_end", times.get("eot"))
+    end = times.get("opus_first")
+    result["total"] = None if start is None or end is None else round(end - start, 3)
+    return result
+
+
+def snapshot(conn, sid):
+    with _lock:
+        marks = _marks(conn)
+        return _breakdown(marks if marks.get("sid") == sid else {})
+
+
 def report(conn, *, sid=None):
     try:
         with _lock:
@@ -62,6 +84,10 @@ def report(conn, *, sid=None):
             times = marks.copy()
             marks.clear()
 
+        # ai-robot: hand timing to the matching turn before logging.
+        from core.utils import turn_record
+        latency = _breakdown(times)
+        turn_record.timing(conn, times.get("sid"), latency, "filler" in times)
         parts = []
         previous = times.get("speech_end")
         for name, label in _STEPS:
@@ -89,5 +115,6 @@ def report(conn, *, sid=None):
         if hasattr(log, "bind"):
             log = log.bind(tag=__name__)
         log.info("turn timing: " + " | ".join(parts))
+        return latency
     except Exception:
         pass

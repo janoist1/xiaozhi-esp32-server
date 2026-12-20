@@ -15,6 +15,7 @@ Off per household / device with features.thinking_filler = false.
 import random
 import threading
 
+from core.utils import turn_record  # ai-robot: local turn observation
 from config.logger import setup_logging
 from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
 
@@ -81,6 +82,7 @@ def _fire(conn, st):
         last = getattr(conn, "_robot_filler_last", None)
         phrase = random.choice([p for p in PHRASES if p != last] or PHRASES)
         conn._robot_filler_last = phrase
+        turn_record.flag(conn, st["sid"], "filler")  # ai-robot: include interrupted fillers
         logger.bind(tag=TAG).info(f"thinking filler: {phrase}")
         st["filler_end"] = len("🤔 " + phrase)  # raw TTS buffer offset, before the trailing space
         q._robot_filler_put(

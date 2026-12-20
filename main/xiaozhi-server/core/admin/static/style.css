@@ -1,0 +1,66 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f3f6f7; --card: white; --ink: #173144; --muted: #526977;
+  --line: #d3dfe4; --accent: #006d64; --tint: #ddf4ef; --danger: #ac303c;
+  font: 16px/1.5 system-ui, sans-serif;
+  background: var(--bg); color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10191e; --card: #19272f; --ink: #eff8fc; --muted: #a9bfcc;
+    --line: #374c59; --accent: #80e2d0; --tint: #143f3c; --danger: #ff9a9f;
+  }
+}
+* { box-sizing: border-box }
+body, h1, h2, p { margin: 0 }
+header { background: var(--card); border-bottom: 1px solid var(--line) }
+.brand, nav, main { width: min(1110px, 94%); margin: auto }
+.brand, nav, .row, .filters { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap }
+.brand { color: var(--accent); padding: 1rem 0 }
+.brand strong { font-size: 1.55rem; letter-spacing: -.05em }
+.brand span, small, label { color: var(--muted); font-size: .88rem }
+#refresh { margin-left: auto }
+nav { gap: .25rem; padding-bottom: .65rem }
+button, input, select, textarea {
+  border-radius: .6rem; border: 1px solid var(--line); padding: .55rem .75rem;
+  font: inherit; background: var(--card); color: var(--ink); min-width: 0; max-width: 100%;
+}
+button { font-size: .91rem; font-weight: 600; cursor: pointer; min-height: 42px }
+button:hover, input:focus, select:focus, textarea:focus { border-color: var(--accent) }
+button:disabled { opacity: .6; cursor: wait }
+button.danger, #status { color: var(--danger) }
+nav button { border-color: transparent }
+nav button[aria-current], .primary, .badge { background: var(--tint); color: var(--accent); border-color: transparent }
+main { padding: 1.6rem 0 4rem; overflow-wrap: anywhere }
+h1 { font-size: 1.6rem; letter-spacing: -.03em }
+h2 { font-size: 1.12rem }
+#status:not(:empty) { margin-top: 1rem }
+#page, .stack, article { display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr) }
+#page { margin-top: 1rem; gap: 1rem }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)) }
+article, .filters {
+  background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: 1rem;
+}
+article { align-content: start }
+article .row:first-child { justify-content: space-between }
+.filters { align-items: end }
+label { display: grid; gap: .3rem; min-width: 0; flex: 1 1 145px }
+label input, label select, label textarea { width: 100%; font-size: 1rem }
+label:has([type=checkbox]) { display: flex; flex: none; align-self: center }
+input[type=checkbox] { width: 1.25rem; height: 1.25rem }
+textarea { min-height: 5rem; resize: vertical }
+.badge { border-radius: 2rem; padding: .2rem .65rem; font-size: .82rem; font-weight: 650 }
+.off { background: var(--bg); color: var(--muted) }
+.reply { padding: .7rem 1rem; background: var(--tint); border-radius: .2rem .9rem .9rem .9rem }
+summary { color: var(--accent); cursor: pointer }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem/1.6 ui-monospace, monospace }
+details pre { margin-top: .5rem }
+progress { accent-color: var(--accent); width: min(10rem, 100%); height: .6rem }
+@media (max-width: 580px) {
+  nav { display: grid; grid-template-columns: 1fr 1fr }
+  nav button { text-align: left; padding: .35rem .55rem }
+  .brand { gap: .35rem }
+  .brand span { display: none }
+  main { padding-top: 1rem }
+  article, .filters { padding: .8rem }
+}

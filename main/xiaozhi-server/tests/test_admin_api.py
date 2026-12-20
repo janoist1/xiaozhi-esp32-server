@@ -1,0 +1,217 @@
+import asyncio
+import json
+import uuid
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import make_mocked_request
+
+from core.admin.server import STATIC, create_app
+from core.admin.services import Services
+
+GUARD = {"X-Robi-Admin": "1"}
+
+
+@pytest.fixture
+def services(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AI_ROBOT_ADMIN_ALLOW_ANY", raising=False)
+    svc = Services({"plugins": {"family_memory": {"file": str(tmp_path / "family.json")}}})
+    yield svc
+    svc.close()
+
+
+class Client:
+    """Dispatch through aiohttp's router and middleware without binding a socket."""
+    peer = "127.0.0.1"
+
+    def __init__(self, app):
+        self.app = app
+        app.freeze()
+
+    async def request(self, method, path, headers=None, data="", **kwargs):
+        headers = dict(headers or {})
+        if "json" in kwargs:
+            data = json.dumps(kwargs["json"])
+            headers["Content-Type"] = "application/json"
+        stream = Mock(readany=AsyncMock(side_effect=[data.encode(), b""]))
+        req = make_mocked_request(method, path, headers=headers, payload=stream,
+                                  app=self.app).clone(remote=self.peer)
+        try:
+            return await self.app._handle(req)
+        except web.HTTPException as exc:
+            return exc
+
+    async def get(self, path, **kwargs):
+        return await self.request("GET", path, **kwargs)
+
+    async def json(self, path):
+        response = await self.get(path)
+        assert response.status == 200
+        return json.loads(response.text)
+
+    async def put(self, path, **kwargs):
+        return await self.request("PUT", path, **kwargs)
+
+    async def post(self, path, **kwargs):
+        return await self.request("POST", path, **kwargs)
+
+    async def delete(self, path, **kwargs):
+        return await self.request("DELETE", path, **kwargs)
+
+
+def run(svc, test):
+    asyncio.run(test(Client(create_app(svc))))
+
+
+@pytest.mark.parametrize("peer,allowed", [("172.30.32.2", True), ("127.0.0.1", True), ("::1", True),
+                                           ("172.30.32.3", False), ("192.0.2.1", False)])
+def test_peer(services, peer, allowed):
+    async def check(client):
+        client.peer = peer
+        response = await client.get("/api/days", headers={"X-Forwarded-For": "127.0.0.1"})
+        assert response.status == (200 if allowed else 403)
+        assert (await client.get("/app.js")).status == (200 if allowed else 403)
+    run(services, check)
+
+
+def test_dev_override(services, monkeypatch, caplog):
+    monkeypatch.setenv("AI_ROBOT_ADMIN_ALLOW_ANY", "1")
+
+    async def check(client):
+        client.peer = "192.0.2.2"
+        assert (await client.get("/api/overview")).status == 200
+    run(services, check)
+    assert "ANY" in caplog.text
+
+
+def test_ingress_and_mutation_guard(services):
+    async def check(client):
+        root = await client.get("/", headers={"X-Ingress-Path": "/ingress/test"})
+        assert isinstance(root, web.FileResponse)
+        assert 'src="app.js"' in (STATIC / "index.html").read_text(encoding="utf-8")
+        assert "no-store" in root.headers["Cache-Control"]
+        for path, method in [("history", "DELETE"), ("family", "PUT"), ("memories/reset", "POST")]:
+            url = "/api/" + path
+            assert (await client.request(method, url, json={})).status == 403
+            assert (await client.request(method, url, headers=GUARD, data="{}")).status == 415
+            assert (await client.request(method, url, headers=GUARD, json=[])).status == 400
+        assert (await client.delete("/api/history", headers=GUARD, json={})).status == 400
+        assert (await client.delete("/api/history", headers=GUARD, json={"confirm": "TÖRLÉS"})).status == 200
+        assert (await client.json("/api/taska"))["configured"] is False
+    run(services, check)
+
+
+def test_settings_and_logs(services):
+    marker = uuid.uuid4().hex[:12]
+    opaque = uuid.uuid4().hex
+    mac = "01:23:45:67:89:ab"
+    path = Path("households.yaml")
+    path.write_text(json.dumps({"devices": {mac: {"household": "home"}},
+                                "households": {"home": {"home_control": {"token": marker}}}}))
+    services.config["server"] = {"auth": {"households_file": str(path)}}
+    services.config["plugins"]["sample"] = {
+        key: [marker] for key in ("KEY", "my_token", "Secret", "pAssWord", "passwd", "auth",
+                                  "api_key", "credentials", "private_key")}
+    services.config["plugins"]["sample"]["extra"] = [{"value": opaque}, "Bearer " + marker]
+    services.config["prompt"] = marker
+    Path("tmp").mkdir()
+    Path("tmp/server.log").write_text(f"INFO ignore\nWARNING Bearer {marker}\nWARNING token={marker}\nINFO {opaque}\n")
+
+    async def check(client):
+        settings = await client.json("/api/settings")
+        text = json.dumps(settings)
+        assert marker not in text and opaque not in text and mac not in text
+        assert "01:23:**:**:89:ab" in text
+        assert settings["plugins"]["sample"]["KEY"] == "••••"
+        assert settings["plugins"]["sample"]["extra"][0]["value"] == "••••"
+        lines = await client.json("/api/log?n=3")
+        assert len(lines) == 3 and marker not in str(lines) and opaque not in str(lines)
+        assert len(await client.json("/api/log?level=WARNING&q=token")) == 1
+    run(services, check)
+
+
+def test_family_validation_and_edits(services):
+    async def check(client):
+        url = "/api/family"
+        body = dict(household="home", name="Peti", facts=["úszik", "olvas"], relation="testvér", age=8)
+        for invalid in [dict(age=121), dict(age=False), dict(name="."), dict(name="x"*41),
+                        dict(facts=["a"]*9), dict(facts="b"), dict(facts=["x"*121])]:
+            assert (await client.put(url, headers=GUARD, json=dict(body, **invalid))).status == 400
+        assert (await client.put(url, headers=GUARD, json=body)).status == 200
+        assert (await client.put(url, headers=GUARD, json=dict(body, name="Péti"))).status == 400
+        update = dict(body, original="Peti", name="Péter", facts=["úszik"])
+        assert (await client.put(url, headers=GUARD, json=update)).status == 200
+        person, = (await client.json(url))["home"]
+        assert person["name"] == "Péter" and person["facts"] == ["úszik"]
+        assert (await client.delete(url, headers=GUARD, json=update)).status == 200
+        assert services.family.members("home") == []
+    run(services, check)
+
+
+def test_archived_search_and_memory_roundtrip(services):
+    day = "2020-05-01"
+    services.history.append(dict(ts=day, household="home", device_id="robi", user="Szia",
+                                 tools=[dict(name="self_bag_magic_status", arguments={})]))
+    services.history.housekeeping()
+    services.memories.llm = Mock()
+    services.memories.llm.response_no_stream.return_value = '[{"text":"Túrát terveznek.","importance":1}]'
+
+    async def check(client):
+        url = "/api/history?from=" + day + "&tool=self.bag.&q=szia&device_id=robi"
+        record, = await client.json(url)
+        assert record["tools"][0]["name"] == "self_bag_magic_status"
+        assert not await client.json(url + "&household=other")
+        target = dict(household="home", date=day)
+        assert (await client.post("/api/memories/digest", headers=GUARD, json=target)).status == 200
+        note, = (await client.json("/api/memories"))["home"]["notes"]
+        body = dict(target, id=note["id"], text="Túra.", importance=3)
+        assert (await client.put("/api/memories", headers=GUARD, json=body)).status == 200
+        assert services.memories.list()["home"]["notes"][0]["edited"]
+        assert (await client.delete("/api/memories", headers=GUARD, json=body)).status == 200
+        assert (await client.post("/api/memories/reset", headers=GUARD, json=target)).status == 200
+        assert services.memories.list()["home"]["digested_days"] == []
+        assert (await client.delete("/api/history", headers=GUARD, json=dict(date=day, id=record["id"]))).status == 200
+        assert await client.json("/api/days") == []
+    run(services, check)
+
+
+def test_bag_proxy_never_returns_credential(services, monkeypatch):
+    from core.admin import diagnostics
+
+    marker = uuid.uuid4().hex[:12]
+    path = Path("data/taska.env")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"TASKA_TOKEN={marker}\nTASKA_API=https://example.invalid\n")
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    response = AsyncMock(status=200)
+    response.json.return_value = {"jobs": [{"status": "ready", "token": marker, "description": marker}]}
+    session.get = Mock(return_value=AsyncMock())
+    session.get.return_value.__aenter__.return_value = response
+    monkeypatch.setattr(diagnostics.aiohttp, "ClientSession", Mock(return_value=session))
+
+    async def check(client):
+        result = await client.json("/api/taska")
+        assert result["jobs"][0]["status"] == "ready"
+        assert marker not in json.dumps(result)
+        assert session.get.call_args.args[0] == "https://example.invalid/v1/jobs?limit=30"
+        assert not session.get.call_args.kwargs["allow_redirects"]
+    run(services, check)
+
+
+def test_public_ports_are_reserved(monkeypatch):
+    from core.admin.server import admin_port
+
+    monkeypatch.delenv("AI_ROBOT_ADMIN_PORT", raising=False)
+    assert admin_port({}) == 8099
+    config = {"server": {"port": 8100, "http_port": 8103}, "admin": {"port": 8111}}
+    assert admin_port(config) == 8111
+    monkeypatch.setenv("AI_ROBOT_ADMIN_PORT", "8123")
+    assert admin_port(config) == 8123
+    for port in (8000, 8003, 8100, 8103):
+        monkeypatch.setenv("AI_ROBOT_ADMIN_PORT", str(port))
+        with pytest.raises(ValueError):
+            admin_port(config)

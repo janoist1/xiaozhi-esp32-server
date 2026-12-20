@@ -1,0 +1,144 @@
+"""Private listener only. Never register these handlers on the public OTA site."""
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+from aiohttp import web
+
+from core.admin import diagnostics
+from core.admin.services import Services
+from core.utils import turn_record
+
+log = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
+BODY = web.RequestKey("body", dict)
+TRUSTED = {"172.30.32.2", "127.0.0.1", "::1"}
+
+
+def create_app(services):
+    allow_any = os.getenv("AI_ROBOT_ADMIN_ALLOW_ANY") == "1"
+    if allow_any:
+        log.warning("Robi admin allows ANY remote address. Local development only!")
+
+    @web.middleware
+    async def protect(request, handler):
+        # Trust only the socket peer. Forwarded headers can be supplied by clients.
+        if not allow_any and request.remote not in TRUSTED:
+            raise web.HTTPForbidden()
+        try:
+            if request.method in {"POST", "PUT", "DELETE"}:
+                if request.headers.get("X-Robi-Admin") != "1":
+                    raise web.HTTPForbidden()
+                if request.content_type != "application/json":
+                    raise web.HTTPUnsupportedMediaType()
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise web.HTTPBadRequest()
+                request[BODY] = body
+            response = await handler(request)
+        except web.HTTPException:
+            raise
+        except (ValueError, KeyError, TypeError, OverflowError):
+            response = web.json_response({"error": "Érvénytelen vagy hiányzó adat."}, status=400)
+        except Exception as exc:
+            log.warning("Admin operation failed (%s)", type(exc).__name__)
+            response = web.json_response({"error": "A művelet nem sikerült."}, status=500)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'none'; object-src 'none'"
+        return response
+
+    app = web.Application(middlewares=[protect])
+    history = services.history
+
+    async def asset(request):
+        # HA strips X-Ingress-Path before routing. Relative links retain the browser's
+        # prefix without embedding the ingress credential in the page or trusting it.
+        response = web.FileResponse(STATIC / (request.path[1:] or "index.html"))
+        if request.headers.get("X-Ingress-Path"):
+            response.headers["Vary"] = "X-Ingress-Path"
+        return response
+
+    for path in ("/", "/index.html", "/style.css", "/app.js"):
+        app.router.add_get(path, asset)
+
+    def get(path, func):
+        async def handler(request):
+            return web.json_response(await asyncio.to_thread(func, dict(request.query)))
+        app.router.add_get("/api/" + path, handler)
+
+    get("overview", lambda _: services.overview())
+    get("days", lambda _: history.days())
+    get("history", services.turns)
+    get("memories", lambda _: services.memories.list())
+    get("family", lambda _: services.families())
+    get("log", diagnostics.log_tail)
+    get("settings", lambda _: diagnostics.settings(services.config))
+
+    async def bag(request):
+        return web.json_response(await diagnostics.jobs(services.config))
+
+    async def delete_history(request):
+        body = request[BODY]
+        if "id" in body:
+            await asyncio.to_thread(history.delete_turn, body["date"], body["id"])
+        elif "date" in body:
+            await asyncio.to_thread(history.delete_day, body["date"])
+        elif body.get("confirm") == "TÖRLÉS":
+            await asyncio.to_thread(history.delete_all)
+        else:
+            raise web.HTTPBadRequest()
+        return web.json_response({"ok": True})
+
+    async def member(request):
+        await asyncio.to_thread(services.member, request.method, request[BODY])
+        return web.json_response({"ok": True})
+
+    async def memory(request):
+        action = request.match_info.get("action", request.method)
+        await asyncio.to_thread(services.memory, action, request[BODY])
+        return web.json_response({"ok": True})
+
+    app.router.add_get("/api/taska", bag)
+    app.router.add_delete("/api/history", delete_history)
+    for method in ("PUT", "DELETE"):
+        app.router.add_route(method, "/api/family", member)
+        app.router.add_route(method, "/api/memories", memory)
+    app.router.add_post("/api/memories/{action:digest|reset}", memory)
+    return app
+
+
+def admin_port(config):
+    port = int(os.getenv("AI_ROBOT_ADMIN_PORT") or (config.get("admin") or {}).get("port", 8099))
+    public = config.get("server") or {}
+    if port in {8000, 8003, int(public.get("port", 8000)), int(public.get("http_port", 8003))}:
+        raise ValueError("Reserved port")
+    return port
+
+
+async def serve(config):
+    from config.logger import SERVER_VERSION
+
+    runner = services = None
+    try:
+        services = Services(config, SERVER_VERSION)
+        turn_record.services = services
+        services.start()
+        port = admin_port(config)
+        runner = web.AppRunner(create_app(services), access_log=None)
+        await runner.setup()
+        await web.TCPSite(runner, "0.0.0.0", port).start()
+        log.info("Robi admin listening on port %d", port)
+        await asyncio.Future()
+    except Exception as exc:
+        log.warning("Admin listener unavailable (%s)", type(exc).__name__)
+        # Keep history and digests running independently of a listener failure.
+        await asyncio.Future()
+    finally:
+        if runner:
+            await runner.cleanup()
+        turn_record.services = None
+        if services:
+            await asyncio.to_thread(services.close)

@@ -8,6 +8,7 @@ The family_memory tool writes it; the prompt gets render() as the <family> block
 conversation. Adults can edit the file by hand (it is re-read when it changes). Never commit it.
 """
 
+import copy
 import datetime as _dt
 import json
 import os
@@ -97,6 +98,49 @@ class FamilyStore:
         members = hh.get("members")
         return [m for m in members if isinstance(m, dict) and m.get("name")] if isinstance(members, list) else []
 
+    def households(self):
+        return list(self._load()["households"])
+
+    def replace_member(self, household, original, member):
+        """Admin edits replace one member atomically, sharing the tool's lock and limits."""
+        def clean(value, limit):
+            if not isinstance(value, str) or len(value.strip()) > limit:
+                raise ValueError("Invalid text")
+            return _clean(value, limit)
+
+        name = clean(member["name"], MAX_NAME)
+        relation = clean(member.get("relation", ""), MAX_TEXT)
+        age = member.get("age")
+        facts = member.get("facts", [])
+        if not name or not isinstance(facts, list) or len(facts) > MAX_FACTS:
+            raise ValueError("Invalid member")
+        if age is not None and (type(age) is not int or not 0 <= age <= 120):
+            raise ValueError("Invalid age")
+        facts = [clean(f, MAX_TEXT) for f in facts]
+        if not all(facts) or len({_key(f) for f in facts}) != len(facts):
+            raise ValueError("Invalid facts")
+        with self._lock:
+            data = copy.deepcopy(self._load())
+            members = data["households"].setdefault(household, {}).setdefault("members", [])
+            target = next((m for m in members if m["name"] == original), None)
+            if original is not None and target is None:
+                raise KeyError("member")
+            if any(m is not target and _key(m["name"]) == _key(name) for m in members):
+                raise ValueError("Duplicate name")
+            if target is None:
+                if len(members) >= MAX_MEMBERS:
+                    raise ValueError("Too many members")
+                target = {}
+                members.append(target)
+            day = _today().isoformat()
+            if age is None:
+                target.pop("age", None)
+                target.pop("age_set", None)
+            elif current_age(target) != age:
+                target.update(age=age, age_set=day)
+            target.update(name=name, relation=relation, facts=facts, updated=day)
+            self._save(data)
+
     # --- changes --------------------------------------------------------------
     def remember(self, household, name, relation="", age=None, fact="", today=None):
         """Add or update one person. Returns (ok, short Hungarian status for the LLM)."""
@@ -171,3 +215,16 @@ def describe(member, today=None):
 def render(members, today=None):
     """Prompt lines, one per person ("- Peti: Anna öccse, 7 éves, szereti a dínókat")."""
     return "\n".join(f"- {describe(m, today)}" for m in members)
+
+
+# The tool, digest worker and admin must serialize read-modify-write on the same store.
+_stores = {}
+_stores_lock = threading.Lock()
+
+
+def configured_store(config):
+    path = ((config.get("plugins") or {}).get("family_memory") or {}).get("file") or None
+    with _stores_lock:
+        if path not in _stores:
+            _stores[path] = FamilyStore(path)
+        return _stores[path]
