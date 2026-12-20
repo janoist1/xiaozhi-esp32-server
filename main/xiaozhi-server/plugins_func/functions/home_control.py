@@ -104,6 +104,18 @@ async def run(config, device_id, device, action, value=None) -> str:
     _check_url(cfg.url)
 
     entity = quote(p.device.entity, safe="._")
+    if p.action in ("turn_on", "turn_off"):
+        # Ask back instead of a no-op when the device is already in that state (ASR hears "le" as "be").
+        try:
+            cur = await asyncio.wait_for(
+                _request("GET", f"{cfg.url}/api/states/{entity}", token), timeout=TIMEOUT)
+            if cur.status_code == 200:
+                question = core.already(p, cur.json())
+                if question:
+                    logger.bind(tag=TAG).info(f"HA {p.service} {p.device.entity}: already in that state, asking back")
+                    return question
+        except (asyncio.TimeoutError, httpx.HTTPError, ValueError) as exc:
+            logger.bind(tag=TAG).warning(f"HA pre-check failed ({type(exc).__name__}), switching anyway")
     try:
         if p.service is None:
             resp = await asyncio.wait_for(

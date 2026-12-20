@@ -114,6 +114,24 @@ class PhraseTests(unittest.TestCase):
         self.assertFalse([p for p in core.spoken_examples(cfg()) if len(p.split()) > 5])
 
 
+class AlreadyTests(unittest.TestCase):
+    def test_ask_back(self):
+        c = cfg()
+        on, off = {"state": "on"}, {"state": "off"}
+        self.assertEqual(core.already(core.plan(c, "álló lámpa", "turn_on"), on), "Az álló lámpa már ég. Lekapcsoljam?")
+        self.assertEqual(core.already(core.plan(c, "álló lámpa", "turn_off"), off),
+                         "Az álló lámpa már nem ég. Felkapcsoljam?")
+        self.assertEqual(core.already(core.plan(c, "fűtés", "turn_on"), {"state": "heat"}),
+                         "A fűtés már be van kapcsolva. Kikapcsoljam?")
+        self.assertIsNone(core.already(core.plan(c, "álló lámpa", "turn_on"), off))
+        self.assertIsNone(core.already(core.plan(c, "álló lámpa", "turn_off"), on))
+        self.assertIsNone(core.already(core.plan(c, "álló lámpa", "turn_on"), {"state": "unavailable"}))
+        self.assertIsNone(core.already(core.plan(c, "fűtés", "set_temperature", 22), {"state": "heat"}))
+
+    def test_no_be_hint(self):
+        self.assertNotIn("kapcsold be", core.spoken_examples(cfg()))
+
+
 class PlanTests(unittest.TestCase):
     def test_service_calls(self):
         c = cfg()
@@ -240,6 +258,20 @@ class PluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.call(device="álló lámpa", action="turn_off"), "Az álló lámpa lekapcsolva.")
         args, kwargs = self.client.request.call_args
         self.assertEqual(args[1], "http://homeassistant:8123/api/services/light/turn_off")
+
+    async def test_ask_back_when_already_on(self):
+        self.response.json.return_value = {"state": "on", "attributes": {}}
+        self.assertEqual(await self.call(device="álló lámpa", action="turn_on"),
+                         "Az álló lámpa már ég. Lekapcsoljam?")
+        self.assertEqual([c.args[0] for c in self.client.request.call_args_list], ["GET"])
+        self.client.request.reset_mock()
+        self.assertEqual(await self.call(device="álló lámpa", action="turn_off"), "Az álló lámpa lekapcsolva.")
+        self.assertEqual([c.args[0] for c in self.client.request.call_args_list], ["GET", "POST"])
+
+    async def test_pre_check_failure_still_switches(self):
+        ok = Mock(status_code=200)
+        self.client.request.side_effect = [OSError("state read failed"), ok]
+        self.assertEqual(await self.call(device="álló lámpa", action="turn_on"), "Az álló lámpa felkapcsolva.")
 
     async def test_refused_without_request(self):
         for kw in ({"device": "bejárati zár", "action": "turn_off"},

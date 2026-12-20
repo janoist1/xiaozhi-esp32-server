@@ -158,7 +158,8 @@ def spoken_examples(cfg: HomeConfig) -> list:
             out += [f"kapcsold fel {obj}", f"kapcsold le {obj}", f"kapcsold ki {obj}"]
         elif d.domain == "climate":
             out += [f"állítsd {art(d.name)} {accusative(d.name)}", f"kapcsold ki {art(d.name)} {accusative(d.name)}"]
-    out += ["kapcsold le", "kapcsold fel", "kapcsold ki", "kapcsold be", "hány fok van"]
+    # no bare "kapcsold be": Azure already hears "le" as "be"; boosting it made that worse (live test 2026-12-20)
+    out += ["kapcsold le", "kapcsold fel", "kapcsold ki", "hány fok van"]
     seen, uniq = set(), []
     for phrase in out:
         if phrase not in seen and len(phrase.split()) <= 5:
@@ -315,6 +316,24 @@ def confirm(p: Plan) -> str:
     if p.action == "set_brightness":
         return f"{the} {name} {say_number(p.value)} százalékra állítva."
     return f"{the} {name} {say_number(p.value)} fokra állítva."
+
+
+def already(p: Plan, state: Mapping) -> str | None:
+    """A question back when a switch request matches the current state (often "le" misheard as "be"/"fel").
+    None = go ahead with the service call."""
+    if p.action not in ("turn_on", "turn_off") or not isinstance(state, Mapping):
+        return None
+    value = str(state.get("state", ""))
+    if value in ("unavailable", "unknown", ""):
+        return None
+    is_on = value != "off"
+    if (p.action == "turn_on") != is_on:
+        return None
+    the, name = cap(art(p.device.name)), p.device.name
+    if p.device.domain == "light":
+        return f"{the} {name} már ég. Lekapcsoljam?" if is_on else f"{the} {name} már nem ég. Felkapcsoljam?"
+    return (f"{the} {name} már be van kapcsolva. Kikapcsoljam?" if is_on
+            else f"{the} {name} már ki van kapcsolva. Bekapcsoljam?")
 
 
 def status_text(dev: Device, state: Mapping) -> str:
