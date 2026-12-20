@@ -1,7 +1,7 @@
 """Remote audio tuning through the robot's device MCP tools (only while it is connected).
 
 The robot keeps a WebSocket only during a conversation, so the panel can read or change the tuning only then.
-Firmware (r28+): self.audio.get_tuning (no args) and self.audio.set_tuning {micpga, miclevel, wwecho, aeclead}.
+Firmware (r28+): self.audio.get_tuning (no args) and self.audio.set_tuning {micpga, miclevel, wwecho, aeclead, post_gain_playback_db}.
 Both are user-only tools: the robot leaves them out of its tools/list (so the LLM never gets them), but
 tools/call works. That is why this module sends tools/call itself instead of upstream call_mcp_tool, which
 only calls tools seen in tools/list.
@@ -18,7 +18,8 @@ GET_TOOL = "self.audio.get_tuning"
 SET_TOOL = "self.audio.set_tuning"
 # name -> (min, max); validated here too, never trust the browser. micpga: 3 dB steps; wwecho -1 = default; aeclead
 # in 24 kHz samples, + = echo reference ahead, - = delayed, one-time (not saved).
-FIELDS = {"micpga": (0, 24), "miclevel": (1, 5), "wwecho": (-1, 99), "aeclead": (-2400, 4800)}
+FIELDS = {"micpga": (0, 24), "miclevel": (1, 5), "wwecho": (-1, 99), "aeclead": (-2400, 4800),
+          "post_gain_playback_db": (0, 24)}
 TIMEOUT = 8
 
 

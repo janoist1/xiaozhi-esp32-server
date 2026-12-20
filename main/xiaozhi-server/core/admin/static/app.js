@@ -477,6 +477,13 @@ async function tuning(view) {
       field("Mikrofon-erősítés (analóg)", pga),
       small("Kisebb érték: mesélés közben kevésbé vezérel túl. A különbséget a visszhangszűrés után digitálisan pótolja, így a hallás hangereje nem változik."),
       field("Mikrofonszint (digitális)", level), small("Ugyanaz, mint a hangparancs („hallj jobban”); 3 az alap."));
+    let playback = null;
+    if (t.post_gain_playback_db != null) {
+      const cap = 24 - (t.micpga ?? 0);
+      playback = select(Array.from({length: 25}, (_, v) => [v, v + " dB" + (v === t.post_gain_playback_default ? " (gyári)" : "")]), t.post_gain_playback_db);
+      form.append(field("Utóerősítés, amíg ő beszél", playback),
+        small("Digitális erősítés a visszhangszűrés után, miközben a robot beszél. Kisebb: kevésbé torzul a szervernek küldött hang. A tényleges érték legfeljebb 24 − mikrofon-erősítés (most " + cap + " dB)."));
+    }
     let echo = null;
     if (t.wwecho != null) {
       echo = input("number", t.wwecho, {min: 0, max: 99, step: 1});
@@ -488,6 +495,7 @@ async function tuning(view) {
       const body = {};
       if (Number(pga.value) !== t.micpga) body.micpga = Number(pga.value);
       if (Number(level.value) !== t.miclevel) body.miclevel = Number(level.value);
+      if (playback && Number(playback.value) !== t.post_gain_playback_db) body.post_gain_playback_db = Number(playback.value);
       if (echo && echo.value.trim() !== "" && Number(echo.value) !== t.wwecho) {
         const v = Number(echo.value);
         if (!Number.isInteger(v) || v < 0 || v > 99) throw new Error("A küszöb 0 és 99 közötti egész szám.");
