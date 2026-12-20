@@ -16,8 +16,9 @@ from core.utils.log_redact import safe_text
 log = logging.getLogger(__name__)
 GET_TOOL = "self.audio.get_tuning"
 SET_TOOL = "self.audio.set_tuning"
-# name -> (min, max); validated here too, never trust the browser. micpga: 3 dB steps; wwecho -1 = default.
-FIELDS = {"micpga": (0, 24), "miclevel": (1, 5), "wwecho": (-1, 99), "aeclead": (0, 4800)}
+# name -> (min, max); validated here too, never trust the browser. micpga: 3 dB steps; wwecho -1 = default; aeclead
+# in 24 kHz samples, + = echo reference ahead, - = delayed, one-time (not saved).
+FIELDS = {"micpga": (0, 24), "miclevel": (1, 5), "wwecho": (-1, 99), "aeclead": (-2400, 4800)}
 TIMEOUT = 8
 
 

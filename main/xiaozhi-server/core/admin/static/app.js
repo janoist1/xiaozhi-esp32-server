@@ -496,12 +496,18 @@ async function tuning(view) {
       if (!Object.keys(body).length) throw new Error("Nincs változás.");
       return send(body);
     }, "primary"), button("Frissítés", load)));
-    const lead = input("number", 0, {min: 0, max: 4800, step: 24});
+    const lead = input("number", 0, {min: -2400, max: 4800, step: 24});
+    const ref = t.soft_ref || {};
+    const delay = ref.echo_delay_ms == null ? "Visszhang-késés: még nincs mérés (legalább 3 mp lejátszás kell)."
+      : "Visszhang-késés: " + (ref.echo_delay_ms > 0 ? "+" : "") + ref.echo_delay_ms + " ms (" + ref.echo_delay_corr + ")"
+        + (ref.echo_delay_corr < 0.3 ? " – bizonytalan mérés" : ref.echo_delay_ms >= 0 && ref.echo_delay_ms <= 40 ? " – rendben" : " – érdemes igazítani");
     const aec = card(title("Visszhangszűrő igazítása (haladó)"),
-      small("Egyszer előretolja a hangszóró-referenciát ennyi mintával (24 kHz: 24 minta = 1 ms, max. 200 ms). Nem mentődik, újraindításkor elvész. Függőben: " + (t.aeclead_pending ?? 0) + "."),
-      row(field("Előretolás (minta)", lead), button("Küld", () => {
+      small(delay),
+      small("Ennyivel később jelenik meg a visszhang a mikrofonban, mint a hangszóró-referenciában; 0–40 ms az egészséges, a zárójeles szám a mérés megbízhatósága (0,3 alatt nem mérvadó)."),
+      small("Egyszer eltolja a hangszóró-referenciát (24 kHz: 24 minta = 1 ms). Pozitív: előbbre hozza, negatív: késlelteti; −2400…4800 (−100…+200 ms). Nem mentődik, újraindításkor elvész. Függőben: " + (t.aeclead_pending ?? 0) + "."),
+      row(field("Eltolás (minta)", lead), button("Küld", () => {
         const v = Number(lead.value);
-        if (!Number.isInteger(v) || v < 0 || v > 4800) throw new Error("0 és 4800 közötti egész szám.");
+        if (!Number.isInteger(v) || v < -2400 || v > 4800) throw new Error("−2400 és 4800 közötti egész szám.");
         return send({aeclead: v});
       })));
     stats = statusCard(t);

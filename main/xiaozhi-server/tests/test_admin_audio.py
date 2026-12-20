@@ -29,7 +29,7 @@ class FakeClient:
 
 
 STATE = {"micpga": 6, "micpga_default": 6, "post_gain_db": 18, "miclevel": 3, "wwecho": 40, "wwecho_default": 40,
-         "aeclead_pending": 0, "soft_ref": {"queue_avg": 447, "dropped": 0},
+         "aeclead_pending": 0, "soft_ref": {"queue_avg": 447, "dropped": 0, "echo_delay_ms": 55, "echo_delay_corr": 0.72},
          "echo_input": {"age_s": 12, "mic_peak": 15000, "mic_mean": 2100, "clipped_pct": 0.0,
                         "ref_peak": 17000, "ref_mean": 2000}}
 
@@ -61,8 +61,9 @@ def test_live_registry_lifecycle():
 def test_validate():
     assert audio.validate({"micpga": 12, "aeclead": 0, "device": "x"}) == {"micpga": 12, "aeclead": 0}
     assert audio.validate({"wwecho": -1}) == {"wwecho": -1}  # back to the firmware default
+    assert audio.validate({"aeclead": -2400}) == {"aeclead": -2400}  # delay the reference
     for bad in [{}, {"micpga": 25}, {"micpga": 7}, {"miclevel": 0}, {"wwecho": -2}, {"aeclead": 4801},
-                {"micpga": "3"}, {"micpga": True}, {"micpga": 1.5}, {"aeclead": -1}]:
+                {"micpga": "3"}, {"micpga": True}, {"micpga": 1.5}, {"aeclead": -2401}]:
         with pytest.raises(ValueError):
             audio.validate(bad)
 
@@ -92,6 +93,7 @@ def test_read_and_write(monkeypatch):
     turn_record.connected(fake_conn())
     data = asyncio.run(audio.read("aa:bb"))
     assert data["supported"] and data["tuning"]["micpga"] == 6 and data["tuning"]["echo_input"]["mic_peak"] == 15000
+    assert data["tuning"]["soft_ref"]["echo_delay_corr"] == 0.72
     assert sent[-1]["method"] == "tools/call" and sent[-1]["params"] == {"name": "self.audio.get_tuning", "arguments": {}}
     assert "x" * 40 not in json.dumps(data)  # opaque values masked
     data = asyncio.run(audio.write("aa:bb", {"device": "aa:bb", "micpga": 12, "aeclead": 480}))
