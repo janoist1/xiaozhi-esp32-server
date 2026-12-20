@@ -12,16 +12,30 @@ from tests.test_admin_api import GUARD, run, services  # noqa: F401  (fixture)
 
 
 class FakeClient:
-    def __init__(self, tools):
-        self.tools = set(tools)
-        self.is_ready = AsyncMock(return_value=True)
+    """The robot side: answers tools/call like the firmware (user-only tools are not in tools/list)."""
+    def __init__(self, ready=True, reply=None):
+        self.is_ready = AsyncMock(return_value=ready)
+        self.call_results, self.next_id, self.reply = {}, 10, reply
 
-    def has_tool(self, name):
-        return name in self.tools
+    async def get_next_id(self):
+        self.next_id += 1
+        return self.next_id
+
+    async def register_call_result_future(self, call_id, future):
+        self.call_results[call_id] = future
+
+    async def cleanup_call_result(self, call_id):
+        self.call_results.pop(call_id, None)
 
 
-def fake_conn(device="aa:bb", tools=("self_audio_get_tuning", "self_audio_set_tuning"), state="OPEN"):
-    return SimpleNamespace(device_id=device, mcp_client=FakeClient(tools),
+STATE = {"micpga": 6, "micpga_default": 6, "post_gain_db": 18, "miclevel": 3, "wwecho": 40, "wwecho_default": 40,
+         "aeclead_pending": 0, "soft_ref": {"queue_avg": 447, "dropped": 0},
+         "echo_input": {"age_s": 12, "mic_peak": 15000, "mic_mean": 2100, "clipped_pct": 0.0,
+                        "ref_peak": 17000, "ref_mean": 2000}}
+
+
+def fake_conn(device="aa:bb", ready=True, state="OPEN"):
+    return SimpleNamespace(device_id=device, mcp_client=FakeClient(ready), features={"mcp": True},
                            websocket=SimpleNamespace(state=SimpleNamespace(name=state)))
 
 
@@ -46,30 +60,63 @@ def test_live_registry_lifecycle():
 
 def test_validate():
     assert audio.validate({"micpga": 12, "aeclead": 0, "device": "x"}) == {"micpga": 12, "aeclead": 0}
-    for bad in [{}, {"micpga": 25}, {"miclevel": 0}, {"wwecho": -2}, {"aeclead": 4801}, {"micpga": "3"},
-                {"micpga": True}, {"micpga": 1.5}]:
+    assert audio.validate({"wwecho": -1}) == {"wwecho": -1}  # back to the firmware default
+    for bad in [{}, {"micpga": 25}, {"micpga": 7}, {"miclevel": 0}, {"wwecho": -2}, {"aeclead": 4801},
+                {"micpga": "3"}, {"micpga": True}, {"micpga": 1.5}, {"aeclead": -1}]:
         with pytest.raises(ValueError):
             audio.validate(bad)
 
 
 def test_read_and_write(monkeypatch):
-    calls = []
+    sent = []
 
-    async def fake_call(conn, tool, args):
-        calls.append((tool, args))
-        return json.dumps({"micpga": 18, "miclevel": 3, "wwecho": 40, "aeclead": 960,
-                           "stats": {"mic_rms": 0.12, "token": "x" * 40}})
+    async def robot(conn, payload):
+        """Firmware behaviour: tools/call works for the user-only tools; result as JSON text."""
+        sent.append(payload)
+        name, args = payload["params"]["name"], payload["params"]["arguments"]
+        future = conn.mcp_client.call_results[payload["id"]]
+        if name not in (audio.GET_TOOL, audio.SET_TOOL):
+            future.set_exception(Exception("MCP错误: Unknown tool"))
+            return
+        state = dict(STATE, stats_token="x" * 40)
+        if args.get("micpga") == 21:
+            state = {"error": "micpga: 0-24"}
+        elif name == audio.SET_TOOL:
+            state.update(args)
+        future.set_result({"content": [{"type": "text", "text": json.dumps(state)}], "isError": False})
 
-    monkeypatch.setattr(audio, "_call", fake_call)
+    monkeypatch.setattr(audio, "_send", robot)
     assert asyncio.run(audio.read("aa:bb")) == {"connected": False}
-    turn_record.connected(fake_conn(tools=()))
+    turn_record.connected(fake_conn(ready=False))
     assert asyncio.run(audio.read("aa:bb")) == {"connected": True, "supported": False}
     turn_record.connected(fake_conn())
     data = asyncio.run(audio.read("aa:bb"))
-    assert data["supported"] and data["tuning"]["micpga"] == 18
+    assert data["supported"] and data["tuning"]["micpga"] == 6 and data["tuning"]["echo_input"]["mic_peak"] == 15000
+    assert sent[-1]["method"] == "tools/call" and sent[-1]["params"] == {"name": "self.audio.get_tuning", "arguments": {}}
     assert "x" * 40 not in json.dumps(data)  # opaque values masked
-    data = asyncio.run(audio.write("aa:bb", {"device": "aa:bb", "micpga": 20}))
-    assert ("self.audio.set_tuning", {"micpga": 20}) in calls and data["tuning"]["miclevel"] == 3
+    data = asyncio.run(audio.write("aa:bb", {"device": "aa:bb", "micpga": 12, "aeclead": 480}))
+    assert sent[-1]["params"]["arguments"] == {"micpga": 12, "aeclead": 480}
+    assert data["tuning"]["micpga"] == 12 and len(sent) == 2  # set answers with the new state
+    assert asyncio.run(audio.write("aa:bb", {"micpga": 21})) == {"connected": True, "supported": True,
+                                                                  "error": "micpga: 0-24"}
+    assert not turn_record.live_connection("aa:bb").mcp_client.call_results  # futures cleaned up
+
+
+def test_old_firmware_and_timeout(monkeypatch):
+    async def unknown(conn, payload):
+        conn.mcp_client.call_results[payload["id"]].set_exception(Exception("MCP错误: Unknown tool"))
+
+    async def silent(conn, payload):
+        pass
+
+    turn_record.connected(fake_conn())
+    monkeypatch.setattr(audio, "_send", unknown)
+    assert asyncio.run(audio.read("aa:bb")) == {"connected": True, "supported": False}
+    monkeypatch.setattr(audio, "_send", silent)
+    monkeypatch.setattr(audio, "TIMEOUT", 0.05)
+    with pytest.raises(TimeoutError):
+        asyncio.run(audio.read("aa:bb"))
+    assert not turn_record.live_connection("aa:bb").mcp_client.call_results
 
 
 def test_api(services, monkeypatch):  # noqa: F811

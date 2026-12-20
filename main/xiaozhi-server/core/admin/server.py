@@ -129,7 +129,7 @@ def create_app(services):
             if request.method == "GET":
                 return web.json_response(await audio.read(device))
             return web.json_response(await audio.write(device, request[BODY]))
-        except (TimeoutError, RuntimeError) as exc:
+        except TimeoutError as exc:
             log.warning("Audio tuning call failed (%s)", type(exc).__name__)
             return web.json_response({"connected": True, "error": "A robot nem válaszolt."}, status=504)
 

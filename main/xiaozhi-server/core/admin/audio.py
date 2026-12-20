@@ -1,21 +1,28 @@
 """Remote audio tuning through the robot's device MCP tools (only while it is connected).
 
 The robot keeps a WebSocket only during a conversation, so the panel can read or change the tuning only then.
-The firmware tools: self.audio.get_tuning (no args) and self.audio.set_tuning {micpga, miclevel, wwecho, aeclead}.
+Firmware (r28+): self.audio.get_tuning (no args) and self.audio.set_tuning {micpga, miclevel, wwecho, aeclead}.
+Both are user-only tools: the robot leaves them out of its tools/list (so the LLM never gets them), but
+tools/call works. That is why this module sends tools/call itself instead of upstream call_mcp_tool, which
+only calls tools seen in tools/list.
 """
+import asyncio
 import json
 import logging
 
 from core.utils import turn_record
 from core.utils.log_redact import safe_text
-from core.utils.util import sanitize_tool_name
 
 log = logging.getLogger(__name__)
 GET_TOOL = "self.audio.get_tuning"
 SET_TOOL = "self.audio.set_tuning"
-# name -> (min, max); validated here too, never trust the browser
+# name -> (min, max); validated here too, never trust the browser. micpga: 3 dB steps; wwecho -1 = default.
 FIELDS = {"micpga": (0, 24), "miclevel": (1, 5), "wwecho": (-1, 99), "aeclead": (0, 4800)}
 TIMEOUT = 8
+
+
+class Unsupported(Exception):
+    """The robot answered with an MCP error: this firmware has no such tool."""
 
 
 def _clean(value, depth=0):
@@ -44,25 +51,53 @@ def validate(body):
             value = body[name]
             if type(value) is not int or not low <= value <= high:
                 raise ValueError(f"Invalid {name}")
+            if name == "micpga" and value % 3:
+                raise ValueError("micpga: 3 dB steps")
             changes[name] = value
     if not changes:
         raise ValueError("Nothing to change")
     return changes
 
 
-async def _call(conn, tool, args):
-    from core.providers.tools.device_mcp.mcp_handler import call_mcp_tool
+async def _send(conn, payload):
+    from core.providers.tools.device_mcp.mcp_handler import send_mcp_message
 
-    return await call_mcp_tool(conn, conn.mcp_client, sanitize_tool_name(tool), json.dumps(args), timeout=TIMEOUT)
+    await send_mcp_message(conn, payload)
+
+
+async def _call(conn, tool, args):
+    """tools/call on the robot; returns content[0].text. Raises TimeoutError, Unsupported."""
+    client = conn.mcp_client
+    call_id = await client.get_next_id()
+    future = asyncio.get_running_loop().create_future()
+    await client.register_call_result_future(call_id, future)
+    try:
+        await _send(conn, {"jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+                                      "params": {"name": tool, "arguments": args}})
+        try:
+            raw = await asyncio.wait_for(future, timeout=TIMEOUT)
+        except asyncio.TimeoutError:
+            raise TimeoutError("robot did not answer") from None
+        except Exception as exc:  # JSON-RPC error from the robot (rejected future)
+            raise Unsupported(str(exc)) from None
+    finally:
+        await client.cleanup_call_result(call_id)
+    if isinstance(raw, dict):
+        if raw.get("isError"):
+            raise Unsupported("tool error")
+        content = raw.get("content")
+        if isinstance(content, list) and content and isinstance(content[0], dict) and "text" in content[0]:
+            return content[0]["text"]
+    return json.dumps(raw) if isinstance(raw, dict) else str(raw)
 
 
 async def _target(device):
-    """(conn, status) for a live, tool-capable connection of this device."""
+    """(conn, status) for a live connection of this device whose MCP session is up."""
     conn = turn_record.live_connection(device)
     if conn is None:
         return None, {"connected": False}
     client = getattr(conn, "mcp_client", None)
-    if client is None or not await client.is_ready() or not client.has_tool(sanitize_tool_name(GET_TOOL)):
+    if client is None or not await client.is_ready():
         return None, {"connected": True, "supported": False}
     return conn, {"connected": True, "supported": True}
 
@@ -70,7 +105,10 @@ async def _target(device):
 async def read(device):
     conn, status = await _target(device)
     if conn is not None:
-        status["tuning"] = _parse(await _call(conn, GET_TOOL, {}))
+        try:
+            status["tuning"] = _parse(await _call(conn, GET_TOOL, {}))
+        except Unsupported:
+            return dict(status, supported=False)
     return status
 
 
@@ -79,9 +117,12 @@ async def write(device, body):
     conn, status = await _target(device)
     if conn is None:
         return status
-    if not conn.mcp_client.has_tool(sanitize_tool_name(SET_TOOL)):
-        return dict(status, supported=False)
     log.info("Audio tuning change: %s", ", ".join(f"{k}={v}" for k, v in changes.items()))
-    status["result"] = _parse(await _call(conn, SET_TOOL, changes))
-    status["tuning"] = _parse(await _call(conn, GET_TOOL, {}))
+    try:
+        result = _parse(await _call(conn, SET_TOOL, changes))
+    except Unsupported:
+        return dict(status, supported=False)
+    if "error" in result:  # the robot validated and changed nothing
+        return dict(status, error=result["error"])
+    status["tuning"] = result  # set_tuning answers with the new state (get_tuning format)
     return status

@@ -431,23 +431,35 @@ async function logs(view) {
     field("Frissítés 5 mp-enként", auto), button("Szűrés", load, "primary")), card(output));
   await load();
 }
-// Remote audio tuning: the robot is reachable only while it talks (WebSocket open).
-const TUNING = [
-  ["micpga", "Mikrofon-erősítés (dB)", 0, 24,
-    "Az analóg előerősítés. Nagyobb érték: messzebbről is hall, de több a zaj és a torzítás."],
-  ["miclevel", "Mikrofonszint", 1, 5,
-    "Digitális szint a felismerés előtt. Ha a beszédet halknak érzékeli, emeld egy fokkal."],
-  ["wwecho", "Közbeszólás érzékenysége", -1, 99,
-    "Mennyire figyel az ébresztőszóra, miközben beszél. Nagyobb: könnyebb közbeszólni, de a saját hangjára is reagálhat. -1 = kikapcsolva."],
-  ["aeclead", "Visszhangszűrő időzítése", 0, 4800,
-    "A visszhangszűrő ennyivel tolja el a hangszóró jelét. Csak akkor állítsd, ha a robot a saját hangját hallja vissza."],
-];
+// Remote audio tuning (firmware r28+): the robot is reachable only while it talks (WebSocket open).
+const MICLEVEL_DB = {1: "−6 dB", 2: "−3 dB", 3: "0 dB (alap)", 4: "+4 dB", 5: "+8 dB"};
 async function tuning(view) {
   const info = await api("overview");
   const devices = Object.entries(info.devices);
   if (!devices.length) return view.append(empty());
   const picker = select(devices.map(([id, d]) => [id, d.name || id]));
   const content = el("div", "stack");
+  const auto = input("checkbox");
+  let stats = null;
+  const send = async body => {
+    const result = await api("audio", "PUT", {device: picker.value, ...body});
+    if (!result.connected) throw new Error("A robot közben elaludt, nem mentettem.");
+    if (result.error) throw new Error("A robot elutasította: " + result.error);
+    if (result.supported === false) throw new Error("Ez a firmware még nem tud távoli hangolást.");
+    await load();
+  };
+  function statusCard(t) {
+    const e = t.echo_input, r = t.soft_ref || {};
+    const lines = [];
+    if (e) lines.push("Utolsó lejátszás " + e.age_s + " mp-e: mikrofon csúcs " + e.mic_peak + " / átlag " + e.mic_mean
+      + " (0–32768), túlvezérelt " + e.clipped_pct + "%; hangszóró-referencia csúcs " + e.ref_peak + " / átlag " + e.ref_mean);
+    else lines.push("Indulás óta nem volt lejátszás, nincs visszhangmérés.");
+    lines.push(r.queue_avg == null || r.queue_avg < 0 ? "Visszhang-referencia késése: még nincs adat"
+      : "Visszhang-referencia késése: " + Math.round(r.queue_avg / 24) + " ms (30 mp átlag), eldobott minta: " + (r.dropped ?? 0));
+    lines.push("Digitális utóerősítés: " + (t.post_gain_db ?? "–") + " dB (= 24 − mikrofon-erősítés)");
+    return card(title("Mérés"), ...lines.map(line => small(line)),
+      small("Mesélés közben a túlvezérlés 0% körül jó; ha magas, csökkentsd a mikrofon-erősítést."));
+  }
   async function load() {
     content.replaceChildren(small("Lekérdezés…"));
     const data = await api("audio?" + new URLSearchParams({device: picker.value}));
@@ -457,34 +469,55 @@ async function tuning(view) {
         small("Ébreszd fel („Szia, Mikrobi!”), és amíg beszélgettek, itt lehet hangolni. Utána nyomd meg az Újra gombot."),
         button("Újra", load, "primary")));
     }
-    if (!data.supported) return content.append(card(small("Ez a firmware még nem tud távoli hangolást.")));
-    const values = data.tuning || {};
-    const inputs = {};
-    const form = card(title("Hangolás"), small("Csak beszélgetés közben állítható. A változás azonnal érvényes."));
-    for (const [key, label, min, max, help] of TUNING) {
-      inputs[key] = input("number", values[key] ?? "", {min, max, step: 1});
-      form.append(field(label + " (" + min + "–" + max + ")", inputs[key]), small(help));
+    if (!data.supported) return content.append(card(small("Ez a firmware még nem tud távoli hangolást (r28-tól).")));
+    const t = data.tuning || {};
+    const pga = select([0, 3, 6, 9, 12, 15, 18, 21, 24].map(v => [v, v + " dB" + (v === t.micpga_default ? " (gyári)" : "")]), t.micpga);
+    const level = select([1, 2, 3, 4, 5].map(v => [v, v + " · " + MICLEVEL_DB[v]]), t.miclevel);
+    const form = card(title("Mikrofon"), small("Csak beszélgetés közben állítható; azonnal érvényes, és újraindítás után is megmarad."),
+      field("Mikrofon-erősítés (analóg)", pga),
+      small("Kisebb érték: mesélés közben kevésbé vezérel túl. A különbséget a visszhangszűrés után digitálisan pótolja, így a hallás hangereje nem változik."),
+      field("Mikrofonszint (digitális)", level), small("Ugyanaz, mint a hangparancs („hallj jobban”); 3 az alap."));
+    let echo = null;
+    if (t.wwecho != null) {
+      echo = input("number", t.wwecho, {min: 0, max: 99, step: 1});
+      form.append(field("Ébresztőszó-küszöb beszéd közben (%)", echo),
+        small("Nagyobb: nehezebb közbeszólni, de ritkábban ébred fel a saját hangjától. Kisebb: könnyebb közbeszólni. Gyári: " + (t.wwecho_default ?? "–") + "."),
+        button("Gyári érték", () => send({wwecho: -1})));
     }
-    form.append(row(button("Mentés", async () => {
-      const body = {device: picker.value};
-      for (const [key, , min, max] of TUNING) {
-        const raw = inputs[key].value.trim();
-        if (raw === "" || Number(raw) === values[key]) continue;
-        const value = Number(raw);
-        if (!Number.isInteger(value) || value < min || value > max) throw new Error("Érvénytelen érték: " + key);
-        body[key] = value;
+    form.append(row(button("Mentés", () => {
+      const body = {};
+      if (Number(pga.value) !== t.micpga) body.micpga = Number(pga.value);
+      if (Number(level.value) !== t.miclevel) body.miclevel = Number(level.value);
+      if (echo && echo.value.trim() !== "" && Number(echo.value) !== t.wwecho) {
+        const v = Number(echo.value);
+        if (!Number.isInteger(v) || v < 0 || v > 99) throw new Error("A küszöb 0 és 99 közötti egész szám.");
+        body.wwecho = v;
       }
-      if (Object.keys(body).length === 1) throw new Error("Nincs változás.");
-      const result = await api("audio", "PUT", body);
-      if (!result.connected) throw new Error("A robot közben elaludt, nem mentettem.");
-      await load();
+      if (!Object.keys(body).length) throw new Error("Nincs változás.");
+      return send(body);
     }, "primary"), button("Frissítés", load)));
-    content.append(form);
-    const rest = Object.fromEntries(Object.entries(values).filter(([k]) => !TUNING.some(([t]) => t === k)));
-    if (Object.keys(rest).length) content.append(card(title("Állapot és statisztika"), pretty(rest)));
+    const lead = input("number", 0, {min: 0, max: 4800, step: 24});
+    const aec = card(title("Visszhangszűrő igazítása (haladó)"),
+      small("Egyszer előretolja a hangszóró-referenciát ennyi mintával (24 kHz: 24 minta = 1 ms, max. 200 ms). Nem mentődik, újraindításkor elvész. Függőben: " + (t.aeclead_pending ?? 0) + "."),
+      row(field("Előretolás (minta)", lead), button("Küld", () => {
+        const v = Number(lead.value);
+        if (!Number.isInteger(v) || v < 0 || v > 4800) throw new Error("0 és 4800 közötti egész szám.");
+        return send({aeclead: v});
+      })));
+    stats = statusCard(t);
+    content.append(form, stats, aec);
   }
+  async function poll() {
+    if (!stats || !stats.isConnected) return;
+    const data = await api("audio?" + new URLSearchParams({device: picker.value}));
+    if (data.connected && data.tuning) { const next = statusCard(data.tuning); stats.replaceWith(next); stats = next; }
+  }
+  auto.onchange = () => {
+    clearInterval(interval);
+    if (auto.checked) interval = setInterval(() => poll().catch(showError), 3000);
+  };
   picker.onchange = () => load().catch(showError);
-  view.append(el("div", "filters", field("Robot", picker)), content);
+  view.append(el("div", "filters", field("Robot", picker), field("Mérés frissítése 3 mp-enként", auto)), content);
   await load();
 }
 
