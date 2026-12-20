@@ -40,7 +40,7 @@ def setup(tmp_path, monkeypatch):
         services.close()
 
 
-def record(setup, seconds=3, axis=0, history=True):
+def record(setup, seconds=3, axis=0, history=True, accepted=True):
     services, conn = setup
     voice = services.voice
     job = Future()
@@ -52,12 +52,12 @@ def record(setup, seconds=3, axis=0, history=True):
     conn.asr_audio = [pcm]
     frames = voiceid.capture(conn)
     async def finish():
-        return await voiceid.finish(conn, voiceid.begin(conn, frames, pcm), pcm)
+        return await voiceid.finish(conn, voiceid.begin(conn, frames, pcm), pcm, accepted=accepted)
 
     turn = asyncio.run(finish())
     voice.archive.pending.join()
     assert turn.audio_ready.is_set()
-    if history:
+    if history and accepted:
         turn_record.begin(conn, "one", "Szia", speaker=turn)
         turn_record.finish(conn)
     return turn
@@ -73,17 +73,27 @@ def plugins():
     return tool.voice_profile, family.family_memory
 
 
+@pytest.mark.parametrize("kwargs", [{}, {"about_speaker": False}, {"about_speaker": "false"}])
+def test_introducing_someone_else_only_saves_family_member(setup, kwargs):
+    svc, conn = setup
+    _, family = plugins()
+    family(conn, action="remember", source="introduced", name="Anna", _voice=record(setup), **kwargs)
+    assert svc.family.members("default")[0]["name"] == "Anna"
+    assert not getattr(conn, "voice_enrollment", None)
+    assert not svc.voice.profiles.read()
+
+
 def test_auto_from_family_introduction_and_forget(setup):
     svc, conn = setup
     tool, family = plugins()
     first = record(setup)
     assert first.tag == ""
-    family(conn, action="remember", source="introduced", name="Peti", _voice=first)
+    family(conn, action="remember", source="introduced", name="Peti", about_speaker=True, _voice=first)
     assert len(conn.voice_enrollment.rows) == 1
-    record(setup, axis=1)
-    record(setup)
+    assert not record(setup, axis=1).tag
+    assert not record(setup).tag
     assert not svc.voice.profiles.read()
-    record(setup)
+    assert not record(setup).tag
     p = svc.voice.profiles.read()["default"]["peti"]
     assert [s["source"] for s in p["samples"]] == ["auto"]*3
     assert record(setup).tag == "[hang: Peti]"
@@ -114,10 +124,43 @@ def test_enroll_and_conversation_end(setup):
     assert conn.voice_enrollment is None
 
 
+def test_first_profile_progress_and_completion(setup):
+    svc, conn = setup
+    tool, _ = plugins()
+    first = record(setup, 2)
+    assert not first.tag
+    tool(conn, "enroll", "Anna", _voice=first)
+    progress = "[hangtanulás: még kb. 4 mp beszéd kell]"
+    assert record(setup, 2.25).tag == progress
+    assert record(setup, 3, axis=1).tag == progress  # skipped, different voice
+    assert record(setup, 3.5).tag == "[hangtanulás: még kb. 1 mp beszéd kell]"
+    assert not record(setup, 1).tag
+    assert record(setup).tag == "[hang: Anna, most mentve]"
+    assert svc.voice.profiles.centroids["default"].keys() == {"Anna"}
+
+
+@pytest.mark.parametrize("limit", ["time", "turns"])
+def test_expiry_reported_once_on_next_accepted_turn(setup, limit):
+    svc, conn = setup
+    svc.voice.options["enroll_next_turns"] = 1
+    tool, _ = plugins()
+    tool(conn, "enroll", "Anna", _voice=record(setup, 2))
+    if limit == "time":
+        conn.voice_enrollment.start -= 121
+    else:
+        assert record(setup, 2).tag == "[hangtanulás: még kb. 4 mp beszéd kell]"
+    assert not record(setup, accepted=False).tag
+    assert record(setup).tag == "[hangtanulás: nem sikerült]"
+    assert conn.voice_enrollment is None and not svc.voice.profiles.read()
+    assert not record(setup).tag
+
+
 def test_untagged_stt_history_and_tagged_dialogue(setup):
     svc, conn = setup
     first = record(setup, history=False)
     svc.voice.profiles.add("default", "Anna", [sample(first.row, "admin")])
+    tool, _ = plugins()
+    tool(conn, "enroll", "Anna", _voice=first)
     turn = record(setup, history=False)
     send = AsyncMock()
     with patch.dict(sys.modules, {
@@ -142,7 +185,9 @@ def test_untagged_stt_history_and_tagged_dialogue(setup):
     args, kwargs = conn.executor.submit.call_args
     chat.sentence_id = conn.sentence_id
     args[0](args[1], **kwargs)
-    assert chat.dialogue.put.call_args_list[0].args[0].content == "[hang: Anna] Szia"
+    assert chat.dialogue.put.call_args_list[0].args[0].content == (
+        "[hang: Anna] [hangtanulás: még kb. 2 mp beszéd kell] Szia"
+    )
     assert chat.dialogue.get_llm_dialogue_with_memory.call_args.args[-1] is None
     turn_record.finish(conn)
     row, = svc.history.read(turn.row["ts"][:10])
@@ -150,18 +195,29 @@ def test_untagged_stt_history_and_tagged_dialogue(setup):
     assert row["id"] == turn.row["id"] and row["audio"] == turn.row["audio"]
 
 
-def test_prompt_is_static_between_speakers():
+def test_prompt_is_static_between_speakers(setup):
     from tests.test_prompt_cache_split import Dialogue, Message
+    svc, conn = setup
     template = Template(patch_path("agent_prompt").read_text())
+    assert not svc.voice.profiles.centroids
+    active = svc.voice.active(conn.device_id)
+    assert active
     dialogue = Dialogue()
-    dialogue.update_system_message(template.render(voice_active=True, family="", current_time="{{current_time}}"))
+    dialogue.update_system_message(template.render(voice_active=active, family="", current_time="{{current_time}}"))
     parts = []
-    for name in ["Anna", "Peti"]:
-        dialogue.put(Message(role="user", content=f"[hang: {name}] Szia!"))
+    for tag in ["", "[hangtanulás: még kb. 4 mp beszéd kell]", "[hang: Anna]", "[hang: Peti]"]:
+        dialogue.put(Message(role="user", content=f"{tag} Szia!"))
         msgs = dialogue.get_llm_dialogue_with_memory(None, {}, None)
         parts.append(msgs[0]["content"].encode())
         assert "speakers_info" not in str(msgs) and "voice_profile" in msgs[0]["content"]
-    assert parts[0] == parts[1]
+        assert "You cannot tell voices apart" not in msgs[0]["content"]
+        assert "about_speaker=true" in msgs[0]["content"] and "hangtanulás: nem sikerült" in msgs[0]["content"]
+    assert len(set(parts)) == 1
+    svc.voice.enabled = False
+    assert not svc.voice.active(conn.device_id)
+    svc.voice.enabled = True
+    svc.voice.engine.extractor = None
+    assert not svc.voice.active(conn.device_id)
     assert "[hang:" not in template.render(voice_active=False, family="")
 
 
@@ -336,7 +392,7 @@ def test_household_isolation_and_short_intro(setup, tmp_path):
     svc, conn = setup
     _, family = plugins()
     short = record(setup, seconds=1.2)
-    family(conn, action="remember", source="introduced", name="Anna", _voice=short)
+    family(conn, action="remember", source="introduced", name="Anna", about_speaker=True, _voice=short)
     assert not getattr(conn, "voice_enrollment", None)
     svc.voice.profiles.add("default", "Anna", [sample(short.row, "admin")])
     assert record(setup).tag == "[hang: Anna]"

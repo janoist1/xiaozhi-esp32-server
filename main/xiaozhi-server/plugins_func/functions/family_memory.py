@@ -32,6 +32,10 @@ DESC = {
             "properties": {
                 "action": {"type": "string", "enum": ["remember", "forget"]},
                 "source": {"type": "string", "enum": ["introduced", "heard"], "description": "introduced: they introduced themselves or were introduced to you (an acquaintance). heard: someone only talked about them. Default heard."},
+                "about_speaker": {
+                    "type": "boolean", "default": False,
+                    "description": "True only when the person being saved is speaking right now, e.g. 'Szia, Peti vagyok'. False when they talk about or introduce someone else. Default false.",
+                },
                 "name": {"type": "string", "description": "The person's name in nominative, e.g. Peti (not Petit)."},
                 "relation": {"type": "string", "description": "Who they are, in Hungarian, tied to a named person or a plain role, e.g. 'Anna öccse', 'anya', 'nagymama'; never relative to the speaker."},
                 "age": {"type": "integer", "description": "Age in years, only if said."},
@@ -87,7 +91,8 @@ def _arm_follow_up(conn, config, question):
 
 @register_function("family_memory", DESC, ToolType.SYSTEM_CTL)
 def family_memory(conn, action: str = "remember", name: str = "", relation: str = "", age=None,
-                  fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard", _voice=None):
+                  fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard",
+                  about_speaker: bool = False, _voice=None):
     config = _config(conn)
     try:
         household = household_of(config, (conn.headers or {}).get("device-id"))
@@ -100,7 +105,7 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
     except Exception as exc:
         logger.bind(tag=TAG).error(f"family_memory failed ({type(exc).__name__})")
         ok, status = False, "Most nem sikerült megjegyeznem, bocsi."
-    if ok and action == "remember" and source == "introduced" and _voice:
+    if ok and action == "remember" and source == "introduced" and about_speaker is True and _voice:
         try:
             from core import voiceid
             local = voiceid.get_service()

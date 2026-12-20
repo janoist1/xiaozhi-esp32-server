@@ -96,16 +96,19 @@ async def finish(conn, job, pcm, accepted=True):
 
 class TagFilter:
     """Filter even an echoed tag split across LLM chunks before TTS segmentation."""
+    prefixes = ("[hang:", "[hangtanulás:")
+    complete = re.compile(r"\[hang(?:tanulás)?:[^\]]*\]", re.I)
+
     def __init__(self):
         self.tail = ""
 
     def push(self, text):
-        text = re.sub(r"\[hang:[^\]]*\]", "", self.tail + text, flags=re.I)
+        text = self.complete.sub("", self.tail + text)
         self.tail = ""
         pos = text.rfind("[")
         if pos >= 0:
             rest = text[pos:].lower()
-            if "[hang:".startswith(rest) or rest.startswith("[hang:"):
+            if rest.startswith(self.prefixes) or any(prefix.startswith(rest) for prefix in self.prefixes):
                 self.tail = text[pos:]
                 return text[:pos]
         return text

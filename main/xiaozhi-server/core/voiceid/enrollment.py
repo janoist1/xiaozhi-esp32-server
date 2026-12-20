@@ -1,5 +1,6 @@
 """Conversation-scoped enrollment. Tool calls use the initiating turn snapshot."""
 import logging
+import math
 import time
 
 from plugins_func.functions import family_core
@@ -51,6 +52,16 @@ class Enrollment:
                 and self.total >= opts.get(prefix + "_min_s", 8)):
             return "complete"
         return "collecting"
+
+    def progress_tag(self, result):
+        if self.auto:
+            return ""
+        if result == "expired":
+            return "[hangtanulás: nem sikerült]"
+        if result == "collecting":
+            remaining = max(1, math.ceil(self.options.get("enroll_min_s", 8) - self.total))
+            return f"[hangtanulás: még kb. {remaining} mp beszéd kell]"
+        return ""
 
     def save(self, profiles):
         rows = [sample(r, "auto" if self.auto else "enroll") for r in self.rows]

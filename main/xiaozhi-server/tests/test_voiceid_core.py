@@ -45,6 +45,15 @@ def test_tags_and_echo_filter():
     assert "".join(tags.push(s) for s in ("[ha", "ng: An", "na, most ", "mentve]Szia", "!")) == "Szia!"
 
 
+def test_learning_tags_filtered_across_chunk_boundaries():
+    text = "[hang: Anna][hangtanulás: még kb. 4 mp beszéd kell]Szia[HANGTANULÁS: nem sikerült]!"
+    for split in range(len(text) + 1):
+        tags = voiceid.TagFilter()
+        assert tags.push(text[:split]) + tags.push(text[split:]) == "Szia!"
+    tags = voiceid.TagFilter()
+    assert "".join(tags.push(c) for c in "[hangos] " + text) == "[hangos] Szia!"
+
+
 def test_verified_download_and_cap(tmp_path):
     import hashlib
     import io

@@ -38,7 +38,8 @@ class VoiceService:
         return VoiceTracker(self.engine, self.options)
 
     def active(self, device):
-        return bool(self.engine.extractor and self.profiles.centroids.get(household_of(self.config, device)))
+        # The first household profile needs the enrollment instructions too.
+        return self.enabled and self.engine.extractor is not None
 
     async def recognize(self, conn, tracker, pcm):
         ts = local_ts()
@@ -70,8 +71,11 @@ class VoiceService:
             conn.voice_saved = None
         session = getattr(conn, "voice_enrollment", None) if accepted else None
         result = session.add(turn) if session else None
-        if result and result != "collecting":
-            conn.voice_enrollment = None
+        if session:
+            if note := session.progress_tag(result):
+                turn.tag = (turn.tag + " " + note).strip()
+            if result != "collecting":
+                conn.voice_enrollment = None
 
         def persist(record):
             if accepted:
