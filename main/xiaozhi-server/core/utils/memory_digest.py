@@ -182,7 +182,7 @@ class MemoryDigest:
         """partial=True: today so far ("Összefoglalás most"). Not marked digested, so after midnight the whole
         day is summarized again and its machine notes are replaced (owner edits stay)."""
         today = date.today().isoformat()
-        if not self.enabled or (valid_day(day) != today if partial else day >= today):
+        if not self.enabled or (valid_day(day) != today if partial else valid_day(day) >= today):
             raise ValueError("Only completed days can be digested")
         with self.job:
             if not force and day in self.list().get(household, {}).get("digested_days", []):
