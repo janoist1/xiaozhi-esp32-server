@@ -152,3 +152,64 @@ def test_admin_overrides(tmp_path, monkeypatch):
             story_mode.set_overrides(bad)
     story_mode.set_overrides({})
     assert story_mode.tts_params(conn) == {"rate": -20, "pause_ms": 1000}
+
+
+class VoiceTempoTests(unittest.TestCase):
+    """The child shifts the admin base by voice for one session (story_tempo)."""
+
+    def setUp(self):
+        p = patch.object(story_mode, "_override", {"rate": -20, "pause_ms": 1500})  # the admin base
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_slower_and_longer_pauses_shift_the_base(self):
+        c = conn(story_active=True)
+        story_mode.adjust(c, "slower")
+        story_mode.adjust(c, "longer_pauses", steps=2)
+        self.assertEqual(story_mode.tts_params(c), {"rate": -25, "pause_ms": 2000})
+
+    def test_normal_clears_the_shift_and_the_base_stays(self):
+        c = conn(story_active=True)
+        story_mode.adjust(c, "faster", steps=3)
+        story_mode.adjust(c, "normal")
+        self.assertEqual(story_mode.tts_params(c), {"rate": -20, "pause_ms": 1500})
+        self.assertEqual(story_mode.overrides(), {"rate": -20, "pause_ms": 1500})
+
+    def test_a_new_session_starts_from_the_base(self):
+        story_mode.adjust(conn(story_active=True), "slower", steps=4)
+        self.assertEqual(story_mode.tts_params(conn(story_active=True))["rate"], -20)
+
+    def test_limits(self):
+        c = conn(story_active=True)
+        for _ in range(10):
+            result = story_mode.adjust(c, "shorter_pauses", steps=4)
+        self.assertTrue(result["at_limit"])
+        self.assertEqual(story_mode.tts_params(c)["pause_ms"], 0)
+        self.assertEqual(c.story_offset["pause_ms"], -1500)
+        self.assertFalse(story_mode.adjust(conn(story_active=True), "slower")["at_limit"])
+
+    def test_admin_base_change_still_applies_under_a_shift(self):
+        c = conn(story_active=True)
+        story_mode.adjust(c, "slower")
+        story_mode._override = {"rate": -10, "pause_ms": 1500}
+        self.assertEqual(story_mode.tts_params(c)["rate"], -15)
+
+    def test_tempo_request_after_a_story_stays_a_story_turn(self):
+        c = conn(story_active=True)
+        story_mode.on_user_turn(c, "Lassabban!")
+        self.assertTrue(story_mode.active(c))
+        story_mode.on_user_turn(c, "Milyen idő van?")
+        self.assertFalse(story_mode.active(c))
+        story_mode.on_user_turn(c, "Rövidebb szünetekkel")
+        self.assertFalse(story_mode.active(c))  # no story going: not a story turn
+
+    def test_tool(self):
+        story_tempo = _import("plugins_func.functions.story_tempo").story_tempo
+        c = conn(story_active=True)
+        response = story_tempo(c, change="slower", steps=2)
+        self.assertIn("2 steps slower", response.result)
+        self.assertEqual(story_mode.tts_params(c)["rate"], -30)
+        self.assertIn("Unknown change", story_tempo(c, change="louder").result)
+        for _ in range(3):
+            response = story_tempo(c, change="slower", steps=4)
+        self.assertIn("limit", response.result)
