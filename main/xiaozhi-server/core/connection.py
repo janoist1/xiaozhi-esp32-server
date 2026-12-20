@@ -53,6 +53,7 @@ from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_N
 from core.utils.util import get_system_error_response
 from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import spoken_history  # ai-robot: abort cuts the history back to what was said
 from core.utils import barge_in  # ai-robot
 from core.utils import textUtils, turn_timing
 
@@ -1520,6 +1521,7 @@ class ConnectionHandler:
                 partial = "".join(response_message)
                 self.tts.store_tts_text(current_sentence_id, partial)
                 self.dialogue.put(Message(role="assistant", content=partial))
+                spoken_history.after_put(self, current_sentence_id)
             return True
 
         # 处理function call
@@ -1720,6 +1722,7 @@ class ConnectionHandler:
                 # Commit the preamble only if the turn survived the tool wait.
                 if streamed_text:
                     self.dialogue.put(Message(role="assistant", content=streamed_text))
+                    spoken_history.after_put(self, current_sentence_id)
                 if tool_results:
                     self._handle_function_result(
                         tool_results, depth=depth, streamed_text=streamed_text,
@@ -1733,6 +1736,7 @@ class ConnectionHandler:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)
             self.dialogue.put(Message(role="assistant", content=text_buff))
+            spoken_history.after_put(self, current_sentence_id)
 
         # Abort already sent stop. Only the active outer turn can send LAST.
         if depth == 0 and not self._turn_cancelled(current_sentence_id):

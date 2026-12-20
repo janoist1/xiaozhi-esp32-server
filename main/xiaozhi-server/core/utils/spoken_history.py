@@ -1,0 +1,93 @@
+"""ai-robot: after an abort, the LLM history keeps only what the robot actually said.
+
+The LLM writes a whole story in seconds, the device plays it for minutes. A reply is put into
+conn.dialogue as soon as it is generated, so after a barge-in the history held the full story and
+the LLM later claimed it had finished it. Here the sentences that really went out (the
+sentence_start messages, sent in step with the audio) are tracked per turn; on abort the turn's
+assistant text is cut back to them and gets INTERRUPTED at the end.
+
+Matching is sequential and tolerant: spoken segments are looked up in the folded (lowercase,
+no accents, letters/digits only) text of the turn's assistant messages, in order. Segments that
+are not in the history (thinking fillers) are skipped. Tool-call and tool messages are kept.
+"""
+
+from core.utils.stop_phrases import fold
+
+INTERRUPTED = "[félbeszakítva]"
+
+
+def _compact(text):
+    return "".join(fold(text or "").split())
+
+
+def spoken(conn, text):
+    """Called for every sentence_start sent to the device."""
+    if not text:
+        return
+    sid = getattr(conn, "sentence_id", None)
+    turn = getattr(conn, "_spoken_turn", None)
+    if turn is None or turn["sid"] != sid:
+        turn = conn._spoken_turn = {"sid": sid, "texts": []}
+    turn["texts"].append(text.strip())
+
+
+def _spoken_texts(conn, sid):
+    turn = getattr(conn, "_spoken_turn", None)
+    return list(turn["texts"]) if turn and turn["sid"] == sid else []
+
+
+def on_abort(conn):
+    """Called from handleAbortMessage, before the speaking state is cleared."""
+    sid = getattr(conn, "sentence_id", None)
+    if sid is None:
+        return
+    conn._spoken_aborted_sid = sid
+    if getattr(conn, "client_is_speaking", False):
+        truncate(conn, sid)
+
+
+def after_put(conn, sid):
+    """Called after a reply of turn `sid` is put into the dialogue: an abort may have come first."""
+    if sid is not None and getattr(conn, "_spoken_aborted_sid", None) == sid:
+        truncate(conn, sid)
+
+
+def _turn_replies(dialogue):
+    """The assistant text messages after the last user message (the current turn)."""
+    messages = dialogue.dialogue
+    start = 0
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].role == "user":
+            start = i + 1
+            break
+    return [m for m in messages[start:]
+            if m.role == "assistant" and m.tool_calls is None and isinstance(m.content, str)]
+
+
+def truncate(conn, sid):
+    dialogue = getattr(conn, "dialogue", None)
+    if dialogue is None:
+        return
+    replies = [m for m in _turn_replies(dialogue) if not m.content.rstrip().endswith(INTERRUPTED)]
+    if not replies:
+        return
+    folded = [_compact(m.content) for m in replies]
+    assigned = [[] for _ in replies]
+    positions = [0] * len(replies)
+    current = 0
+    for text in _spoken_texts(conn, sid):
+        needle = _compact(text)
+        if not needle:
+            continue
+        for i in range(current, len(replies)):
+            at = folded[i].find(needle, positions[i] if i == current else 0)
+            if at >= 0:
+                current = i
+                assigned[i].append(text)
+                positions[i] = at + len(needle)
+                break
+    for i, message in enumerate(replies):
+        if positions[i] >= len(folded[i]):
+            continue  # played to the end (or nothing to say, e.g. only an emoji)
+        said = " ".join(assigned[i]).strip()
+        message.content = f"{said} {INTERRUPTED}" if said else INTERRUPTED

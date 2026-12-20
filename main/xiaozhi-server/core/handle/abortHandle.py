@@ -1,5 +1,6 @@
 from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import spoken_history  # ai-robot: history keeps only what was said
 import json
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     voiceid.invalidate(conn)
     conn.client_abort = True
     turn_record.finish(conn, aborted=True)  # ai-robot: keep only segments already sent
+    spoken_history.on_abort(conn)  # ai-robot: cut the LLM history back to the sentences played
     conn.clear_queues()
     # 打断客户端说话状态
     await conn.websocket.send(
