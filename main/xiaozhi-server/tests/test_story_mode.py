@@ -60,7 +60,7 @@ class DetectionTests(unittest.TestCase):
 
     def test_tts_params(self):
         c = conn(story_active=True)
-        self.assertEqual(story_mode.tts_params(c), {"rate": -12, "pause_ms": 1500})
+        self.assertEqual(story_mode.tts_params(c), {"rate": -20, "pause_ms": 1500})
         c.config = {"story_mode": {"rate": -5, "pause_ms": 1000}}
         self.assertEqual(story_mode.tts_params(c), {"rate": -5, "pause_ms": 1000})
         self.assertIsNone(story_mode.tts_params(conn()))
@@ -80,13 +80,25 @@ class SsmlTests(unittest.TestCase):
         return p
 
     def test_story_sentence_gets_slower_and_a_pause(self):
-        ssml = self.provider(story_active=True)._ssml("Élt egy kis róka.")
-        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka.</prosody><break time='1500ms'/>", ssml)
+        p = self.provider(story_active=True)
+        p.rate = 8  # the robot voice's own rate
+        ssml = p._ssml("Élt egy kis róka", sentence_end=True)
+        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka</prosody><break time='1500ms'/>", ssml)
 
     def test_story_mid_sentence_piece_has_no_pause(self):
         ssml = self.provider(story_active=True)._ssml("Élt egy kis róka, aki")
         self.assertNotIn("<break", ssml)
-        self.assertIn("rate='-12%'", ssml)
+        self.assertIn("rate='-20%'", ssml)
+
+    def test_segments_remember_sentence_ends_without_punctuation(self):
+        # The provider strips the punctuation from a segment (live test 2026-12-20: no pauses at all).
+        p = self.provider(story_active=True)
+        p.tts_text_buff, p.processed_chars, p.is_first_sentence = ["Élt egy kis róka. Aztán, egyszer"], 0, False
+        p.punctuations = ("。", "？", "！", "；", "：", "?", "!", ";", ":")
+        p.first_min_chars, p.soft_max_chars = 14, 50
+        segment = p._get_segment_text()
+        self.assertEqual(segment, "Élt egy kis róka")
+        self.assertIn(segment, p._sentence_end_texts)
 
     def test_normal_reply_unchanged(self):
         ssml = self.provider()._ssml("Szia!")

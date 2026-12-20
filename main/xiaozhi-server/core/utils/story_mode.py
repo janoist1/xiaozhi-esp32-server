@@ -8,7 +8,8 @@ pauses are listened to:
 - the "tts start" message carries "barge_in": true, so the firmware streams the microphone during
   that reply, and only while its speaker is silent (the pauses);
 - core/utils/barge_in.py ignores playback-time audio outside story turns.
-Config (optional): story_mode: {enabled: true, rate: -12, pause_ms: 1500}.
+Config (optional): story_mode: {enabled: true, rate: -20, pause_ms: 1500}. rate is added to the TTS
+provider's own rate (the robot voice runs at +8%, so stories come out at -12%).
 """
 
 import re
@@ -56,4 +57,4 @@ def tts_params(conn):
     if not active(conn):
         return None
     config = _config(conn)
-    return {"rate": int(config.get("rate", -12)), "pause_ms": int(config.get("pause_ms", 1500))}
+    return {"rate": int(config.get("rate", -20)), "pause_ms": int(config.get("pause_ms", 1500))}

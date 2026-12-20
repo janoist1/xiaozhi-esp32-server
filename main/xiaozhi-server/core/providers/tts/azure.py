@@ -130,13 +130,13 @@ class TTSProvider(TTSProviderBase):
         if not self.api_key:
             raise ValueError("Azure TTS: missing api_key / AZURE_SPEECH_KEY")
 
-    def _ssml(self, text):
+    def _ssml(self, text, sentence_end=False):
         body = escape(text)
         rate, pause_ms = self.rate, 0
         story = story_mode.tts_params(getattr(self, "conn", None))
         if story:
             rate += story["rate"]
-            if story_mode.ends_sentence(text):
+            if sentence_end:
                 pause_ms = story["pause_ms"]  # the child may say "állj" here (only pauses are heard)
         if rate or self.pitch:
             body = f"<prosody rate='{rate:+d}%' pitch='{self.pitch:+d}%'>{body}</prosody>"
@@ -149,7 +149,7 @@ class TTSProvider(TTSProviderBase):
             f"<voice name='{self.voice}'>{body}</voice></speak>"
         )
 
-    def _post(self, text, sample_rate):
+    def _post(self, text, sample_rate, sentence_end=False):
         return self.http.post(
             self.url,
             headers={
@@ -158,7 +158,7 @@ class TTSProvider(TTSProviderBase):
                 "X-Microsoft-OutputFormat": _RAW_FORMATS.get(sample_rate, "raw-24khz-16bit-mono-pcm"),
                 "User-Agent": "ai-robot",
             },
-            data=self._ssml(text).encode("utf-8"),
+            data=self._ssml(text, sentence_end).encode("utf-8"),
             stream=True,
             timeout=(self.CONNECT_TIMEOUT, self.READ_TIMEOUT),
         )
@@ -231,11 +231,18 @@ class TTSProvider(TTSProviderBase):
             cut += 1  # take '...', '?!' and closing quotes along
         raw = current_text[: cut + 1]
         self.processed_chars += len(raw)
+        segment = textUtils.get_string_no_punctuation_or_emoji(raw)
+        if story_mode.ends_sentence(raw):
+            # ai-robot: the punctuation is stripped from the segment; remember where a sentence ends.
+            ends = getattr(self, "_sentence_end_texts", None)
+            if ends is None or len(ends) > 200:
+                ends = self._sentence_end_texts = set()
+            ends.add(segment)
         self.is_first_sentence = False
         emoji = _segment_emotion(raw)
         if emoji:
             self._segment_emoji = emoji  # consumed by to_tts_stream for this segment
-        return textUtils.get_string_no_punctuation_or_emoji(raw)
+        return segment
 
     def _clean(self, text):
         text = textUtils.check_emoji(MarkdownCleaner.clean_markdown(text))  # never speak an emoji
@@ -286,6 +293,9 @@ class TTSProvider(TTSProviderBase):
                 self.conn._robot_emotions = {}  # entries of aborted replies are never popped
             self.conn._robot_emotions[original_text] = emoji
         sentence_id = getattr(self, "current_sentence_id", None)
+        ends = getattr(self, "_sentence_end_texts", None) or set()
+        sentence_end = original_text in ends
+        ends.discard(original_text)
         marks = getattr(self.conn, "turn_t", None)
         time_reply = False
         if sentence_id is not None and isinstance(marks, dict) and marks.get("sid") == sentence_id:
@@ -327,7 +337,7 @@ class TTSProvider(TTSProviderBase):
             t0 = time.time()
             error_response = None
             try:
-                with self._post(text, rate) as resp:
+                with self._post(text, rate, sentence_end) as resp:
                     if self._cancelled(sentence_id):
                         return abort()
                     if resp.status_code != 200:
