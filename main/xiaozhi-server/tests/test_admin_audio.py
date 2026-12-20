@@ -65,6 +65,8 @@ def test_validate():
     assert audio.validate({"wwecho": -1}) == {"wwecho": -1}  # back to the firmware default
     assert audio.validate({"aeclead": -2400}) == {"aeclead": -2400}  # delay the reference
     assert audio.validate({"post_gain_playback_db": 3}) == {"post_gain_playback_db": 3}
+    with pytest.raises(ValueError):  # r34 dropped aec_listen: never forwarded
+        audio.validate({"aec_listen": 0})
     assert audio.validate({"enc_bitrate_kbps": 0, "agc": -1, "afe_gain_x10": 100, "vad_mode": 4}) == \
         {"enc_bitrate_kbps": 0, "agc": -1, "afe_gain_x10": 100, "vad_mode": 4}
     for bad in [{"enc_bitrate_kbps": 5}, {"enc_bitrate_kbps": 65}, {"enc_dtx": 2}, {"afe_gain_x10": 0},

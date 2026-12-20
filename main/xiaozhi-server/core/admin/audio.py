@@ -21,9 +21,9 @@ SET_TOOL = "self.audio.set_tuning"
 # in 24 kHz samples, + = echo reference ahead, - = delayed, one-time (not saved).
 FIELDS = {"micpga": (0, 24), "miclevel": (1, 5), "wwecho": (-1, 99), "aeclead": (-2400, 4800),
           "post_gain_playback_db": (0, 24)}
-# Mic uplink (firmware r33+): -1 = back to the firmware default. enc_bitrate_kbps: 0 = auto or 6-64.
+# Mic uplink (firmware r33+; aec_listen dropped in r34): -1 = back to the firmware default. enc_bitrate_kbps: 0 = auto or 6-64.
 UPLINK = {"enc_complexity": (0, 10), "enc_bitrate_kbps": (0, 64), "enc_dtx": (0, 1), "enc_vbr": (0, 1),
-          "aec_listen": (0, 1), "afe_gain_x10": (1, 100), "ns": (0, 1), "agc": (0, 1), "agc_gain_db": (0, 90),
+          "afe_gain_x10": (1, 100), "ns": (0, 1), "agc": (0, 1), "agc_gain_db": (0, 90),
           "agc_target_dbfs": (0, 31), "vad_mode": (0, 4)}
 TIMEOUT = 8
 

@@ -445,7 +445,6 @@ const UPLINK = [
   ["enc_bitrate_kbps", "Bitráta", [[0, "automatikus"], ...range(6, 64, 2, v => v + " kbps")], "Több adat: tisztább hang a felismerésnek, de gyengébb Wi-Fi-n akadhat."],
   ["enc_vbr", "Változó bitráta", ONOFF, "Bekapcsolva a hang bonyolultságához igazítja az adatmennyiséget."],
   ["enc_dtx", "Csendben nem küld", ONOFF, "Bekapcsolva a csendes részeket alig küldi, ez kíméli a hálózatot."],
-  ["aec_listen", "Visszhangszűrés hallgatás közben", ONOFF, "Kikapcsolva nyersebb a hang, de lejátszás közben nem küldi a mikrofont."],
   ["afe_gain_x10", "Hangfeldolgozó erősítése", range(1, 100, 1, v => (v / 10).toLocaleString("hu-HU") + "×"), "Digitális erősítés a feldolgozás előtt.", true],
   ["ns", "Zajszűrés", ONOFF, "Csökkenti az állandó háttérzajt, de kicsit torzíthatja a beszédet.", true],
   ["agc", "Automatikus hangerő", ONOFF, "Halk és hangos beszédet is egy szintre hoz.", true],
