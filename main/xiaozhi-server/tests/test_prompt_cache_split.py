@@ -3,12 +3,28 @@
 The static part must be byte-identical between turns (no time, date, memory or speaker in it).
 """
 import os
+import sys
+import types
 from unittest import mock
 
 from jinja2 import Template
 
-from core.utils import dialogue as dialogue_mod
-from core.utils.dialogue import DYNAMIC_MARKER, Dialogue, Message, split_system_prompt
+try:
+    from core.utils import dialogue as dialogue_mod
+except FileNotFoundError:
+    # No data/.config.yaml: voiceprint_provider sets up logging from the config at import. dialogue.py only needs
+    # its UNKNOWN_SPEAKER_NAME, so stand in a minimal module (the real one is used whenever it imports).
+    _stub = types.ModuleType("core.utils.voiceprint_provider")
+    _stub.UNKNOWN_SPEAKER_NAME = "未知说话人"
+    sys.modules["core.utils.voiceprint_provider"] = _stub
+    sys.modules.pop("core.utils.dialogue", None)
+    from core.utils import dialogue as dialogue_mod
+    del sys.modules["core.utils.voiceprint_provider"]  # later imports get the real module (or its real error)
+
+DYNAMIC_MARKER = dialogue_mod.DYNAMIC_MARKER
+Dialogue = dialogue_mod.Dialogue
+Message = dialogue_mod.Message
+split_system_prompt = dialogue_mod.split_system_prompt
 
 TEMPLATE = os.path.join(os.path.dirname(__file__), "..", "prompts", "agent-prompt.txt")
 
