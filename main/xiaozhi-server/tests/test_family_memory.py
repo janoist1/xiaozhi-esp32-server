@@ -198,6 +198,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(spoken, "Most nem sikerült megjegyeznem, bocsi.")
 
     def test_unknown_device_uses_default_household_and_disabled_tool_gives_none(self):
+        self.households.enabled.return_value = False
         self.households.device_info.return_value = None
         self.plugin.family_memory(self.conn, name="Zoli")
         data = json.loads(Path(self.file).read_text(encoding="utf-8"))

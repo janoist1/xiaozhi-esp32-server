@@ -9,7 +9,7 @@ import numpy as np
 
 from core.utils.history_store import atomic_json
 from .decide import unit
-from .store import decode, encode, sample
+from .store import decode, encode
 
 
 def groups(rows, profiles, options):
@@ -94,7 +94,7 @@ class Clusters:
                 best = ids[:self.svc.options.get("cluster_samples", 10)]
                 rows = {r["id"]: r for day in self.archive.days() if item["start"][:10] <= day <= item["end"][:10]
                         for r in self.archive.read(day) if r["household"] == home and r["id"] in best}
-                self.svc.profiles.add(home, name, [sample(rows[i], "admin") for i in best])
+                self.svc.profiles.reassign(home, [rows[i] for i in best], name)
             else:
                 ignored = set(json.loads(self.dismissed.read_text())) if self.dismissed.exists() else set()
                 atomic_json(self.dismissed, sorted(ignored.union(ids)))

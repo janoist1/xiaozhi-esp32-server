@@ -33,6 +33,7 @@ class VoiceTracker:
         self.length = 0
         self.jobs = []
         self.eot = None
+        self.manual = self.prepared = False
 
     def _append(self, pcm):
         self.chunks.append(pcm)
@@ -70,21 +71,38 @@ class VoiceTracker:
         if future is not None:
             self.jobs.append((self.length, future))
 
-    async def finish(self, full_pcm):
-        start = time.monotonic()
-        deadline = start + self.options.get("wait_budget_ms", 150) / 1000
-        if not self.jobs or self.length > self.jobs[-1][0]:
+    def prepare(self, frames):
+        if self.prepared:
+            return
+        self.prepared = True
+        if self.jobs and self.length == self.jobs[-1][0]:
+            return
+        if self.manual:
+            # Select audible 20 ms windows, excluding internal pauses as well as both ends.
+            data = np.frombuffer(b"".join(frames), "<i2")
+            blocks = data[:len(data) // 320 * 320].reshape(-1, 320)
+            rms = np.sqrt(np.mean(blocks.astype(np.float32) ** 2, axis=1))
+            pcm = blocks[rms >= max(10, rms.max(initial=0) * .08)].tobytes()
+            self.length = len(pcm)
+        else:
             pcm = b"".join(self.chunks)
             if self.speech_s < self.options.get("min_speech_s", 1):
-                fallback = trim(full_pcm)
+                fallback = trim(b"".join(frames))
                 if len(fallback) > len(pcm):
                     pcm = fallback
                     self.length = len(pcm)
-            self._submit(pcm)
+        self._submit(pcm)
+
+    async def finish(self, full_pcm):
+        start = time.monotonic()
+        eot = start if self.eot is None else self.eot
+        deadline = eot + self.options.get("wait_budget_ms", 150) / 1000
+        self.prepare([full_pcm])
         if self.jobs:
             latest = self.jobs[-1][1]
-            if not latest.done():
-                await asyncio.wait([asyncio.wrap_future(latest)], timeout=max(0, deadline - time.monotonic()))
+            remaining = deadline - time.monotonic()
+            if not latest.done() and remaining > 0:
+                await asyncio.wait([asyncio.wrap_future(latest)], timeout=remaining)
         wait_ms = round((time.monotonic() - start) * 1000, 1)
         for size, job in reversed(self.jobs):
             if size < self.length * self.options.get("min_coverage", .70):
@@ -92,5 +110,5 @@ class VoiceTracker:
             if job.done() and not job.cancelled():
                 emb, finished = job.result()
                 if emb is not None:
-                    return emb, wait_ms, finished <= (self.eot or start)
+                    return emb, wait_ms, finished <= eot
         return None, wait_ms, False

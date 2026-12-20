@@ -3,6 +3,7 @@ import base64
 import copy
 import json
 import threading
+import weakref
 from datetime import datetime
 from pathlib import Path
 
@@ -46,6 +47,7 @@ class Profiles:
         self.centroids = {}
         # A queued completion cannot recreate a profile after a concurrent forget.
         self.generation = {}
+        self.sessions = weakref.WeakSet()
 
     def _version(self):
         try:
@@ -78,34 +80,87 @@ class Profiles:
         atomic_json(self.path, data)
         self._publish(data, self._version())
 
-    def token(self, home, name):
-        return self.generation.get((home, None), 0), self.generation.get((home, _key(name)), 0)
+    def token(self, home, name, generation=None):
+        versions = self.generation if generation is None else generation
+        return versions.get((home, None), 0), versions.get((home, _key(name)), 0)
+
+    def _invalidate(self, home, key, renamed=None):
+        # Copy on write: tools hold the immutable version map from their input turn.
+        versions = self.generation.copy()
+        for k in {key, _key(renamed)} if renamed else (key,):
+            versions[home, k] = versions.get((home, k), 0) + 1
+        self.generation = versions
+        for session in list(self.sessions):
+            if session.home == home and (key is None or _key(session.name) == key):
+                session.profile_changed(self, renamed)
+
+    def rename(self, home, original, name, save_family):
+        """FamilyStore holds its write lock. Roll back the profile if its family edit fails."""
+        with self.lock:
+            old, new = _key(original), _key(name)
+            before = self.read()
+            people = before.get(home, {})
+            if old != new and new in people:
+                raise ValueError("Voice profile already exists")
+            if old in people:
+                data = copy.deepcopy(before)
+                profile = data[home].pop(old)
+                profile.update(name=name, updated=local_ts())
+                data[home][new] = profile
+                self._save(data)
+            try:
+                save_family()
+            except Exception:
+                if old in people:
+                    self._save(before)
+                raise
+            self._invalidate(home, old, name)
+
+    def reassign(self, home, rows, name=None):
+        """Correct a turn or cluster with one atomic write. Unknown leaves the recording archived."""
+        with self.lock:
+            data = copy.deepcopy(self.read())
+            people = data.setdefault(home, {})
+            ids = {row["id"] for row in rows}
+            for key, profile in list(people.items()):
+                if name and key == _key(name):
+                    continue
+                samples = profile["samples"]
+                keep = [s for s in samples if s["id"] not in ids]
+                if not keep:
+                    del people[key]
+                elif len(keep) != len(samples):
+                    profile.update(samples=keep, updated=local_ts())
+            if name:
+                self._merge(people, name, [sample(row, "admin") for row in rows])
+            self._save(data)
 
     def add(self, home, name, samples, replace=False, token=None, only_new=False):
         with self.lock:
             if token is not None and token != self.token(home, name):
                 return False
-            dim = int(self.model.rsplit(":", 1)[1])
-            if not samples or any(s["model"] != self.model or not s["emb"] or len(decode(s["emb"])) != dim
-                                  for s in samples):
-                raise ValueError("Incompatible samples")
             data = copy.deepcopy(self.read())
             people = data.setdefault(home, {})
-            key = _key(name)
-            old = people.get(key)
-            if old and only_new:
+            if only_new and _key(name) in people:
                 return False
-            now = local_ts()
-            p = people.setdefault(key, dict(name=name, created=now, model=self.model, samples=[],
-                                             stats=dict(last_seen=None, sure=0, probable=0)))
-            if replace:
-                p["samples"] = []
-            elif p["model"] != self.model:
-                raise ValueError("Rebuild or replace the old profile first")
-            by_id = {s["id"]: s for s in p["samples"] + samples}
-            p.update(model=self.model, updated=now, samples=self._limit(list(by_id.values())))
+            self._merge(people, name, samples, replace)
             self._save(data)
             return True
+
+    def _merge(self, people, name, samples, replace=False):
+        dim = int(self.model.rsplit(":", 1)[1])
+        if not samples or any(s["model"] != self.model or not s["emb"] or len(decode(s["emb"])) != dim
+                              for s in samples):
+            raise ValueError("Incompatible samples")
+        now = local_ts()
+        p = people.setdefault(_key(name), dict(name=name, created=now, model=self.model, samples=[],
+                                               stats=dict(last_seen=None, sure=0, probable=0)))
+        if replace:
+            p["samples"] = []
+        elif p["model"] != self.model:
+            raise ValueError("Rebuild or replace the old profile first")
+        by_id = {s["id"]: s for s in p["samples"] + samples}
+        p.update(model=self.model, updated=now, samples=self._limit(list(by_id.values())))
 
     def _limit(self, samples):
         adapt = [s for s in samples if s["source"] == "adapt"]
@@ -143,15 +198,17 @@ class Profiles:
             people = data.get(home, {})
             key = _key(name) if name is not None else None
             removed = list(data.pop(home, {}).values()) if key is None else [people.pop(key, None)]
-            self.generation[home, key] = self.generation.get((home, key), 0) + 1
+            if any(removed):
+                self._save(data)
+            self._invalidate(home, key)
             if not any(removed):
                 return False
-            self._save(data)
-        for profile in removed:
-            for s in profile["samples"]:
-                if s.get("audio"):
-                    self.archive.unlink(s["audio"])
-        return True
+            referenced = {s.get("audio") for group in data.values() for p in group.values() for s in p["samples"]}
+            for profile in removed:
+                for s in profile["samples"]:
+                    if s.get("audio") and s["audio"] not in referenced:
+                        self.archive.unlink(s["audio"])
+            return True
 
     def rebuild(self, home, name, engine):
         """Admin thread. Submit one at a time so live jobs can interleave."""

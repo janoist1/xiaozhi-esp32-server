@@ -21,7 +21,8 @@ def _now_ms():
 
 
 def arm(conn, text, delay_ms=None):
-    text = " ".join(str(text or "").split())[:MAX_LEN].strip()
+    from core.voiceid import clean
+    text = " ".join(clean(str(text or "")).split())[:MAX_LEN].strip()
     if not text:
         cancel(conn)
         return False

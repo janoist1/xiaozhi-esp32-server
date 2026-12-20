@@ -154,11 +154,12 @@ class ListenTextMessageHandler(TextMessageHandler):
             conn.discard_queued_audio()
             conn.reset_audio_states()
         elif msg_json["state"] == "stop":
+            now = None
             if getattr(conn, "client_listen_mode", None) == "manual":
                 now = time.monotonic()
                 turn_timing.mark(conn, "speech_end", now, only_once=True)
                 turn_timing.mark(conn, "eot", now)
-            if conn.asr is None:
+            if conn.asr is None or not getattr(conn, "_asr_ready", True):
                 conn.mark_pending_voice_stop()
                 # 仅确认失败才提示，加载中不提示
                 if conn._asr_load_failed:
@@ -172,8 +173,7 @@ class ListenTextMessageHandler(TextMessageHandler):
             else:
                 # 非流式模式：直接触发ASR识别
                 if len(conn.asr_audio) > 0:
-                    asr_audio_task = voiceid.capture(conn)
-                    conn.reset_audio_states()
+                    asr_audio_task = voiceid.take(conn, now)
 
                     if len(asr_audio_task) > 0:
                         await conn.asr.handle_voice_stop(conn, asr_audio_task)

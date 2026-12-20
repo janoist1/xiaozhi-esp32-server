@@ -17,6 +17,7 @@ _MAP = {
     "voiceid_service": "core/voiceid/service.py",
     "voiceid_store": "core/voiceid/store.py",
     "voiceid_tracker": "core/voiceid/tracker.py",
+    "test_voiceid_review": "tests/test_voiceid_review.py",
     "test_voiceid_core": "tests/test_voiceid_core.py",
     "test_voiceid_integration": "tests/test_voiceid_integration.py",
     "test_voiceid_e2e": "tests/test_voiceid_e2e.py",

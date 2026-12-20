@@ -30,12 +30,18 @@ class Services:
             from core.voiceid.service import VoiceService
             self.voice = VoiceService(config, self.history)
             self.family.on_forget = self.voice.profiles.delete
+            self.family.on_rename = self.voice.profiles.rename
 
     def start(self):
         threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True).start()
 
     def _hourly(self):
         cluster_at = time.monotonic() + 86400
+        if self.voice:
+            try:
+                self.voice.archive.reconcile()
+            except Exception:
+                log.exception("voiceid: archive reconciliation failed")
         while not self.stop.is_set():
             try:
                 self.history.housekeeping()
@@ -52,9 +58,11 @@ class Services:
 
     def close(self):
         self.stop.set()
+        if self.voice:
+            self.voice.archive.stopping.set()
         self.history.close()
         if self.voice:
-            self.family.on_forget = None
+            self.family.on_forget = self.family.on_rename = None
             self.voice.close()
         self.devices.flush()
 

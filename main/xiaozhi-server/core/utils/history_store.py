@@ -30,7 +30,7 @@ def valid_day(day):
 
 def household_of(config, device):
     info = households.device_info(config, device)
-    return info[1] if info else "default"
+    return info[1] if info else ("unknown" if households.enabled(config) else "default")
 
 
 def atomic_json(path, data):
@@ -79,7 +79,8 @@ class HistoryStore:
                 if turn is None:
                     return
                 device = turn.get("device_id", "")
-                turn.setdefault("household", household_of(self.config, device))
+                if "household" not in turn:
+                    turn["household"] = household_of(self.config, device)
                 if self.devices and device:
                     self.devices.turn(device, turn)
                 if self.enabled:
@@ -113,7 +114,7 @@ class HistoryStore:
                             ("name", "level", "score", "margin", "speech_s", "wait_ms")}
             snapshot = turn.get("_voice_turn")
             if snapshot:
-                snapshot.audio_ready.wait()
+                snapshot.audio_ready.wait(timeout=5)
                 row["audio"] = snapshot.row["audio"]
             elif isinstance(turn.get("audio"), str):
                 row["audio"] = turn["audio"]
@@ -223,7 +224,7 @@ class HistoryStore:
         self.pending.join()
         with self.lock:
             if self.voice_archive:
-                self.voice_archive.delete(valid_day(day))
+                self.voice_archive.delete(valid_day(day), history_ids=(r["id"] for r in self._read_locked(day)))
             self._remove(day)
 
     def delete_all(self):

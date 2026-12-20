@@ -5,6 +5,7 @@ import os
 import queue
 import re
 import shutil
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ log = logging.getLogger(__name__)
 
 def lines(path):
     if path.exists():
-        with path.open(encoding="utf-8") as source:
+        with path.open("rb") as source:
             for line in source:
                 try:
                     yield json.loads(line)
@@ -26,8 +27,13 @@ def lines(path):
 
 def append(path, row):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as out:
-        out.write(json.dumps(row, ensure_ascii=False) + "\n")
+    with path.open("a+b") as out:
+        # A crash can leave a torn JSON record. Keep the recovered row on its own line.
+        if out.tell():
+            out.seek(-1, os.SEEK_END)
+            if out.read(1) != b"\n":
+                out.write(b"\n")
+        out.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
 class Archive:
@@ -42,6 +48,7 @@ class Archive:
         self.lock = threading.RLock()
         self.pending = queue.Queue(max(1, cfg.get("queue_size", 32)))
         self.worker = None
+        self.stopping = threading.Event()
         self.revision = 0
 
     def start(self):
@@ -50,15 +57,18 @@ class Archive:
 
     def close(self):
         if self.worker:
+            self.stopping.set()
             self.pending.put(None)
             self.worker.join()
 
     def enqueue(self, turn, pcm, callback):
         try:
-            self.pending.put_nowait((turn, pcm, callback))
+            self.pending.put_nowait((turn, pcm, callback, time.monotonic() + 2))
+            return True
         except queue.Full:
             turn.audio_ready.set()
             log.warning("voiceid: archive queue full, dropped turn")
+            return False
 
     def audio_path(self, relative):
         if not isinstance(relative, str) or not re.fullmatch(
@@ -94,7 +104,13 @@ class Archive:
         relative = f"{ts[:10]}/{ts[11:19].replace(':', '')}_{row['id']}.flac"
         path = self.audio_path(relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(path, np.frombuffer(pcm, "<i2"), 16000, subtype="PCM_16")
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".voice-", suffix=".tmp", delete=False) as out:
+            temp = Path(out.name)
+        try:
+            sf.write(temp, np.frombuffer(pcm, "<i2"), 16000, format="FLAC", subtype="PCM_16")
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
         return relative
 
     def _run(self):
@@ -103,7 +119,7 @@ class Archive:
             try:
                 if job is None:
                     return
-                turn, pcm, callback = job
+                turn, pcm, callback, deadline = job
                 row = turn.row
                 try:
                     row["audio"] = self._flac(row, pcm)
@@ -111,17 +127,21 @@ class Archive:
                     log.exception("voiceid: FLAC failed")
                 finally:
                     turn.audio_ready.set()  # the history writer needs only the resolved audio path
-                # A missed live deadline must not discard the vector for later analysis.
                 if turn.latest and row["emb"] is None:
                     from .store import encode
-                    emb, _ = turn.latest.result()
-                    if emb is not None:
-                        row["emb"] = encode(emb)
-                try:
-                    with self.lock:
+                    try:
+                        timeout = 0 if self.stopping.is_set() else max(0, deadline - time.monotonic())
+                        emb, _ = turn.latest.result(timeout=timeout)
+                        if emb is not None:
+                            row["emb"] = encode(emb)
+                    except Exception as exc:
+                        log.warning("voiceid: dropping late embedding (%s)", type(exc).__name__)
+                with self.lock:
+                    try:
                         append(self.turns / (row["ts"][:10] + ".jsonl"), row)
-                finally:
-                    callback(row)
+                    finally:
+                        # Finish adaptation before the row can be corrected by an admin.
+                        callback(row)
             except Exception:
                 log.exception("voiceid: background write failed")
             finally:
@@ -130,37 +150,114 @@ class Archive:
                 self.pending.task_done()
 
     def days(self):
-        return sorted((p.stem for p in self.turns.glob("????-??-??.jsonl")), reverse=True)
+        days = []
+        for path in self.turns.glob("????-??-??.jsonl"):
+            if path.is_file() and not path.is_symlink():
+                try:
+                    days.append(valid_day(path.stem))
+                except ValueError:
+                    continue
+        return sorted(days, reverse=True)
 
     def read(self, day):
         with self.lock:
             return list(lines(self.turns / (valid_day(day) + ".jsonl")))
 
-    def delete(self, day=None, turn_id=None):
+    def _audio_days(self):
+        for folder in self.audio.glob("????-??-??"):
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            try:
+                yield valid_day(folder.name)
+            except ValueError:
+                continue
+
+    def _recordings(self, day):
+        folder = self.audio / valid_day(day)
+        if folder.is_symlink():
+            return
+        for path in folder.glob("*.flac"):
+            try:
+                checked = self.audio_path(day + "/" + path.name)
+            except ValueError:
+                continue
+            if checked.is_file():
+                yield checked, path.stem[7:]
+
+    def _remove_temps(self, day, cutoff):
+        folder = self.audio / valid_day(day)
+        if folder.is_symlink():
+            return
+        for temp in folder.glob(".voice-????????.tmp"):
+            if not temp.is_symlink() and temp.is_file() and temp.stat().st_mtime < cutoff:
+                temp.unlink(missing_ok=True)
+
+    def reconcile(self):
+        """Recover recordings left between atomic FLAC publication and index append."""
+        cutoff = time.time() - 3600
+        for day in self._audio_days():
+            if self.stopping.is_set():
+                break
+            with self.lock:
+                indexed = {r["id"] for r in self.read(day)}
+                for path, key in self._recordings(day):
+                    if key in indexed or path.stat().st_mtime >= cutoff:
+                        continue
+                    # Never infer a household or speaker from a filename.
+                    ts = f"{day}T{path.name[:2]}:{path.name[2:4]}:{path.name[4:6]}"
+                    append(self.turns / (day + ".jsonl"), dict(
+                        id=key, ts=ts, household="unknown", device_id="", model="", emb=None,
+                        audio=day + "/" + path.name, speech_s=0,
+                        decision=dict(level="unavailable", name="", score=0, second=0, margin=0, carried=False)))
+                self._remove_temps(day, cutoff)
+
+    @staticmethod
+    def _rewrite(path, rows):
+        if not rows:
+            path.unlink(missing_ok=True)
+            return
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as out:
+            try:
+                for row in rows:
+                    out.write(json.dumps(row, ensure_ascii=False) + "\n")
+                out.close()
+                os.replace(out.name, path)
+            finally:
+                Path(out.name).unlink(missing_ok=True)
+
+    def delete(self, day=None, turn_id=None, history_ids=()):
+        if day is not None:
+            valid_day(day)
         self.pending.join()
         with self.lock:
             self.revision += 1
-            # Derived clusters contain sample texts. Preserve unrelated groups.
-            clusters = self.root / "clusters.json"
-            if day is None:
-                clusters.unlink(missing_ok=True)
-            elif clusters.exists():
-                items = json.loads(clusters.read_text(encoding="utf-8"))
-                removed = {turn_id} if turn_id else {r["id"] for r in self.read(day)}
-                atomic_json(clusters, [c for c in items if removed.isdisjoint(c["turn_ids"])])
-            for d in [valid_day(day)] if day else self.days():
+            removed = {turn_id} if turn_id else set(history_ids)
+            for d in [day] if day else set(self.days()).union(self._audio_days()):
                 path = self.turns / (valid_day(d) + ".jsonl")
                 keep = []
                 for row in lines(path):
                     if turn_id and row["id"] != turn_id:
                         keep.append(row)
-                    elif row.get("audio"):
-                        self.unlink(row["audio"])
-                if keep:
-                    temp = path.with_suffix(".rewrite")
-                    with temp.open("w", encoding="utf-8") as out:
-                        for row in keep:
-                            out.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    os.replace(temp, path)
-                else:
+                    else:
+                        removed.add(row["id"])
+                for recording, key in self._recordings(d):
+                    if not turn_id or key == turn_id:
+                        removed.add(key)
+                        recording.unlink(missing_ok=True)
+                self._rewrite(path, keep)
+
+            clusters = self.root / "clusters.json"
+            dismissed = self.root / "dismissed.json"
+            votes = self.root / "feedback.jsonl"
+            if day is None:
+                for path in (clusters, dismissed, votes):
                     path.unlink(missing_ok=True)
+                return
+            if clusters.exists():
+                items = json.loads(clusters.read_text(encoding="utf-8"))
+                atomic_json(clusters, [c for c in items if removed.isdisjoint(c["turn_ids"])])
+            if dismissed.exists():
+                ids = json.loads(dismissed.read_text(encoding="utf-8"))
+                atomic_json(dismissed, [key for key in ids if key not in removed])
+            if votes.exists():
+                self._rewrite(votes, [r for r in lines(votes) if r["id"] not in removed])

@@ -4,9 +4,9 @@ import time
 import uuid
 from dataclasses import asdict
 
-from core.utils.history_store import household_of, local_ts
+from core.utils.history_store import local_ts
 
-from . import VoiceTurn
+from . import VoiceTurn, household
 from .cluster import Clusters
 from .decide import decide
 from .engine import Engine
@@ -37,15 +37,15 @@ class VoiceService:
     def tracker(self):
         return VoiceTracker(self.engine, self.options)
 
-    def active(self, device):
-        # The first household profile needs the enrollment instructions too.
-        return self.enabled and self.engine.extractor is not None
-
     async def recognize(self, conn, tracker, pcm):
         ts = local_ts()
         device = conn.device_id
-        home = household_of(self.config, device)
+        home = household(conn, self.config)
+        if home is None:
+            return None
         emb, wait, ready = await tracker.finish(pcm)
+        if self.engine.extractor is None:
+            emb = None
         profiles = self.profiles.centroids.get(home, {})
         now = time.monotonic()
         previous = getattr(conn, "voice_previous", None)
@@ -65,22 +65,29 @@ class VoiceService:
             conn.voice_previous = (home, d.name, time.monotonic())
         profiles = self.profiles.centroids.get(home, {})
         saved = getattr(conn, "voice_saved", None) if accepted else None
-        if saved and saved[0] == home and saved[1] in profiles:
-            note = f"[hang: {saved[1]}, most mentve]"
-            turn.tag = note if d.name == saved[1] else (note + " " + turn.tag).strip()
+        if saved:
+            if not saved.cancelled and saved.home == home and saved.name in profiles:
+                turn.tag = (turn.tag + f" [hangtanulás: kész, {saved.name} hangja mentve]").strip()
             conn.voice_saved = None
         session = getattr(conn, "voice_enrollment", None) if accepted else None
-        result = session.add(turn) if session else None
-        if session:
+        complete = False
+        if session and not session.pending:
+            result = "complete" if session.retry else session.add(turn)
             if note := session.progress_tag(result):
                 turn.tag = (turn.tag + " " + note).strip()
-            if result != "collecting":
+            if result == "complete":
+                complete = session.pending = True
+            elif result == "expired":
                 conn.voice_enrollment = None
 
         def persist(record):
-            if accepted:
-                self.profiles.observe(record)
-            if result == "complete" and session.save(self.profiles) and not session.auto:
-                conn.voice_saved = (home, session.name)
+            try:
+                if accepted:
+                    self.profiles.observe(record)
+            finally:
+                if complete:
+                    session.commit()
 
-        self.archive.enqueue(turn, pcm, persist)
+        if not self.archive.enqueue(turn, pcm, persist) and complete:
+            # Backpressure may drop the recording, never the enrollment.
+            session.commit()

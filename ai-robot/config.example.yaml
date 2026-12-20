@@ -205,6 +205,8 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   enroll_timeout_s: 120
 #   enroll_consistency: 0.50
 #   auto_intro_s: 1.5
+#   auto_timeout_s: 600
+#   auto_next_turns: 10
 #   auto_min_s: 8
 #   auto_min_turns: 3
 #   max_enroll: 20

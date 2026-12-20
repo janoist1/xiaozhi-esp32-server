@@ -23,24 +23,19 @@ DESC = {
 
 @register_function("voice_profile", DESC, ToolType.SYSTEM_CTL)
 def voice_profile(conn, action="status", name="", _voice=None):
-    from core.utils.history_store import household_of
     from core.voiceid.enrollment import start
 
     svc = voiceid.get_service()
     name = family_core._clean(name, family_core.MAX_NAME)
-    if not svc:
+    if not svc or not svc.enabled:
         result = "A hangfelismerés nincs bekapcsolva."
     elif action != "status" and not name:
         result = "Kérdezd meg, hogy hívják!"
     else:
-        home = household_of(svc.config, conn.device_id)
-        if action == "forget":
-            session = getattr(conn, "voice_enrollment", None)
-            if session and family_core._key(session.name) == family_core._key(name):
-                conn.voice_enrollment = None
-            saved = getattr(conn, "voice_saved", None)
-            if saved and family_core._key(saved[1]) == family_core._key(name):
-                conn.voice_saved = None
+        home = voiceid.household(conn, svc.config)
+        if home is None:
+            result = "Nem tudom azonosítani a háztartást."
+        elif action == "forget":
             svc.profiles.delete(home, name)
             result = f"Töröltem a hangmintát ({name})."
         elif action == "enroll":

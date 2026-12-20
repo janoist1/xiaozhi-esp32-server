@@ -95,16 +95,19 @@ class ASRProviderBase(ABC):
             # 自动模式下通过VAD检测到语音停止时触发识别
             if conn.asr.interface_type != InterfaceType.STREAM and conn.client_voice_stop:
                 # 直接使用asr_audio中的PCM数据
-                pcm_bytes = b"".join(conn.asr_audio)
-                # 检查是否有足够的音频数据（每帧1920字节，15帧约28800字节）
-                if len(pcm_bytes) > 1920 * 15:
-                    await self.handle_voice_stop(conn, [pcm_bytes])
-                conn.reset_audio_states()
+                frames = voiceid.take(conn)
+                if sum(map(len, frames)) > 1920 * 15:
+                    frames[:] = [b"".join(frames)]
+                    await self.handle_voice_stop(conn, frames)
 
     # 处理语音停止
     async def handle_voice_stop(self, conn: "ConnectionHandler", asr_audio_task: List[bytes]):
         """并行处理ASR和声纹识别"""
         try:
+            stamp = getattr(asr_audio_task, "origin", voiceid.owner(conn))
+            if not voiceid.current(conn, stamp):
+                return
+            aborted = getattr(conn, "client_abort", False)
             total_start_time = time.monotonic()
 
             # 数据已经是PCM直接使用
@@ -185,6 +188,8 @@ class ASRProviderBase(ABC):
             # 检查文本长度
             text_len, _ = remove_punctuation_and_length(content_for_length_check or "")
             local_turn = await voiceid.finish(conn, local_task, combined_pcm_data, accepted=text_len > 0)
+            if not voiceid.current(conn, stamp) or (not aborted and getattr(conn, "client_abort", False)):
+                return
             self.stop_ws_connection()
 
             if text_len > 0:

@@ -241,6 +241,7 @@ class ConnectionHandler:
             )
 
             self.device_id = self.headers.get("device-id", None)
+            voiceid.household(self, self.common_config)
             if turn_record.services:  # ai-robot: only authenticated sockets reach here
                 turn_record.services.devices.connect(self.device_id, self.client_ip)
 
@@ -307,6 +308,7 @@ class ConnectionHandler:
 
     async def _save_and_close(self, ws):
         """保存记忆并关闭连接"""
+        voiceid.disconnect(self)
         try:
             # 守护线程1：独立生成标题（不依赖记忆模型）
             # 仅在服务端开启 chat_history 上报时才触发标题生成，
@@ -340,7 +342,7 @@ class ConnectionHandler:
                         asyncio.set_event_loop(loop)
                         loop.run_until_complete(
                             self.memory.save_memory(
-                                self.dialogue.dialogue, self.session_id
+                                voiceid.memory_messages(self.dialogue.dialogue), self.session_id
                             )
                         )
                     except Exception as e:
@@ -485,23 +487,21 @@ class ConnectionHandler:
         self.logger.bind(tag=TAG).warning("ASR 未就绪，已暂存本次语音停止事件")
 
     def flush_pending_voice_stop(self):
-        """缓冲排空后补做一次 stop。"""
-        if not self._pending_voice_stop or self.asr is None:
-            return
-        if not self.asr_audio_queue.empty():
+        """The consumer thread may signal a stop, but only the loop owns the input buffer."""
+        if self._pending_voice_stop and self.loop and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self._flush_on_loop)
+
+    def _flush_on_loop(self):
+        if (not self._pending_voice_stop or self.asr is None or not self.asr_audio_queue.empty()
+                or getattr(self, "voice_closed", False)):
             return
         self._pending_voice_stop = False
-
         if self.asr.interface_type == InterfaceType.STREAM:
-            asyncio.run_coroutine_threadsafe(self.asr._send_stop_request(), self.loop)
-            return
-
-        audio = voiceid.capture(self)
-        self.reset_audio_states()
-        if audio:
-            asyncio.run_coroutine_threadsafe(
-                self.asr.handle_voice_stop(self, audio), self.loop
-            )
+            asyncio.create_task(self.asr._send_stop_request())
+        else:
+            audio = voiceid.take(self)
+            if audio:
+                asyncio.create_task(self.asr.handle_voice_stop(self, audio))
 
     async def _process_mqtt_audio_message(self, message):
         """
@@ -776,11 +776,6 @@ class ConnectionHandler:
                 )
             else:
                 self._initialize_voiceprint()
-                # 先起消费线程再放开缓冲
-                asyncio.run_coroutine_threadsafe(
-                    self.asr.open_audio_channels(self), self.loop
-                )
-                self._mark_asr_ready()
 
             """加载记忆"""
             self._initialize_memory()
@@ -792,6 +787,10 @@ class ConnectionHandler:
             self._init_prompt_enhancement()
             """注入工具调用few-shot示例（仅function_call模式）"""
             self._inject_tool_call_fewshot()
+            # Do not consume buffered speech with the provisional prompt.
+            if self.asr is not None:
+                asyncio.run_coroutine_threadsafe(self.asr.open_audio_channels(self), self.loop)
+                self._mark_asr_ready()
 
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"实例化组件失败: {e}")
@@ -811,18 +810,17 @@ class ConnectionHandler:
         try:
             from plugins_func.functions.family_memory import prompt_block
 
-            family = prompt_block(self.common_config, self.headers.get("device-id"))
+            family = prompt_block(self.common_config, self.device_id, self.voice_household or "")
         except Exception as e:
             self.logger.bind(tag=TAG).warning(f"family block skipped: {type(e).__name__}")
             family = None
-        local_voice = voiceid.get_service()
         enhanced_prompt = self.prompt_manager.build_enhanced_prompt(
             self.config["prompt"],
             self.device_id,
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
             family=family,
-            voice_active=bool(local_voice and local_voice.active(self.device_id)),
+            voice_active=bool((self.common_config.get("voiceprint_local") or {}).get("enabled")),
             memories=turn_record.memories(self),  # ai-robot: household digest
         )
         if enhanced_prompt:
@@ -1406,6 +1404,7 @@ class ConnectionHandler:
         # 支持多个并行工具调用 - 使用列表存储
         tool_calls_list = []  # 格式: [{"id": "", "name": "", "arguments": ""}]
         content_arguments = ""
+        tags = voiceid.TagFilter()
         emotion_flag = True
         try:
             if self._turn_cancelled(current_sentence_id):
@@ -1460,6 +1459,10 @@ class ConnectionHandler:
                     content = response
                     if content:
                         turn_timing.mark(self, "llm_first", only_once=True, sid=current_sentence_id)
+
+                # Filter before provider-specific TTS queues, subtitles and partial history.
+                if content and not tool_call_flag:
+                    content = tags.push(content)
 
                 # 在llm回复中获取情绪表情，一轮对话只在开头获取一次
                 if emotion_flag and content is not None and content.strip():
@@ -1531,10 +1534,10 @@ class ConnectionHandler:
                         )
                     except Exception as e:
                         bHasError = True
-                        response_message.append(a)
+                        response_message.append(voiceid.clean(a))
                 else:
                     bHasError = True
-                    response_message.append(content_arguments)
+                    response_message.append(voiceid.clean(content_arguments))
                 if bHasError:
                     turn_record.flag(self, current_sentence_id, "error")  # ai-robot: malformed call
                     self.logger.bind(tag=TAG).error(
@@ -1628,7 +1631,7 @@ class ConnectionHandler:
                     )
 
                     # 使用公共方法上报工具调用
-                    tool_input = json.loads(tool_call_data.get("arguments") or "{}")
+                    tool_input = voiceid.clean(json.loads(tool_call_data.get("arguments") or "{}"))
                     enqueue_tool_report(self, tool_call_data['name'], tool_input)
                     # ai-robot: track calls even when the turn is interrupted.
                     observations[id(tool_call_data)] = turn_record.tool_start(
@@ -1679,7 +1682,10 @@ class ConnectionHandler:
                                              result.result or result.response,
                                              result.action in (Action.ERROR, Action.NOTFOUND))
                         # 使用公共方法上报工具调用结果
-                        enqueue_tool_report(self, tool_call_data['name'], tool_input, str(result.result) if result.result else None, report_tool_call=False)
+                        enqueue_tool_report(
+                            self, tool_call_data['name'], tool_input,
+                            voiceid.clean(str(result.result)) if result.result else None, report_tool_call=False
+                        )
 
                     except Exception as e:
                         if self._turn_cancelled(current_sentence_id):
@@ -1751,7 +1757,7 @@ class ConnectionHandler:
                 Action.NOTFOUND,
                 Action.ERROR,
             ]:
-                text = result.response if result.response else result.result
+                text = voiceid.clean(result.response or result.result)
                 if streamed_text and text in streamed_text:
                     self.logger.bind(tag=TAG).debug(
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
@@ -1793,11 +1799,11 @@ class ConnectionHandler:
                 }
                 for idx, (_, tool_call_data) in enumerate(record_tools)
             ]
-            self.dialogue.put(Message(role="assistant", tool_calls=all_tool_calls))
+            self.dialogue.put(Message(role="assistant", tool_calls=voiceid.clean(all_tool_calls)))
 
             # 写入每条工具的执行结果，记录"工具返回了什么"
             for result, tool_call_data in record_tools:
-                text = result.result or ""
+                text = voiceid.clean(result.result or "")
                 self.dialogue.put(
                     Message(
                         role="tool",
@@ -1813,7 +1819,7 @@ class ConnectionHandler:
             # 用固定文本作为最终回复，补全标准三段式，保证下一条消息是 user 而非接 tool
             response_parts = []
             for result, _ in record_tools:
-                resp = result.response or result.result
+                resp = voiceid.clean(result.response or result.result)
                 if resp:
                     response_parts.append(resp)
             if response_parts:
@@ -1838,10 +1844,10 @@ class ConnectionHandler:
                 }
                 for idx, (_, tool_call_data) in enumerate(need_llm_tools)
             ]
-            self.dialogue.put(Message(role="assistant", tool_calls=all_tool_calls))
+            self.dialogue.put(Message(role="assistant", tool_calls=voiceid.clean(all_tool_calls)))
 
             for result, tool_call_data in need_llm_tools:
-                text = result.result
+                text = voiceid.clean(result.result)
                 if text is not None and len(text) > 0:
                     self.dialogue.put(
                         Message(
@@ -1900,6 +1906,7 @@ class ConnectionHandler:
 
     async def close(self, ws=None):
         """资源清理方法"""
+        voiceid.disconnect(self)
         try:
             # 清理 VAD 连接资源
             if (
@@ -2051,6 +2058,7 @@ class ConnectionHandler:
         """
         重置所有音频相关状态(VAD + ASR)
         """
+        voiceid.invalidate(self)
         # Reset VAD states
         self.client_audio_buffer.clear()
         self.client_have_voice = False
@@ -2138,7 +2146,7 @@ class ConnectionHandler:
         try:
             data = json.loads(arguments_str)
             if isinstance(data, dict) and "response" in data:
-                return data["response"]
+                return voiceid.clean(data["response"])
         except (json.JSONDecodeError, TypeError):
             pass
         # Fallback：流式阶段 JSON 可能不完整，使用字符串提取
@@ -2156,9 +2164,15 @@ class ConnectionHandler:
             raw = raw[:-2]
         elif raw.endswith('"'):
             raw = raw[:-1]
+        # Decode escaped accents before checking a partial [hangtanulás: ...] tag.
+        if "\\u" in raw:
+            try:
+                return voiceid.clean(json.loads('"' + raw + '"'))
+            except ValueError:
+                return ""  # wait for the rest of the escape
         # 处理 JSON 转义
         raw = raw.replace('\\"', '"').replace('\\n', '\n').replace('\\\\', '\\')
-        return raw
+        return voiceid.clean(raw)
 
     @staticmethod
     def _clean_response_garbage(text):

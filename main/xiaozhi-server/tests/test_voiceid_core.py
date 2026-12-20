@@ -200,3 +200,28 @@ def test_enrollment_rules_and_expiry(tmp_path):
     for i in range(5):
         assert expired.add(turn(i, A if not i else B)) == "collecting"
     assert expired.add(turn(6, A)) == "expired"
+
+
+def test_deadline_is_absolute_and_completed_jobs_remain_usable():
+    future = Future()
+    tracker = VoiceTracker(SimpleNamespace(submit=lambda _: future), {"wait_budget_ms": 150})
+    tracker.eot = time.monotonic() - 1
+    tracker.feed(bytes(48000), True)
+    with patch("asyncio.wait", side_effect=AssertionError("deadline passed")):
+        assert asyncio.run(tracker.finish(b""))[0] is None
+        future.set_result((A, time.monotonic()))
+        assert asyncio.run(tracker.finish(b""))[0] is A
+
+
+def test_manual_selection_excludes_silence_between_words():
+    engine = SimpleNamespace(submit=lambda pcm: sent.append(pcm))
+    tracker = VoiceTracker(engine, {})
+    tracker.manual = True
+    sent = []
+    quiet, speech = bytes(64000), b"\x00\x10" * 8000
+    tracker.prepare([quiet, speech, quiet, speech, quiet])
+    assert tracker.speech_s == 1 and sent == [speech * 2]
+    silent = VoiceTracker(engine, {})
+    silent.manual = True
+    silent.prepare([quiet, quiet])
+    assert silent.speech_s == 0 and len(sent) == 1

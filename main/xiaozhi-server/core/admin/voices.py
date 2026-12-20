@@ -101,11 +101,12 @@ def feedback(voice, home, body):
         predicted = row["decision"]["name"]
         kind = body["kind"]
         if kind == "person":
-            from core.voiceid.store import sample
             actual = body["name"]
-            voice.profiles.add(home, actual, [sample(row, "admin")])
+            voice.profiles.reassign(home, [row], actual)
         elif kind in ("correct", "unknown"):
             actual = predicted if kind == "correct" else ""
+            if kind == "unknown":
+                voice.profiles.reassign(home, [row])
         else:
             raise ValueError("kind")
         result = "correct" if actual == predicted else ("wrong" if predicted else "missed")

@@ -62,6 +62,7 @@ class FamilyStore:
         self.path = path or os.getenv("FAMILY_MEMORY_FILE") or "data/family.json"
         self._lock = threading.Lock()
         self.on_forget = None
+        self.on_rename = None
         self._cache = (None, None)  # (mtime, data)
 
     # --- file ---------------------------------------------------------------
@@ -163,6 +164,12 @@ class FamilyStore:
                     target["heard"] = heard
                 else:
                     target.pop("heard", None)
+            self._save_member(data, household, original, name)
+
+    def _save_member(self, data, household, original, name):
+        if original and original != name and self.on_rename:
+            self.on_rename(household, original, name, lambda: self._save(data))
+        else:
             self._save(data)
 
     # --- changes --------------------------------------------------------------
@@ -196,6 +203,7 @@ class FamilyStore:
                     return False, "Már túl sok embert jegyeztem meg, nem fér el több."
                 member = {"name": name, "source": source, "facts": []}
                 members.append(member)
+            original = member["name"]
             primary = level(member) == INTRODUCED
             if source == INTRODUCED:
                 member["source"] = INTRODUCED
@@ -221,7 +229,7 @@ class FamilyStore:
             else:
                 member.pop("heard", None)
             member["updated"] = day
-            self._save(data)
+            self._save_member(data, household, original, member["name"])
         if level(member) == INTRODUCED:
             return True, f"Megjegyeztem, ismerős: {describe(member, today)}"
         return True, f"Megjegyeztem, de csak hallottam róla, még nem mutatkozott be: {describe(member, today)}"

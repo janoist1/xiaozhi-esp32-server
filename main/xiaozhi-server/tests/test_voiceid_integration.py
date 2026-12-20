@@ -112,14 +112,15 @@ def test_enroll_and_conversation_end(setup):
     assert "mondatot" in tool(conn, "enroll", "Anna", _voice=first)[1]
     assert svc.family.members("default")[0]["source"] == "introduced"
     record(setup, 4)
-    assert record(setup).tag == "[hang: Anna, most mentve]"
+    assert record(setup).tag == "[hang: Anna] [hangtanulás: kész, Anna hangja mentve]"
     known = record(setup)
     assert known.tag == "[hang: Anna]"
     assert "ki beszél" in tool(conn, "enroll", "Peti", _voice=known)[1]
     assert len(svc.family.members("default")) == 1
     tool(conn, "forget", "Anna")
     assert not svc.voice.profiles.centroids and svc.family.members("default")
-    tool(conn, "enroll", "Anna", _voice=first)
+    tool(conn, "enroll", "Anna", _voice=record(setup))
+    assert conn.voice_enrollment
     turn_record.disconnected(conn, SimpleNamespace())
     assert conn.voice_enrollment is None
 
@@ -135,7 +136,7 @@ def test_first_profile_progress_and_completion(setup):
     assert record(setup, 3, axis=1).tag == progress  # skipped, different voice
     assert record(setup, 3.5).tag == "[hangtanulás: még kb. 1 mp beszéd kell]"
     assert not record(setup, 1).tag
-    assert record(setup).tag == "[hang: Anna, most mentve]"
+    assert record(setup).tag == "[hang: Anna] [hangtanulás: kész, Anna hangja mentve]"
     assert svc.voice.profiles.centroids["default"].keys() == {"Anna"}
 
 
@@ -200,7 +201,18 @@ def test_prompt_is_static_between_speakers(setup):
     svc, conn = setup
     template = Template(patch_path("agent_prompt").read_text())
     assert not svc.voice.profiles.centroids
-    active = svc.voice.active(conn.device_id)
+    def capability():
+        _, chat = make_connection()
+        chat.common_config = conn.config
+        chat.config["prompt"] = "test"
+        chat.prompt_manager = Mock()
+        chat.client_ip, chat.device_id, chat.voice_household = "", "robot", "default"
+        chat.features = {}
+        chat.change_system_prompt = Mock()
+        chat._init_prompt_enhancement()
+        return chat.prompt_manager.build_enhanced_prompt.call_args.kwargs["voice_active"]
+
+    active = capability()
     assert active
     dialogue = Dialogue()
     dialogue.update_system_message(template.render(voice_active=active, family="", current_time="{{current_time}}"))
@@ -213,11 +225,13 @@ def test_prompt_is_static_between_speakers(setup):
         assert "You cannot tell voices apart" not in msgs[0]["content"]
         assert "about_speaker=true" in msgs[0]["content"] and "hangtanulás: nem sikerült" in msgs[0]["content"]
     assert len(set(parts)) == 1
-    svc.voice.enabled = False
-    assert not svc.voice.active(conn.device_id)
-    svc.voice.enabled = True
+    first = record(setup)
+    svc.voice.profiles.add("default", "Anna", [sample(first.row, "admin")])
     svc.voice.engine.extractor = None
-    assert not svc.voice.active(conn.device_id)
+    assert capability() and not record(setup).tag
+    assert "nem áll készen" in plugins()[0](conn, "enroll", "Anna", _voice=first)[1]
+    svc.voice.options["enabled"] = False
+    assert not capability()
     assert "[hang:" not in template.render(voice_active=False, family="")
 
 
@@ -292,7 +306,8 @@ def test_admin_routes_clusters_feedback_and_deletion(setup):
 
 
 @pytest.mark.parametrize("stream", [True, False])
-def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream):
+@pytest.mark.parametrize("event", ["normal", "abort", "listen", "replacement", "barge_in"])
+def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
     svc, conn = setup
     seed = record(setup)
     svc.voice.profiles.add("default", "Anna", [sample(seed.row, "admin")])
@@ -315,6 +330,7 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream):
             return "Szia", None
 
     def reset():
+        voiceid.invalidate(conn)
         conn.asr_audio.clear()
         conn.voice_tracker = None
 
@@ -327,7 +343,28 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream):
     conn.voiceprint_provider = None
     svc.voice.engine.submit = Mock(wraps=svc.voice.engine.submit)
 
+    abort = load_module("abortHandle", "voiceid_abort").handleAbortMessage
+    conn.logger = conn.clear_queues = conn.clearSpeakStatus = Mock()
+    conn.websocket = SimpleNamespace(send=AsyncMock())
+    conn.client_abort = False
+    recognize = svc.voice.recognize
+
+    async def interrupt(*args):
+        turn = await recognize(*args)
+        if event == "abort":
+            await abort(conn)
+        elif event == "listen":
+            reset()
+        elif event == "replacement":
+            conn.sentence_id = "next"
+        return turn
+
+    svc.voice.recognize = interrupt
+    plugins()[0](conn, "enroll", "Anna", _voice=seed)
+
     async def speak():
+        if event == "barge_in":
+            await abort(conn)  # AEC interrupts playback before delivering the triggering speech.
         conn.client_voice_stop = False
         for _ in range(25):
             await conn.asr.receive_audio(conn, b"\x00\x10"*960, True)
@@ -336,15 +373,21 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream):
         conn.client_voice_stop = True
         await conn.asr.receive_audio(conn, bytes(1920), False)
         if stream:
-            frames = voiceid.capture(conn)
-            reset()
+            frames = voiceid.take(conn)
             await conn.asr.handle_voice_stop(conn, frames)
 
     asyncio.run(speak())
     svc.voice.engine.submit.assert_called_once()
+    if event in ("abort", "listen", "replacement"):
+        chat.assert_not_awaited()
+        report.assert_not_called()
+        assert len(conn.voice_enrollment.rows) == 1
+        assert not getattr(conn, "voice_previous", None)
+        return
+    assert len(conn.voice_enrollment.rows) == 2
     assert chat.await_args.args == (conn, "Szia")
     snapshot = chat.await_args.kwargs["speaker"]
-    assert snapshot.tag == "[hang: Anna]" and snapshot.row["speech_s"] == 1.5
+    assert snapshot.tag.startswith("[hang: Anna]") and snapshot.row["speech_s"] == 1.5
     assert report.call_args.args[1] == "Szia"
 
 
@@ -399,7 +442,9 @@ def test_household_isolation_and_short_intro(setup, tmp_path):
     path = tmp_path / "homes.yaml"
     path.write_text("devices: {robot: {household: guest}}")
     svc.config["server"] = {"auth": {"households_file": str(path)}}
-    guest = record(setup)
+    assert record(setup).row["household"] == "default"  # existing socket stays bound
+    fresh = SimpleNamespace(device_id="robot", session_id="new", sentence_id="one")
+    guest = record((svc, fresh))
     assert guest.row["household"] == "guest" and not guest.tag
     assert guest.decision.level == "unknown" and not guest.decision.carried
 

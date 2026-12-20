@@ -429,6 +429,7 @@ class ASRProvider(ASRProviderBase):
         result = turn.result
         conn = turn.conn
         try:
+            frames = voiceid.take(conn, turn.decision)
             # Arm before closing, as close() itself can cause a final callback.
             with result.lock:
                 result.waiting = not (result.failed or result.stopped) and result.status in ("Empty", "Partial")
@@ -441,9 +442,7 @@ class ASRProvider(ASRProviderBase):
             self._release(turn)
             if self._closed or conn.stop_event.is_set() or self._turn is not turn:
                 return
-            frames = voiceid.capture(conn, turn.decision)
-            conn.reset_audio_states()
-            if frames:
+            if frames and voiceid.current(conn, frames.origin):
                 await self._deliver(turn, frames)
         finally:
             self._release(turn)
@@ -508,11 +507,15 @@ class ASRProvider(ASRProviderBase):
             no_match = no_match or reason == "NoMatch"
             has_words = any(ch.isalnum() for ch in fixed or "")
             logger.info(f"stream empty → REST retry: {text if has_words else '(' + str(reason) + ')'}")
+        if not voiceid.current(conn, frames.origin):
+            return
         if not has_words:
             # Empty recognitions bypass the metered chat path but still belong in the archive.
             if getattr(frames, "tracker", None):
                 pcm = b"".join(frames)
                 await voiceid.finish(conn, voiceid.begin(conn, frames, pcm), pcm, accepted=False)
+                if not voiceid.current(conn, frames.origin):
+                    return
             if no_match and clip >= NOT_UNDERSTOOD_MIN_CLIP_S and since_previous > self.echo_guard:
                 await self._send_not_understood(conn)
             return

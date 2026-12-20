@@ -58,7 +58,7 @@ _store = core.configured_store
 
 def household_of(config, device_id):
     info = households.device_info(config, device_id)
-    return info[1] if info else "default"
+    return info[1] if info else (None if households.enabled(config) else "default")
 
 
 def enabled(config):
@@ -67,12 +67,14 @@ def enabled(config):
     return "family_memory" in functions
 
 
-def prompt_block(config, device_id):
+def prompt_block(config, device_id, home=None):
     """The people this device's household knows, as prompt lines ("" when none); None when the tool is off."""
     if not enabled(config):
         return None
     try:
-        return core.render(_store(config).members(household_of(config, device_id)))
+        if home is None:
+            home = household_of(config, device_id)
+        return core.render(_store(config).members(home)) if home else ""
     except Exception as exc:
         logger.bind(tag=TAG).warning(f"family prompt block failed ({type(exc).__name__})")
         return ""
@@ -95,7 +97,10 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
                   about_speaker: bool = False, _voice=None):
     config = _config(conn)
     try:
-        household = household_of(config, (conn.headers or {}).get("device-id"))
+        household = (conn.voice_household if hasattr(conn, "voice_household")
+                     else household_of(config, (conn.headers or {}).get("device-id")))
+        if not household:
+            raise ValueError("Unresolved household")
         store = _store(config)
         if action == "forget":
             ok, status = store.forget(household, name, fact)

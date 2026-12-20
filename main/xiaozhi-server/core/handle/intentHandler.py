@@ -53,7 +53,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
         return True
 
     # 检查是否是唤醒词
-    if await checkWakeupWords(conn, filtered_text):
+    if await checkWakeupWords(conn, filtered_text, speaker=speaker):
         return True
 
     if conn.intent_type == "function_call":
@@ -268,6 +268,7 @@ async def process_intent_result(
 
 
 def speak_txt(conn: "ConnectionHandler", text):
+    text = voiceid.clean(text)
     # 记录文本到 sentence_id 映射
     conn.tts.store_tts_text(conn.sentence_id, text)
 

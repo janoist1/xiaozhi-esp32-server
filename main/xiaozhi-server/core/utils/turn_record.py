@@ -6,6 +6,7 @@ import time
 from functools import wraps
 
 from core.utils.history_store import local_ts
+from core.voiceid import clean
 
 log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -45,8 +46,11 @@ def begin(conn, sid, user, wake=False, speaker=None):
                               device_id=conn.device_id or "", user=user or "", assistant="", tools=[],
                               flags=dict(wake=wake, aborted=False, filler=False, error=False),
                               latency={})
-    from core.voiceid import VoiceTurn
+    if hasattr(conn, "voice_household"):
+        conn._history_turn["household"] = conn.voice_household or "unknown"
+    from core.voiceid import VoiceTurn, owner
     if isinstance(speaker, VoiceTurn):
+        speaker.origin = owner(conn)
         conn._history_turn.update(speaker.history())
 
 
@@ -54,7 +58,7 @@ def begin(conn, sid, user, wake=False, speaker=None):
 def spoken(conn, sid, text):
     turn = _active(conn, sid)
     if turn and text:
-        turn["assistant"] = (turn["assistant"] + " " + text.strip()).strip()
+        turn["assistant"] = (turn["assistant"] + " " + clean(text).strip()).strip()
 
 
 @observe
@@ -86,7 +90,7 @@ def tool_end(conn, sid, call, result, failed=False):
     turn = _active(conn, sid)
     if turn and call:
         call["duration_ms"] = round((time.monotonic() - call.pop("start")) * 1000)
-        call["error" if failed else "result"] = result
+        call["error" if failed else "result"] = clean(result)
         turn["flags"]["error"] |= failed
 
 
@@ -107,7 +111,8 @@ def finish(conn, sid=None, aborted=False):
 
 
 def disconnected(conn, ws):
-    conn.voice_enrollment = conn.voice_saved = conn.voice_previous = conn.voice_tracker = None
+    from core.voiceid import disconnect
+    disconnect(conn)
     finish(conn, aborted=True)
     if services:
         protocol = getattr(ws, "protocol", None)
@@ -125,6 +130,8 @@ def memories(conn):
     if services:
         try:
             from core.utils.history_store import household_of
+            if hasattr(conn, "voice_household"):
+                return services.memories.prompt(conn.voice_household) if conn.voice_household else ""
             return services.memories.prompt(household_of(conn.common_config, conn.device_id))
         except Exception:
             log.warning("Memory block unavailable")

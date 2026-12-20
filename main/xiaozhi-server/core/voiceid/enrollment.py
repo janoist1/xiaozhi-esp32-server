@@ -5,6 +5,7 @@ import time
 
 from plugins_func.functions import family_core
 
+from . import current, on_loop, owner
 from .decide import unit
 from .store import sample
 
@@ -14,7 +15,10 @@ log = logging.getLogger(__name__)
 class Enrollment:
     def __init__(self, profiles, home, name, auto=False):
         self.home, self.name, self.auto = home, name, auto
+        self.profiles = profiles
         self.options = profiles.options
+        self.conn = None
+        self.pending = self.retry = self.cancelled = False
         self.token = profiles.token(home, name)
         self.start = time.monotonic()
         self.rows = []
@@ -22,13 +26,38 @@ class Enrollment:
         self.vector = None
         self.attempts = 0
 
+    def valid(self):
+        return (not self.cancelled and self.token == self.profiles.token(self.home, self.name)
+                and (self.conn is None or (
+                    not getattr(self.conn, "voice_closed", False)
+                    and getattr(self.conn, "session_id", None) == self.session_id
+                    and self.conn.voice_enrollment is self)))
+
+    def profile_changed(self, profiles, renamed):
+        # Called under the profile lock. A rename also moves a pending save.
+        if self.cancelled:
+            return
+        if renamed:
+            self.name = renamed
+            self.token = profiles.token(self.home, renamed)
+            return
+        self.cancelled = True
+
+        def clear():
+            for attr in ("voice_enrollment", "voice_saved"):
+                if getattr(self.conn, attr, None) is self:
+                    setattr(self.conn, attr, None)
+
+        on_loop(self.conn, clear)
+
     def add(self, turn):
         """Return collecting, expired, refused, or complete."""
         opts = self.options
-        if turn.row["household"] != self.home:
+        if not self.valid() or turn.row["household"] != self.home:
             return "expired"
-        if not self.auto and (time.monotonic() - self.start > opts.get("enroll_timeout_s", 120)
-                              or self.attempts > opts.get("enroll_next_turns", 4)):
+        prefix = "auto" if self.auto else "enroll"
+        if (time.monotonic() - self.start > opts.get(prefix + "_timeout_s", 600 if self.auto else 120)
+                or self.attempts > opts.get(prefix + "_next_turns", 10 if self.auto else 4)):
             return "expired"
         self.attempts += 1
         decision = turn.decision
@@ -47,7 +76,6 @@ class Enrollment:
         self.vector = emb if self.vector is None else self.vector + emb
         self.rows.append(turn.row)
         self.total += seconds
-        prefix = "auto" if self.auto else "enroll"
         if (len(self.rows) >= opts.get(prefix + "_min_turns", 3 if self.auto else 2)
                 and self.total >= opts.get(prefix + "_min_s", 8)):
             return "complete"
@@ -65,23 +93,55 @@ class Enrollment:
 
     def save(self, profiles):
         rows = [sample(r, "auto" if self.auto else "enroll") for r in self.rows]
-        return profiles.add(self.home, self.name, rows, replace=True, only_new=self.auto, token=self.token)
+        with profiles.lock:
+            return self.valid() and profiles.add(
+                self.home, self.name, rows, replace=True, only_new=self.auto, token=self.token)
+
+    def commit(self):
+        """Keep the session pending until the writer succeeds or the owner cancels it."""
+        try:
+            saved = self.save(self.profiles)
+        except Exception:
+            log.exception("voiceid: enrollment save failed, retrying on next accepted turn")
+
+            def retry():
+                if self.valid():
+                    self.retry = True
+                    self.pending = False
+
+            on_loop(self.conn, retry)
+            return
+
+        def publish():
+            if self.valid():
+                self.conn.voice_enrollment = None
+                if saved and not self.auto:
+                    self.conn.voice_saved = self
+
+        on_loop(self.conn, publish)
 
 
 def start(conn, profiles, turn, name, auto=False):
     if turn is None or turn.embedding is None:
         return "Most nem hallottam a hangodat. Kérlek, próbáld újra!"
     home = turn.row["household"]
+    origin = turn.origin if turn.origin is not None else owner(conn)
+    versions = turn.versions if turn.versions is not None else profiles.generation
+    stale = "Kérlek, próbáld újra!"
+    if not current(conn, origin) or home != getattr(conn, "voice_household", home) or not home:
+        return stale
     name = family_core._clean(name, family_core.MAX_NAME)
     if not name or "[" in name or "]" in name:
         return "Kérdezd meg, hogy hívják!"
     if auto:
-        current = getattr(conn, "voice_enrollment", None)
-        if current and (not current.auto or family_core._key(current.name) == family_core._key(name)):
+        existing = getattr(conn, "voice_enrollment", None)
+        if existing and (not existing.auto or family_core._key(existing.name) == family_core._key(name)):
             return
         if family_core._key(name) in profiles.read().get(home, {}):
             return
     session = Enrollment(profiles, home, name, auto)
+    if session.token != profiles.token(home, name, versions):
+        return stale
     result = session.add(turn)
     if result in ("refused", "expired"):
         return "Most más hangját ismerem fel. Kérdezd meg kedvesen, ki beszél, és ne ígérj mentést!"
@@ -91,5 +151,20 @@ def start(conn, profiles, turn, name, auto=False):
             ok, status = family.remember(home, name, source="introduced")
             if not ok:
                 return status
-    conn.voice_enrollment = session
+
+    def install():
+        if not current(conn, origin) or not session.valid():
+            return
+        existing = getattr(conn, "voice_enrollment", None)
+        if existing and (existing.pending or existing.retry or (auto and not existing.auto)):
+            return
+        session.conn = conn
+        session.session_id = origin[1]
+        conn.voice_enrollment = session
+
+    with profiles.lock:
+        if not current(conn, origin) or not session.valid():
+            return stale
+        profiles.sessions.add(session)
+        on_loop(conn, install)
     return "Kérd meg, hogy mondjon még két-három mondatot bármiről. A hangját még tanulod."

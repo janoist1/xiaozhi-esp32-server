@@ -1,3 +1,4 @@
+from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 import json
 from typing import TYPE_CHECKING
@@ -11,6 +12,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     conn.logger.bind(tag=TAG).info("Abort message received")
     # 设置成打断状态，会自动打断llm、tts任务
     conn.close_after_chat = False
+    voiceid.invalidate(conn)
     conn.client_abort = True
     turn_record.finish(conn, aborted=True)  # ai-robot: keep only segments already sent
     conn.clear_queues()
