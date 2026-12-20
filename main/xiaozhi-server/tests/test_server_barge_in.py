@@ -170,10 +170,17 @@ class InterceptTests(unittest.IsolatedAsyncioTestCase):
         abort = AsyncMock()
         with patch.object(barge_in, "FALLBACK_ABORT_S", 0), \
                 patch.object(barge_in, "_abort_handler", return_value=abort):
-            c._barge.on_text("állj", False)
-            c._barge.on_text("állj", False)  # a phrase ending a partial needs one more partial
+            c._barge.on_text("állj", False)  # in a story pause a partial ending in it is enough
             await drain()
         abort.assert_awaited_once_with(c)
+
+    async def test_story_pause_stop_needs_no_second_partial(self):
+        c = make_conn()
+        barge_in.intercept(c, b"v", True)
+        c._barge.on_text("a róka állj", False)
+        await drain()
+        sent = json.loads(c.websocket.send.await_args.args[0])
+        self.assertEqual((sent["type"], sent["text"]), ("barge_in", "allj"))
 
     async def test_disabled_keeps_frames_from_asr_without_spotting(self):
         c = make_conn(config={"barge_in": {"enabled": False}})

@@ -205,7 +205,9 @@ class _Session:
             _log(conn).debug(f"barge-in partial: {text}")
             if self.rec is not None:
                 self.rec.event("partial", text=text)  # what Azure made of each attempt, for tuning
-        phrase = _spotter(conn).match(text, final)
+        # Story pauses hold no echo, and no audio follows a word said at the end of a pause (the
+        # next sentence is not streamed), so a phrase there must not wait for another partial.
+        phrase = _spotter(conn).match(text, final or story_mode.active(conn))
         if phrase:
             self.fired = phrase
             if self.rec is not None:
