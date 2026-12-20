@@ -47,10 +47,10 @@ class Services:
         ref = Path("/opt/ai-robot/FORK_REF")
         mem = self.memories.path
         days = self.history.days()
-        devices = self.devices.snapshot()
+        devices = self.devices.view()
         setup = households._data(self.config) or {}
         for device, info in setup.get("devices", {}).items():
-            entry = devices.setdefault(device, {"online": 0, "turns_today": 0})
+            entry = devices.setdefault(device, {"online": 0, "turns_today": 0, "state": "offline"})
             entry.update(name=info.get("name", ""), household=info.get("household", "default"))
         return dict(version=self.version, fork=ref.read_text().strip()[:100] if ref.is_file() else "",
                     uptime=int(time.monotonic() - self.started), devices=devices,

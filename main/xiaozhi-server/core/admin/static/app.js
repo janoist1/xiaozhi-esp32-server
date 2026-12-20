@@ -111,7 +111,13 @@ async function overview(view) {
   const grid = el("div", "grid");
   for (const [id, d] of Object.entries(info.devices)) {
     const side = {server: "szerver", client: "robot"}[d.close_side];
-    grid.append(card(row(title(d.name || id), badge(d.online ? "Kapcsolódva (" + d.online + ")" : "Offline", !d.online)),
+    // The robot only keeps a socket while it talks: between wake-ups it is asleep, not offline.
+    const hhmm = ts => ts ? String(ts).slice(11, 16) : "";
+    const seen = ts => !ts ? "" : String(ts).slice(0, 10) === info.today ? hhmm(ts) : when(ts).slice(0, 16);
+    const state = d.state || (d.online ? "talking" : "offline");
+    const label = {talking: "Beszélget", idle: "Alszik, várja az ébresztőszót", offline: "Offline"}[state]
+      + (state !== "talking" && d.last_seen ? " · utoljára " + seen(d.last_seen) : "");
+    grid.append(card(row(title(d.name || id), badge(label, state === "offline")),
       small([d.household, d.name && id, d.ip].filter(Boolean).join(" · ")),
       el("p", "", "Firmware " + (d.firmware || "–") + " · " + (d.board || "–")),
       small("OTA-kérés · " + when(d.last_ota)),

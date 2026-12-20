@@ -2,7 +2,7 @@
 import json
 import logging
 import threading
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from core import households
@@ -10,6 +10,30 @@ from core.utils.history_store import atomic_json, household_of, local_ts
 from core.utils.log_redact import safe_text
 
 log = logging.getLogger(__name__)
+# The robot keeps a WebSocket only while it talks; between wake-ups it is idle with no connection.
+# Seen (OTA check at boot, connect, disconnect) within this window = asleep, waiting for the wake word.
+IDLE_WINDOW = timedelta(hours=24)
+
+
+def _parse(ts):
+    try:
+        value = datetime.fromisoformat(str(ts))
+    except ValueError:
+        return None
+    return value if value.tzinfo else value.astimezone()
+
+
+def device_state(row, now=None):
+    """(state, last_seen): talking (socket open), idle (seen recently, waiting for the wake word) or offline."""
+    seen = [t for t in (_parse(row.get(k)) for k in ("last_ota", "last_connect", "last_disconnect")
+                        if row.get(k)) if t]
+    last = max(seen) if seen else None
+    if row.get("online"):
+        return "talking", last
+    now = now or datetime.now().astimezone()
+    if last and now - last <= IDLE_WINDOW:
+        return "idle", last
+    return "offline", last
 
 
 class DeviceStatus:
@@ -35,6 +59,14 @@ class DeviceStatus:
             return {key: dict(item, turns_today=item.get("turns_today", 0)
                               if item.get("last_turn", "")[:10] == today else 0)
                     for key, item in self.data.items()}
+
+    def view(self, now=None):
+        """snapshot() plus state and last_seen for the panel (not persisted)."""
+        rows = self.snapshot()
+        for row in rows.values():
+            state, last = device_state(row, now)
+            row.update(state=state, last_seen=last.isoformat(timespec="seconds") if last else None)
+        return rows
 
     def flush(self):
         with self.writer:
