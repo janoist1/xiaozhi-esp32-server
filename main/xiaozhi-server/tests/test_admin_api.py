@@ -116,6 +116,10 @@ def test_settings_and_logs(services):
         key: [marker] for key in ("KEY", "my_token", "Secret", "pAssWord", "passwd", "auth",
                                   "api_key", "credentials", "private_key")}
     services.config["plugins"]["sample"]["extra"] = [{"value": opaque}, "Bearer " + marker]
+    services.config["plugins"]["get_news_from_chinanews"] = {"default_rss_url": "https://www.chinanews.com.cn/rss"}
+    services.config["Intent"] = {"function_call": {"functions": ["sample", "family_memory"]}}
+    services.config["selected_module"] = {"LLM": "Gateway"}
+    services.config["LLM"] = {"Gateway": {"type": "openai"}, "AliLLM": {"type": "openai"}}
     services.config["prompt"] = marker
     Path("tmp").mkdir()
     Path("tmp/server.log").write_text(f"INFO ignore\nWARNING Bearer {marker}\nWARNING token={marker}\nINFO {opaque}\n")
@@ -126,6 +130,9 @@ def test_settings_and_logs(services):
         assert marker not in text and opaque not in text and mac not in text
         assert "01:23:**:**:89:ab" in text
         assert settings["plugins"]["sample"]["KEY"] == "••••"
+        # only enabled tools and used providers, not the upstream defaults
+        assert settings["functions"] == ["sample", "family_memory"]
+        assert "get_news_from_chinanews" not in settings["plugins"] and settings["LLM"] == ["Gateway"]
         assert settings["plugins"]["sample"]["extra"][0]["value"] == "••••"
         lines = await client.json("/api/log?n=3")
         assert len(lines) == 3 and marker not in str(lines) and opaque not in str(lines)

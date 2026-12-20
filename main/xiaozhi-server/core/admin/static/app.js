@@ -434,7 +434,9 @@ async function logs(view) {
 async function settings(view) {
   const data = await api("settings");
   view.append(small("Csak olvasható · A bizalmas értékeket elrejtettük."));
-  const labels = {selected_module: "Aktív modulok", plugins: "Bővítmények", limits: "Korlátok",
+  const labels = {selected_module: "Aktív modulok", functions: "Bekapcsolt eszközök (szerver)",
+    plugins: "Bővítmények beállításai (csak a bekapcsoltak)", limits: "Korlátok",
+    LLM: "Használt LLM-ek", ASR: "Használt beszédfelismerők", TTS: "Használt hangok", VLLM: "Használt képértők",
     prompt_length: "Alaputasítás hossza (karakter)", usage: "Használat", "households.yaml": "Háztartások és profilok",
     memories: "Emlékek", history: "Előzmények", admin: "Vezérlőpult"};
   for (const [key, value] of Object.entries(data)) view.append(card(title(labels[key] || key), pretty(value)));

@@ -33,10 +33,19 @@ def mask(value):
 
 def settings(config):
     # Provider configs can carry credentials under arbitrary names. Show names only.
-    view = {k: config[k] for k in ("selected_module", "plugins", "limits", "max_output_size",
+    view = {k: config[k] for k in ("selected_module", "limits", "max_output_size",
                                     "tool_call_timeout") if k in config}
+    # Only what is in use: the merged config also carries every upstream default (Chinese weather/news
+    # plugins, dozens of providers) that this robot never calls.
+    functions = ((config.get("Intent") or {}).get("function_call") or {}).get("functions") or []
+    view["functions"] = list(functions)
+    plugins = config.get("plugins") or {}
+    view["plugins"] = {name: plugins[name] for name in functions if name in plugins}
+    setup = households._data(config) or {}
+    selected = config.get("selected_module") or {}
     for kind in households.MODULE_KINDS:
-        view[kind] = list(config.get(kind) or {})
+        used = {selected.get(kind)} | {(p or {}).get(kind) for p in (setup.get("profiles") or {}).values()}
+        view[kind] = [name for name in (config.get(kind) or {}) if name in used]
     view["history"] = {"enabled": True, "dir": "data/history", "archive_after_days": 3,
                        "max_days": 0, **(config.get("history") or {})}
     view["memories"] = {"enabled": True, "max_chars": 1500,
