@@ -15,6 +15,9 @@ if TYPE_CHECKING:
     from .decide import VoiceDecision
 
 log = logging.getLogger(__name__)
+# The root logger stays at WARNING; config.logger bridges stdlib records into loguru, so INFO (ready, per-turn line) needs
+# the package's own level, otherwise latency (wait, ready_before_eot) cannot be followed in server.log.
+log.setLevel(logging.INFO)
 
 
 def get_service():
