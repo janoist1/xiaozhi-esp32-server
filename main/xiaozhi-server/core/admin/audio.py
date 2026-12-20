@@ -9,9 +9,10 @@ only calls tools seen in tools/list.
 import asyncio
 import json
 import logging
+import re
 
 from core.utils import turn_record
-from core.utils.log_redact import safe_text
+from core.utils.log_redact import SENSITIVE, safe_text
 
 log = logging.getLogger(__name__)
 GET_TOOL = "self.audio.get_tuning"
@@ -31,15 +32,26 @@ class Unsupported(Exception):
     """The robot answered with an MCP error: this firmware has no such tool."""
 
 
+# snake_case field names (e.g. uplink_pending_reboot) look like opaque tokens to safe_text; keep them.
+_FIELD = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
+
+
+def _text(value, limit):
+    text = str(value)
+    if len(text) <= 40 and _FIELD.fullmatch(text) and not SENSITIVE.search(text):
+        return text
+    return safe_text(text)[:limit]
+
+
 def _clean(value, depth=0):
     """Only plain JSON values from the robot, as short safe text."""
     if isinstance(value, dict) and depth < 3:
-        return {safe_text(k)[:60]: _clean(v, depth + 1) for k, v in list(value.items())[:40]}
+        return {_text(k, 60): _clean(v, depth + 1) for k, v in list(value.items())[:40]}
     if isinstance(value, list) and depth < 3:
         return [_clean(v, depth + 1) for v in value[:40]]
     if value is None or isinstance(value, (bool, int, float)):
         return value
-    return safe_text(str(value))[:200]
+    return _text(value, 200)
 
 
 def _parse(text):

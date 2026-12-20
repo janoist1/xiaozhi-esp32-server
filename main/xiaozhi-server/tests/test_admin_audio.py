@@ -31,7 +31,7 @@ class FakeClient:
 STATE = {"micpga": 6, "micpga_default": 6, "post_gain_db": 18, "miclevel": 3, "wwecho": 40, "wwecho_default": 40,
          "aeclead_pending": 0, "post_gain_playback_db": 6, "post_gain_playback_default": 6,
          "uplink": {"enc_complexity": 0, "ns": 1}, "uplink_defaults": {"enc_complexity": 0, "ns": 0},
-         "uplink_pending_reboot": ["ns"], "soft_ref": {"queue_avg": 447, "dropped": 0, "echo_delay_ms": 55, "echo_delay_corr": 0.72},
+         "uplink_pending_reboot": ["ns", "post_gain_playback_db"], "soft_ref": {"queue_avg": 447, "dropped": 0, "echo_delay_ms": 55, "echo_delay_corr": 0.72},
          "echo_input": {"age_s": 12, "mic_peak": 15000, "mic_mean": 2100, "clipped_pct": 0.0,
                         "ref_peak": 17000, "ref_mean": 2000}}
 
@@ -103,7 +103,8 @@ def test_read_and_write(monkeypatch):
     data = asyncio.run(audio.read("aa:bb"))
     assert data["supported"] and data["tuning"]["micpga"] == 6 and data["tuning"]["echo_input"]["mic_peak"] == 15000
     assert data["tuning"]["soft_ref"]["echo_delay_corr"] == 0.72
-    assert data["tuning"]["uplink"]["ns"] == 1 and data["tuning"]["uplink_pending_reboot"] == ["ns"]
+    assert data["tuning"]["uplink"]["ns"] == 1 and data["tuning"]["uplink_pending_reboot"] == ["ns", "post_gain_playback_db"]
+    assert audio._clean(["x" * 40, "afe_gain_x10", "uplink_pending_reboot"]) == ["***", "afe_gain_x10", "uplink_pending_reboot"]
     assert sent[-1]["method"] == "tools/call" and sent[-1]["params"] == {"name": "self.audio.get_tuning", "arguments": {}}
     assert "x" * 40 not in json.dumps(data)  # opaque values masked
     data = asyncio.run(audio.write("aa:bb", {"device": "aa:bb", "micpga": 12, "aeclead": 480}))
