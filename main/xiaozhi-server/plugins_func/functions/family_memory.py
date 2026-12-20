@@ -1,0 +1,95 @@
+"""ai-robot: Mikrobi remembers the people of its household (the family_memory tool and the <family> prompt block).
+
+Enable with `family_memory` in Intent.function_call.functions. Storage: plugins.family_memory.file
+(default data/family.json, see family_core), one list of people per household of households.yaml
+("default" without an allowlist). connection._init_prompt_enhancement puts prompt_block() into the
+system prompt at the start of every conversation. The tool speaks the LLM's own `reply` after a
+successful save (Action.RESPONSE, one LLM round); on failure it speaks the status instead.
+"""
+
+from config.logger import setup_logging
+from core import households
+from plugins_func.register import Action, ActionResponse, ToolType, register_function
+
+from . import family_core as core
+
+TAG = __name__
+logger = setup_logging()
+_stores = {}
+
+DESC = {
+    "type": "function",
+    "function": {
+        "name": "family_memory",
+        "description": (
+            "Long-term memory about the people of this home. action=remember: save or update one person "
+            "(name, who they are in the family, age, one fact worth remembering such as a favourite thing, "
+            "a pet or a birthday). action=forget: forget one fact (fact given) or the whole person (no fact). "
+            "One person per call."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["remember", "forget"]},
+                "name": {"type": "string", "description": "The person's name in nominative, e.g. Peti (not Petit)."},
+                "relation": {"type": "string", "description": "Who they are, in Hungarian, e.g. 'Anna öccse', 'anya', 'nagymama'."},
+                "age": {"type": "integer", "description": "Age in years, only if said."},
+                "fact": {"type": "string", "description": "One short fact in Hungarian, e.g. 'szereti a dínókat'."},
+                "reply": {"type": "string", "description": "What you say after saving: one short, warm Hungarian sentence."},
+            },
+            "required": ["action", "name"],
+        },
+    },
+}
+
+
+def _config(conn):
+    return getattr(conn, "common_config", None) or conn.config
+
+
+def _store(config):
+    path = ((config.get("plugins") or {}).get("family_memory") or {}).get("file") or None
+    if path not in _stores:
+        _stores[path] = core.FamilyStore(path)
+    return _stores[path]
+
+
+def household_of(config, device_id):
+    info = households.device_info(config, device_id)
+    return info[1] if info else "default"
+
+
+def enabled(config):
+    intent = (config.get("selected_module") or {}).get("Intent") or ""
+    functions = ((config.get("Intent") or {}).get(intent) or {}).get("functions") or []
+    return "family_memory" in functions
+
+
+def prompt_block(config, device_id):
+    """The people this device's household knows, as prompt lines ("" when none); None when the tool is off."""
+    if not enabled(config):
+        return None
+    try:
+        return core.render(_store(config).members(household_of(config, device_id)))
+    except Exception as exc:
+        logger.bind(tag=TAG).warning(f"family prompt block failed ({type(exc).__name__})")
+        return ""
+
+
+@register_function("family_memory", DESC, ToolType.SYSTEM_CTL)
+def family_memory(conn, action: str = "remember", name: str = "", relation: str = "", age=None,
+                  fact: str = "", reply: str = ""):
+    config = _config(conn)
+    try:
+        household = household_of(config, (conn.headers or {}).get("device-id"))
+        store = _store(config)
+        if action == "forget":
+            ok, status = store.forget(household, name, fact)
+        else:
+            ok, status = store.remember(household, name, relation, age, fact)
+        logger.bind(tag=TAG).info(f"family_memory {action} ok={ok}")
+    except Exception as exc:
+        logger.bind(tag=TAG).error(f"family_memory failed ({type(exc).__name__})")
+        ok, status = False, "Most nem sikerült megjegyeznem, bocsi."
+    text = (reply or "").strip() if ok and (reply or "").strip() else status
+    return ActionResponse(Action.RESPONSE, status, text)

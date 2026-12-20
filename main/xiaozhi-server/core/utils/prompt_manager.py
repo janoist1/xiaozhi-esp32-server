@@ -257,7 +257,9 @@ class PromptManager:
 
         # 缓存键须覆盖所有渲染输入：emoji 开关、设备 prompt 变更否则会命中过期提示词
         emoji_enabled = kwargs.get("emoji_enabled", True)
-        prompt_hash = hashlib.md5(user_prompt.encode("utf-8")).hexdigest()[:8]
+        # ai-robot: extra render inputs (e.g. family) change the prompt, so they are part of the key too.
+        extra = repr(sorted((k, str(v)) for k, v in kwargs.items()))
+        prompt_hash = hashlib.md5((user_prompt + extra).encode("utf-8")).hexdigest()[:8]
         enhanced_cache_key = (
             f"enhanced_prompt:{device_id}:{emoji_enabled}:{prompt_hash}"
         )

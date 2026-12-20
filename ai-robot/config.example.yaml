@@ -159,7 +159,8 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # Intent:
 #   function_call:
 #     type: function_call
-#     functions: [get_departures, home_control]
+#     functions: [get_departures, home_control, family_memory]
 # plugins:
 #   get_departures: {tokens_file: data/homestop.env}
 #   home_control: {tokens_file: data/home_assistant.env}
+#   family_memory: {file: data/family.json}   # people Mikrobi remembers, per household; hand-editable

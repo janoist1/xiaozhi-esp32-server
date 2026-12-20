@@ -803,11 +803,20 @@ class ConnectionHandler:
 
         # 更新上下文信息
         self.prompt_manager.update_context_info(self, self.client_ip)
+        # ai-robot: the household's people (family_memory) go into the <family> block of the template.
+        try:
+            from plugins_func.functions.family_memory import prompt_block
+
+            family = prompt_block(self.common_config, self.headers.get("device-id"))
+        except Exception as e:
+            self.logger.bind(tag=TAG).warning(f"family block skipped: {type(e).__name__}")
+            family = None
         enhanced_prompt = self.prompt_manager.build_enhanced_prompt(
             self.config["prompt"],
             self.device_id,
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
+            family=family,
         )
         if enhanced_prompt:
             self.change_system_prompt(enhanced_prompt)
