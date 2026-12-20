@@ -32,10 +32,10 @@ DESC = {
             "properties": {
                 "action": {"type": "string", "enum": ["remember", "forget"]},
                 "name": {"type": "string", "description": "The person's name in nominative, e.g. Peti (not Petit)."},
-                "relation": {"type": "string", "description": "Who they are, in Hungarian, e.g. 'Anna öccse', 'anya', 'nagymama'."},
+                "relation": {"type": "string", "description": "Who they are, in Hungarian, tied to a named person or a plain role, e.g. 'Anna öccse', 'anya', 'nagymama'; never relative to the speaker."},
                 "age": {"type": "integer", "description": "Age in years, only if said."},
                 "fact": {"type": "string", "description": "One short fact in Hungarian, e.g. 'szereti a dínókat'."},
-                "reply": {"type": "string", "description": "What you say after saving: one short, warm Hungarian sentence."},
+                "reply": {"type": "string", "description": "What you say after saving: one short, warm Hungarian sentence to the person talking, about the saved person in the third person (unless they are the one talking)."},
             },
             "required": ["action", "name"],
         },
