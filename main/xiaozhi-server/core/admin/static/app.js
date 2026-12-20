@@ -276,22 +276,33 @@ async function family(view) {
       const name = input("text", person.name, {maxLength: 40});
       const relation = input("text", person.relation, {maxLength: 120});
       const age = input("number", person.age ?? "", {min: 0, max: 120});
-      const facts = el("div", "stack");
-      function addFact(value = "") {
-        if (facts.childElementCount >= 8) throw new Error("Legfeljebb 8 tény adható meg.");
-        const line = row(field("Tény", input("text", value, {maxLength: 120})),
-          button("Eltávolítás", () => line.remove(), "danger"));
-        facts.append(line);
+      // "introduced" = acquaintance; "heard" = only talked about (old entries without source count as introduced).
+      const source = select([["introduced", "Bemutatkozott (ismerős)"], ["heard", "Csak hallott róla"]],
+        person.source === "heard" ? "heard" : "introduced");
+      function list(label, values) {
+        const box = el("div", "stack");
+        const add = (value = "") => {
+          if (box.childElementCount >= 8) throw new Error("Legfeljebb 8 tény adható meg.");
+          const line = row(field(label, input("text", value, {maxLength: 120})),
+            button("Eltávolítás", () => line.remove(), "danger"));
+          box.append(line);
+        };
+        (values || []).forEach(value => add(value));
+        return [box, add];
       }
-      (person.facts || []).forEach(addFact);
-      const actions = row(button("+ Tény", () => addFact()), button("Mentés", () => change("family", "PUT",
+      const values = box => [...box.querySelectorAll("input")].map(node => node.value.trim()).filter(Boolean);
+      const [facts, addFact] = list("Tény", person.facts);
+      const [heard, addHeard] = list("Hallott, nem megerősített", person.heard);
+      const actions = row(button("+ Tény", () => addFact()), button("+ Hallott", () => addHeard()),
+        button("Mentés", () => change("family", "PUT",
         {household, original: person.name, name: name.value, relation: relation.value,
-          age: age.value === "" ? null : Number(age.value),
-          facts: [...facts.querySelectorAll("input")].map(node => node.value.trim()).filter(Boolean)}), "primary"));
+          age: age.value === "" ? null : Number(age.value), source: source.value,
+          facts: values(facts), heard: values(heard)}), "primary"));
       if (person.name) actions.append(remove("Családtag törlése", "Törlöd ezt a családtagot és minden adatát?",
         "family", {household, name: person.name}));
       content.append(card(title(person.name || "Új családtag"),
-        row(field("Név", name), field("Kapcsolat", relation), field("Életkor", age)), facts, actions));
+        row(field("Név", name), field("Kapcsolat", relation), field("Életkor", age), field("Szint", source)),
+        facts, heard, actions));
     }
   });
 }

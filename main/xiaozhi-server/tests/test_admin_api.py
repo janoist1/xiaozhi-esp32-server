@@ -146,6 +146,21 @@ def test_family_validation_and_edits(services):
         assert (await client.put(url, headers=GUARD, json=update)).status == 200
         person, = (await client.json(url))["home"]
         assert person["name"] == "Péter" and person["facts"] == ["úszik"]
+        assert person["source"] == "introduced"  # added by the owner: an acquaintance
+        for invalid in [dict(source="friend"), dict(heard="x"), dict(heard=["úszik"]), dict(heard=["a", "A"])]:
+            assert (await client.put(url, headers=GUARD, json=dict(update, original="Péter", **invalid))).status == 400
+        heard = dict(update, original="Péter", source="heard", heard=["van egy kutyája"])
+        assert (await client.put(url, headers=GUARD, json=heard)).status == 200
+        person, = (await client.json(url))["home"]
+        assert person["source"] == "heard" and person["heard"] == ["van egy kutyája"]
+        keep = dict(update, original="Péter")  # an old client without source/heard keeps them
+        assert (await client.put(url, headers=GUARD, json=keep)).status == 200
+        person, = (await client.json(url))["home"]
+        assert person["source"] == "heard" and person["heard"] == ["van egy kutyája"]
+        cleared = dict(update, original="Péter", source="introduced", heard=[])
+        assert (await client.put(url, headers=GUARD, json=cleared)).status == 200
+        person, = (await client.json(url))["home"]
+        assert person["source"] == "introduced" and "heard" not in person
         assert (await client.delete(url, headers=GUARD, json=update)).status == 200
         assert services.family.members("home") == []
     run(services, check)

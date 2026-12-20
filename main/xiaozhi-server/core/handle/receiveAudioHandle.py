@@ -12,6 +12,7 @@ from core.handle.abortHandle import handleAbortMessage
 from core.handle.intentHandler import handle_user_intent
 from core.utils.output_counter import check_device_output_limit
 from core.handle.sendAudioHandle import send_stt_message, SentenceType
+from core.utils import follow_up  # ai-robot
 
 TAG = __name__
 
@@ -32,6 +33,7 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
             await handleAbortMessage(conn)
     # 设备长时间空闲检测，用于say goodbye
     await no_voice_close_connect(conn, have_voice)
+    await follow_up.check(conn, have_voice)  # ai-robot: one question after a few silent seconds
     # 接收音频
     await conn.asr.receive_audio(conn, pcm_frame, have_voice)
 
@@ -44,6 +46,7 @@ async def resume_vad_detection(conn: "ConnectionHandler"):
 
 async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     """speaker: 本轮声纹身份快照，随调用链传递。"""
+    follow_up.cancel(conn)  # ai-robot: a new turn replaces any pending follow-up question
     # 检查输入是否是JSON格式（包含说话人信息）
     speaker_name = None
     actual_text = text

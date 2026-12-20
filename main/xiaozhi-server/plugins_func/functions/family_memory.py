@@ -24,18 +24,20 @@ DESC = {
         "description": (
             "Long-term memory about the people of this home. action=remember: save or update one person "
             "(name, who they are in the family, age, one fact worth remembering such as a favourite thing, "
-            "a pet or a birthday). action=forget: forget one fact (fact given) or the whole person (no fact). "
+            "a pet or a birthday), only when it was said clearly; source tells whether they were introduced or only talked about. action=forget: forget one fact (fact given) or the whole person (no fact). "
             "One person per call."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["remember", "forget"]},
+                "source": {"type": "string", "enum": ["introduced", "heard"], "description": "introduced: they introduced themselves or were introduced to you (an acquaintance). heard: someone only talked about them. Default heard."},
                 "name": {"type": "string", "description": "The person's name in nominative, e.g. Peti (not Petit)."},
-                "relation": {"type": "string", "description": "Who they are, in Hungarian, e.g. 'Anna öccse', 'anya', 'nagymama'."},
+                "relation": {"type": "string", "description": "Who they are, in Hungarian, tied to a named person or a plain role, e.g. 'Anna öccse', 'anya', 'nagymama'; never relative to the speaker."},
                 "age": {"type": "integer", "description": "Age in years, only if said."},
                 "fact": {"type": "string", "description": "One short fact in Hungarian, e.g. 'szereti a dínókat'."},
-                "reply": {"type": "string", "description": "What you say after saving: one short, warm Hungarian sentence."},
+                "reply": {"type": "string", "description": "What you say after saving: one short, warm Hungarian sentence to the person talking, about the saved person in the third person (unless they are the one talking)."},
+                "follow_up": {"type": "string", "description": "Optional: ONE short Hungarian question to get to know them better, asked only if nobody speaks for a few seconds after your reply (e.g. 'Hány éves vagy?', 'Mit szeretsz a legjobban?'). Ask about what you do not know yet; leave empty when it would not fit."},
             },
             "required": ["action", "name"],
         },
@@ -72,9 +74,20 @@ def prompt_block(config, device_id):
         return ""
 
 
+def _arm_follow_up(conn, config, question):
+    """After the reply: one question if the room stays quiet (core.utils.follow_up, checked on the audio stream)."""
+    try:
+        from core.utils import follow_up
+
+        delay = ((config.get("plugins") or {}).get("family_memory") or {}).get("follow_up_ms")
+        follow_up.arm(conn, question, delay)
+    except Exception as exc:
+        logger.bind(tag=TAG).warning(f"follow-up not armed ({type(exc).__name__})")
+
+
 @register_function("family_memory", DESC, ToolType.SYSTEM_CTL)
 def family_memory(conn, action: str = "remember", name: str = "", relation: str = "", age=None,
-                  fact: str = "", reply: str = ""):
+                  fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard"):
     config = _config(conn)
     try:
         household = household_of(config, (conn.headers or {}).get("device-id"))
@@ -82,10 +95,12 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
         if action == "forget":
             ok, status = store.forget(household, name, fact)
         else:
-            ok, status = store.remember(household, name, relation, age, fact)
+            ok, status = store.remember(household, name, relation, age, fact, source)
         logger.bind(tag=TAG).info(f"family_memory {action} ok={ok}")
     except Exception as exc:
         logger.bind(tag=TAG).error(f"family_memory failed ({type(exc).__name__})")
         ok, status = False, "Most nem sikerült megjegyeznem, bocsi."
     text = (reply or "").strip() if ok and (reply or "").strip() else status
+    if ok and action != "forget" and (follow_up or "").strip():
+        _arm_follow_up(conn, config, follow_up)
     return ActionResponse(Action.RESPONSE, status, text)

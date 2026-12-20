@@ -5,6 +5,22 @@ from datetime import datetime
 
 from core.utils.voiceprint_provider import UNKNOWN_SPEAKER_NAME
 
+# ai-robot: the prompt template puts this marker before its per-turn part (<context>: time, date, memory,
+# speakers). The system prompt is then sent as two system messages, so the part before it stays byte-identical
+# between turns and the AI gateway can cache it (docs/PROMPT_ROUTER.md). No marker: one system message as before.
+DYNAMIC_MARKER = "<!-- dynamic -->"
+
+
+def split_system_prompt(prompt: str) -> List[str]:
+    """[static, dynamic] at DYNAMIC_MARKER, or [prompt] when there is no usable split."""
+    static, sep, dynamic = prompt.partition(DYNAMIC_MARKER)
+    if not sep:
+        return [prompt]
+    static, dynamic = static.rstrip(), dynamic.replace(DYNAMIC_MARKER, "").strip()
+    if not static or not dynamic:
+        return [(static + "\n\n" + dynamic).strip()]
+    return [static, dynamic]
+
 
 class Message:
     def __init__(
@@ -147,7 +163,8 @@ class Dialogue:
             except:
                 pass
 
-            dialogue.append({"role": "system", "content": full_prompt})
+            for part in split_system_prompt(full_prompt):
+                dialogue.append({"role": "system", "content": part})
 
         # 第二段：few-shot 示例（会话内不变）
         non_system_messages = [m for m in self.dialogue if m.role != "system"]

@@ -26,12 +26,13 @@ class StoreTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_remember_creates_file_and_merges_by_name(self):
-        ok, text = self.store.remember("home", "Peti", "Anna öccse", 7, today=DAY)
+        ok, text = self.store.remember("home", "Peti", "Anna öccse", 7, source="introduced", today=DAY)
         self.assertTrue(ok)
-        self.assertEqual(text, "Megjegyeztem: Peti: Anna öccse, 7 éves")
-        ok, _ = self.store.remember("home", "péti", fact="szereti a dínókat.", today=DAY)
+        self.assertEqual(text, "Megjegyeztem, ismerős: Peti: Anna öccse, 7 éves")
+        ok, _ = self.store.remember("home", "péti", fact="szereti a dínókat.", source="introduced", today=DAY)
         self.assertTrue(ok)
-        self.store.remember("home", "Peti", fact="Szereti a dínókat", today=DAY)  # duplicate fact
+        self.store.remember("home", "Peti", fact="Szereti a dínókat", source="introduced", today=DAY)  # duplicate
+        self.store.remember("home", "Peti", fact="szereti a dínókat", today=DAY)  # heard, already confirmed
         data = json.loads(self.path.read_text(encoding="utf-8"))
         [peti] = data["households"]["home"]["members"]
         self.assertEqual(peti["name"], "Peti")
@@ -59,11 +60,11 @@ class StoreTests(unittest.TestCase):
         [anna] = self.store.members("home")
         self.assertNotIn("age", anna)
         self.store.remember("home", "Anna", fact="x" * 500, today=DAY)
-        self.assertEqual(len(self.store.members("home")[0]["facts"][0]), core.MAX_TEXT)
+        self.assertEqual(len(self.store.members("home")[0]["heard"][0]), core.MAX_TEXT)
 
     def test_limits(self):
         for i in range(core.MAX_FACTS + 3):
-            self.store.remember("home", "Anna", fact=f"tény {i}", today=DAY)
+            self.store.remember("home", "Anna", fact=f"tény {i}", source="introduced", today=DAY)
         facts = self.store.members("home")[0]["facts"]
         self.assertEqual(len(facts), core.MAX_FACTS)
         self.assertEqual(facts[-1], f"tény {core.MAX_FACTS + 2}")
@@ -73,11 +74,13 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(ok)
 
     def test_forget_fact_and_person(self):
-        self.store.remember("home", "Peti", fact="szereti a dínókat", today=DAY)
-        self.store.remember("home", "Peti", fact="van egy macskája", today=DAY)
+        self.store.remember("home", "Peti", fact="szereti a dínókat", source="introduced", today=DAY)
+        self.store.remember("home", "Peti", fact="van egy macskája", today=DAY)  # heard
         ok, text = self.store.forget("home", "peti", "dínó")
         self.assertTrue(ok)
-        self.assertEqual(self.store.members("home")[0]["facts"], ["van egy macskája"])
+        self.assertEqual(self.store.members("home")[0]["facts"], [])
+        self.assertTrue(self.store.forget("home", "Peti", "macska")[0])
+        self.assertNotIn("heard", self.store.members("home")[0])
         self.assertFalse(self.store.forget("home", "Peti", "zongora")[0])
         self.assertTrue(self.store.forget("home", "Peti")[0])
         self.assertEqual(self.store.members("home"), [])
@@ -95,10 +98,37 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.members("home"), [])
 
     def test_render(self):
-        self.store.remember("home", "Peti", "Anna öccse", 7, "szereti a dínókat", today=DAY)
-        self.store.remember("home", "Anna", today=DAY)
+        self.store.remember("home", "Anna", today=DAY)  # only heard of
+        self.store.remember("home", "Peti", "Anna öccse", 7, "szereti a dínókat", "introduced", today=DAY)
+        self.store.remember("home", "Peti", fact="van egy kutyája", today=DAY)
         self.assertEqual(core.render(self.store.members("home"), DAY),
-                         "- Peti: Anna öccse, 7 éves, szereti a dínókat\n- Anna")
+                         "- Peti: Anna öccse, 7 éves, szereti a dínókat; hallottam: van egy kutyája\n"
+                         "- (csak hallottam róla, még nem mutatkozott be) Anna")
+
+    def test_hearsay_never_overrides_an_introduction(self):
+        self.store.remember("home", "Anna", "Peti nővére", 9, source="introduced", today=DAY)
+        ok, text = self.store.remember("home", "Anna", "Peti húga", 5, "szereti a lovakat", today=DAY)
+        self.assertTrue(ok)
+        [anna] = self.store.members("home")
+        self.assertEqual((anna["relation"], anna["age"], anna["source"]), ("Peti nővére", 9, "introduced"))
+        self.assertEqual(anna["heard"], ["szereti a lovakat"])
+        self.assertIn("ismerős", text)
+
+    def test_introduction_upgrades_and_confirms_hearsay(self):
+        ok, text = self.store.remember("home", "anna", "Peti húga", 5, "szereti a lovakat", today=DAY)
+        self.assertIn("csak hallottam", text)
+        self.assertEqual(self.store.members("home")[0]["source"], "heard")
+        self.store.remember("home", "Anna", "Peti nővére", 9, "szereti a lovakat", "introduced", today=DAY)
+        [anna] = self.store.members("home")
+        self.assertEqual((anna["name"], anna["source"], anna["relation"], anna["age"]),
+                         ("Anna", "introduced", "Peti nővére", 9))
+        self.assertEqual(anna["facts"], ["szereti a lovakat"])
+        self.assertNotIn("heard", anna)
+        self.assertEqual(self.store.remember("home", "Zoli", source="bogus", today=DAY)[1][:30],
+                         "Megjegyeztem, de csak hallotta")
+
+    def test_old_entries_without_source_count_as_acquaintances(self):
+        self.assertEqual(core.level({"name": "Peti"}), "introduced")
 
 
 class ToolTests(unittest.TestCase):
@@ -139,11 +169,22 @@ class ToolTests(unittest.TestCase):
         self.register.assert_called_once_with("family_memory", self.plugin.DESC, "ctl")
         self.assertEqual(self.plugin.prompt_block(self.config, "robot"), "")
         action, status, spoken = self.plugin.family_memory(
-            self.conn, action="remember", name="Peti", age=7, reply="Szia, Peti! Megjegyeztem.")
+            self.conn, action="remember", name="Peti", age=7, reply="Szia, Peti! Megjegyeztem.",
+            source="introduced")
         self.assertEqual((action, spoken), ("resp", "Szia, Peti! Megjegyeztem."))
         self.assertIn("Peti", status)
         self.households.device_info.assert_called_with(self.config, "robot")
         self.assertIn("- Peti: ", self.plugin.prompt_block(self.config, "robot"))
+
+    def test_follow_up_is_armed_only_after_a_save(self):
+        armed = []
+        fake = SimpleNamespace(arm=lambda conn, text, delay=None: armed.append((text, delay)))
+        self.config["plugins"]["family_memory"]["follow_up_ms"] = 3000
+        with patch.dict(sys.modules, {"core.utils": SimpleNamespace(follow_up=fake), "core.utils.follow_up": fake}):
+            self.plugin.family_memory(self.conn, name="Peti", reply="Szia!", follow_up="Hány éves vagy?")
+            self.plugin.family_memory(self.conn, action="forget", name="Senki", follow_up="Ki az?")
+            self.plugin.family_memory(self.conn, name="Anna")
+        self.assertEqual(armed, [("Hány éves vagy?", 3000)])
 
     def test_failure_speaks_status_not_reply(self):
         _, status, spoken = self.plugin.family_memory(self.conn, action="forget", name="Senki", reply="Kész!")
@@ -181,7 +222,8 @@ class TemplateTests(unittest.TestCase):
         self.assertIn("<family>", empty)
         self.assertIn("do not know the people of this home yet", empty)
         known = self.render(family="- Peti: 7 éves")
-        self.assertIn("long-term memory):\n- Peti: 7 éves", known)
+        self.assertIn("unconfirmed:\n- Peti: 7 éves", known)
+        self.assertIn("source introduced", known)
         self.assertIn("Mikrobi", known)
 
 

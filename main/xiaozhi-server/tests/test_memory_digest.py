@@ -33,7 +33,10 @@ def test_budget_order_and_template():
     assert render(notes, 2, TODAY) == ""
     template = Template((ROOT / "prompts/agent-prompt.txt").read_text(encoding="utf-8"))
     assert "<memories>" not in template.render(memories="")
-    assert expected in template.render(memories=expected)
+    rendered = template.render(memories=expected)
+    assert expected in rendered
+    # memories change daily: they must sit after the prompt-cache marker (dynamic part)
+    assert rendered.index("<!-- dynamic -->") < rendered.index("<memories>")
 
 
 @pytest.fixture
