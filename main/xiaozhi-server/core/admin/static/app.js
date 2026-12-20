@@ -5,7 +5,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Eszközök (HA)", home], ["Táska", bag],
   ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -533,6 +533,39 @@ async function tuning(view) {
   picker.onchange = () => load().catch(showError);
   view.append(el("div", "filters", field("Robot", picker), field("Mérés frissítése 3 mp-enként", auto)), content);
   await load();
+}
+
+// Story mode pace (server side): applies from the next sentence, no restart, robot need not be awake.
+async function story(view) {
+  const data = await api("story");
+  const e = data.effective, base = data.base_rate;
+  const pct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%";
+  const pauses = [];
+  for (let v = 0; v <= data.limits.pause_ms[1]; v += 250) pauses.push([v, (v / 1000).toLocaleString("hu-HU") + " mp" + (v === 0 ? " (nincs szünet)" : "")]);
+  if (!pauses.some(([v]) => v === e.pause_ms)) pauses.push([e.pause_ms, e.pause_ms + " ms"]);
+  const rates = [];
+  for (let v = data.limits.rate[0]; v <= data.limits.rate[1]; v += 2) rates.push([v, "mesében " + pct(base + v) + " (alaphoz képest " + pct(v) + ")"]);
+  if (!rates.some(([v]) => v === e.rate)) rates.push([e.rate, "mesében " + pct(base + e.rate)]);
+  const pause = select(pauses, e.pause_ms);
+  const rate = select(rates, e.rate);
+  const changed = Object.keys(data.override).length > 0;
+  const card1 = card(title("Mesélés"),
+    small(data.enabled ? "Azonnal érvényes, a következő mondattól; újraindítás nem kell, és a robotnak sem kell ébren lennie."
+      : "A mese mód ki van kapcsolva a szerver beállításaiban, ezek az értékek most nem hatnak."),
+    field("Szünet minden mondat után", pause),
+    small("Ennyi csend jön minden mese-mondat végén. Hosszabb: nyugodtabb, könnyebb követni; rövidebb: pörgősebb mese."),
+    field("Mesélés tempója", rate),
+    small("A robot hangja egyébként " + pct(base) + " tempóval beszél; mesében ehhez adódik az eltolás. Negatív: lassabb, nyugodtabb."),
+    small(changed ? "Az admin panelen átállítva (a szerver alapbeállítása: szünet " + (data.yaml.pause_ms ?? 1500) + " ms, eltolás " + pct(data.yaml.rate ?? -20) + ")."
+      : "Most a szerver alapbeállítása van érvényben."),
+    row(button("Mentés", async () => {
+      const body = {};
+      if (Number(pause.value) !== e.pause_ms) body.pause_ms = Number(pause.value);
+      if (Number(rate.value) !== e.rate) body.rate = Number(rate.value);
+      if (!Object.keys(body).length) throw new Error("Nincs változás.");
+      return change("story", "PUT", body);
+    }, "primary"), ...(changed ? [button("Vissza az alapra", () => change("story", "DELETE", {}))] : [])));
+  view.append(card1);
 }
 
 async function settings(view) {

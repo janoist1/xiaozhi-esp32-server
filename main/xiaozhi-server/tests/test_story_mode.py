@@ -131,3 +131,24 @@ class TtsStartTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(story_mode.active(c))
         await sendAudioHandle.send_stt_message(c, "Milyen idő van?")
         self.assertFalse(story_mode.active(c))
+
+
+# ai-robot: admin panel overrides (applied without a restart, persisted)
+def test_admin_overrides(tmp_path, monkeypatch):
+    import json
+    import pytest
+
+    monkeypatch.setattr(story_mode, "OVERRIDE_PATH", str(tmp_path / "admin" / "story.json"))
+    monkeypatch.setattr(story_mode, "_override", None)
+    conn = SimpleNamespace(config={"story_mode": {"pause_ms": 1000}}, story_active=True)
+    assert story_mode.tts_params(conn) == {"rate": -20, "pause_ms": 1000}
+    story_mode.set_overrides({"pause_ms": 750, "rate": -10})
+    assert story_mode.tts_params(conn) == {"rate": -10, "pause_ms": 750}  # same connection, at once
+    assert json.loads((tmp_path / "admin" / "story.json").read_text()) == {"pause_ms": 750, "rate": -10}
+    monkeypatch.setattr(story_mode, "_override", None)  # restart: read back from the file
+    assert story_mode.effective({"story_mode": {"pause_ms": 1000}}) == {"rate": -10, "pause_ms": 750}
+    for bad in [{"pause_ms": 3001}, {"pause_ms": -1}, {"rate": 21}, {"rate": "5"}, {"other": 1}]:
+        with pytest.raises(ValueError):
+            story_mode.set_overrides(bad)
+    story_mode.set_overrides({})
+    assert story_mode.tts_params(conn) == {"rate": -20, "pause_ms": 1000}

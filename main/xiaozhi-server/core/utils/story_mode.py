@@ -6,10 +6,13 @@ Stopping by voice while the robot talks was given up (2026-12-20: the speaker's 
 child's voice), so a story is stopped with the robot's button only.
 Config (optional): story_mode: {enabled: true, rate: -20, pause_ms: 1500}. rate is added to the TTS
 provider's own rate (the robot voice runs at +8%, so stories come out at -12%); pause_ms is the
-break after every sentence (0 = none).
+break after every sentence (0 = none). The admin panel can override rate/pause_ms (OVERRIDE_PATH).
 """
 
+import json
+import os
 import re
+import threading
 
 _STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
@@ -18,9 +21,57 @@ _GO_ON = re.compile(r"\bfolytas|\bfolytatn|\btovább\b|\bmég\s+egy|\bmég\b|\b�
 _SENTENCE_END = re.compile(r"[.!?…][\"'”»)\s]*$")
 
 
+# Admin panel overrides (data/admin/story.json) win over the YAML story_mode section. They live here at
+# module level, not in conn.config (a per-connection copy), so a change applies from the next sentence on,
+# without a restart.
+OVERRIDE_PATH = "data/admin/story.json"
+LIMITS = {"pause_ms": (0, 3000), "rate": (-50, 20)}
+DEFAULTS = {"rate": -20, "pause_ms": 1500}
+_lock = threading.Lock()
+_override = None
+
+
+def overrides():
+    global _override
+    with _lock:
+        if _override is None:
+            try:
+                with open(OVERRIDE_PATH, encoding="utf-8") as f:
+                    data = json.load(f)
+                _override = {k: int(v) for k, v in data.items() if k in LIMITS and type(v) is int}
+            except (OSError, ValueError, AttributeError):
+                _override = {}
+        return dict(_override)
+
+
+def set_overrides(values):
+    """Validate, persist and apply at once. {} = back to the YAML values."""
+    clean = {}
+    for key, value in values.items():
+        low, high = LIMITS.get(key, (None, None))
+        if low is None or type(value) is not int or not low <= value <= high:
+            raise ValueError(f"Invalid {key}")
+        clean[key] = value
+    global _override
+    with _lock:
+        os.makedirs(os.path.dirname(OVERRIDE_PATH), exist_ok=True)
+        tmp = OVERRIDE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(clean, f)
+        os.replace(tmp, OVERRIDE_PATH)
+        _override = clean
+    return dict(clean)
+
+
 def _config(conn):
     config = getattr(conn, "config", None) or {}
-    return config.get("story_mode") or {}
+    return {**(config.get("story_mode") or {}), **overrides()}
+
+
+def effective(config):
+    """rate/pause_ms from a full server config plus the overrides (for the admin panel)."""
+    merged = {**(config.get("story_mode") or {}), **overrides()}
+    return {k: int(merged.get(k, v)) for k, v in DEFAULTS.items()}
 
 
 def enabled(conn):
@@ -54,4 +105,4 @@ def tts_params(conn):
     if not active(conn):
         return None
     config = _config(conn)
-    return {"rate": int(config.get("rate", -20)), "pause_ms": int(config.get("pause_ms", 1500))}
+    return {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}

@@ -133,6 +133,32 @@ def create_app(services):
             log.warning("Audio tuning call failed (%s)", type(exc).__name__)
             return web.json_response({"connected": True, "error": "A robot nem válaszolt."}, status=504)
 
+    def story_view():
+        from core.utils import story_mode
+
+        config = services.config
+        tts = (config.get("selected_module") or {}).get("TTS")
+        base = int(((config.get("TTS") or {}).get(tts) or {}).get("rate") or 0)
+        return {"enabled": (config.get("story_mode") or {}).get("enabled", True) is not False,
+                "yaml": {k: (config.get("story_mode") or {}).get(k) for k in story_mode.DEFAULTS},
+                "override": story_mode.overrides(), "effective": story_mode.effective(config),
+                "base_rate": base, "limits": story_mode.LIMITS}
+
+    async def story(request):
+        from core.utils import story_mode
+
+        if request.method == "PUT":
+            body = {k: v for k, v in request[BODY].items() if k in story_mode.LIMITS}
+            if not body:
+                raise web.HTTPBadRequest()
+            await asyncio.to_thread(story_mode.set_overrides, {**story_mode.overrides(), **body})
+            log.info("Story settings changed: %s", body)
+        elif request.method == "DELETE":
+            await asyncio.to_thread(story_mode.set_overrides, {})
+        return web.json_response(await asyncio.to_thread(story_view))
+
+    for method in ("GET", "PUT", "DELETE"):
+        app.router.add_route(method, "/api/story", story)
     app.router.add_get("/api/audio", tuning)
     app.router.add_put("/api/audio", tuning)
     app.router.add_get("/api/taska", bag)

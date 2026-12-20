@@ -240,3 +240,27 @@ def test_public_ports_are_reserved(monkeypatch):
         monkeypatch.setenv("AI_ROBOT_ADMIN_PORT", str(port))
         with pytest.raises(ValueError):
             admin_port(config)
+
+
+def test_story_settings(services, tmp_path, monkeypatch):
+    from core.utils import story_mode
+
+    monkeypatch.setattr(story_mode, "OVERRIDE_PATH", str(tmp_path / "admin" / "story.json"))
+    monkeypatch.setattr(story_mode, "_override", None)
+    services.config.update({"story_mode": {"pause_ms": 1000}, "selected_module": {"TTS": "AzureTTS"},
+                            "TTS": {"AzureTTS": {"rate": 8, "api_key": "secret-key"}}})
+
+    async def check(client):
+        data = await client.json("/api/story")
+        assert data["effective"] == {"rate": -20, "pause_ms": 1000} and data["base_rate"] == 8
+        assert "secret-key" not in json.dumps(data)
+        assert (await client.request("PUT", "/api/story", json={"pause_ms": 500})).status == 403
+        bad = await client.request("PUT", "/api/story", headers=GUARD, json={"pause_ms": 9999})
+        assert bad.status == 400
+        ok = await client.request("PUT", "/api/story", headers=GUARD, json={"pause_ms": 1250})
+        assert ok.status == 200 and json.loads(ok.text)["effective"]["pause_ms"] == 1250
+        ok = await client.request("PUT", "/api/story", headers=GUARD, json={"rate": -14})
+        assert json.loads(ok.text)["override"] == {"pause_ms": 1250, "rate": -14}
+        reset = await client.request("DELETE", "/api/story", headers=GUARD, json={})
+        assert json.loads(reset.text)["effective"] == {"rate": -20, "pause_ms": 1000}
+    run(services, check)
