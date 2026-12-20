@@ -30,7 +30,7 @@ def valid_day(day):
 
 def household_of(config, device):
     info = households.device_info(config, device)
-    return info[1] if info else ("unknown" if households.enabled(config) else "default")
+    return info[1] if info else "default"
 
 
 def atomic_json(path, data):

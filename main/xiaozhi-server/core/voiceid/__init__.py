@@ -21,6 +21,11 @@ def get_service():
     return getattr(turn_record.services, "voice", None)
 
 
+def enabled(conn):
+    config = getattr(conn, "config", None) or getattr(conn, "common_config", None) or {}
+    return bool((config.get("voiceprint_local") or {}).get("enabled"))
+
+
 def household(conn, config):
     """Bind exactly once on the authenticated socket. None means unresolved, never default."""
     if not hasattr(conn, "voice_household"):
@@ -38,13 +43,14 @@ def household(conn, config):
 
 
 def invalidate(conn):
-    # Loop-owned. Every reset (listen/start, detect or handoff) and abort retires
-    # older inputs. A handoff claims the generation *after* its own reset.
-    conn.input_generation = getattr(conn, "input_generation", 0) + 1
+    # Only explicit interruption or a fresh manual recording retires a voice wait.
+    # Routine provider cleanup must never invalidate a tool dispatched by that turn.
+    if enabled(conn):
+        conn.input_generation = getattr(conn, "input_generation", 0) + 1
 
 
 def disconnect(conn):
-    if getattr(conn, "voice_closed", False):
+    if not enabled(conn) or getattr(conn, "voice_closed", False):
         return
     invalidate(conn)
     conn.voice_closed = True
@@ -64,8 +70,8 @@ def on_loop(conn, callback):
 
 
 def owner(conn):
-    return (getattr(conn, "input_generation", 0), getattr(conn, "session_id", None),
-            getattr(conn, "sentence_id", None))
+    # Enrollment belongs to the socket/session, independent of input and output turns.
+    return id(conn), getattr(conn, "session_id", None)
 
 
 def current(conn, stamp):
@@ -93,13 +99,15 @@ class VoiceTurn:
                     _voice_turn=self)
 
 
-def user_message(text, speaker):
-    if isinstance(speaker, VoiceTurn) and speaker.tag:
+def user_message(conn, text, speaker):
+    if isinstance(speaker, VoiceTurn) and speaker.tag and enabled(conn):
         return speaker.tag + " " + text
     return text
 
 
 def feed(conn, pcm, voice):
+    if not enabled(conn):
+        return
     tracker = getattr(conn, "voice_tracker", None)
     if tracker is None:
         local = get_service()
@@ -117,59 +125,57 @@ class Frames(list):
 
 
 def capture(conn, eot=None):
-    if eot is None:
-        eot = time.monotonic()
+    """Copy the upstream buffer, preserving the tracker across the caller's reset."""
+    tracker = getattr(conn, "voice_tracker", None)
+    if tracker is None or not enabled(conn):
+        return conn.asr_audio.copy()
     frames = Frames(conn.asr_audio)
-    frames.tracker = getattr(conn, "voice_tracker", None)
-    frames.eot = eot
-    frames.origin = owner(conn)
+    frames.tracker = tracker
+    tracker.eot = time.monotonic() if eot is None else eot
     conn.voice_tracker = None
-    if frames.tracker:
-        local = get_service()
-        if local:
-            frames.versions = local.profiles.generation
-        frames.tracker.eot = frames.eot
-        # Submit the last job before Azure waits for its final or REST retry.
-        frames.tracker.prepare(frames)
-    return frames
-
-
-def take(conn, eot=None):
-    frames = capture(conn, eot)
-    conn.reset_audio_states()
-    frames.origin = owner(conn)
     return frames
 
 
 def begin(conn, frames, pcm):
-    """Detach synchronously, before ASR can yield to a new listen/start."""
+    """Detach synchronously and overlap embedding inference with ASR."""
+    if not enabled(conn):
+        return
     local = get_service()
     if not local or not local.enabled or household(conn, local.config) is None:
         return
-    stamp = getattr(frames, "origin", owner(conn))
     tracker = getattr(frames, "tracker", None)
     if tracker is None:
         tracker = getattr(conn, "voice_tracker", None) or local.tracker()
-        tracker.eot = getattr(frames, "eot", time.monotonic())
+        tracker.eot = time.monotonic()
         tracker.manual = getattr(conn, "client_listen_mode", None) == "manual"
         conn.voice_tracker = None
     task = asyncio.create_task(local.recognize(conn, tracker, pcm))
-    versions = getattr(frames, "versions", local.profiles.generation)
-    return task, stamp, versions, getattr(conn, "client_abort", False)
+    return task, owner(conn), local.profiles.generation
+
+
+STALE = object()
 
 
 async def finish(conn, job, pcm, accepted=True):
+    if job is None:
+        return
+    task, origin, versions = job
+    # Guard only the extra await introduced by voice ID. Upstream abort windows
+    # before EOT of buffered speech and during intent analysis are out of scope.
+    generation = getattr(conn, "input_generation", 0)
     try:
-        if job is not None:
-            task, stamp, versions, aborted = job
-            turn = await task
-            if turn is None or not current(conn, stamp) or (not aborted and getattr(conn, "client_abort", False)):
-                return
-            local = get_service()
-            if local:
-                turn.origin, turn.versions = stamp, versions
-                local.record(conn, turn, pcm, accepted)
-                return turn
+        turn = await task
+    except Exception:
+        log.exception("voiceid: recognition failed")
+        turn = None
+    if generation != getattr(conn, "input_generation", 0) or not current(conn, origin):
+        return STALE
+    try:
+        local = get_service()
+        if local and turn is not None:
+            turn.origin, turn.versions = origin, versions
+            local.record(conn, turn, pcm, accepted)
+            return turn
     except Exception:
         log.exception("voiceid: skipped failed turn")
 
@@ -205,8 +211,14 @@ def clean(value):
     return value
 
 
-def memory_messages(messages):
+def output(conn, value):
+    return clean(value) if enabled(conn) else value
+
+
+def memory_messages(conn, messages):
     """Memory providers receive a detached snapshot. Only the LLM needs speaker tags."""
+    if not enabled(conn):
+        return messages
     snapshot = copy.deepcopy(messages)
     for i, message in enumerate(snapshot):
         if isinstance(message, dict):

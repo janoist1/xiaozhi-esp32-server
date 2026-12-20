@@ -132,7 +132,7 @@ def test_unresolved_device_cannot_use_default_profiles(setup, tmp_path):
     assert "Anna" in svc.voice.profiles.centroids["default"]
 
 
-@pytest.mark.parametrize("event", ["forget", "delete_all", "abort", "disconnect", "replacement"])
+@pytest.mark.parametrize("event", ["forget", "delete_all", "disconnect", "new_session"])
 def test_delayed_enrollment_cannot_reclaim_connection(setup, event):
     svc, conn = setup
     first = record(setup)
@@ -146,10 +146,8 @@ def test_delayed_enrollment_cannot_reclaim_connection(setup, event):
         svc.voice.profiles.delete("default")
     elif event == "disconnect":
         voiceid.disconnect(conn)
-    elif event == "abort":
-        voiceid.invalidate(conn)
     else:
-        conn.sentence_id = "next"
+        conn.session_id = "next"
     install()
     assert not getattr(conn, "voice_enrollment", None)
     conn.loop = None
@@ -207,8 +205,17 @@ def test_queue_full_saves_and_notifies_separately_from_speaker(setup):
         turn.audio_ready.set()
         return False
 
-    with patch.object(svc.voice.archive, "enqueue", full):
+    session = conn.voice_enrollment
+    commit = session.commit
+    workers = []
+
+    def save():
+        workers.append(threading.get_ident())
+        commit()
+
+    with patch.object(svc.voice.archive, "enqueue", full), patch.object(session, "commit", save):
         record(setup, 4)
+    assert len(workers) == 1 and workers[0] != threading.get_ident()
     assert not conn.voice_enrollment
     assert record(setup, axis=1).tag == "[hang: Peti] [hangtanulás: kész, Anna hangja mentve]"
     assert record(setup, axis=1).tag == "[hang: Peti]"
@@ -251,43 +258,49 @@ def test_cached_greeting_keeps_turn_and_audio(setup):
     assert not svc.voice.archive.audio_path(row["audio"]).exists()
 
 
-def test_pending_flush_owns_buffer_on_loop():
-    _, conn = make_connection()
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_pending_stop_checks_queue_before_consumer_dequeues_last_frame(stream, enabled):
+    module, conn = make_connection()
+    conn.config["voiceprint_local"] = {"enabled": enabled}
     conn.asr_audio_queue = Queue()
-    conn.asr = SimpleNamespace(interface_type="rest", handle_voice_stop=AsyncMock())
+    conn.asr_audio_queue.put(b"last")
+    conn.asr_audio = [b"first"]
     conn._pending_voice_stop = True
-    conn.asr_audio = [b"old"]
-    owner = threading.get_ident()
+    conn.reset_audio_states = conn.asr_audio.clear
+    delivered = []
 
-    def reset():
-        assert threading.get_ident() == owner
-        voiceid.invalidate(conn)
-        conn.asr_audio.clear()
+    async def stop():
+        delivered.append(conn.asr_audio.copy())
 
-    conn.reset_audio_states = reset
+    async def handle(_, frames):
+        delivered.append(list(frames))
+
+    conn.asr = SimpleNamespace(interface_type=module.InterfaceType.STREAM if stream else "rest",
+                               handle_voice_stop=handle, _send_stop_request=stop)
 
     async def run():
         conn.loop = asyncio.get_running_loop()
-        worker = threading.Thread(target=conn.flush_pending_voice_stop)
-        worker.start()
-        worker.join()
-        assert conn.asr_audio == [b"old"]
-        conn._pending_voice_stop = False  # listen/start beat the scheduled flush
-        conn.asr_audio = [b"new"]
+        # Dequeueing the last frame must not cause an earlier queued flush to fire.
+        def consume():
+            conn.flush_pending_voice_stop()
+            return conn.asr_audio_queue.get_nowait()
+
+        last = await asyncio.to_thread(consume)
         await asyncio.sleep(0)
-        assert not conn.asr.handle_voice_stop.called and conn.asr_audio == [b"new"]
-        conn._pending_voice_stop = True
+        assert conn._pending_voice_stop and not delivered
+        conn.asr_audio.append(last)
         await asyncio.to_thread(conn.flush_pending_voice_stop)
         await asyncio.sleep(0)
-        conn.asr.handle_voice_stop.assert_awaited_once_with(conn, [b"new"])
-        assert conn.asr_audio == []
+        assert delivered == [[b"first", b"last"]] and not conn._pending_voice_stop
 
     asyncio.run(run())
 
 
 @pytest.mark.parametrize("kind", ["stream", "partial", "direct", "escaped", "tool"])
 def test_tags_never_reach_provider_subtitles_or_assistant_history(turn, kind):
-    module, conn = turn
+    _, conn = turn
+    conn.config["voiceprint_local"] = {"enabled": True}
 
     def chunks():
         if kind == "direct":
@@ -325,7 +338,8 @@ def test_memory_export_is_detached_and_has_no_tags():
     messages = [SimpleNamespace(role="user", content="[hang: Anna] [hangtanulás: nem sikerült] Szia"),
                 SimpleNamespace(role="assistant", content=None, tool_calls=[{"arguments": "[hang: Anna]ok"}]),
                 {"role": "user", "content": "[hang: Peti] Szia"}]
-    exported = voiceid.memory_messages(messages)
+    conn = SimpleNamespace(config={"voiceprint_local": {"enabled": True}})
+    exported = voiceid.memory_messages(conn, messages)
     assert "[hang" not in str(exported)
     assert exported[0].content.strip() == "Szia" and exported[1].tool_calls[0]["arguments"] == "ok"
     assert "[hang:" in messages[0].content and "[hang:" in messages[1].tool_calls[0]["arguments"]
@@ -355,3 +369,221 @@ def test_queued_enrollment_save_rechecks_owner(setup, event):
         conn.session_id = "another"
     pending[0]()
     assert not svc.voice.profiles.centroids and not getattr(conn, "voice_saved", None)
+
+
+@pytest.mark.parametrize("configured", [False, True])
+@pytest.mark.parametrize("kind", ["stream", "tool", "direct"])
+def test_disabled_output_preserves_literal_brackets_and_memory(turn, configured, kind):
+    from core.utils import follow_up
+
+    _, conn = turn
+    if configured:
+        conn.config["voiceprint_local"] = {"enabled": False}
+    literal = "[hang: Anna][hangtanulás: kész]Szia Peti!["
+    if kind == "stream":
+        chunks = [("[han", None), (literal[4:], None)]
+    elif kind == "direct":
+        chunks = [(None, [tool("direct_answer", json.dumps({"response": literal}, ensure_ascii=False))])]
+    else:
+        conn.func_handler.handle_llm_function_call.return_value.response = literal
+        chunks = [(None, [tool()])]
+    conn.llm.response_with_functions.return_value = iter(chunks)
+    with patch.object(voiceid, "TagFilter", side_effect=AssertionError("filter disabled")):
+        asyncio.run(chat(conn))
+        if kind == "tool":
+            assert conn.tts.tts_one_sentence.call_args.kwargs["content_detail"] == literal
+        else:
+            assert "".join(getattr(m, "content_detail", "") for m in conn.tts.tts_text_queue.queue) == literal
+        assert conn.tts.store_tts_text.call_args.args[1] == literal
+        assert conn.dialogue.put.call_args.args[0].content == literal
+        messages = [SimpleNamespace(role="user", content=literal)]
+        assert voiceid.memory_messages(conn, messages) is messages
+        assert follow_up.arm(conn, literal) and conn.ai_follow_up["text"] == literal
+
+
+def test_direct_answer_chunk_ending_in_escape_does_not_advance_sent(turn):
+    _, conn = turn
+    conn.config["voiceprint_local"] = {"enabled": True}
+    args = json.dumps({"response": "[hangtanulás: kész, Anna hangja mentve]Szia Peti!"})
+    split = args.index("u00e1")
+    assert args[split - 1] == "\\"
+
+    def chunks():
+        yield None, [tool("direct_answer", args[:split])]
+        assert not any(getattr(m, "content_detail", "") for m in conn.tts.tts_text_queue.queue)
+        yield None, [tool("", args[split:])]
+
+    conn.llm.response_with_functions.return_value = chunks()
+    asyncio.run(chat(conn))
+    queued = "".join(getattr(m, "content_detail", "") for m in conn.tts.tts_text_queue.queue)
+    assert queued == conn.tts.store_tts_text.call_args.args[1] == "Szia Peti!"
+    assert conn.dialogue.put.call_args.args[0].content == queued
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_asr_opens_even_if_memory_init_raises(enabled):
+    module, conn = make_connection()
+    conn.config.update(voiceprint_local={"enabled": enabled}, selected_module={})
+    conn.need_bind = False
+    conn.loop = Mock()
+    conn.vad = object()
+    conn.tts.open_audio_channels = Mock(return_value="tts")
+    conn.asr = Mock(open_audio_channels=Mock(return_value="asr"))
+    conn._initialize_voiceprint = Mock()
+    conn._mark_asr_ready = Mock()
+    conn._initialize_memory = Mock(side_effect=OSError("bad memory file"))
+    with patch.object(module.asyncio, "run_coroutine_threadsafe") as schedule:
+        conn._initialize_components()
+        assert [call.args[0] for call in schedule.call_args_list] == ["tts", "asr"]
+    conn._mark_asr_ready.assert_called_once()
+    conn._initialize_memory.assert_called_once()
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_provider_cleanup_and_output_change_do_not_reject_enrollment(setup, auto):
+    _, conn = setup
+    profile, family = plugins()
+    first = record(setup)
+    module, _ = make_connection()
+    conn.logger = Mock()
+    conn.client_audio_buffer, conn.client_voice_window = bytearray(), []
+    module.ConnectionHandler.reset_audio_states(conn)
+    assert not hasattr(conn, "input_generation")
+    voiceid.invalidate(conn)
+    conn.sentence_id = "follow-up"
+    if auto:
+        family(conn, name="Anna", source="introduced", about_speaker=True, _voice=first)
+    else:
+        profile(conn, "enroll", "Anna", _voice=first)
+    assert conn.voice_enrollment.rows == [first.row]
+
+
+def test_disabled_recognition_can_still_forget(setup):
+    svc, conn = setup
+    first = record(setup)
+    svc.voice.profiles.add("default", "Anna", [sample(first.row, "admin")])
+    svc.voice.enabled = svc.voice.options["enabled"] = False
+    profile, _ = plugins()
+    assert "nincs bekapcsolva" in profile(conn, "status")[1]
+    assert "nincs bekapcsolva" in profile(conn, "enroll", "Anna", _voice=first)[1]
+    assert "Töröltem" in profile(conn, "forget", "Anna")[1]
+    assert not svc.voice.profiles.centroids
+
+
+@pytest.mark.parametrize("stage", ["collecting", "queued", "retry"])
+def test_corrected_sample_cannot_return_from_enrollment(setup, stage):
+    svc, conn = setup
+    profiles = svc.voice.profiles
+    first = record(setup, 4)
+    plugins()[0](conn, "enroll", "Anna", _voice=first)
+    session = conn.voice_enrollment
+    queued = []
+
+    def queue(turn, pcm, callback):
+        turn.audio_ready.set()
+        queued.append(lambda: callback(turn.row))
+        return True
+
+    if stage == "queued":
+        with patch.object(svc.voice.archive, "enqueue", queue):
+            record(setup, 4)
+    elif stage == "retry":
+        with patch.object(profiles, "add", side_effect=OSError("disk")):
+            record(setup, 4)
+        assert session.retry
+    profiles.reassign("default", [first.row], "Peti")
+    assert first.row not in session.rows and not session.retry
+    if queued:
+        queued[0]()
+    assert list(profiles.read()["default"]) == ["peti"]
+    assert session.total == (0 if stage == "collecting" else 4)
+    if stage == "collecting":
+        assert conn.voice_enrollment is None
+    else:
+        profiles.delete("default", "Peti")
+        record(setup, 4)
+        samples = profiles.read()["default"]["anna"]["samples"]
+        assert len(samples) == 2 and first.row["id"] not in {s["id"] for s in samples}
+
+
+@pytest.mark.parametrize("limit", ["time", "attempts", "replace"])
+def test_failed_persistence_cannot_extend_or_block_enrollment(setup, limit):
+    svc, conn = setup
+    profile, _ = plugins()
+    svc.voice.options["enroll_next_turns"] = 1 if limit == "attempts" else 4
+    profile(conn, "enroll", "Anna", _voice=record(setup, 4))
+    with patch.object(svc.voice.profiles, "add", side_effect=OSError("disk")):
+        record(setup, 4)
+        assert conn.voice_enrollment.retry
+        if limit == "replace":
+            next_turn = record(setup, 2)
+            profile(conn, "enroll", "Peti", _voice=next_turn)
+            assert conn.voice_enrollment.name == "Peti"
+            return
+    if limit == "time":
+        conn.voice_enrollment.start -= 5000
+    assert record(setup).tag == "[hangtanulás: nem sikerült]"
+    assert not conn.voice_enrollment and not svc.voice.profiles.centroids
+
+
+@pytest.mark.parametrize("scope", ["day", "all", "reconcile"])
+def test_temp_cleanup_skips_active_writer_and_symlinks(setup, scope):
+    svc, _ = setup
+    archive = svc.voice.archive
+    day = "2026-01-03"
+    folder = archive.audio.resolve() / day
+    folder.mkdir(parents=True)
+    old, fresh = folder / ".voice-old.tmp", folder / ".voice-new.tmp"
+    old.touch()
+    fresh.touch()
+    os.utime(old, (time.time() - 601,) * 2)
+    link = folder / ".voice-link.tmp"
+    link.symlink_to(fresh)
+
+    def during_write(busy, *args, **kwargs):
+        with busy.open("wb"):
+            os.utime(busy, (time.time() - 601,) * 2)
+            if scope == "reconcile":
+                archive.reconcile()
+            elif scope == "day":
+                svc.history.delete_day(day)
+            else:
+                svc.history.delete_all()
+            assert not old.exists() and busy.exists() and link.is_symlink()
+            assert fresh.exists() == (scope == "reconcile")
+
+    with patch("soundfile.write", side_effect=during_write) as write:
+        archive._flac(dict(ts=day + "T12:00:00", id="a" * 32), bytes(640))
+        write.assert_called_once()
+
+
+def test_reconcile_runs_at_startup_and_each_hour(setup):
+    svc, _ = setup
+    with patch.object(svc, "stop") as stop, patch.object(svc.voice.archive, "reconcile") as reconcile, \
+            patch.object(svc.history, "housekeeping"), patch.object(svc.memories, "run"):
+        stop.is_set.side_effect = [False, False, True]
+        svc._hourly()
+        assert reconcile.call_count == 2
+        assert [call.args for call in stop.wait.call_args_list] == [(3600,), (3600,)]
+
+
+def test_disabled_tools_hide_voice_profile_and_self_introduction_parameter():
+    profile, family = plugins()
+    registry = {"family_memory": SimpleNamespace(description=family.__globals__["DESC"]),
+                "voice_profile": SimpleNamespace(description=profile.__globals__["DESC"])}
+    with patch.dict(sys.modules, {
+        "offline_voice_tools.base": SimpleNamespace(ToolType=Mock(), ToolDefinition=SimpleNamespace,
+                                                    ToolExecutor=object),
+        "plugins_func.register": SimpleNamespace(all_function_registry=registry, module_func_map={},
+                                                Action=Mock(), ActionResponse=Mock()),
+    }):
+        executor = load_module("plugin_executor", "offline_voice_tools.plugins.executor")
+    cfg = {"Intent": {"test": {"functions": list(registry)}}, "selected_module": {"Intent": "test"}}
+    tools = executor.ServerPluginExecutor(SimpleNamespace(config=cfg))
+
+    def properties():
+        return tools.get_tools()["family_memory"].description["function"]["parameters"]["properties"]
+
+    assert "voice_profile" not in tools.get_tools() and "about_speaker" not in properties()
+    cfg["voiceprint_local"] = {"enabled": True}
+    assert "voice_profile" in tools.get_tools() and "about_speaker" in properties()

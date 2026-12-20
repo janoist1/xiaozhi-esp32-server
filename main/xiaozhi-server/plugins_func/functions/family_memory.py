@@ -58,7 +58,7 @@ _store = core.configured_store
 
 def household_of(config, device_id):
     info = households.device_info(config, device_id)
-    return info[1] if info else (None if households.enabled(config) else "default")
+    return info[1] if info else "default"
 
 
 def enabled(config):
@@ -114,7 +114,7 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
         try:
             from core import voiceid
             local = voiceid.get_service()
-            if local and _voice.row["household"] == household:
+            if local and local.enabled and _voice.row["household"] == household:
                 from core.voiceid.enrollment import start
                 start(conn, local.profiles, _voice, name, auto=True)
         except Exception as exc:

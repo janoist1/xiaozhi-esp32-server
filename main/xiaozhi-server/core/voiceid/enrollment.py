@@ -1,13 +1,14 @@
 """Conversation-scoped enrollment. Tool calls use the initiating turn snapshot."""
 import logging
 import math
+import threading
 import time
 
 from plugins_func.functions import family_core
 
 from . import current, on_loop, owner
 from .decide import unit
-from .store import sample
+from .store import decode, sample
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +22,9 @@ class Enrollment:
         self.pending = self.retry = self.cancelled = False
         self.token = profiles.token(home, name)
         self.start = time.monotonic()
+        # Only protect in-memory changes against admin corrections. The audio
+        # loop never acquires the profile store's disk-write lock.
+        self.samples_lock = threading.Lock()
         self.rows = []
         self.total = 0
         self.vector = None
@@ -50,16 +54,45 @@ class Enrollment:
 
         on_loop(self.conn, clear)
 
+    def remove_samples(self, ids):
+        """Called under the store lock, serialized with save() and reassign()."""
+        with self.samples_lock:
+            keep = [r for r in self.rows if r["id"] not in ids]
+            if len(keep) == len(self.rows):
+                return
+            lost_intro = self.auto and self.rows[0]["id"] in ids
+            self.rows = keep
+            self.total = sum(r["speech_s"] for r in keep)
+            self.vector = sum(decode(r["emb"]) for r in keep) if keep else None
+            self.retry = self.retry and self.ready()
+            if not keep or lost_intro:
+                # A passive session must stay anchored to the self-introduction.
+                self.profile_changed(self.profiles, None)
+
+    def ready(self):
+        prefix = "auto" if self.auto else "enroll"
+        return (len(self.rows) >= self.options.get(prefix + "_min_turns", 3 if self.auto else 2)
+                and self.total >= self.options.get(prefix + "_min_s", 8))
+
+    def timed_out(self):
+        timeout = self.options.get("auto_timeout_s", 600) if self.auto else self.options.get("enroll_timeout_s", 120)
+        return time.monotonic() - self.start > timeout
+
     def add(self, turn):
         """Return collecting, expired, refused, or complete."""
+        with self.samples_lock:
+            return self._add(turn)
+
+    def _add(self, turn):
         opts = self.options
         if not self.valid() or turn.row["household"] != self.home:
             return "expired"
         prefix = "auto" if self.auto else "enroll"
-        if (time.monotonic() - self.start > opts.get(prefix + "_timeout_s", 600 if self.auto else 120)
-                or self.attempts > opts.get(prefix + "_next_turns", 10 if self.auto else 4)):
+        if self.timed_out() or self.attempts > opts.get(prefix + "_next_turns", 10 if self.auto else 4):
             return "expired"
         self.attempts += 1
+        if self.retry:
+            return "complete"
         decision = turn.decision
         other = decision.level == "sure" and family_core._key(decision.name) != family_core._key(self.name)
         if other and self.attempts == 1:
@@ -76,10 +109,7 @@ class Enrollment:
         self.vector = emb if self.vector is None else self.vector + emb
         self.rows.append(turn.row)
         self.total += seconds
-        if (len(self.rows) >= opts.get(prefix + "_min_turns", 3 if self.auto else 2)
-                and self.total >= opts.get(prefix + "_min_s", 8)):
-            return "complete"
-        return "collecting"
+        return "complete" if self.ready() else "collecting"
 
     def progress_tag(self, result):
         if self.auto:
@@ -92,9 +122,13 @@ class Enrollment:
         return ""
 
     def save(self, profiles):
-        rows = [sample(r, "auto" if self.auto else "enroll") for r in self.rows]
         with profiles.lock:
-            return self.valid() and profiles.add(
+            if not self.valid() or not self.ready() or (self.retry and self.timed_out()):
+                return False
+            # Snapshot only after acquiring the lock: a correction may have
+            # removed a row while this completion was waiting on the writer.
+            rows = [sample(r, "auto" if self.auto else "enroll") for r in self.rows]
+            return profiles.add(
                 self.home, self.name, rows, replace=True, only_new=self.auto, token=self.token)
 
     def commit(self):
@@ -106,7 +140,7 @@ class Enrollment:
 
             def retry():
                 if self.valid():
-                    self.retry = True
+                    self.retry = self.ready()
                     self.pending = False
 
             on_loop(self.conn, retry)
@@ -114,6 +148,9 @@ class Enrollment:
 
         def publish():
             if self.valid():
+                if not saved and not self.ready():
+                    self.pending = False  # corrected while queued, collect more speech
+                    return
                 self.conn.voice_enrollment = None
                 if saved and not self.auto:
                     self.conn.voice_saved = self
@@ -156,7 +193,7 @@ def start(conn, profiles, turn, name, auto=False):
         if not current(conn, origin) or not session.valid():
             return
         existing = getattr(conn, "voice_enrollment", None)
-        if existing and (existing.pending or existing.retry or (auto and not existing.auto)):
+        if existing and ((existing.pending and not existing.retry) or (auto and not existing.auto)):
             return
         session.conn = conn
         session.session_id = origin[1]

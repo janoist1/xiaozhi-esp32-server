@@ -27,7 +27,7 @@ def voice_profile(conn, action="status", name="", _voice=None):
 
     svc = voiceid.get_service()
     name = family_core._clean(name, family_core.MAX_NAME)
-    if not svc or not svc.enabled:
+    if not svc or (not svc.enabled and action != "forget"):
         result = "A hangfelismerés nincs bekapcsolva."
     elif action != "status" and not name:
         result = "Kérdezd meg, hogy hívják!"

@@ -1,4 +1,5 @@
 """One local voice service, shared by all connections, owned by admin Services."""
+import asyncio
 import logging
 import time
 import uuid
@@ -72,7 +73,7 @@ class VoiceService:
         session = getattr(conn, "voice_enrollment", None) if accepted else None
         complete = False
         if session and not session.pending:
-            result = "complete" if session.retry else session.add(turn)
+            result = session.add(turn)
             if note := session.progress_tag(result):
                 turn.tag = (turn.tag + " " + note).strip()
             if result == "complete":
@@ -89,5 +90,6 @@ class VoiceService:
                     session.commit()
 
         if not self.archive.enqueue(turn, pcm, persist) and complete:
-            # Backpressure may drop the recording, never the enrollment.
-            session.commit()
+            # The archive is saturated. Keep the pending owner, but do not
+            # wait for the profile lock or disk on the connection loop.
+            asyncio.get_running_loop().run_in_executor(None, session.commit)

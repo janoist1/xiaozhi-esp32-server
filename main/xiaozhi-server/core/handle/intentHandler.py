@@ -39,7 +39,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     ):
         conn.logger.bind(tag=TAG).info(f"Hungarian exit request: {text}")
         await send_stt_message(conn, text)
-        conn.dialogue.put(Message(role="user", content=voiceid.user_message(text, speaker)))
+        conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, text, speaker)))
         conn.sentence_id = uuid.uuid4().hex
         conn.client_abort = False
         conn.close_after_chat = True
@@ -133,7 +133,7 @@ async def process_intent_result(
                 turn_record.begin(conn, conn.sentence_id, original_text, speaker=speaker)  # ai-robot: context answer
 
                 def process_context_result():
-                    conn.dialogue.put(Message(role="user", content=voiceid.user_message(original_text, speaker)))
+                    conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, original_text, speaker)))
 
                     from core.utils.current_time import get_current_time_info
 
@@ -198,7 +198,7 @@ async def process_intent_result(
 
             # 使用executor执行函数调用和结果处理
             def process_function_call():
-                conn.dialogue.put(Message(role="user", content=voiceid.user_message(original_text, speaker)))
+                conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, original_text, speaker)))
                 
                 # 工具调用超时时间
                 tool_call_timeout = int(conn.config.get("tool_call_timeout", 30))
@@ -268,7 +268,7 @@ async def process_intent_result(
 
 
 def speak_txt(conn: "ConnectionHandler", text):
-    text = voiceid.clean(text)
+    text = voiceid.output(conn, text)
     # 记录文本到 sentence_id 映射
     conn.tts.store_tts_text(conn.sentence_id, text)
 

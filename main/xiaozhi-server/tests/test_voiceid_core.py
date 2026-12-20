@@ -170,7 +170,7 @@ def test_tracker_reset_manual_and_early_job():
     tracker.feed(voice, True)
     tracker.feed(bytes(100), False)
     assert calls[-1] == bytes(200) + voice + bytes(100)
-    conn = SimpleNamespace(voice_tracker=tracker, asr_audio=[pcm])
+    conn = SimpleNamespace(config={"voiceprint_local": {"enabled": True}}, voice_tracker=tracker, asr_audio=[pcm])
     frames = voiceid.capture(conn)
     assert conn.voice_tracker is None
     assert asyncio.run(frames.tracker.finish(pcm))[2]

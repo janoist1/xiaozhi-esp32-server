@@ -394,7 +394,7 @@ class TTSProviderBase(ABC):
     # 这里默认是非流式的处理方式
     # 流式处理方式请在子类中重写
     def tts_text_priority_thread(self):
-        from core.voiceid import TagFilter
+        from core.voiceid import TagFilter, enabled
         tags = None
         while not self.conn.stop_event.is_set():
             try:
@@ -406,8 +406,7 @@ class TTSProviderBase(ABC):
                 if message.sentence_id != self.conn.sentence_id:
                     continue
                 if message.sentence_type == SentenceType.FIRST:
-                    local = (getattr(self.conn, "config", {}) or {}).get("voiceprint_local") or {}
-                    tags = TagFilter() if local.get("enabled") else None
+                    tags = TagFilter() if enabled(self.conn) else None
                     self.current_sentence_id = message.sentence_id
                     self.processed_chars = 0
                     self.tts_text_buff = []

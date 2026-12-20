@@ -48,6 +48,7 @@ class Archive:
         self.lock = threading.RLock()
         self.pending = queue.Queue(max(1, cfg.get("queue_size", 32)))
         self.worker = None
+        self._writing = set()
         self.stopping = threading.Event()
         self.revision = 0
 
@@ -104,13 +105,17 @@ class Archive:
         relative = f"{ts[:10]}/{ts[11:19].replace(':', '')}_{row['id']}.flac"
         path = self.audio_path(relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".voice-", suffix=".tmp", delete=False) as out:
-            temp = Path(out.name)
+        with self.lock:
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".voice-", suffix=".tmp", delete=False) as out:
+                temp = Path(out.name)
+            self._writing.add(temp)
         try:
             sf.write(temp, np.frombuffer(pcm, "<i2"), 16000, format="FLAC", subtype="PCM_16")
             os.replace(temp, path)
         finally:
-            temp.unlink(missing_ok=True)
+            with self.lock:
+                self._writing.discard(temp)
+                temp.unlink(missing_ok=True)
         return relative
 
     def _run(self):
@@ -184,12 +189,16 @@ class Archive:
             if checked.is_file():
                 yield checked, path.stem[7:]
 
-    def _remove_temps(self, day, cutoff):
-        folder = self.audio / valid_day(day)
+    def _remove_temps(self, day, cutoff=None):
+        # The writer registers its temporary path before handing it to libsndfile.
+        # Both registration and cleanup use the archive lock.
+        folder = self.audio.resolve() / valid_day(day)
         if folder.is_symlink():
             return
-        for temp in folder.glob(".voice-????????.tmp"):
-            if not temp.is_symlink() and temp.is_file() and temp.stat().st_mtime < cutoff:
+        for temp in folder.glob(".voice-*.tmp"):
+            if temp in self._writing or temp.is_symlink() or not temp.is_file():
+                continue
+            if cutoff is None or temp.stat().st_mtime < cutoff:
                 temp.unlink(missing_ok=True)
 
     def reconcile(self):
@@ -209,7 +218,7 @@ class Archive:
                         id=key, ts=ts, household="unknown", device_id="", model="", emb=None,
                         audio=day + "/" + path.name, speech_s=0,
                         decision=dict(level="unavailable", name="", score=0, second=0, margin=0, carried=False)))
-                self._remove_temps(day, cutoff)
+                self._remove_temps(day, time.time() - 600)
 
     @staticmethod
     def _rewrite(path, rows):
@@ -244,6 +253,8 @@ class Archive:
                     if not turn_id or key == turn_id:
                         removed.add(key)
                         recording.unlink(missing_ok=True)
+                if not turn_id:
+                    self._remove_temps(d)
                 self._rewrite(path, keep)
 
             clusters = self.root / "clusters.json"

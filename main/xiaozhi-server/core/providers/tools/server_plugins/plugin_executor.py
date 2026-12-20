@@ -135,8 +135,13 @@ class ServerPluginExecutor(ToolExecutor):
 
                 description = func_item.description
                 # ai-robot: per-household Home Assistant devices; hidden where the household has none.
-                if func_name == "voice_profile" and not (self.config.get("voiceprint_local") or {}).get("enabled"):
-                    continue
+                if not (self.config.get("voiceprint_local") or {}).get("enabled"):
+                    if func_name == "voice_profile":
+                        continue
+                    if func_name == "family_memory":
+                        from copy import deepcopy
+                        description = deepcopy(description)
+                        description["function"]["parameters"]["properties"].pop("about_speaker", None)
                 if func_name == "home_control":
                     from plugins_func.functions.home_control import tool_description
 

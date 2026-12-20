@@ -219,8 +219,12 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.provider.handle_voice_stop.reset_mock()
         recognize = self.provider.rest._recognize
         recognize.reset_mock()
-        recognize.side_effect = None
-        recognize.return_value = ("Success", "Nem hallasz?", "Nem hallasz?", 0.3, 0, 12)
+
+        def retry(*args, **kwargs):
+            self.conn.sentence_id = "follow-up"  # output changed during REST, input is still valid
+            return "Success", "Nem hallasz?", "Nem hallasz?", 0.3, 0, 12
+
+        recognize.side_effect = retry
         await self.frame(10, data=bytes(64000))      # 2 s clip, 8 s after the previous turn
         await self.finish(12, "", "Success")         # Azure streaming returned nothing
         recognize.assert_called_once()

@@ -37,12 +37,12 @@ class Services:
 
     def _hourly(self):
         cluster_at = time.monotonic() + 86400
-        if self.voice:
-            try:
-                self.voice.archive.reconcile()
-            except Exception:
-                log.exception("voiceid: archive reconciliation failed")
         while not self.stop.is_set():
+            if self.voice:
+                try:
+                    self.voice.archive.reconcile()
+                except Exception:
+                    log.exception("voiceid: archive reconciliation failed")
             try:
                 self.history.housekeeping()
                 self.memories.run()

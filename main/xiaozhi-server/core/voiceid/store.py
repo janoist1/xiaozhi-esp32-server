@@ -134,6 +134,9 @@ class Profiles:
             if name:
                 self._merge(people, name, [sample(row, "admin") for row in rows])
             self._save(data)
+            for session in list(self.sessions):
+                if session.home == home:
+                    session.remove_samples(ids)
 
     def add(self, home, name, samples, replace=False, token=None, only_new=False):
         with self.lock:

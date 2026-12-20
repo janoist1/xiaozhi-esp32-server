@@ -174,7 +174,7 @@ def test_untagged_stt_history_and_tagged_dialogue(setup):
     conn.max_output_size = 0
     conn.executor = Mock()
     module, chat = make_connection()
-    module.voiceid = voiceid
+    chat.config.update(conn.config)
     module.Message = SimpleNamespace
     chat.tts.store_tts_text = Mock()
     chat.features = {"emoji": False}
@@ -204,6 +204,8 @@ def test_prompt_is_static_between_speakers(setup):
     def capability():
         _, chat = make_connection()
         chat.common_config = conn.config
+        chat.config.update(conn.config)
+        chat.headers = conn.headers
         chat.config["prompt"] = "test"
         chat.prompt_manager = Mock()
         chat.client_ip, chat.device_id, chat.voice_household = "", "robot", "default"
@@ -232,7 +234,8 @@ def test_prompt_is_static_between_speakers(setup):
     assert "nem áll készen" in plugins()[0](conn, "enroll", "Anna", _voice=first)[1]
     svc.voice.options["enabled"] = False
     assert not capability()
-    assert "[hang:" not in template.render(voice_active=False, family="")
+    disabled = template.render(voice_active=False, family="")
+    assert "[hang:" not in disabled and "about_speaker" not in disabled
 
 
 @pytest.mark.parametrize("which", ["turn", "day", "all"])
@@ -306,11 +309,15 @@ def test_admin_routes_clusters_feedback_and_deletion(setup):
 
 
 @pytest.mark.parametrize("stream", [True, False])
-@pytest.mark.parametrize("event", ["normal", "abort", "listen", "replacement", "barge_in"])
+@pytest.mark.parametrize("event", ["normal", "abort", "listen", "replacement", "barge_in", "disabled", "absent"])
 def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
     svc, conn = setup
     seed = record(setup)
     svc.voice.profiles.add("default", "Anna", [sample(seed.row, "admin")])
+    disabled = event in ("disabled", "absent")
+    if disabled:
+        # Even with a live service, a disabled connection keeps upstream ASR behavior.
+        conn.config = {} if event == "absent" else {"voiceprint_local": {"enabled": False}}
     chat = AsyncMock()
     report = Mock()
     stubs = {
@@ -327,12 +334,18 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
         interface_type = base.InterfaceType.STREAM if stream else base.InterfaceType.NON_STREAM
 
         async def speech_to_text(self, *args):
+            if disabled:
+                # The original provider calls chat even if output changed during ASR.
+                assert bool(conn.asr_audio) == (not stream)
+                conn.sentence_id = "announcement"
+                await abort(conn)
             return "Szia", None
 
+    module, _ = make_connection()
+    conn.client_audio_buffer, conn.client_voice_window = bytearray(), []
+
     def reset():
-        voiceid.invalidate(conn)
-        conn.asr_audio.clear()
-        conn.voice_tracker = None
+        module.ConnectionHandler.reset_audio_states(conn)
 
     conn.asr = Provider()
     conn.asr.output_dir = "."
@@ -344,7 +357,7 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
     svc.voice.engine.submit = Mock(wraps=svc.voice.engine.submit)
 
     abort = load_module("abortHandle", "voiceid_abort").handleAbortMessage
-    conn.logger = conn.clear_queues = conn.clearSpeakStatus = Mock()
+    conn.logger, conn.clear_queues, conn.clearSpeakStatus = Mock(), Mock(), Mock()
     conn.websocket = SimpleNamespace(send=AsyncMock())
     conn.client_abort = False
     recognize = svc.voice.recognize
@@ -354,13 +367,16 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
         if event == "abort":
             await abort(conn)
         elif event == "listen":
-            reset()
+            from tests.test_wake_short_reply import mod
+            conn.discard_queued_audio = Mock()
+            await mod.ListenTextMessageHandler().handle(conn, {"state": "start", "mode": "manual"})
         elif event == "replacement":
             conn.sentence_id = "next"
         return turn
 
     svc.voice.recognize = interrupt
-    plugins()[0](conn, "enroll", "Anna", _voice=seed)
+    if not disabled:
+        plugins()[0](conn, "enroll", "Anna", _voice=seed)
 
     async def speak():
         if event == "barge_in":
@@ -369,16 +385,24 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
         for _ in range(25):
             await conn.asr.receive_audio(conn, b"\x00\x10"*960, True)
         await conn.asr.receive_audio(conn, bytes(1920), False)
-        svc.voice.engine.submit.assert_called_once()
+        assert svc.voice.engine.submit.call_count == (0 if disabled else 1)
         conn.client_voice_stop = True
         await conn.asr.receive_audio(conn, bytes(1920), False)
         if stream:
-            frames = voiceid.take(conn)
+            frames = voiceid.capture(conn)
+            reset()
             await conn.asr.handle_voice_stop(conn, frames)
 
     asyncio.run(speak())
+    if disabled:
+        assert not hasattr(conn, "input_generation") and not conn.asr_audio
+        assert conn.client_abort and conn.sentence_id == "announcement"
+        conn.clear_queues.assert_called()
+        svc.voice.engine.submit.assert_not_called()
+        chat.assert_awaited_once_with(conn, "Szia", speaker=None)
+        return
     svc.voice.engine.submit.assert_called_once()
-    if event in ("abort", "listen", "replacement"):
+    if event in ("abort", "listen"):
         chat.assert_not_awaited()
         report.assert_not_called()
         assert len(conn.voice_enrollment.rows) == 1
@@ -443,7 +467,7 @@ def test_household_isolation_and_short_intro(setup, tmp_path):
     path.write_text("devices: {robot: {household: guest}}")
     svc.config["server"] = {"auth": {"households_file": str(path)}}
     assert record(setup).row["household"] == "default"  # existing socket stays bound
-    fresh = SimpleNamespace(device_id="robot", session_id="new", sentence_id="one")
+    fresh = SimpleNamespace(device_id="robot", session_id="new", sentence_id="one", config=svc.config)
     guest = record((svc, fresh))
     assert guest.row["household"] == "guest" and not guest.tag
     assert guest.decision.level == "unknown" and not guest.decision.carried
