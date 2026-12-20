@@ -37,6 +37,38 @@ class StopSpotterTests(unittest.TestCase):
             self.s.add_spoken(f"Ez a {i}. mondat.")
         self.assertEqual(self.s.match("elég"), "eleg")
 
+    def test_longer_words_of_the_robot_are_echo(self):
+        s = StopSpotter(phrases=["csend", "elég", "állj"])
+        s.add_spoken("Egy reggel a tenger nagyon csendes volt.")
+        s.add_spoken("Eléggé fáradt volt már.")
+        self.assertIsNone(s.match("ez reggeli csend"))
+        self.assertIsNone(s.match("a rokonok barlangja eléggé elég"))
+        self.assertEqual(s.match("állj"), "allj")
+
+    def test_phrase_ending_a_partial_waits_for_the_next_one(self):
+        s = StopSpotter()
+        self.assertIsNone(s.match("a tenger stop", final=False))
+        self.assertIsNone(s.match("a tenger stoppolt", final=False))  # it was a cut word
+        self.assertIsNone(s.match("a róka állj", final=False))
+        self.assertEqual(s.match("a róka állj", final=False), "allj")
+        self.assertEqual(s.match("figyelj robi és még", final=False), "figyelj robi")  # not at the end
+        self.assertEqual(s.match("a róka állj", final=True), "allj")  # a final never waits
+
+    def test_no_csend_by_default(self):
+        self.assertIsNone(StopSpotter().match("csend"))
+
+    def test_r24_story_echo_does_not_stop(self):
+        # Real transcripts of 2026-12-20 16:11 and 16:13, both fired before this fix.
+        s = StopSpotter()
+        for sentence in ("Boci ilyenkor elbújt egy nagy kőszikla mögött",
+                         "Egyszer azt mondta magában: \"Biztos rossz az énekem",
+                         "Egy reggel a tenger nagyon csendes volt", "Boci kiúszott a sziklák közül"):
+            s.add_spoken(sentence)
+        self.assertIsNone(s.match("még egy kis ruda a teddy dolgom van hogy megetek rajta beszéd ilyenkor "
+                                  "elbújt egy nagyficamögött azt mondta magában biztos láttad énnekem "
+                                  "ez reggeli csend", final=False))
+        self.assertIsNone(s.match("egyedül a cameron csendes csendes sport tetszik már a stop", final=False))
+
     def test_echo_share(self):
         self.assertTrue(self.s.is_echo(fold("elindult az erdőbe és")))
         self.assertFalse(self.s.is_echo(fold("figyelj robi állj")))
@@ -132,6 +164,7 @@ class InterceptTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(barge_in, "FALLBACK_ABORT_S", 0), \
                 patch.object(barge_in, "_abort_handler", return_value=abort):
             c._barge.on_text("állj", False)
+            c._barge.on_text("állj", False)  # a phrase ending a partial needs one more partial
             await drain()
         abort.assert_awaited_once_with(c)
 
