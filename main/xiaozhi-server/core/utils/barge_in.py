@@ -20,6 +20,7 @@ import os
 import time
 from collections import deque
 
+from core.utils import barge_in_record
 from core.utils.stop_phrases import DEFAULT_STOP_PHRASES, StopSpotter
 
 TAG = __name__
@@ -58,6 +59,15 @@ def spoken(conn, text):
     """Called for every TTS sentence sent to the device."""
     if text and supported(conn):
         _spotter(conn).add_spoken(text)
+        session = getattr(conn, "_barge", None)
+        if session is not None and session.rec is not None:
+            session.rec.event("tts", text=text)
+        else:
+            # The first sentence_start goes out before the first playback-time mic frame.
+            pending = getattr(conn, "_barge_pending_tts", None)
+            if pending is None:
+                pending = conn._barge_pending_tts = deque(maxlen=4)
+            pending.append(text)
 
 
 def _credentials(conn):
@@ -99,6 +109,12 @@ class _Session:
         self.failed = sdk is None
         self.fired = None
         self.heard = ""
+        self.rec = barge_in_record.Recording(conn) if barge_in_record.enabled(conn) else None
+        pending = getattr(conn, "_barge_pending_tts", None) or ()
+        if self.rec is not None:
+            for text in pending:
+                self.rec.event("tts", text=text)
+        conn._barge_pending_tts = None
 
     def _start(self):
         key, region, language = _credentials(self.conn)
@@ -130,6 +146,8 @@ class _Session:
             _log(self.conn).error(f"barge-in recognizer failed: {exc}")
 
     def feed(self, frame, have_voice):
+        if self.rec is not None:
+            self.rec.add(frame)  # all of it, voiced or not: negatives are training data too
         if self.fired:
             return
         if have_voice:
@@ -150,9 +168,13 @@ class _Session:
         if final:
             self.heard = text
             _log(conn).info(f"barge-in heard: {text}")
+            if self.rec is not None:
+                self.rec.event("heard", text=text)
         phrase = _spotter(conn).match(text)
         if phrase:
             self.fired = phrase
+            if self.rec is not None:
+                self.rec.event("stop", phrase=phrase, text=text, final=final)
             _log(conn).info(f"barge-in: '{phrase}' after {time.monotonic() - self.started:.1f}s of speech ({text!r})")
             asyncio.ensure_future(self._fire(phrase))
 
@@ -179,6 +201,11 @@ class _Session:
             f"barge-in session: speech {time.monotonic() - self.started:.1f}s, "
             f"sent to Azure {self.pushed / 32000:.1f}s, stop={self.fired or '-'}"
         )
+        if self.rec is not None:
+            ended = "stop" if self.fired else ("abort" if getattr(self.conn, "client_abort", False) else "end")
+            barge_in_record.save(self.conn, self.rec, self.loop, ended=ended, stop=self.fired,
+                                 sent_to_azure=round(self.pushed / 32000, 2), azure=not self.failed)
+            self.rec = None
 
 
 def _end(conn):
