@@ -73,7 +73,7 @@ def tts():
     provider.http = Mock()
     provider.url = "https://example.invalid"
     provider.api_key = "test"
-    provider._ssml = lambda text: text
+    provider._ssml = lambda text, sentence_end=False: text
     provider.sleep = azure.time.sleep
     provider.log = azure.logger.bind.return_value
     return provider
