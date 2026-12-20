@@ -87,6 +87,34 @@ def _log(conn):
     return conn.logger.bind(tag=TAG)
 
 
+PENDING_REF_BYTES = 3 * 32000  # TTS sent before the first playback-time mic frame (pre-buffer)
+
+
+def sent_audio(conn, opus_packet):
+    """Called for every TTS opus packet sent to the device: the reference track of the recording."""
+    if not supported(conn) or not getattr(conn, "client_is_speaking", False):
+        return
+    if not barge_in_record.enabled(conn):
+        return
+    try:
+        decoder = getattr(conn, "_barge_ref_decoder", None)
+        if decoder is None:
+            import opuslib_next
+            decoder = conn._barge_ref_decoder = opuslib_next.Decoder(16000, 1)
+        pcm = decoder.decode(bytes(opus_packet), 2880)
+    except Exception:
+        return  # the reference is a nice-to-have, never a reason to disturb playback
+    session = getattr(conn, "_barge", None)
+    if session is not None and session.rec is not None:
+        session.rec.add_ref(pcm)
+    else:
+        pending = getattr(conn, "_barge_pending_ref", None)
+        if pending is None:
+            pending = conn._barge_pending_ref = bytearray()
+        if len(pending) < PENDING_REF_BYTES:
+            pending += pcm
+
+
 def _stop_recognizer(recognizer):
     try:
         recognizer.stop_continuous_recognition_async().get()
@@ -114,7 +142,9 @@ class _Session:
         if self.rec is not None:
             for text in pending:
                 self.rec.event("tts", text=text)
+            self.rec.add_ref(bytes(getattr(conn, "_barge_pending_ref", None) or b""))
         conn._barge_pending_tts = None
+        conn._barge_pending_ref = None
 
     def _start(self):
         key, region, language = _credentials(self.conn)
@@ -213,6 +243,7 @@ class _Session:
 
 
 def _end(conn):
+    conn._barge_pending_ref = None  # TTS of a period without mic frames (e.g. an announcement)
     session = getattr(conn, "_barge", None)
     if session is not None:
         conn._barge = None

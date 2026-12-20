@@ -35,12 +35,15 @@ class WriteTests(unittest.TestCase):
         for _ in range(25):
             rec.add(FRAME)
         rec.event("stop", phrase="allj", text="állj", final=False)
+        rec.add_ref(FRAME)
         with tempfile.TemporaryDirectory() as root:
             path = barge_in_record.write(rec, root, 0, ended="stop", stop="allj")
+            ref, _ = sf.read(path.parent / (path.stem + ".tts.flac"), dtype="int16")
             audio, rate = sf.read(path, dtype="int16")
             meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
             leftovers = list(Path(path.parent).glob(".bargein-*"))
         self.assertEqual(rate, 16000)
+        self.assertEqual(len(ref), 26 * 960)  # placed after the 25 mic frames recorded before it
         self.assertEqual(len(audio), 25 * 960)
         self.assertEqual(path.parent.name, rec.ts[:10])
         self.assertEqual(meta["duration"], 1.5)
@@ -48,6 +51,7 @@ class WriteTests(unittest.TestCase):
                                           {"t": 1.5, "type": "stop", "phrase": "allj", "text": "állj",
                                            "final": False}])
         self.assertEqual((meta["ended"], meta["stop"], meta["audio"]), ("stop", "allj", path.name))
+        self.assertEqual(meta["tts_audio"], path.stem + ".tts.flac")
         self.assertEqual(meta["session_id"], "abc-123")
         self.assertEqual(leftovers, [])
 
@@ -108,6 +112,28 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rec.events[4]["phrase"], "allj")
         self.assertEqual(extra["ended"], "stop")
         self.assertEqual(extra["stop"], "allj")
+
+    async def test_tts_reference_on_the_mic_timeline(self):
+        c = make_conn()
+        c._barge_ref_decoder = SimpleNamespace(decode=lambda data, size: b"\x02\x00" * 960)
+        barge_in.sent_audio(c, b"op")      # pre-buffer, before the first mic frame
+        barge_in.sent_audio(c, b"op")
+        for _ in range(5):
+            barge_in.intercept(c, FRAME, False)
+        barge_in.sent_audio(c, b"op")      # leaves at mic offset 0.3 s, after a gap
+        c.client_is_speaking = False
+        barge_in.intercept(c, FRAME, False)
+        ref = self.saved[0][0].ref
+        self.assertEqual(len(ref), 6 * len(FRAME))  # 2 frames, silence up to 5 frames, 1 frame
+        self.assertEqual(ref[2 * len(FRAME):5 * len(FRAME)], bytes(3 * len(FRAME)))
+        self.assertEqual(ref[:2], b"\x02\x00")
+
+    async def test_reference_not_kept_without_speaking(self):
+        c = make_conn()
+        c.client_is_speaking = False
+        c._barge_ref_decoder = SimpleNamespace(decode=lambda data, size: b"\x02\x00" * 960)
+        barge_in.sent_audio(c, b"op")
+        self.assertIsNone(getattr(c, "_barge_pending_ref", None))
 
     async def test_device_abort_without_phrase(self):
         c = make_conn()

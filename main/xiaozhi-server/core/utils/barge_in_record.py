@@ -1,7 +1,9 @@
 """ai-robot: keep the playback-time microphone stream as keyword-spotter training data.
 
 Every barge-in session (one speaking period) is written locally as FLAC (16 kHz mono, the
-echo-cancelled device mic) plus a JSON sidecar: the TTS sentences being played, the Azure
+echo-cancelled device mic), the TTS audio the server sent in the same period (<stem>.tts.flac,
+decoded from the opus packets and placed at the mic offset at which each packet left the
+server; the device plays it a little later because of its buffer), plus a JSON sidecar: the TTS sentences being played, the Azure
 transcripts and the stop phrase, each at its offset in the audio. Real echo of the robot's own
 voice with the child's "Figyelj, Robi" / "állj" on top is what a local spotter has to learn.
 
@@ -42,6 +44,7 @@ class Recording:
         self.conn = conn
         self.ts = local_ts()
         self.pcm = bytearray()
+        self.ref = bytearray()     # TTS sent to the device, on the mic's timeline
         self.events = []
 
     def offset(self):
@@ -50,6 +53,14 @@ class Recording:
     def add(self, frame):
         if len(self.pcm) < MAX_SECONDS * BYTES_PER_SECOND:
             self.pcm += frame
+
+    def add_ref(self, pcm):
+        """TTS audio leaving the server now: at the current mic offset, never before earlier TTS."""
+        if len(self.ref) >= MAX_SECONDS * BYTES_PER_SECOND:
+            return
+        if len(self.ref) < len(self.pcm):
+            self.ref += bytes(len(self.pcm) - len(self.ref))
+        self.ref += pcm
 
     def event(self, kind, **fields):
         self.events.append({"t": self.offset(), "type": kind, **fields})
@@ -74,6 +85,16 @@ def _free_gb(folder):
     return shutil.disk_usage(folder).free / 1e9
 
 
+def _flac(folder, path, pcm, sf, np):
+    with tempfile.NamedTemporaryFile(dir=folder, prefix=".bargein-", suffix=".tmp", delete=False) as out:
+        temp = Path(out.name)
+    try:
+        sf.write(temp, np.frombuffer(bytes(pcm), "<i2"), 16000, format="FLAC", subtype="PCM_16")
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def write(rec, root, min_free_gb=5, **extra):
     """Blocking: run it in an executor. Returns the FLAC path or None."""
     if len(rec.pcm) < MIN_SECONDS * BYTES_PER_SECOND:
@@ -91,13 +112,11 @@ def write(rec, root, min_free_gb=5, **extra):
     folder.mkdir(parents=True, exist_ok=True)
     stem = f"{clock}_{sid}_{int(time.monotonic() * 1000) % 100000:05d}"
     path = folder / f"{stem}.flac"
-    with tempfile.NamedTemporaryFile(dir=folder, prefix=".bargein-", suffix=".tmp", delete=False) as out:
-        temp = Path(out.name)
-    try:
-        sf.write(temp, np.frombuffer(bytes(rec.pcm), "<i2"), 16000, format="FLAC", subtype="PCM_16")
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
+    _flac(folder, path, rec.pcm, sf, np)
+    if rec.ref:
+        ref_path = folder / f"{stem}.tts.flac"
+        _flac(folder, ref_path, rec.ref, sf, np)
+        extra["tts_audio"] = ref_path.name
     meta = rec.meta(audio=path.name, **extra)
     (folder / f"{stem}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return path
