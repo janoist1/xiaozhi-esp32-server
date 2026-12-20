@@ -1,0 +1,102 @@
+"""Offline tests for story mode (core/utils/story_mode.py and its TTS / tts-start hooks)."""
+
+import unittest
+from types import SimpleNamespace
+
+from core.utils import story_mode
+
+
+def conn(**kw):
+    c = SimpleNamespace(config={})
+    c.__dict__.update(kw)
+    return c
+
+
+class DetectionTests(unittest.TestCase):
+    def test_story_requests(self):
+        for text in ("Mesélj egy mesét!", "mondj egy mesét a rókáról", "Esti mese?", "Mesélnél valamit?",
+                     "Kérek egy mesét", "mesélj még"):
+            self.assertTrue(story_mode.is_story_request(text), text)
+
+    def test_not_story(self):
+        for text in ("Milyen idő van?", "Ne mesélj most", "Elég a meséből", "Mennyi az idő?", "", None):
+            self.assertFalse(story_mode.is_story_request(text), text)
+
+    def test_turns(self):
+        c = conn()
+        story_mode.on_user_turn(c, "Mesélj egy mesét!")
+        self.assertTrue(story_mode.active(c))
+        story_mode.on_user_turn(c, "Folytasd!")  # the next chapter is a story too
+        self.assertTrue(story_mode.active(c))
+        story_mode.on_user_turn(c, "Milyen idő van?")
+        self.assertFalse(story_mode.active(c))
+        story_mode.on_user_turn(c, "Folytasd!")  # not after a non-story turn
+        self.assertFalse(story_mode.active(c))
+
+    def test_disabled_by_config(self):
+        c = conn(config={"story_mode": {"enabled": False}})
+        story_mode.on_user_turn(c, "Mesélj!")
+        self.assertFalse(story_mode.active(c))
+
+    def test_tts_params(self):
+        c = conn(story_active=True)
+        self.assertEqual(story_mode.tts_params(c), {"rate": -12, "pause_ms": 1500})
+        c.config = {"story_mode": {"rate": -5, "pause_ms": 1000}}
+        self.assertEqual(story_mode.tts_params(c), {"rate": -5, "pause_ms": 1000})
+        self.assertIsNone(story_mode.tts_params(conn()))
+
+    def test_sentence_end(self):
+        self.assertTrue(story_mode.ends_sentence("Élt egy kis róka."))
+        self.assertTrue(story_mode.ends_sentence('Azt mondta: "Jó éjt!"'))
+        self.assertFalse(story_mode.ends_sentence("Élt egy kis róka, aki"))
+
+
+class SsmlTests(unittest.TestCase):
+    def provider(self, **conn_kw):
+        from core.providers.tts.azure import TTSProvider
+        p = TTSProvider.__new__(TTSProvider)
+        p.rate, p.pitch, p.voice, p.voice_lang, p.xml_lang = 0, 0, "hu-HU-NoemiNeural", "hu-HU", "hu-HU"
+        p.conn = conn(**conn_kw)
+        return p
+
+    def test_story_sentence_gets_slower_and_a_pause(self):
+        ssml = self.provider(story_active=True)._ssml("Élt egy kis róka.")
+        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka.</prosody><break time='1500ms'/>", ssml)
+
+    def test_story_mid_sentence_piece_has_no_pause(self):
+        ssml = self.provider(story_active=True)._ssml("Élt egy kis róka, aki")
+        self.assertNotIn("<break", ssml)
+        self.assertIn("rate='-12%'", ssml)
+
+    def test_normal_reply_unchanged(self):
+        ssml = self.provider()._ssml("Szia!")
+        self.assertNotIn("<break", ssml)
+        self.assertNotIn("<prosody", ssml)
+
+
+class TtsStartTests(unittest.IsolatedAsyncioTestCase):
+    async def send(self, story):
+        from unittest.mock import AsyncMock
+        import json
+        from core.handle import sendAudioHandle
+        sent = []
+        c = conn(story_active=story, session_id="s1", websocket=SimpleNamespace(send=AsyncMock(side_effect=sent.append)))
+        await sendAudioHandle.send_tts_message(c, "start")
+        return json.loads(sent[-1])
+
+    async def test_story_start_asks_for_the_pause_stream(self):
+        self.assertTrue((await self.send(True)).get("barge_in"))
+
+    async def test_stt_decides_before_tts_start(self):
+        from unittest.mock import AsyncMock
+        import json
+        from core.handle import sendAudioHandle
+        sent = []
+        c = conn(session_id="s1", websocket=SimpleNamespace(send=AsyncMock(side_effect=sent.append)))
+        await sendAudioHandle.send_stt_message(c, "Mesélj egy mesét!")
+        self.assertTrue(json.loads(sent[-1]).get("barge_in"))
+        await sendAudioHandle.send_stt_message(c, "Milyen idő van?")
+        self.assertNotIn("barge_in", json.loads(sent[-1]))
+
+    async def test_normal_start_does_not(self):
+        self.assertNotIn("barge_in", await self.send(False))

@@ -43,6 +43,7 @@ from config.logger import setup_logging
 from core.providers.tts.base import TTSProviderBase
 from core.providers.tts.dto.dto import SentenceType
 from core.utils import textUtils, turn_timing
+from core.utils import story_mode  # ai-robot: slower stories with pauses
 from core.utils.tts import MarkdownCleaner
 import core.handle.sendAudioHandle as _send_audio_handle
 
@@ -131,8 +132,16 @@ class TTSProvider(TTSProviderBase):
 
     def _ssml(self, text):
         body = escape(text)
-        if self.rate or self.pitch:
-            body = f"<prosody rate='{self.rate:+d}%' pitch='{self.pitch:+d}%'>{body}</prosody>"
+        rate, pause_ms = self.rate, 0
+        story = story_mode.tts_params(getattr(self, "conn", None))
+        if story:
+            rate += story["rate"]
+            if story_mode.ends_sentence(text):
+                pause_ms = story["pause_ms"]  # the child may say "állj" here (only pauses are heard)
+        if rate or self.pitch:
+            body = f"<prosody rate='{rate:+d}%' pitch='{self.pitch:+d}%'>{body}</prosody>"
+        if pause_ms > 0:
+            body += f"<break time='{pause_ms}ms'/>"
         if self.voice_lang.lower() != self.xml_lang.lower():  # multilingual voice: make it speak our language
             body = f"<lang xml:lang='{self.xml_lang}'>{body}</lang>"
         return (

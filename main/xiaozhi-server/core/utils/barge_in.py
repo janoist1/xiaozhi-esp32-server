@@ -21,6 +21,7 @@ import time
 from collections import deque
 
 from core.utils import barge_in_record
+from core.utils import story_mode
 from core.utils.stop_phrases import DEFAULT_STOP_PHRASES, StopSpotter
 
 TAG = __name__
@@ -258,8 +259,8 @@ def intercept(conn, pcm_frame, have_voice):
     if not conn.client_is_speaking:
         _end(conn)
         return time.monotonic() < getattr(conn, "_barge_tail_until", 0.0)
-    if not enabled(conn):
-        return True
+    if not enabled(conn) or not story_mode.active(conn):
+        return True  # barge-in is only for the pauses of a story (older firmware streams always)
     session = getattr(conn, "_barge", None)
     if session is None:
         session = conn._barge = _Session(conn)

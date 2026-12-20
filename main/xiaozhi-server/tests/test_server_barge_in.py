@@ -94,7 +94,7 @@ async def drain():
 def make_conn(**kw):
     ws = SimpleNamespace(send=AsyncMock())
     c = SimpleNamespace(features={"barge_in": True}, config={}, client_is_speaking=True,
-                        websocket=ws, session_id="s1", asr=None, logger=Mock())
+                        websocket=ws, session_id="s1", asr=None, logger=Mock(), story_active=True)
     c.__dict__.update(kw)
     return c
 
@@ -118,6 +118,13 @@ class InterceptTests(unittest.IsolatedAsyncioTestCase):
     async def test_unsupported_device_passes_through(self):
         c = make_conn(features={})
         self.assertFalse(barge_in.intercept(c, b"x", True))
+
+    async def test_outside_a_story_playback_audio_is_dropped(self):
+        c = make_conn(story_active=False)
+        for _ in range(10):
+            self.assertTrue(barge_in.intercept(c, b"q", True))  # kept from the ASR turn
+        self.assertIsNone(getattr(c, "_barge", None))  # but never sent to Azure
+        self.assertEqual(self.streams, [])
 
     async def test_frames_during_speech_are_kept_from_asr_and_gated_by_vad(self):
         c = make_conn()

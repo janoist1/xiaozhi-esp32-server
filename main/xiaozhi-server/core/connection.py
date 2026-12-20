@@ -54,6 +54,7 @@ from core.utils.util import get_system_error_response
 from core import voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: abort cuts the history back to what was said
+from core.utils import story_mode  # ai-robot
 from core.utils import barge_in  # ai-robot
 from core.utils import textUtils, turn_timing
 
@@ -1282,6 +1283,8 @@ class ConnectionHandler:
 
         if query is not None:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
+            if depth == 0:
+                story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
