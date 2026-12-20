@@ -7,6 +7,9 @@ child's voice), so a story is stopped with the robot's button only.
 Config (optional): story_mode: {enabled: true, rate: -20, pause_ms: 1500}. rate is added to the TTS
 provider's own rate (the robot voice runs at +8%, so stories come out at -12%); pause_ms is the
 break after every sentence (0 = none). The admin panel can override rate/pause_ms (OVERRIDE_PATH).
+That is the base; the child can shift it by voice ("mesélj lassabban", "hosszabb szünetekkel", the
+story_tempo tool). The shift lives on the connection (conn.story_offset), so it ends when the robot
+goes to sleep, or on "normál tempóban"; the base never changes.
 """
 
 import json
@@ -19,6 +22,8 @@ _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", 
 _GO_ON = re.compile(r"\bfolytas|\bfolytatn|\btovább\b|\bmég\s+egy|\bmég\b|\bés\s+aztán\b|\bmi\s+történt\b",
                     re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.!?…][\"'”»)\s]*$")
+# "lassabban", "rövidebb szünetekkel", "normál tempóban" after a story: still the story (the tool adjusts it)
+_TEMPO = re.compile(r"\blassabb|\bgyorsabb|\bszünet|\btempó|\bnormál", re.IGNORECASE)
 
 
 # Admin panel overrides (data/admin/story.json) win over the YAML story_mode section. They live here at
@@ -29,6 +34,16 @@ LIMITS = {"pause_ms": (0, 3000), "rate": (-50, 20)}
 DEFAULTS = {"rate": -20, "pause_ms": 1500}
 _lock = threading.Lock()
 _override = None
+
+# Voice adjustment (story_tempo tool): one step, and how far the shift may go from the base.
+STEP = {"rate": 5, "pause_ms": 250}
+OFFSET_LIMITS = {"rate": (-20, 20), "pause_ms": (-1500, 1500)}
+CHANGES = {
+    "slower": ("rate", -1),
+    "faster": ("rate", 1),
+    "shorter_pauses": ("pause_ms", -1),
+    "longer_pauses": ("pause_ms", 1),
+}
 
 
 def overrides():
@@ -87,8 +102,9 @@ def on_user_turn(conn, query):
     if not isinstance(query, str):
         return
     was_story = bool(getattr(conn, "story_active", False))
+    go_on = bool(_GO_ON.search(query)) or bool(_TEMPO.search(query))
     conn.story_active = enabled(conn) and (
-        is_story_request(query) or (was_story and bool(_GO_ON.search(query)) and not _NOT_STORY.search(query))
+        is_story_request(query) or (was_story and go_on and not _NOT_STORY.search(query))
     )
 
 
@@ -104,5 +120,55 @@ def tts_params(conn):
     """Prosody rate offset (percent) and the pause after a sentence (ms), or None outside stories."""
     if not active(conn):
         return None
+    return _effective(conn)
+
+
+def _base(conn):
     config = _config(conn)
     return {k: int(config.get(k, v)) for k, v in DEFAULTS.items()}
+
+
+def _offset(conn):
+    offset = getattr(conn, "story_offset", None) or {}
+    return {k: int(offset.get(k, 0)) for k in DEFAULTS}
+
+
+def _effective(conn):
+    base, offset = _base(conn), _offset(conn)
+    return {k: max(LIMITS[k][0], min(LIMITS[k][1], base[k] + offset[k])) for k in DEFAULTS}
+
+
+def adjust(conn, change, steps=1):
+    """Shift the story tempo/pause by voice for this session (conn.story_offset); "normal" clears it.
+
+    Returns a short English status for the LLM; at_limit tells it that the change could not go further.
+    """
+    if change == "normal":
+        conn.story_offset = {}
+        return {"at_limit": False, "status": "Story pace and pauses are back to normal."}
+    if change not in CHANGES:
+        raise ValueError(f"Unknown change {change!r}")
+    key, sign = CHANGES[change]
+    steps = max(1, min(4, int(steps or 1)))
+    offset = _offset(conn)
+    before = _effective(conn)[key]
+    low, high = OFFSET_LIMITS[key]
+    offset[key] = max(low, min(high, offset[key] + sign * steps * STEP[key]))
+    conn.story_offset = offset
+    after = _effective(conn)[key]
+    at_limit = after == before or offset[key] in (low, high) or after in LIMITS[key]
+    return {"at_limit": at_limit, "status": describe(conn)}
+
+
+def describe(conn):
+    offset = _offset(conn)
+
+    def part(key, slower_word, faster_word, unit):
+        steps = offset[key] // STEP[key] if offset[key] else 0
+        if not steps:
+            return "normal"
+        return f"{abs(steps)} step{'s' if abs(steps) > 1 else ''} {slower_word if steps < 0 else faster_word} ({unit})"
+
+    pace = part("rate", "slower", "faster", f"{_effective(conn)['rate']:+d}% on the voice")
+    pauses = part("pause_ms", "shorter", "longer", f"{_effective(conn)['pause_ms']} ms")
+    return f"Story pace: {pace}; pauses: {pauses}. Applies to stories until the robot goes to sleep."
