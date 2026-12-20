@@ -21,7 +21,8 @@ class FakeStream:
 
 
 def make_conn(**config):
-    return SimpleNamespace(features={"barge_in": True}, config={"barge_in": config}, client_is_speaking=True,
+    return SimpleNamespace(features={"barge_in": True}, config={"barge_in": {"enabled": True, **config}},
+                           client_is_speaking=True,
                            websocket=SimpleNamespace(send=AsyncMock()), session_id="abc-123", device_id="dev",
                            asr=None, logger=Mock(), story_active=True)
 

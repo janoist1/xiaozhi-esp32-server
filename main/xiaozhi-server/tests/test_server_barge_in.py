@@ -93,7 +93,7 @@ async def drain():
 
 def make_conn(**kw):
     ws = SimpleNamespace(send=AsyncMock())
-    c = SimpleNamespace(features={"barge_in": True}, config={}, client_is_speaking=True,
+    c = SimpleNamespace(features={"barge_in": True}, config={"barge_in": {"enabled": True}}, client_is_speaking=True,
                         websocket=ws, session_id="s1", asr=None, logger=Mock(), story_active=True)
     c.__dict__.update(kw)
     return c
@@ -183,6 +183,12 @@ class InterceptTests(unittest.IsolatedAsyncioTestCase):
             await drain()
         sent = json.loads(c.websocket.send.await_args.args[0])
         self.assertEqual((sent["type"], sent["text"]), ("barge_in", "allj"))
+
+    async def test_off_by_default(self):
+        c = make_conn(config={})
+        self.assertTrue(barge_in.intercept(c, b"v", True))  # still kept from the ASR turn
+        self.assertIsNone(getattr(c, "_barge", None))
+        self.assertEqual(self.streams, [])
 
     async def test_disabled_keeps_frames_from_asr_without_spotting(self):
         c = make_conn(config={"barge_in": {"enabled": False}})

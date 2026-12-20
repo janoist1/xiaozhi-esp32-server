@@ -60,7 +60,7 @@ class DetectionTests(unittest.TestCase):
 
     def test_tts_params(self):
         c = conn(story_active=True)
-        self.assertEqual(story_mode.tts_params(c), {"rate": -20, "pause_ms": 1500})
+        self.assertEqual(story_mode.tts_params(c), {"rate": -20, "pause_ms": 0})
         c.config = {"story_mode": {"rate": -5, "pause_ms": 1000}}
         self.assertEqual(story_mode.tts_params(c), {"rate": -5, "pause_ms": 1000})
         self.assertIsNone(story_mode.tts_params(conn()))
@@ -79,11 +79,16 @@ class SsmlTests(unittest.TestCase):
         p.conn = conn(**conn_kw)
         return p
 
-    def test_story_sentence_gets_slower_and_a_pause(self):
+    def test_story_sentence_gets_slower_without_a_pause(self):
         p = self.provider(story_active=True)
         p.rate = 8  # the robot voice's own rate
         ssml = p._ssml("Élt egy kis róka", sentence_end=True)
-        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka</prosody><break time='1500ms'/>", ssml)
+        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka</prosody>", ssml)
+        self.assertNotIn("<break", ssml)
+
+    def test_configured_pause_after_a_sentence(self):
+        p = self.provider(story_active=True, config={"story_mode": {"pause_ms": 800}})
+        self.assertIn("<break time='800ms'/>", p._ssml("Élt egy kis róka", sentence_end=True))
 
     def test_story_mid_sentence_piece_has_no_pause(self):
         ssml = self.provider(story_active=True)._ssml("Élt egy kis róka, aki")
@@ -116,19 +121,14 @@ class TtsStartTests(unittest.IsolatedAsyncioTestCase):
         await sendAudioHandle.send_tts_message(c, "start")
         return json.loads(sent[-1])
 
-    async def test_story_start_asks_for_the_pause_stream(self):
-        self.assertTrue((await self.send(True)).get("barge_in"))
+    async def test_story_start_has_no_barge_in(self):
+        self.assertNotIn("barge_in", await self.send(True))
 
-    async def test_stt_decides_before_tts_start(self):
+    async def test_stt_decides_the_story_turn(self):
         from unittest.mock import AsyncMock
-        import json
         sendAudioHandle = _import("core.handle.sendAudioHandle")
-        sent = []
-        c = conn(session_id="s1", websocket=SimpleNamespace(send=AsyncMock(side_effect=sent.append)))
+        c = conn(session_id="s1", websocket=SimpleNamespace(send=AsyncMock()))
         await sendAudioHandle.send_stt_message(c, "Mesélj egy mesét!")
-        self.assertTrue(json.loads(sent[-1]).get("barge_in"))
+        self.assertTrue(story_mode.active(c))
         await sendAudioHandle.send_stt_message(c, "Milyen idő van?")
-        self.assertNotIn("barge_in", json.loads(sent[-1]))
-
-    async def test_normal_start_does_not(self):
-        self.assertNotIn("barge_in", await self.send(False))
+        self.assertFalse(story_mode.active(c))

@@ -46,7 +46,8 @@ def supported(conn):
 
 
 def enabled(conn):
-    return supported(conn) and _config(conn).get("enabled", True) is not False
+    # Off by default since 2026-12-20: stopping by voice while the robot talks did not work (echo).
+    return supported(conn) and _config(conn).get("enabled", False) is True
 
 
 def _spotter(conn):

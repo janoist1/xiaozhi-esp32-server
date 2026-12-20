@@ -289,8 +289,6 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
     if text is None and state == "sentence_start":
         return
     message = {"type": "tts", "state": state, "session_id": conn.session_id}
-    if state == "start" and story_mode.active(conn):
-        message["barge_in"] = True  # ai-robot: the firmware streams the mic in the story's pauses
     if text is not None:
         message["text"] = textUtils.check_emoji(text)
 
@@ -355,7 +353,7 @@ async def send_stt_message(conn: "ConnectionHandler", text):
     await conn.websocket.send(
         json.dumps({"type": "stt", "text": stt_text, "session_id": conn.session_id})
     )
-    story_mode.on_user_turn(conn, display_text)  # ai-robot: decided before "tts start" goes out
+    story_mode.on_user_turn(conn, display_text)  # ai-robot: a story turn is told slower
     await send_tts_message(conn, "start")
     # 发送start消息后客户端状态会处于说话中状态，同步服务端状态
     conn.client_is_speaking = True

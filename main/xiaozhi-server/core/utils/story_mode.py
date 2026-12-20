@@ -1,15 +1,11 @@
 """ai-robot: story mode.
 
-Barge-in while the robot talks was given up (2026-12-20): the speaker's echo buries the child's
-voice, whatever the AEC setting. Stories now pause between sentences instead, and only those
-pauses are listened to:
-- a story turn (the user asks for a story, or to go on with one) is told a bit slower, with a
-  break after every sentence (Azure SSML <break>);
-- the "tts start" message carries "barge_in": true, so the firmware streams the microphone during
-  that reply, and only while its speaker is silent (the pauses);
-- core/utils/barge_in.py ignores playback-time audio outside story turns.
-Config (optional): story_mode: {enabled: true, rate: -20, pause_ms: 1500}. rate is added to the TTS
-provider's own rate (the robot voice runs at +8%, so stories come out at -12%).
+A story turn (the user asks for a story, or to go on with one) is told a bit slower and calmer.
+Stopping by voice while the robot talks was given up (2026-12-20: the speaker's echo buries the
+child's voice), so a story is stopped with the robot's button only.
+Config (optional): story_mode: {enabled: true, rate: -20, pause_ms: 0}. rate is added to the TTS
+provider's own rate (the robot voice runs at +8%, so stories come out at -12%); pause_ms > 0 adds a
+break after every sentence.
 """
 
 import re
@@ -57,4 +53,4 @@ def tts_params(conn):
     if not active(conn):
         return None
     config = _config(conn)
-    return {"rate": int(config.get("rate", -20)), "pause_ms": int(config.get("pause_ms", 1500))}
+    return {"rate": int(config.get("rate", -20)), "pause_ms": int(config.get("pause_ms", 0))}
