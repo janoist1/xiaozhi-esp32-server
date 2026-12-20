@@ -250,7 +250,7 @@ async function memories(view) {
         await change("memories/digest", "POST", {household, date: date.value});
       }, "primary");
       content.append(el("div", "filters", field("Lezárt nap", date), run, button("Alaphelyzet", () => {
-        if (confirm("Törlöd a nap gépi emlékeit? Robi a következő feldolgozáskor újra összefoglalja."))
+        if (confirm("Törlöd a nap gépi emlékeit? Mikrobi a következő feldolgozáskor újra összefoglalja."))
           return change("memories/reset", "POST", {household, date: date.value});
       })));
     }
