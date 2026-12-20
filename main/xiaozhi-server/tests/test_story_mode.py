@@ -8,6 +8,20 @@ from unittest.mock import patch
 
 from core.utils import story_mode
 
+_saved = None
+
+
+def setup_module(module):
+    """Hermetic: never read a real data/admin/story.json (admin panel overrides)."""
+    global _saved
+    _saved = (story_mode.OVERRIDE_PATH, story_mode._override)
+    story_mode.OVERRIDE_PATH = os.path.join(os.path.dirname(__file__), "_no_such_dir", "story.json")
+    story_mode._override = {}
+
+
+def teardown_module(module):
+    story_mode.OVERRIDE_PATH, story_mode._override = _saved
+
 
 def _import(name):
     """Import a module that sets up logging from data/.config.yaml at import, without that file."""
