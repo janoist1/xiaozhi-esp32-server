@@ -60,7 +60,7 @@ class DetectionTests(unittest.TestCase):
 
     def test_tts_params(self):
         c = conn(story_active=True)
-        self.assertEqual(story_mode.tts_params(c), {"rate": -20, "pause_ms": 0})
+        self.assertEqual(story_mode.tts_params(c), {"rate": -20, "pause_ms": 1500})
         c.config = {"story_mode": {"rate": -5, "pause_ms": 1000}}
         self.assertEqual(story_mode.tts_params(c), {"rate": -5, "pause_ms": 1000})
         self.assertIsNone(story_mode.tts_params(conn()))
@@ -79,12 +79,11 @@ class SsmlTests(unittest.TestCase):
         p.conn = conn(**conn_kw)
         return p
 
-    def test_story_sentence_gets_slower_without_a_pause(self):
+    def test_story_sentence_gets_slower_and_a_pause(self):
         p = self.provider(story_active=True)
         p.rate = 8  # the robot voice's own rate
         ssml = p._ssml("Élt egy kis róka", sentence_end=True)
-        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka</prosody>", ssml)
-        self.assertNotIn("<break", ssml)
+        self.assertIn("<prosody rate='-12%' pitch='+0%'>Élt egy kis róka</prosody><break time='1500ms'/>", ssml)
 
     def test_configured_pause_after_a_sentence(self):
         p = self.provider(story_active=True, config={"story_mode": {"pause_ms": 800}})
