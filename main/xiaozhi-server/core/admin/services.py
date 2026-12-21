@@ -23,19 +23,33 @@ class Services:
         self.started = time.monotonic()
         self.version = version
         self.devices = DeviceStatus(config, store_path(config, "admin/devices.json"))
-        self.history = HistoryStore(config, self.devices)
-        self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
-        self.family = self.memories.family
         self.stop = threading.Event()
+        self.worker = threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True)
         self.voice = None
-        if self.history.voice_archive:
-            from core.voiceid.service import VoiceService
-            self.voice = VoiceService(config, self.history)
-            self.family.on_forget = self.voice.profiles.delete
-            self.family.on_rename = self.voice.profiles.rename
+        self.history = HistoryStore(config, self.devices)
+        try:
+            self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
+            self.family = self.memories.family
+            if self.history.voice_archive:
+                from core.voiceid.service import VoiceService
+                self.voice = VoiceService(config, self.history)
+                self.family.on_forget = self.voice.profiles.delete
+                self.family.on_rename = self.voice.profiles.rename
+        except Exception:
+            self.history.close()
+            if self.history.voice_archive:
+                self.history.voice_archive.close()
+            raise
 
     def start(self):
-        threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True).start()
+        self.worker.start()
+
+    def refresh(self, config, scope):
+        self.memories.refresh(config, scope)
+        self.scope = scope
+        self.config = self.devices.config = self.history.config = config
+        if self.voice:
+            self.voice.config = config
 
     def _hourly(self):
         private_logs.set(bool(self.scope and not self.scope.legacy))
@@ -48,8 +62,7 @@ class Services:
                     log.exception("voiceid: archive reconciliation failed")
             try:
                 self.history.housekeeping()
-                if not self.scope or self.scope.current():
-                    self.memories.run()
+                self.memories.run()  # The digest rechecks its owner and settings before scanning.
             except Exception as exc:
                 log.warning("Housekeeping failed (%s)", type(exc).__name__)
             if self.voice and self.voice.enabled and time.monotonic() >= cluster_at:
@@ -62,6 +75,8 @@ class Services:
 
     def close(self):
         self.stop.set()
+        if self.worker.is_alive():
+            self.worker.join()
         if self.voice:
             self.voice.archive.stopping.set()
         self.history.close()

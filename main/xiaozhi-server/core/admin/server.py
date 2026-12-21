@@ -26,32 +26,40 @@ def selected_service(request, legacy, scopes):
     if any(len(query.getall(k, [])) > 1 for k in ("scope", "device", "device_id", "household", "session_id")):
         raise web.HTTPBadRequest()
     key = query.get("scope", "legacy")
-    if not scopes or not households.enabled(scopes.config):
-        if key != "legacy":
-            raise web.HTTPNotFound()
-        return legacy
-    if request.path == "/api/scopes" and "scope" not in query:
-        if any(name in query for name in ("household", "device", "device_id", "session_id")):
-            raise web.HTTPBadRequest()
-        return legacy
-    scope = scopes.scopes().get(key)
-    if scope is None:
-        if key == "legacy":
-            # The panel can still manage local history during an allowlist outage.
-            return legacy or scopes.services_for(None)
+    listing = request.path == "/api/scopes" and "scope" not in query
+    if listing and any(name in query for name in ("household", "device", "device_id", "session_id")):
+        raise web.HTTPBadRequest()
+    configured = scopes is not None and households.enabled(scopes.config)
+    scope = scopes.scopes().get(key) if configured and not listing else None
+    if scope is None and key != "legacy":
         raise web.HTTPNotFound()
+    target = scopes.owner if scopes else None
+    if scope:
+        target = scope.device_id
+    elif not scopes and legacy and legacy.scope:
+        target = legacy.scope.device_id
     # The history UI uses empty optional filters for all rows in the selected store.
     filters = {k: v for k, v in query.items() if v or request.path != "/api/history"}
     for fields in (filters, request.get(BODY, {})):
         if fields.get("scope", key) != key:
             raise web.HTTPBadRequest()
-        if not scope.legacy and fields.get("household", scope.household) != scope.household:
+        if scope and not scope.legacy and fields.get("household", scope.household) != scope.household:
             raise web.HTTPBadRequest()
         for name in ("device", "device_id"):
-            value = fields.get(name, scope.device_id)
-            if not isinstance(value, str) or households.normalize(value) != scope.device_id:
+            if name not in fields:
+                continue
+            value = fields[name]
+            device = households.normalize(value) if isinstance(value, str) else None
+            if not configured and target is None:
+                target = device  # Shared legacy mode still requires consistent selectors.
+            if not device or device != target:
                 raise web.HTTPBadRequest()
-    return scopes.services_for(scope)
+    if scope:
+        return scopes.services_for(scope)
+    # A missing allowlist can still expose local history after target validation.
+    if configured and not listing and legacy is None:
+        return scopes.services_for(None)
+    return legacy
 
 
 def create_app(services, scopes=None):

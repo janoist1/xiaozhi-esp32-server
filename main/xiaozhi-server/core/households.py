@@ -267,7 +267,11 @@ class MeteredLLM:
         return True
 
     def response_no_stream(self, *a, **kw):
-        if self._config.get("_scope_root") and not self._gate():
+        # Legacy non-stream calls remain unmetered but cannot use a retired provider.
+        if self._config.get("_scope_root"):
+            if not self._gate():
+                raise ValueError("LLM unavailable")
+        elif self._scope and not self._scope.current():
             raise ValueError("LLM unavailable")
         return self._llm.response_no_stream(*a, **kw)
 
@@ -293,8 +297,11 @@ def meter_asr(asr, config, device_id, logger):
     orig = asr.handle_voice_stop
 
     async def handle_voice_stop(conn, asr_audio_task):
+        scope = getattr(conn, "scope", None)
+        if scope and not scope.current():
+            return
         if config.get("_scope_root"):
-            if conn.scope.current() and reserve(config, device_id, "asr", sum(map(len, asr_audio_task)) / 32000):
+            if scope and reserve(config, device_id, "asr", sum(map(len, asr_audio_task)) / 32000):
                 return await orig(conn, asr_audio_task)
             return
         hit = over_limit(config, device_id, "asr")

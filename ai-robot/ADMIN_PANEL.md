@@ -39,13 +39,16 @@ Isolation assumes authenticated device identity. A scope separates storage and t
 permissions for an admitted ID. It cannot detect a client impersonating that device.
 Without a configured allowlist, all connections retain the original shared behaviour.
 
-A missing marker and a single configured device normally trigger automatic pinning.
-Restore the original marker before starting a restored installation, especially if
-only a replacement robot is listed. An unreadable or corrupt marker is retained as
-`legacy-owner.json.corrupt-<timestamp>` when renaming is possible. Keep that evidence
-until recovery. It prevents automatic pinning on restart. If there are no entries
-under `data/devices/`, a sole robot can run in legacy mode without a durable pin.
-Otherwise the server refuses scope assignments until the owner is restored offline.
+With a missing marker the server pins a sole device only on a fresh installation.
+Any entry under `data/devices/` or a quarantined marker blocks all assignments
+until offline recovery. Restore the original marker with any backup, especially
+when the backup omits those directories or lists only a replacement robot.
+
+The server preserves an unreadable or corrupt marker as
+`legacy-owner.json.corrupt-<timestamp>` when possible. Keep it until recovery.
+On the boot that detected the damage, a sole device with no additional stores
+can still run in legacy mode without a durable pin. On restart a missing marker
+alongside the quarantine requires recovery.
 
 For manual recovery stop the server, confirm the original ID from a trusted record,
 and restore the marker from backup. If no backup exists, use this offline command
@@ -54,26 +57,18 @@ missing marker only. If a damaged file could not be renamed, preserve it offline
 resolve the filesystem permissions first. Restart after confirming the owner.
 
 ```sh
-python3 - '02:00:00:00:00:01' <<'PY'
-import sys
-from pathlib import Path
-from core.device_scope import _pin, checked_path
-from core.households import normalize
-
-owner = normalize(sys.argv[1])
-marker = checked_path(Path("data").resolve(), "admin/legacy-owner.json")
-if not owner or marker.exists() or _pin(marker, owner) != owner:
-    raise SystemExit("Owner marker was not created. Check the owner and existing marker.")
-PY
+python3 -m core.device_scope --pin-legacy-owner '02:00:00:00:00:01'
 ```
 
 Each additional tuple starts empty under `data/devices/<key>/` and uses `tmp/devices/<key>/`
 for scratch. The key is the full lowercase SHA-256 of the UTF-8 compact JSON array
 `[device_id,household,profile]`. Renaming a household or profile selects a different
-store only for additional robots. Identity or grant changes invalidate active sessions.
-Display-name edits do not interrupt a session. The legacy admin retains access to
-historical households, including `default`. Usage limits apply independently
-to each new store. Streaming recognition reserves each started second before sending
+store only for additional robots. Changes to assignments, grants, HA bindings,
+limits or provider selections invalidate active sessions before further privileged
+work. Top-level display names and descriptions can change without interrupting
+sessions. HA entity names affect control and require a new session.
+The legacy admin retains access to historical households, including `default`.
+Usage limits apply independently to each new store. Streaming recognition reserves each started second before sending
 audio and charges a REST retry separately.
 
 The ingress-only `GET /api/scopes` lists current keys and live session IDs. Use the
@@ -85,7 +80,11 @@ Additional robots use local configuration, Silero VAD, Azure speech and an OpenA
 LLM. Use stateless backends for their profiles. The initial local tools are exit and story
 tempo. Optional `devices.<id>.grants` in `households.yaml` accepts a list of these names.
 
-* `family_memory` enables the robot's own family tool and family prompt.
+* `family_memory` enables the robot's own family tool, family prompt and memory
+  digests. Ordinary replies can repeat family details without a tool call. Without
+  the grant, scheduled and manual digests send no transcript to the LLM, and
+  prompts omit digest notes. History and notes remain stored. Restoring the
+  grant permits summarizing pending days again.
 * `home_control` requires household `home_assistant.url`, an allowed `devices` list
   and `home_assistant.token_env` naming a key in this scope's `home_assistant.env`.
 * `get_departures` also enables display and announcement requests. Set the household
@@ -183,6 +182,12 @@ Redaction is best effort. Conversations and logs may contain private information
 ordinary speech. Review generated notes and keep these files out of version control.
 
 ## Server configuration
+
+The server still constructs the selected legacy memory and intent providers at
+startup. With `mem_local_short`, malformed YAML in `data/.memory.yaml` can prevent
+startup as in the original server. Additional robots load their own memory only
+when they connect. If admin services fail to initialize, OTA and WebSocket admission
+continue without observation. Each store waits five seconds before another attempt.
 
 All keys are optional. The defaults are shown below. An LLM override names an entry
 in the server's `LLM` section. With no override, digests use `selected_module.LLM`.

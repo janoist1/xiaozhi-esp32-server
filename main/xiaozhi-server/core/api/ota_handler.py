@@ -159,8 +159,8 @@ class OTAHandler(BaseHandler):
         scope = None
         if self.scopes:
             from core.device_scope import private_logs
-            scope = self.scopes.resolve_robot(request.headers.get("device-id", ""))
-            token = private_logs.set(bool(scope and not scope.legacy))
+            scope, private = self.scopes.resolve_ota(request.headers.get("device-id", ""))
+            token = private_logs.set(private)
         try:
             return await self._robot_post(request, scope)
         finally:

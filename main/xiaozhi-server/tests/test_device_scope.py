@@ -118,7 +118,7 @@ class DeviceScopes(Fixture):
         self.save()
         with self.assertLogs(scope_module.log, "ERROR"):
             broken = ScopeRegistry(self.config)
-        self.assertTrue(broken.resolve_robot(A).legacy)
+        self.assertIsNone(broken.resolve_robot(A))  # Quarantine survives restart.
         self.add_devices()
         self.assertIsNone(broken.resolve_robot(B))
         self.assertEqual(marker.with_name(marker.name + ".corrupt-1234").read_text(), "{")
@@ -330,7 +330,7 @@ class DeviceScopes(Fixture):
             self.save()
             fresh = self.registry.resolve_robot(B)
             self.assertEqual(fresh.key, b.key)
-            self.assertTrue(b.current())  # A module override is not a change of identity.
+            self.assertFalse(b.current())  # Same store, different provider.
             self.assertEqual(project_config(self.config, fresh)["selected_module"]["LLM"], "other")
             with self.assertRaises(ValueError):
                 proxy.response_no_stream("system", "another")
@@ -415,6 +415,23 @@ class DeviceScopes(Fixture):
         self.assertEqual(households.private_config(projected, A)["selected_module"]["LLM"], "other")
         self.assertEqual(marker.read_text(), old)
 
+    def test_missing_marker_with_store_or_quarantine_requires_offline_recovery(self):
+        self.data["devices"] = {B: {"household": "home"}}
+        self.save()
+        for evidence in ("devices/prior", "admin/legacy-owner.json.corrupt-1234"):
+            with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as root:
+                path = Path(root, evidence)
+                path.parent.mkdir(parents=True)
+                path.touch()
+                with self.assertLogs(scope_module.log, "ERROR") as errors, patch.object(scope_module, "_pin") as pin:
+                    registry = ScopeRegistry(self.config, root)
+                    self.assertIsNone(registry.resolve_robot(B))
+                    self.assertFalse(registry.scopes())
+                    pin.assert_not_called()
+                self.assertIn("python3 -m core.device_scope --pin-legacy-owner", " ".join(errors.output))
+                self.assertTrue(path.exists())
+                self.assertFalse(Path(root, "admin/legacy-owner.json").exists())
+
     def test_quarantine_with_previous_devices_survives_restart_until_offline_repin(self):
         b, _ = self.add_devices()
         b.root.mkdir(parents=True)
@@ -432,7 +449,9 @@ class DeviceScopes(Fixture):
         self.data["devices"][A] = {"household": "home"}
         self.save()
         self.assertFalse(blocked.scopes())
-        scope_module._pin(marker, A)
+        scope_module._repin(A.upper().replace(":", "-"))
+        with self.assertRaises(ValueError):
+            scope_module._repin(B)
         recovered = ScopeRegistry(self.config)
         self.assertTrue(recovered.resolve_robot(A).legacy)
         self.assertFalse(recovered.resolve_robot(B).legacy)
@@ -468,6 +487,8 @@ class DeviceScopes(Fixture):
             for route in ("history", "settings", "log", "overview?scope=legacy"):
                 self.assertEqual((await request(route)).status, 200)
             self.assertFalse(marker.exists())
+            self.assertEqual((await request("family", {"household": "default", "name": "Robin",
+                                                       "device_id": B})).status, 400)
             self.save()
             # Even an unrelated first caller cannot nominate itself.
             self.assertIsNone(registry.resolve_robot(B))
@@ -502,12 +523,36 @@ class DeviceScopes(Fixture):
             self.assertEqual((await request(query + "&scope=" + b.key)).status, 400)
         asyncio.run(check())
 
+    def test_admin_fallback_validates_scope_and_device_before_legacy_mutations(self):
+        b, _ = self.add_devices()
+        legacy = self.registry.services_for(self.owner)
+        request = self._admin_requests(legacy, self.registry)
+        body = {"household": "default", "name": "Robin"}
+
+        async def check():
+            del self.data["devices"][A]
+            self.save()
+            for outage in (False, True):
+                if outage:
+                    self.path.unlink()
+                for extra in ({"scope": b.key}, {"device_id": B}, {"device": B}, {"device_id": None}):
+                    self.assertEqual((await request("family", {**body, **extra})).status, 400)
+                self.assertEqual((await request("family?device=" + B, body)).status, 400)
+                self.assertFalse(legacy.family.members("default"))
+                self.assertEqual((await request("history?household=default")).status, 200)
+            self.assertEqual((await request("family", dict(body, scope="legacy", device_id=A))).status, 200)
+            self.assertEqual(legacy.family.members("default")[0]["name"], "Robin")
+
+        asyncio.run(check())
+
     def test_name_edit_keeps_live_grants_and_revocation_invalidates(self):
         from core.agent_policy import allowed
         b, _ = self.add_devices()
         first, second = self.socket(self.owner, "first"), self.socket(b, "second")
         self.data["devices"][A]["name"] = "Renamed"
         self.data["devices"][B]["name"] = "Guest"
+        self.data["households"]["home"].update(display_name="House", description="Cosmetic")
+        self.data["profiles"]["own"]["description"] = "Display only"
         self.save()
         for conn in (first, second):
             self.assertTrue(conn.scope.current())
@@ -518,36 +563,235 @@ class DeviceScopes(Fixture):
         self.assertFalse(allowed(second, "server_plugin", "story_tempo"))
         self.assertTrue(first.scope.current())
 
+    def test_effective_settings_invalidate_both_robots_by_default(self):
+        self.add_devices()
+        home = self.data["households"]["home"]
+        home["home_assistant"] = {"url": "http://example.invalid", "token_env": "FIRST",
+                                  "devices": [{"name": "desk", "entity": "light.desk"}]}
+        self.data["devices"][B]["grants"] = ["home_control", "get_departures"]
+        home["homestop_token_env"] = "FIRST"
+        self.config["ASR"]["speech"]["replacements"] = {1: "one", "two": "2"}
+        self.save()
+        for section, key, value in (
+            (home["home_assistant"], "url", "http://other.invalid"),
+            (home["home_assistant"], "token_env", "SECOND"),
+            (home["home_assistant"]["devices"][0], "name", "office"),
+            (home, "homestop_token_env", "SECOND"),
+            (home, "future_setting", True),
+            (self.data["profiles"]["own"], "LLM", "other"),
+            (self.config["LLM"]["other"], "model_name", "changed"),
+        ):
+            with self.subTest(setting=key):
+                before = [self.registry.resolve_robot(device) for device in (A, B)]
+                section[key] = value
+                self.save()
+                for old in before:
+                    fresh = self.registry.resolve_robot(old.device_id)
+                    self.assertEqual((old.key, old.policy), (fresh.key, fresh.policy))
+                    self.assertFalse(old.current())
+                    self.assertTrue(fresh.current())
+
+    def test_ha_removal_during_precheck_blocks_service_even_with_grant(self):
+        self.add_devices()
+        self.data["devices"][B]["grants"] = ["home_control"]
+        settings = {"url": "http://example.invalid", "token_env": "CUSTOM_HA"}
+        self.data["households"]["home"]["home_assistant"] = settings
+        register = SimpleNamespace(register_function=lambda *a: lambda fn: fn,
+                                   Action=Mock(), ActionResponse=Mock(), ToolType=Mock())
+        with patch.dict(sys.modules, {"config.logger": SimpleNamespace(setup_logging=Mock),
+                                      "plugins_func.register": register, "httpx": Mock()}):
+            ha = load_module("home_control", "plugins_func.functions.a2_ha_reload")
+        ha._tokens = Mock()
+        ha._tokens.read.return_value = {"CUSTOM_HA": "test"}
+
+        async def revoke(method, *args):
+            self.assertEqual(method, "GET")
+            settings["devices"].pop()
+            self.save()
+            return SimpleNamespace(status_code=404)
+
+        for device in (A, B):
+            settings["devices"] = [{"name": "hall", "entity": "light.hall"},
+                                   {"name": "desk", "entity": "light.desk"}]
+            self.save()
+            scope = self.registry.resolve_robot(device)
+            config = project_config(self.config, scope)
+            ha._request = AsyncMock(side_effect=revoke)
+            ha._tokens.read.reset_mock()
+            for _ in range(2):
+                result = asyncio.run(ha.run(config, device, "desk", "turn_on", scope=scope))
+                self.assertEqual(result, ha.core.UNAVAILABLE)
+            self.assertEqual(scope.policy, self.registry.resolve_robot(device).policy)
+            ha._request.assert_awaited_once()
+            ha._tokens.read.assert_called_once()
+
+    def test_reloaded_limits_reject_stale_and_fresh_provider_work(self):
+        b, _ = self.add_devices()
+        self.data["households"]["home"]["limits"] = {"llm_calls_per_day": 0, "asr_minutes_per_day": 0}
+        self.save()
+        for old in (self.owner, b):
+            self.assertFalse(old.current())
+            for scope in (old, self.registry.resolve_robot(old.device_id)):
+                config = project_config(self.config, scope)
+                backend = Mock()
+                proxy = households.MeteredLLM(backend, config, scope.device_id, Mock(), "limit", scope)
+                self.assertEqual(list(proxy.response("question")), ["limit"])
+                backend.response.assert_not_called()
+                if scope is old:
+                    with self.assertRaises(ValueError):
+                        proxy.response_no_stream("question")
+                    backend.response_no_stream.assert_not_called()
+                handle = AsyncMock()
+                asr = SimpleNamespace(handle_voice_stop=handle)
+                households.meter_asr(asr, config, scope.device_id, Mock())
+                asyncio.run(asr.handle_voice_stop(SimpleNamespace(scope=scope), [b"pcm"]))
+                handle.assert_not_awaited()
+
+    def _digest_service(self, device):
+        # Drive scheduled scans explicitly while the provider and history are mocked.
+        self.config["memories"]["enabled"] = True
+        service = self.registry.services_for(self.registry.resolve_robot(device))
+        service.stop.set()
+        service.worker.join()
+        return service
+
     def test_digest_family_requires_current_grant(self):
         self.add_devices()
         self.data["devices"][B]["grants"] = ["family_memory"]
         self.save()
-        b = self.registry.resolve_robot(B)
-        digest = self.registry.services_for(b).memories
-        digest.enabled = True
+        digest = self._digest_service(B).memories
         digest.family.remember("home", "Robin")
         history = Mock()
         history.read.return_value = [
-            dict(household="home", user="hello", assistant="hi"),
+            dict(household="home", user="hello", assistant="Robin is your friend"),
             dict(household="home", user="family", assistant="Robin", tools=[{"name": "family_memory"}]),
         ]
         backend = Mock()
-        backend.response_no_stream.return_value = "[]"
+        backend.response_no_stream.return_value = '[{"text": "Robin is visiting.", "importance": 1}]'
         with patch.object(digest, "history", history), patch.object(digest, "_provider", return_value=backend):
             digest.digest("home", "2020-05-01")
             self.assertIn("Robin", backend.response_no_stream.call_args.args[1].split("Beszélgetések")[0])
+            self.assertIn("Robin", digest.prompt("home"))
             del self.data["devices"][B]["grants"]
             self.save()
+            history.read.reset_mock()
             with patch.object(digest.family, "members", side_effect=AssertionError("family read")):
+                with self.assertRaisesRegex(ValueError, "Digest unavailable"):
+                    digest.digest("home", "2020-05-02", force=True)
+                digest.run()
+            backend.response_no_stream.assert_called_once()
+            history.read.assert_not_called()
+            history.days.assert_not_called()
+            self.assertEqual(digest.list()["home"]["digested_days"], ["2020-05-01"])
+            self.assertEqual(digest.prompt("home"), "")
+            self.assertEqual(len(digest.list()["home"]["notes"]), 1)
+
+    def test_legacy_digest_reloads_explicit_provider_and_disable_switch(self):
+        from core import utils
+        self.config["LLM"]["other"]["model_name"] = "new-model"
+        service = self._digest_service(A)
+        digest = service.memories
+        factory = Mock()
+        with patch.object(utils, "llm", factory, create=True), patch.dict(
+                sys.modules, {"core.utils.llm_guard": Mock()}):
+            digest._provider()
+            self.config["memories"]["llm"] = "other"
+            self.assertIs(service, self.registry.services_for(self.registry.resolve_robot(A)))
+            self.assertIsNone(digest.llm)
+            digest._provider()
+            self.assertEqual(factory.create_instance.call_args.args[1]["model_name"], "new-model")
+            self.config["memories"]["enabled"] = False
+            with patch.object(digest.history, "days") as days:
+                digest.run()  # A scheduled scan can see a reload before the next socket arrives.
+                days.assert_not_called()
+            self.assertFalse(digest.enabled)
+            self.assertIsNone(digest.llm)
+
+    def test_digest_refreshes_provider_options_and_budget_in_same_store(self):
+        from core import utils
+        self.add_devices()
+        self.data["devices"][B]["grants"] = ["family_memory"]
+        self.config["LLM"]["other"]["model_name"] = "new-model"
+        self.save()
+        service = self._digest_service(B)
+        digest = service.memories
+        history = Mock()
+        history.read.return_value = [dict(household="home", user="hello", assistant="hi")]
+        old, new, limited = Mock(), Mock(), Mock()
+        new.response_no_stream.return_value = "[]"
+        factory = Mock()
+        factory.create_instance.side_effect = [old, new, limited]
+        with patch.object(utils, "llm", factory, create=True), patch.dict(
+                sys.modules, {"core.utils.llm_guard": Mock()}), patch.object(digest, "history", history):
+            previous = digest._provider()
+            self.data["devices"][B]["modules"] = {"LLM": "other"}
+            self.config["memories"]["max_chars"] = 300
+            self.save()
+            fresh = self.registry.resolve_robot(B)
+            self.assertIs(self.registry.services_for(fresh), service)
+            self.assertIs(service.memories, digest)
+            self.assertIs(digest.scope, fresh)
+            self.assertIsNone(digest.llm)
+            self.assertEqual(digest.options["max_chars"], 300)
+            with self.assertRaises(ValueError):
+                previous.response_no_stream("stale")
+            digest.digest("home", "2020-05-01")
+            self.assertEqual(factory.create_instance.call_args.args[1]["model_name"], "new-model")
+            old.response_no_stream.assert_not_called()
+            new.response_no_stream.assert_called_once()
+            self.data["households"]["home"]["limits"]["llm_calls_per_day"] = 0
+            self.save()
+            self.registry.services_for(self.registry.resolve_robot(B))
+            with self.assertRaisesRegex(ValueError, "LLM unavailable"):
                 digest.digest("home", "2020-05-02")
-            prompt = backend.response_no_stream.call_args.args[1]
-            self.assertNotIn("Robin", prompt)
-            self.assertNotIn("Családi adatlap", prompt)
-            self.assertIn("hello", prompt)
-            history.read.return_value = history.read.return_value[1:]
-            digest.digest("home", "2020-05-03")
-            self.assertEqual(backend.response_no_stream.call_count, 2)
-            self.assertIn("2020-05-03", digest.list()["home"]["digested_days"])
+            limited.response_no_stream.assert_not_called()
+            self.assertEqual(digest.list()["home"]["digested_days"], ["2020-05-01"])
+
+    def test_admin_construction_joins_worker_and_backs_off_per_store(self):
+        from core.admin import services
+        self.add_devices()
+        self.config["memories"] = "invalid"
+        owner = self.registry.resolve_robot(A)
+        clock = SimpleNamespace(monotonic=Mock(return_value=100))
+        workers = []
+        history = services.HistoryStore
+
+        def track(*args):
+            store = history(*args)
+            workers.append(store.worker)
+            return store
+
+        with patch.object(scope_module, "time", clock), patch.object(services, "HistoryStore", track):
+            with self.assertLogs(scope_module.log, "WARNING"):
+                for _ in range(3):
+                    self.assertIsNone(scope_module.services_for(owner))
+            self.assertEqual(len(workers), 1)
+            self.assertFalse(workers[0].is_alive())
+            self.assertFalse(self.registry._services)
+            self.config["memories"] = {"enabled": False}
+            self.assertIsNotNone(self.registry.services_for(self.registry.resolve_robot(B)))
+            with self.assertRaisesRegex(RuntimeError, "backoff"):
+                self.registry.services_for(self.registry.resolve_robot(A))
+            clock.monotonic.return_value += scope_module.SERVICE_RETRY_SECONDS
+            restored = self.registry.services_for(self.registry.resolve_robot(A))
+            self.assertTrue(restored.history.worker.is_alive())
+            self.assertEqual(len(workers), 3)
+
+    def test_admin_start_failure_stops_housekeeping_and_history(self):
+        from core.admin.services import Services
+        started = []
+        start = Services.start
+
+        def fail(service):
+            start(service)
+            started.append(service)
+            raise RuntimeError("failed after start")
+
+        with patch.object(Services, "start", fail), self.assertRaisesRegex(RuntimeError, "failed after start"):
+            self.registry.services_for(self.owner)
+        self.assertFalse(started[0].history.worker.is_alive())
+        self.assertFalse(started[0].worker.is_alive())
+        self.assertFalse(self.registry._services)
 
     def test_conflicting_owner_fields_cannot_assign_a_replacement(self):
         marker = Path("data/admin/legacy-owner.json")

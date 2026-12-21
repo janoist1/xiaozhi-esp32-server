@@ -106,27 +106,34 @@ def _transcript(turns, limit):
 
 class MemoryDigest:
     def __init__(self, config, history, llm=None, path="data/memories.json", scope=None):
-        self.scope = scope
-        self.config = config
-        self.options = config.get("memories") or {}
-        self.enabled = self.options.get("enabled", True)
+        self.lock = threading.RLock()
+        self.job = threading.Lock()
+        self.refresh(config, scope)
         self.history = history
         self.llm = llm
         self.family = family_core.configured_store(config)
         self.path = Path(path)
-        self.lock = threading.RLock()
-        self.job = threading.Lock()
 
-    def _refresh_scope(self):
-        # Called under the digest job lock. Only refresh the same store owner.
-        if self.scope and not self.scope.legacy and not self.scope.current():
+    def refresh(self, config, scope):
+        """Replace provider settings together, without waiting for a running LLM call."""
+        options = config.get("memories") or {}
+        enabled = options.get("enabled", True)
+        with self.lock:
+            self.config, self.scope = config, scope
+            self.options, self.enabled = options, enabled
+            self.llm = None
+
+    def _can_digest(self):
+        # Called under the metadata lock. Only refresh the same store owner.
+        if self.scope and not self.scope.current():
             from core.device_scope import project_config
             registry = self.scope._registry
             fresh = registry.resolve_robot(self.scope.device_id)
             if not fresh or fresh.key != self.scope.key:
-                raise ValueError("Inactive robot")
-            self.config = project_config(registry.config, fresh)
-            self.scope, self.llm = fresh, None
+                return False
+            self.refresh(project_config(registry.config, fresh), fresh)
+        # Ordinary replies and existing notes can repeat family details without a tool call.
+        return self.enabled and (not self.scope or self.scope.policy.allows("server_plugin", "family_memory"))
 
     def _provider(self):
         if self.llm is None:
@@ -159,12 +166,13 @@ class MemoryDigest:
             return self._load()["households"]
 
     def prompt(self, household):
-        if self.enabled:
-            try:
-                notes = self.list().get(household, {}).get("notes", [])
-                return render(notes, int(self.options.get("max_chars", 1500)))
-            except Exception:
-                log.warning("Memory prompt unavailable")
+        try:
+            with self.lock:
+                if self._can_digest():
+                    notes = self.list().get(household, {}).get("notes", [])
+                    return render(notes, int(self.options.get("max_chars", 1500)))
+        except Exception:
+            log.warning("Memory prompt unavailable")
         return ""
 
     def change(self, household, note_id, item=None):
@@ -199,29 +207,28 @@ class MemoryDigest:
         """partial=True: today so far ("Összefoglalás most"). Not marked digested, so after midnight the whole
         day is summarized again and its machine notes are replaced (owner edits stay)."""
         today = date.today().isoformat()
-        if not self.enabled or (valid_day(day) != today if partial else valid_day(day) >= today):
+        if (valid_day(day) != today if partial else valid_day(day) >= today):
             raise ValueError("Only completed days can be digested")
         with self.job:
+            with self.lock:
+                if not self._can_digest():
+                    raise ValueError("Digest unavailable")
             if not force and day in self.list().get(household, {}).get("digested_days", []):
                 return
             turns = [r for r in self.history.read(day) if r["household"] == household]
             if not turns:
                 raise ValueError("No turns")
-            # Refresh any revoked grants before reading the family store.
-            self._refresh_scope()
-            family = ""
-            prompt = f"Nap: {day}\n"
-            if not self.scope or self.scope.policy.allows("server_plugin", "family_memory"):
-                family = safe_text(family_core.render(self.family.members(household)))
-                prompt += f"Családi adatlap:\n{family[:6000]}\n"
-            else:
-                # A previous grant may have let the assistant read back family records.
-                turns = [t for t in turns if not any(c["name"] == "family_memory" for c in t.get("tools", []))]
-            items = []
-            if turns:
-                prompt += "Beszélgetések [kérdés, válasz, eszközök]:\n"
-                raw = self._provider().response_no_stream(SYSTEM, prompt + _transcript(turns, 12000 - len(prompt)))
-                items = _parse(raw)
+            with self.lock:
+                if not self._can_digest():
+                    raise ValueError("Digest unavailable")
+                scope, provider = self.scope, self._provider()
+            family = safe_text(family_core.render(self.family.members(household)))
+            prompt = f"Nap: {day}\nCsaládi adatlap:\n{family[:6000]}\n"
+            prompt += "Beszélgetések [kérdés, válasz, eszközök]:\n"
+            if scope and not scope.current():
+                raise ValueError("Inactive robot")
+            raw = provider.response_no_stream(SYSTEM, prompt + _transcript(turns, 12000 - len(prompt)))
+            items = _parse(raw)
             if not isinstance(items, list):
                 raise ValueError("Invalid digest")
             notes = _valid_notes(items[:8])
@@ -252,9 +259,10 @@ class MemoryDigest:
             atomic_json(self.path, data)
 
     def run(self):
-        if not self.enabled:
-            return
         try:
+            with self.lock:
+                if not self._can_digest():
+                    return
             done = {h: set(entry["digested_days"]) for h, entry in self.list().items()}
             attempted = set()
             for item in reversed(self.history.days()):

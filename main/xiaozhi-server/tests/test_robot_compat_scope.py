@@ -63,6 +63,14 @@ class RobotCompatibility(Fixture):
             self.assertEqual(projected["_scope_root"], str(bound.root))
             self.assertNotIn(A, projected["_households"]["devices"])
 
+    def _local_memory(self):
+        with patch.dict(sys.modules, {
+            "config.logger": NS(setup_logging=Mock),
+            "config.config_loader": NS(get_project_dir=lambda: str(Path.cwd()) + "/"),
+            "config.manage_api_client": Mock(), "core.utils.util": Mock(),
+        }):
+            return load_module("memory_local", "core.providers.memory.mem_local_short.a2_local")
+
     def test_projections_store_paths_and_late_saves(self):
         self.config.update(voiceprint={"speakers": ["old-speaker"]}, context_providers=["old-context"],
                            summaryMemory="old-memory", mcp_endpoint="old-endpoint",
@@ -92,12 +100,7 @@ class RobotCompatibility(Fixture):
         self.assertEqual(other.memories.path, b.path("memories.json"))
         self.assertEqual(other.devices.path, b.path("admin/devices.json"))
         self.assertEqual(Path(other.family.path), b.path("family.json"))
-        with patch.dict(sys.modules, {
-            "config.logger": NS(setup_logging=Mock),
-            "config.config_loader": NS(get_project_dir=lambda: str(Path.cwd()) + "/"),
-            "config.manage_api_client": Mock(), "core.utils.util": Mock(),
-        }):
-            memory = load_module("memory_local", "core.providers.memory.mem_local_short.a2_local")
+        memory = self._local_memory()
         old = memory.MemoryProvider(original["Memory"]["short"], None)
         new = memory.MemoryProvider(scoped["Memory"]["short"], None)
         self.assertEqual(Path(old.memory_path), Path.cwd() / "data/.memory.yaml")
@@ -310,6 +313,31 @@ class RobotCompatibility(Fixture):
             self.assertEqual(asyncio.run(handler.handle_post(request)).status, 200)
             self.assertEqual(set(contexts), {private})
             self.assertFalse(private_logs.get())
+        self.data["devices"][B]["modules"] = {"LLM": "undefined"}
+        self.save()
+        headers["device-id"] = B.upper().replace(":", "-")
+        contexts.clear()
+        self.assertEqual(asyncio.run(handler.handle_post(request)).status, 403)
+        self.assertEqual(set(contexts), {True})
+        self.assertFalse(private_logs.get())
+
+    def test_only_legacy_memory_is_loaded_eagerly_as_on_base(self):
+        _, ws = self._transport()
+        providers = Mock()
+        memory = self._local_memory()
+        with patch.dict(sys.modules, {"config.logger": NS(setup_logging=Mock), "core.utils": providers}):
+            ws.initialize_modules = load_module("modules_initialize", "a2_providers").initialize_modules
+        providers.memory.create_instance.side_effect = lambda kind, *args: memory.MemoryProvider(*args)
+        b, _ = self.add_devices()
+        b.root.mkdir(parents=True)
+        b.path(".memory.yaml").write_text("[invalid")
+        ws.WebSocketServer(self.config, self.registry)
+        providers.memory.create_instance.assert_called_once_with(
+            "mem_local_short", self.config["Memory"]["short"], None)
+        providers.intent.create_instance.assert_called_once()
+        Path("data/.memory.yaml").write_text("[invalid")
+        with self.assertRaises(yaml.YAMLError):
+            ws.WebSocketServer(self.config, self.registry)
 
     def test_startup_announces_providers_and_hands_them_to_one_legacy_socket(self):
         _, ws = self._transport()

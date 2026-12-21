@@ -21,8 +21,10 @@ from core import households
 from core.agent_policy import AgentPolicy, LOCAL_TOOLS
 
 log = logging.getLogger(__name__)
+SERVICE_RETRY_SECONDS = 5
 private_logs = ContextVar("private_robot_logs", default=False)
 
+REPIN = "python3 -m core.device_scope --pin-legacy-owner ORIGINAL_DEVICE_ID"
 PROMPT = Path(__file__).resolve().parents[1] / "prompts/isolated-robot-hu.txt"
 
 
@@ -71,6 +73,29 @@ def _entry(data, device):
     dev, home, hh, modules = households.device_info({"_households": data}, device)
     profile = hh.get("profile") or "default"
     return _identity(device, home, profile), dev, hh, modules
+
+
+def _settings(entry):
+    # Only these top-level labels are cosmetic. Nested names can select HA entities.
+    return {k: v for k, v in entry.items() if k not in ("name", "display_name", "description")}
+
+
+def _behavior(config, dev, hh, selected):
+    # Compare before projection so new allowlist settings invalidate by default.
+    # Retain no extra household data or provider credentials on the scope.
+    defaults = config.get("selected_module") or {}
+    providers = {kind: config[kind].get(name) for kind, name in selected.items()
+                 if isinstance(config.get(kind), dict) and isinstance(name, str)}
+    memories = config.get("memories")
+    digest_llm = (memories.get("llm") if isinstance(memories, dict) else None) or defaults.get("LLM")
+    digest_options = (config.get("LLM") or {}).get(digest_llm) if isinstance(digest_llm, str) else None
+    settings = (_settings(dev), _settings(hh), selected, providers, memories, digest_llm, digest_options)
+    try:
+        encoded = json.dumps(settings, sort_keys=True, default=repr)
+    except TypeError:
+        # YAML can mix numeric and string keys, which JSON cannot sort.
+        encoded = repr(settings)
+    return hashlib.sha256(encoded.encode()).digest()
 
 
 def _isolated_setup(dev, hh):
@@ -150,6 +175,7 @@ class RobotScope:
     key: str
     _registry: object = field(repr=False, compare=False)
     _setup: MappingProxyType | None = field(repr=False, compare=False)
+    _behavior: bytes = field(default=b"", repr=False)
 
     @property
     def policy(self):
@@ -158,7 +184,7 @@ class RobotScope:
         return AgentPolicy(grants=frozenset(self._setup["devices"][self.device_id]["grants"]))
 
     def current(self):
-        """Recheck grants and ownership without retargeting any existing worker."""
+        """Recheck the effective configuration without retargeting existing work."""
         fresh = self._registry.resolve_robot(self.device_id)
         return fresh == self and fresh.policy == self.policy
 
@@ -173,6 +199,7 @@ class ScopeRegistry:
         self.tmp = Path(tmp_root).resolve()
         self.version = version
         self._services = {}
+        self._retry_after = {}
         self._lock = threading.RLock()
         self.owner = None
         self.pinned = False
@@ -198,21 +225,26 @@ class ScopeRegistry:
                 self.pinned = True
                 return
             except FileNotFoundError:
-                # A quarantined marker is not a fresh install, even after restart.
-                if not path.parent.exists() or not any(
-                        p.name.startswith(path.name + ".corrupt-") for p in path.parent.iterdir()):
-                    if candidate:
-                        self.owner = _pin(path, candidate)
-                        self.pinned = True
-                    elif devices:
-                        self._blocked = True
-                        log.error("Multiple devices without a legacy owner. Select the owner offline.")
-                    return
+                # A restored store or quarantine is evidence of a previous owner.
+                try:
+                    quarantine = any(p.name.startswith(path.name + ".corrupt-") for p in path.parent.iterdir())
+                except FileNotFoundError:
+                    quarantine = False
+                except OSError:
+                    quarantine = True  # Cannot prove this is a fresh install.
+                if quarantine or _has_devices(self.data) or len(devices) > 1:
+                    self._blocked = True
+                    log.error("Missing legacy owner. Stop the server and re-pin offline with %s", REPIN)
+                elif candidate:
+                    self.owner = _pin(path, candidate)
+                    self.pinned = True
+                return
             except (OSError, ValueError):
                 path.rename(path.with_name(f"{path.name}.corrupt-{time.time_ns()}"))
-            log.error("Legacy owner marker quarantined. Restore or re-pin the owner offline.")
+            log.error("Legacy owner marker quarantined. Stop the server and re-pin offline with %s", REPIN)
         except (OSError, ValueError, RuntimeError) as exc:
-            log.error("Cannot establish legacy owner (%s). Check the marker and re-pin offline.", type(exc).__name__)
+            log.error("Cannot establish legacy owner (%s). Check the marker and re-pin offline with %s",
+                      type(exc).__name__, REPIN)
 
         # Never persist an inferred replacement for a broken marker. If other
         # stores exist an apparent sole candidate could be a different robot.
@@ -224,6 +256,13 @@ class ScopeRegistry:
     def resolve_robot(self, device_id):
         return self._resolve(self._allowlist(), households.normalize(device_id))
 
+    def resolve_ota(self, device_id):
+        """Decide privacy from the same allowlist snapshot, even for an invalid profile."""
+        data = self._allowlist()
+        device = households.normalize(device_id)
+        private = data is not None and device in data["devices"] and device != self.owner
+        return self._resolve(data, device), private
+
     def _resolve(self, data, device):
         if data is None:
             return RobotScope(device, "default", "default", True, self.data, self.tmp,
@@ -233,6 +272,9 @@ class ScopeRegistry:
         try:
             identity, dev, hh, modules = _entry(data, device)
             _, home, profile = identity
+            modules = _settings(modules)
+            selected = {**(self.config.get("selected_module") or {}), **modules}
+            behavior = _behavior(self.config, dev, hh, selected)
             legacy = device == self.owner
             if not legacy:
                 if not self.pinned or self.config.get("read_config_from_api"):
@@ -246,7 +288,6 @@ class ScopeRegistry:
                 for kind, name in modules.items():
                     if kind not in households.MODULE_KINDS or name not in self.config.get(kind, {}):
                         return None
-                selected = {**self.config.get("selected_module", {}), **modules}
                 for kind, supported in (("ASR", ("azure", "azure_stream")), ("TTS", ("azure",)),
                                         ("LLM", ("openai",)), ("VAD", ("silero",))):
                     name = selected.get(kind)
@@ -262,7 +303,7 @@ class ScopeRegistry:
                 key = hashlib.sha256(canonical.encode()).hexdigest()
                 root = checked_path(self.data, "devices/" + key)
                 scratch = checked_path(self.tmp, "devices/" + key)
-            return RobotScope(*identity, legacy, root, scratch, key, self, _snapshot(setup))
+            return RobotScope(*identity, legacy, root, scratch, key, self, _snapshot(setup), behavior)
         except (OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
             return None
 
@@ -271,23 +312,30 @@ class ScopeRegistry:
         return {s.key: s for device in data.get("devices", {}) if (s := self._resolve(data, device))}
 
     def services_for(self, scope):
-        from core.admin.services import Services
-
         key = scope.key if scope else "legacy"
         with self._lock:
             if scope and not scope.current():
                 raise ValueError("Stale robot assignment")
             if key not in self._services:
-                config = project_config(self.config, scope) if scope else self.config
-                svc = Services(config, self.version, scope=scope)
-                svc.start()
+                if time.monotonic() < self._retry_after.get(key, 0):
+                    raise RuntimeError("Robot admin services in backoff")
+                svc = None
+                try:
+                    from core.admin.services import Services
+                    config = project_config(self.config, scope) if scope else self.config
+                    svc = Services(config, self.version, scope=scope)
+                    svc.start()
+                except Exception:
+                    self._retry_after[key] = time.monotonic() + SERVICE_RETRY_SECONDS
+                    if svc:
+                        svc.close()
+                    raise
+                self._retry_after.pop(key, None)
                 self._services[key] = svc
             svc = self._services[key]
-            if scope and scope._setup and (not svc.scope or scope._setup != svc.scope._setup):
+            if scope and scope._setup and (scope != svc.scope or scope._setup != svc.scope._setup):
                 # Refresh admin metadata without replacing any store or socket snapshot.
-                svc.config = project_config(self.config, scope)
-                svc.scope = scope
-                svc.devices.config = svc.history.config = svc.config
+                svc.refresh(project_config(self.config, scope), scope)
             return svc
 
     def close(self):
@@ -363,3 +411,22 @@ def project_config(config, scope):
         result["Memory"] = {name: {"type": "mem_local_short", "llm": None,
                                     "_scope_root": str(scope.root)}}
     return result
+
+
+def _repin(device_id):
+    """Offline recovery only. Never replace a marker or infer the original ID."""
+    device = households.normalize(device_id)
+    path = checked_path(Path("data").resolve(), "admin/legacy-owner.json")
+    if not device or device == "original_device_id" or path.exists() or _pin(path, device) != device:
+        raise ValueError("Check the original device ID and existing owner marker")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Restore a missing owner marker with the server stopped.")
+    parser.add_argument("--pin-legacy-owner", required=True, metavar="ORIGINAL_DEVICE_ID")
+    try:
+        _repin(parser.parse_args().pin_legacy_owner)
+    except (OSError, ValueError, RuntimeError) as exc:
+        parser.error(str(exc))
