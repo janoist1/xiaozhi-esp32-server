@@ -38,6 +38,7 @@ class Admission(f.Case):
         cfg["demo"] = {"enabled": True, "llm": "public"}
         self.assertEqual(make(cfg).model_name, "public-only")
         for options in ({"llm": "absent"}, {"ticket_s": 0}, {"listen_idle_s": 0}, {"max_turns": True},
+                        {"max_pending_hellos_per_ip": 0},
                         {"daily": {"stt_seconds": -1}}, {"origin": "http://example.invalid"},
                         {"trusted_proxies": ["invalid"]}, {"enabled": False}):
             self.assertFalse(make(f.profile(**options)).available)
@@ -61,12 +62,37 @@ class Admission(f.Case):
             with patch.object(f.providers, "ProviderPool") as pool, patch.object(f.admission, "DailyBudget") as db:
                 service = f.admission.DemoAdmission.start(config)
                 self.assertFalse(service.settings.enabled or service.sweeper)
-                self.assertEqual((await f.handler.DemoHandler(service).handle_post(request())).status, 404)
+                handler = f.handler.DemoHandler(service)
+                app = NS(middlewares=[], router=Mock())
+                handler.register(app)
+                app.router.add_post.assert_not_called()
+                self.assertFalse(app.middlewares)
+                self.assertEqual((await handler.handle_post(request())).status, 404)
                 self.assertEqual(f.session.check_upgrade(ws, ws.request, service), 403)
                 self.assertFalse(service.rates)
                 await service.shutdown()
                 pool.assert_not_called()
                 db.assert_not_called()
+
+    async def test_reserved_hellos_use_live_ticket_digests_without_consuming(self):
+        first, second = [await self.service.mint(source) for source in (b"one", b"two")]
+        first_token, second_token = (mint["websocket"]["token"] for mint in (first, second))
+        reserve = self.service.reserve_hello
+        with reserve(first_token), reserve(second_token):
+            self.assertEqual(self.service.reserved_hellos, set(self.service.pending))
+            self.assertEqual(len(self.service.reserved_hellos), 2)
+            with self.assertRaises(Denied) as duplicate, reserve(first_token):
+                self.fail("A ticket reserved twice")
+            self.assertEqual(duplicate.exception.status, 4429)
+        self.assertFalse(self.service.reserved_hellos)
+        for token in ("bad-format", "d1_" + "Z" * 43, first_token):
+            if token == first_token:
+                self.clock.advance(self.settings.ticket_s)
+            with self.assertRaises(Denied) as invalid, reserve(token):
+                self.fail("An invalid ticket reserved a handshake")
+            self.assertEqual(invalid.exception.status, 4401)
+            self.assertFalse(self.service.reserved_hellos)
+        self.assertEqual(len(self.service.pending), 2)
 
     async def test_speech_sdk_missing_is_visible_once(self):
         self.assertIn("azure-cognitiveservices-speech==1.53.2",
@@ -200,6 +226,7 @@ class Admission(f.Case):
             self.assertEqual(result.headers["Cache-Control"], "no-store")
         app = NS(middlewares=[], router=Mock())
         handler.register(app)
+        app.router.add_post.assert_called_once_with(f.common.MINT_PATH, handler.handle_post)
         result = await app.middlewares[0](NS(path=f.common.MINT_PATH, method="OPTIONS"), None)
         self.assertEqual(result.status, 405)
         self.assertFalse(self.path.exists())

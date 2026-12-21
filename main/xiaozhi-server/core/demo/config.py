@@ -76,6 +76,7 @@ class _Options:
     ticket_s: int = 10
     hello_s: int = 2
     max_pending_hellos: int = 6
+    max_pending_hellos_per_ip: int = 3
     max_mints: int = 6
     body_timeout_s: int = 3
     session_s: int = 240

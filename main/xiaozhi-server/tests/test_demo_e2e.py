@@ -66,7 +66,8 @@ class Client(f.Case):
                 if isinstance(msg, bytes):
                     self.clock.advance(0.02)
                 return msg
-            server = NS(send=down.put, recv=receive, close=close)
+            server = NS(send=down.put, recv=receive, close=close, remote_address=("192.0.2.1", 1234),
+                        request=NS(headers={"Origin": origin}))
             task = asyncio.create_task(f.session.DemoSession(self.service).run(server))
             try:
                 yield public

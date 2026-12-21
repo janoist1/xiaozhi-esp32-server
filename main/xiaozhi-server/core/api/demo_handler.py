@@ -35,6 +35,9 @@ class DemoHandler:
         self.service = service
 
     def register(self, app):
+        if not self.service.settings.enabled:
+            return
+
         @web.middleware
         async def method(request, handler):
             if request.method != "POST" and request.path == MINT_PATH:

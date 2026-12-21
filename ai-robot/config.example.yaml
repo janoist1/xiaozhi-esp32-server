@@ -25,10 +25,11 @@ demo:
   #   tts_endpoint_env: DEMO_AZURE_TTS_ENDPOINT  # Optional full https:// synthesis URL
   model_name: null  # Optional demo-only model override, e.g. a faster model on the same gateway
   voice: hu-HU-NoemiNeural
-  max_sessions: 3
+  max_sessions: 3  # Also the size of the demo speech worker pool
   ticket_s: 10  # At most one unclaimed ticket per source
   hello_s: 2
-  max_pending_hellos: 6  # General waits, separate from one reserved wait per pending source
+  max_pending_hellos: 6  # General waits for the first frame, plus one extra read per outstanding ticket
+  max_pending_hellos_per_ip: 3  # Cap on all unvalidated first-frame waits from one source
   max_mints: 6
   body_timeout_s: 3
   session_s: 240

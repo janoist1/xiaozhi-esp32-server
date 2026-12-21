@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from tests.ai_robot_paths import load_module
 
@@ -202,7 +202,8 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.settings = config.DemoSettings.from_config(profile(**options))
         self.ledger = budget.DailyBudget(self.settings, self.path, self.clock)
         self.service = admission.DemoAdmission(self.settings, self.ledger, clock=self.clock,
-                                               wall=self.clock, providers=Mock(side_effect=lambda: self.media))
+                                               wall=self.clock, providers=Mock(
+                                                   side_effect=lambda: self.media, close=AsyncMock()))
 
     async def socket(self, ms=60, mint=None, peer=None):
         peer = peer or f"192.0.2.{len(self.service.pending) + 1}"

@@ -207,37 +207,49 @@ class Protocol(f.Case):
         self.assertFalse(replay.out)
         self.service.providers.assert_called_once()
 
-    async def test_saturated_hello_pool_reserves_space_for_a_mint_source(self):
-        self.setup_service(max_sessions=1, max_pending_hellos=2, trusted_proxies=["192.0.2.10"])
-        holder = await self.socket(peer="198.51.100.1")
-        holder.remote_address = ("192.0.2.10", 1234)
-        holder.request.headers["CF-Connecting-IP"] = "198.51.100.1"
+    async def test_saturated_hello_pool_accepts_distinct_tickets_behind_one_nat(self):
+        self.setup_service(max_sessions=2, max_pending_hellos=2, max_pending_hellos_per_ip=2,
+                           trusted_proxies=["192.0.2.10"])
+        # Visitors can reach the WebSocket listener through a shared egress.
+        holders = [await self.socket(peer=f"198.51.100.{i}") for i in (1, 2)]
+        for holder in holders:
+            holder.remote_address = ("192.0.2.10", 1234)
+            holder.request.headers["CF-Connecting-IP"] = "198.51.100.3"
         waiting = []
         try:
-            for i in range(2):
-                stalled = await self.socket(mint=holder.mint, peer=f"192.0.2.{i+1}")
+            for _ in range(2):
+                stalled = await self.socket(mint=holders[0].mint, peer="192.0.2.1")
                 waiting.append(asyncio.create_task(f.session.DemoSession(self.service).run(stalled)))
             await asyncio.sleep(0)
             self.assertEqual(self.service.unverified, 2)
-            unrelated = await self.socket(mint=holder.mint, peer="192.0.2.5")
-            unrelated.request.headers["CF-Connecting-IP"] = "198.51.100.1"
-            await f.session.DemoSession(self.service).run(unrelated)
-            self.assertEqual(unrelated.closed, (4429, "overload"))
-            same_ip = await self.socket(mint=holder.mint, peer="198.51.100.1")
-            waiting.append(asyncio.create_task(f.session.DemoSession(self.service).run(same_ip)))
+
+            capped = await self.socket(mint=holders[0].mint, peer="192.0.2.1")
+            capped.request.headers["CF-Connecting-IP"] = "198.51.100.3"
+            await f.session.DemoSession(self.service).run(capped)
+            self.assertEqual(capped.closed, (4429, "overload"))
+
+            for holder in holders:
+                waiting.append(asyncio.create_task(f.session.DemoSession(self.service).run(holder)))
             await asyncio.sleep(0)
-            self.assertEqual(self.service.unverified, 3)
-            holder.push(holder.hello, ConnectionError())
-            await f.session.DemoSession(self.service).run(holder)
-            await waiting[-1]
-            self.assertEqual(same_ip.closed, (4429, "overload"))
-            self.assertTrue(holder.started.is_set())
+            self.assertEqual(self.service.unverified, 4)
+            self.assertFalse(self.service.reserved_hellos)
+
+            extra = await self.socket(mint=holders[0].mint, peer="192.0.2.5")
+            await f.session.DemoSession(self.service).run(extra)
+            self.assertEqual(extra.closed, (4429, "overload"))
+            for holder in holders:
+                holder.push(holder.hello)
+            await asyncio.wait_for(asyncio.gather(*(holder.ready.wait() for holder in holders)), 1)
+            self.assertEqual(len(self.service.active), 2)
             self.assertEqual(self.service.unverified, 2)
-            self.assertFalse(self.service.reserved_hellos or self.service.pending or self.service.active)
+            self.assertFalse(self.service.reserved_hellos or self.service.pending)
+            for holder in holders:
+                holder.push(ConnectionError())
+            await asyncio.wait_for(asyncio.gather(*waiting[-2:]), 1)
         finally:
             await self.service.shutdown()
             await asyncio.gather(*waiting, return_exceptions=True)
-        self.assertEqual(self.service.unverified, 0)
+        self.assertFalse(self.service.unverified or self.service.unverified_by_ip or self.service.active)
 
     async def test_forbidden_and_wrong_states(self):
         for frame in (CALL, {"type": "mcp", "payload": [CALL]},

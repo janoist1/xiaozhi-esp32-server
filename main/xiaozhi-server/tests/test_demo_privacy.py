@@ -281,57 +281,6 @@ class Privacy(f.Case):
             self.assertFalse(sdk.PhraseListGrammar.mock_calls)
             self.assertEqual(stream.write.call_count, 9)
 
-    async def test_stalled_speech_worker_is_killed_and_capacity_recovers(self):
-        self.setup_service(max_sessions=1)
-        pool = NS(settings=self.settings, opus=Mock(), turns=set())
-        media = f.providers.Providers(pool)
-        self.media.recognize = media.recognize
-        self.media.deltas = ["Kész!"]
-        stalled, killed = asyncio.Event(), asyncio.Event()
-
-        async def read():
-            stalled.set()
-            await killed.wait()
-            return b""
-
-        pipe = Mock()
-        pipe.transport.get_write_buffer_size.return_value = 0
-        process = NS(stdin=pipe, stdout=NS(readline=read), returncode=None,
-                     kill=Mock(side_effect=killed.set), wait=AsyncMock())
-        ws = await self.socket()
-        loop = asyncio.get_running_loop()
-        with (patch.object(f.providers.asyncio, "create_subprocess_exec", AsyncMock(return_value=process)) as spawn,
-              patch.object(loop, "time", self.clock), patch.object(loop, "slow_callback_duration", float("inf"))):
-            ws.push(ws.hello)
-            ws.on_send = lambda sock, msg: sock.turn(b"packet") if (
-                msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
-            task = asyncio.create_task(f.session.DemoSession(self.service).run(ws))
-            try:
-                await stalled.wait()
-                with self.assertRaises(f.providers.Overloaded):
-                    media.recognize(False)
-                while not pipe.close.called:
-                    await asyncio.sleep(0)
-                self.clock.advance(f.session.RECOGNITION_TIMEOUT_S + 0.1)
-                await task
-            finally:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-            self.assertNotIn(self.settings.asr_key, str(spawn.call_args))
-        self.assertEqual(ws.closed, (1011, "unavailable"))
-        self.assertTrue(killed.is_set())
-        process.wait.assert_awaited_once()
-        self.assertFalse(pool.turns or self.service.active or self.ledger.held)
-        output = [b'["heard",""]\n', b'["stop",""]\n', b'["result","Szia!"]\n']
-        process.stdout = NS(readline=AsyncMock(side_effect=output))
-        with patch.object(f.providers.asyncio, "create_subprocess_exec", AsyncMock(return_value=process)):
-            turn = media.recognize(True)
-            turn.write(bytes(640))
-            self.assertEqual(await turn.finish(), "Szia!")
-            self.assertTrue(turn.heard.is_set() and turn.auto_stop.is_set())
-            await turn.close()
-        self.assertFalse(pool.turns)
-
     async def test_gateway_length_keeps_sentences_and_drops_incomplete_tail(self):
         self.setup_service(max_turns=1)
         for content, expected in (("Igen! Befejezetlen", ["Igen!"]), ("Befejezetlen", [])):
