@@ -89,7 +89,7 @@ sentence, so it is ready as a fallback.
 
 `ai-robot/tools/tts_server/` (README there): an HTTP service on the Mac (MLX). Contract:
 `POST /v1/tts {engine, text, voice, speed, language}` -> raw 16-bit mono PCM, streamed, `X-Sample-Rate` header;
-`GET /v1/voices`, `GET /health`. The Pi reaches it over the LAN (`url: http://<mac>:8765`); when the Mac sleeps
+`GET /v1/voices`, `GET /health`. The Pi reaches it over the LAN (`url: http://<mac>:8766`); when the Mac sleeps
 the router falls back to Piper after one connection error and skips ZONOS for `cooldown_seconds`.
 
 ## A/B samples

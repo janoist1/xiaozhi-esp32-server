@@ -386,7 +386,7 @@ class ServiceEngine(Engine):
 
     def __init__(self, name, cfg):
         super().__init__(name, cfg)
-        self.url = (self.cfg.get("url") or "http://127.0.0.1:8765").rstrip("/")
+        self.url = (self.cfg.get("url") or "http://127.0.0.1:8766").rstrip("/")
         self.token = self.cfg.get("token") or os.environ.get("MIKROBI_TTS_TOKEN")
         self.engine = self.cfg.get("engine") or "zonos"
         self.read_timeout = float(self.cfg.get("read_timeout", 6.0))
@@ -411,7 +411,10 @@ class ZonosEngine(ServiceEngine):
     license = "ZONOS3-Mini weights Apache-2.0 (Zyphra), MLX port MIT"
     price_per_m = 0.0  # self-hosted: hardware/electricity only
     first_audio_timeout = 3.0
-    default_voices = []  # the service lists them (GET /v1/voices); set voices: in config
+    # Best Hungarian intelligibility in the 2026-12-21 A/B (no Hungarian built-in voice exists); any other
+    # built-in voice id from GET /v1/voices can be listed in voices:.
+    default_voices = [{"id": "ginevra", "name": "Ginevra", "gender": "female"},
+                      {"id": "liesel", "name": "Liesel", "gender": "female"}]
 
 
 class EdgeEngine(Engine):

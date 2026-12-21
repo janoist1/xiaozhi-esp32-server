@@ -158,8 +158,8 @@ TTS:
         voices: {hu_HU-imre-medium: Imre}
       # zonos:                     # ZONOS3-Mini on the local TTS service (ai-robot/tools/tts_server)
       #   type: zonos
-      #   url: http://<mac-ip>:8765  # token: MIKROBI_TTS_TOKEN env
-      #   voices: {<voice-id>: <name>}
+      #   url: http://<mac-ip>:8766  # token: MIKROBI_TTS_TOKEN env
+      #   voices: {ginevra: Ginevra, liesel: Liesel}
       # google:                    # GOOGLE_TTS_API_KEY env (paid; WaveNet 4 USD, Chirp3-HD 30 USD / 1M chars)
       #   type: google
       #   voices: {hu-HU-Wavenet-B: WaveNet B, hu-HU-Chirp3-HD-Kore: Kore}
