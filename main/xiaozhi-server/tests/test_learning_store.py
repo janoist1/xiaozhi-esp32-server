@@ -136,3 +136,15 @@ def test_purge_removes_rows_from_disk(store):
     store.path.write_text("{")
     store.purge()  # Logged, never raised.
     assert store.path.read_text() == "{"
+
+
+def test_caps_and_damaged_households_on_read(store):
+    rows = [dict(id=str(i), child="", subject="angol", topic=f"szavak {i}", status="new", day=date.today().isoformat())
+            for i in range(101)]
+    store.path.write_text(json.dumps({"households": {
+        HOME: {"children": [{"name": f"Gyerek {chr(65 + i)}"} for i in range(13)], "progress": rows},
+        "a": {"children": 5, "progress": 7}, "b": "x"}}))
+    store.purge()
+    assert len(json.loads(store.path.read_text())["households"][HOME]["progress"]) == 100
+    assert len(store.children(HOME)) == 12 and store.progress(HOME)[-1]["topic"] == "szavak 1"
+    assert store.children("a") == store.progress("a") == []

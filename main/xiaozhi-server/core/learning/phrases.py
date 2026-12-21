@@ -7,8 +7,8 @@ _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legy
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
 _START = re.compile(
-    r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
-    r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni)|matekozzunk|kvizezzunk"
+    r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk|nal velem|nank)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
+    r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni|matekozni|kvizezni)|matekozzunk|kvizezzunk"
     r"|kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)|kerdeznel ki"
     r"|(?:jatsszunk|csinalj\w*|kerek|johet|legyen) (?:\w+ ){0,3}kviz\w*|kviz\w* (?:kerek|johet|legyen)"
     r"|korrepetal(?:j|jal|nal|sz)"
@@ -46,37 +46,44 @@ _STOP_ALONE = re.compile(
 # A stop at the head of a sentence that goes on to something else: "Hagyjuk abba, mesélj inkább!"
 _STOP_FIRST = re.compile(
     rf"^(?:{_FILLER} )*(?:hagyjuk abba|hagyd abba|abbahagyhat(?:juk|nank)|fejezzuk be|fejezd be|eleg ennyi|ennyi eleg)\b")
-# "Elég volt, mesélj!" but not "elég nehéz" or "elég volt két szelet".
-_ENOUGH = re.compile(rf"^(?:{_FILLER} )*eleg(?: volt| lesz)?\b")
-_ENOUGH_PAUSE = re.compile(r"\bel[eé]g(?: volt| lesz)?\s*[,.!;](?!\s*(?:ha|hogy)\b)", re.IGNORECASE)
+# "Elég volt, mesélj!" but not "elég nehéz ez. Milyen idő lesz?" or "elég volt két szelet".
+_ENOUGH = re.compile(rf"^(?:{_FILLER} )*eleg(?: volt| lesz)? (?:(?:{_FILLER}|inkabb) )*")
+_ENOUGH_PAUSE = re.compile(r"^\W*(?:(?:na|jó|oké|most|már|robi|mikrobi|kérlek)\W+)*el[eé]g(?: volt| lesz)?\s*[,.!;](?!\s*(?:ha|hogy)\b)",
+                           re.IGNORECASE)
 _STORY = re.compile(r"\bmesel|\bmeset\b")
 _INSTEAD = re.compile(r"\b(?:inkabb|helyett)\b")
 
 # Other things the robot does. During a lesson these turns are answered without the teaching instructions.
+# Requests only: "ha felkapcsoljuk a lámpát, folyik az áram" is an answer.
+_DEVICE = (r"(?:lampa|villany|futes|klima|termosztat|homerseklet|redony|roletta|fuggony|garazs|kapu|ventilator|tv|teve|radio"
+           r"|hang(?:ot|jat|od|ero)|zene|idozito|ebreszto)\w*")
+_DO = (r"(?:fel|le|be|ki|at|el|meg)?(?:kapcsol|huz|enged|nyis|nyit|csuk|zar|olt|gyujt|gyujs|allit|allis|emel|csokkent|csokkents|novel|teker"
+       r"|vedd|ven|vegy|tedd|ten|tegy|indit|indits)(?:d|j|jad|sd|sad|s|z|zd|el|ed|nad|ned|nal|nel|anad|ened|anal|enel|hatnad|hetned|ni|ani|eni|jatok)?")
 _ASIDE = re.compile(
-    r"\b(?:fel|le|be|ki|at)?kapcsol(?:d|j|jad|jatok|nad|nal|natok|hatnad|hatod|od|ni)\b"
-    r"|\b(?:le|el|fel|meg)?(?:olts(?:d|ad)|oltanad|gyujts(?:d|ad)|gyujtanad)\b|\b(?:huzd|huznad) (?:fel|le)\b|\b(?:fel|le)huznad\b"
+    rf"\b{_DO} (?:\w+ ){{0,3}}{_DEVICE}|\b{_DEVICE} (?:\w+ ){{0,3}}{_DO}\b"
+    r"|\b(?:fel|le|be|ki|at)?kapcsol(?:d|j|jad|jatok|nad|nal|natok|hatnad|hatod|od|ni)\b"
+    r"|\b(?:le|el|fel|meg)?(?:olts(?:d|ad)|oltanad|gyujts(?:d|ad)|gyujtanad)\b"
+    r"|\b(?:vedd|venned|vegyel|vennel|tekerd|tekerned|allitsd|allitanad) (?:\w+ ){0,3}(?:lejjebb|feljebb|halkabbra|hangosabbra)\b"
     r"|\b(?:fel|le)?(?:hangosits|hangositan|halkits|halkitan)\w*|\b(?:hangosabban|halkabban|hangerot?)\b"
-    r"|\b(?:be|at)?allit(?:s|an|ha)\w* (?:\w+ ){0,4}(?:homerseklet|futes|termosztat|idozito|ebreszto|fokra)\w*"
-    r"|\b(?:homerseklet|futes|termosztat|idozito|ebreszto)\w* (?:\w+ ){0,4}(?:be|at)?allit(?:s|an|ha)\w*"
-    r"|\b(?:ebressz|ebresztenel|emlekeztess|emlekeztetnel|jegyezd|jegyezned|inditsd|inditanad|enekelj|enekelnel)\b"
-    r"|\b(?:jatssz|jatszanal|tegyel|kerek) (?:\w+ ){0,3}(?:zenet|dalt|radiot)\b"
+    r"|\b(?:be|at)?allit(?:s|an|ha)\w* (?:\w+ ){0,4}fokra\b"
+    r"|\b(?:ebressz|ebresztenel|emlekeztess|emlekeztetnel|jegyezd|jegyezned|enekelj|enekelnel|enekelned)\b"
+    r"|\b(?:le)?(?:jatssz|jatszd|jatszod|jatszanal|jatszanad|jatszani|tegyel|tennel|kerek|szeretnek) (?:\w+ ){0,3}(?:zenet|dalt|radiot)\b"
     r"|\bhany ora(?: van| lehet)?(?: most)?$|\bhany ora van\b|\bmennyi az ido\b|\bmilyen (?:nap|datum) van\b|\bhanyadika van\b"
-    r"|\bmilyen (?:lesz )?(?:\w+ ){0,2}ido (?:lesz|van|varhato)\b|\bmilyen (?:lesz|most) (?:\w+ ){0,3}ido\b"
+    r"|\bmilyen (?:lesz )?(?:\w+ ){0,2}ido (?:lesz|van|varhato|volt)\b|\bmilyen (?:(?:lesz|most) (?:\w+ ){0,3}|az )ido\b"
     r"|\b(?:mi|milyen|mondd|mondanad|tudod) (?:\w+ ){0,4}idojaras(?:t|jelentest?)?\b"
-    r"|\b(?:lesz|varhato) (?:\w+ )?(?:eso|ho|vihar)\b|\b(?:esni fog|fog esni)\b"
+    r"|\b(?:lesz|varhato) (?:\w+ )?(?:eso|ho|vihar)\b|\b(?:esni fog|fog esni|esik az eso)\b"
     r"|\bhany fok (?:van|lesz) (?:\w+ )?(?:kint|odakint|bent|ma|holnap|szobaban)\b"
     r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|elnel|es)\b|\btalalos kerdes\w*"
 )
 # The words to translate are not a request: "Fordítsd angolra: tanuljunk együtt!"
 _TRANSLATE = re.compile(r"\b(?:le)?fordit(?:s|sd|sad|od|ani|ana|anad|anal|hatod|hatnad)\b"
-                        r"|\bhogy (?:mondjak|mondjuk|mondanad|mondod|mondom|van)\b|\bmit jelent\b")
+                        r"|\bhogy(?:an)? (?:is )?(?:mondjak|mondjuk|mondanad|mondod|mondom|mondanam|van|kell mondani)\b|\bmit jelent\b")
 _QUOTED = re.compile(r"[„“”\"«»][^„“”\"«»]*[“”\"«»]")
 
 
 def _spoken(text):
-    """Folded words of the child's own sentence, without quoted text. A sentence that is all quote counts as said."""
-    return _words(_QUOTED.sub(" ", text)) or _words(text)
+    """Folded words of the child's own sentence, without quoted text."""
+    return _words(_QUOTED.sub(" ", text))
 
 
 def _match(pattern, veto, words):
@@ -103,8 +110,9 @@ def leaves(text):
     if starts(text) or _STOP_ALONE.fullmatch(words):
         return False
     other = bool(_STORY.search(words) or _ASIDE.search(words))
-    return bool(_STOP_FIRST.search(words)
-                or (_ENOUGH.search(words) and (other or _ENOUGH_PAUSE.search(text)))
+    enough = _ENOUGH.match(words)
+    rest = words[enough.end():] if enough else ""
+    return bool(_STOP_FIRST.search(words) or _ENOUGH_PAUSE.match(text) or _STORY.match(rest) or _ASIDE.match(rest)
                 or (other and (stops(text) or _INSTEAD.search(words))))
 
 

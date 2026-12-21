@@ -1521,7 +1521,7 @@ class ConnectionHandler:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
 
-        lesson_turn = False
+        lesson_turn = None
         if query is not None:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
             if depth == 0:
@@ -1535,14 +1535,13 @@ class ConnectionHandler:
             if move.action != "ordinary":
                 return self._reply_humor(move, current_sentence_id, query, speaker)
             message = Message(role="user", content=voiceid.user_message(self, query, speaker))
-            # The lesson hook read files: a newer turn, an abort or a close in the meantime owns the reply.
+            # The lesson hook read files: a newer turn, an abort, a wake or a close in the meantime owns the reply.
+            # The lesson changes together with the first output, or not at all.
             # Turns without a lesson publish as before, without the lock.
             with self._turn_lock if lesson_turn else nullcontext():
-                if lesson_turn and (self._humor_closed or self._turn_cancelled(current_sentence_id)):
+                if lesson_turn and not lesson.commit(self, lesson_turn, current_sentence_id, message):
                     return True
                 self.dialogue.put(message)
-                if lesson_turn:
-                    lesson.asked(self, current_sentence_id, message)
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
@@ -1550,6 +1549,8 @@ class ConnectionHandler:
                         content_type=ContentType.ACTION,
                     )
                 )
+            if lesson_turn:
+                lesson.save_notes(self, lesson_turn)
             turn_timing.begin_reply(self, current_sentence_id)
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
 
