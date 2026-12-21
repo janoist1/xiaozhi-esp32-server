@@ -11,7 +11,7 @@ import os
 import re
 import glob
 import threading
-from contextvars import copy_context
+from contextvars import Context, copy_context
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -33,6 +33,12 @@ from core.api.base_handler import BaseHandler
 TAG = __name__
 DOWNLOAD_PATH = "/xiaozhi/ota/download/"
 DOWNLOAD_TTL = 15 * 60
+VERIFIED_ELIGIBILITY_BUDGET = 5.0
+MAX_VERIFIED_PENDING = 32
+class _VerifiedBusy(Exception):
+    """Verified-pool cap. Deliberately not OtaBusy, so it can never become a 503."""
+
+
 _FIRMWARE_NAME = re.compile(r"^[A-Za-z0-9.\-_]+\.bin$")
 
 
@@ -78,6 +84,7 @@ class OTAHandler(BaseHandler):
         # Only a consumed, verified proof can enqueue work on the boot pool.
         self._legacy = OtaWorkers()
         self._verified = OtaWorkers()
+        self._eligibility_jobs = {}
         # Blocked status writes must not occupy the workers needed for boot.
         self._status_workers = OtaWorkers()
         self._observation_futures = set()
@@ -294,9 +301,10 @@ class OTAHandler(BaseHandler):
         return response
 
     async def _run_verified(self, func, *args, **kwargs):
-        # Only requests with a verified device proof reach this pool, so its load is
-        # bounded by provisioned robots. Bypass the pending cap: a verified boot waits
-        # for a worker and never gets 503 (r35b gives up after three failed checks).
+        # Also bound firmware and bootstrap work after a shared lookup fans out.
+        # Check and submit on the listener loop without yielding between them.
+        if self._verified._pending >= MAX_VERIFIED_PENDING:
+            raise _VerifiedBusy()
         return await asyncio.shield(self._verified.submit(func, *args, essential=True, **kwargs))
 
     def _eligibility(self, device_id):
@@ -304,6 +312,57 @@ class OTAHandler(BaseHandler):
             return known_devices.is_known(self.config, device_id), None, True
         scope, private = self.scopes.resolve_ota(device_id)
         return bool(scope and scope.current()), scope, private
+
+    def _read_verified_eligibility(self, device):
+        result = self._eligibility(device)
+        if not result[0] and "_households" not in self.config:
+            # households._data converts file errors to an empty list. Only retry
+            # a failed read of our file, never a successfully loaded revocation.
+            auth = self.config["server"].get("auth") or {}
+            path = auth.get("households_file") or auth.get("known_devices_file")
+            cache = known_devices._cache
+            if path and cache["path"] == known_devices._abs(path) and cache["mtime"] is None:
+                raise OSError("allowlist unavailable")
+        return result
+
+    def _eligibility_failure(self, reason):
+        # Emit only a fixed operational warning in a clean context. Keep the
+        # request's private log suppression in force, including for access logs.
+        Context().run(self.logger.bind(tag=TAG).warning, f"Verified OTA eligibility {reason}")
+        return False, None, True
+
+    async def _lookup_eligibility(self, device, deadline):
+        loop = asyncio.get_running_loop()
+        delay = 0.1
+        try:
+            while loop.time() < deadline:
+                try:
+                    return await self._run_verified(self._read_verified_eligibility, device)
+                except _VerifiedBusy:
+                    return self._eligibility_failure("limit reached")
+                except Exception:
+                    if loop.time() + delay >= deadline:
+                        break
+                    await asyncio.sleep(delay)
+                    delay = min(0.5, delay * 2)
+            return self._eligibility_failure("read failed after retries")
+        finally:
+            del self._eligibility_jobs[device]
+
+    async def _verified_eligibility(self, device):
+        # Admission and removal run on the listener loop. A timed-out or disconnected
+        # waiter must leave the slot occupied until the shared worker actually finishes.
+        job = self._eligibility_jobs.get(device)
+        if job is None:
+            if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
+                return self._eligibility_failure("limit reached")
+            deadline = asyncio.get_running_loop().time() + VERIFIED_ELIGIBILITY_BUDGET
+            job = asyncio.create_task(self._lookup_eligibility(device, deadline))
+            self._eligibility_jobs[device] = job
+        try:
+            return await asyncio.wait_for(asyncio.shield(job), VERIFIED_ELIGIBILITY_BUDGET)
+        except asyncio.TimeoutError:
+            return self._eligibility_failure("timed out")
 
     @staticmethod
     def _refusal(decision):
@@ -335,11 +394,15 @@ class OTAHandler(BaseHandler):
                 state = self._observations.setdefault(device, _DeviceObservations(device))
                 state.issued += 1
                 sequence = state.issued
-                if self.ota is not None:
+                # Optional v1 ordering must leave room for eligibility.
+                if self.ota is not None and self._verified._pending < MAX_VERIFIED_PENDING - 1:
                     observation = self._submit_observation(state, self._verified, self.ota.next_observation)
             data = await request.text()  # Bounded by aiohttp's client_max_size.
             if active:
-                allowed, scope, private = await run(self._eligibility, device_id)
+                if verified:
+                    allowed, scope, private = await self._verified_eligibility(device)
+                else:
+                    allowed, scope, private = await run(self._eligibility, device_id)
                 if not allowed:
                     return self._refusal(device_auth.ota_challenge(self.config, device_id, client_id))
                 if verified and not private:
