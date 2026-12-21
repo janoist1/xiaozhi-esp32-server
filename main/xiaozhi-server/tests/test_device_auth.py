@@ -143,9 +143,10 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Access-Control-Allow-Origin", response.headers)
         return response, json.loads(response.text)
 
-    async def ota_challenge(self):
-        response, payload = await self.ota_post()
+    async def ota_challenge(self, *, headers=None):
+        response, payload = await self.ota_post(headers=headers)
         self.assertEqual(response.status, 401)
+        self.assertNotIn("Retry-After", response.headers)
         self.assertEqual(payload, {
             "success": False, "error": "device_auth_required",
             "device_auth": {"version": 1, "challenge": payload["device_auth"]["challenge"],
@@ -707,8 +708,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 await self.ws_auth()
         response = await self.http_get(Authorization="Bearer invalid")
         self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
-        response, _ = await self.ota_post(headers={"Device-Id": OTHER_DEVICE, "Client-Id": CLIENT})
-        self.assertEqual(response.status, 429)
+        await self.ota_challenge(headers={"Device-Id": OTHER_DEVICE, "Client-Id": CLIENT})
 
     async def test_enforce_rejects_legacy_and_unkeyed(self):
         self.assertEqual((await self.ota_post(capability=False))[0].status, 401)
@@ -743,28 +743,36 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.http_get("ignored", Authorization=f"Bearer {self.legacy}")).status, 200)
 
     async def test_rate_limit_shared_across_endpoints_by_ip_without_device_lockout(self):
-        self.peer = "::1"
-        attacker = {"CF-Connecting-IP": "198.51.100.1"}
+        unknown = {"Device-Id": "02:00:00:00:00:01", "Client-Id": CLIENT}
         for _ in range(12):
             await self.ota_challenge()
-        for _ in range(9):
-            response, _ = await self.ota_post(**{"Device-Auth": "invalid", **attacker})
-            self.assertEqual(response.status, 401)
-        response, _ = await self.ota_post(**{"Device-Auth": "invalid", **attacker})
-        self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
-        with self.assertRaises(AuthenticationError):
-            await self.ws_auth(proof("ws", TS), extra=attacker)
-        self.assert_reason("rate_limited")
-        response = await self.http_get(proof(HTTP_SCOPE, TS + 1), **attacker)
-        self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
-        response, _ = await self.ota_post(headers={"Device-Id": OTHER_DEVICE, "Client-Id": CLIENT}, **attacker)
-        self.assertEqual(response.status, 429)
-        # The MAC is public: failures from another address must not lock the real device out.
-        await self.ws_auth(proof("ws", TS))
-        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS, "fresh-nonce"))).status, 200)
-        self.now += 300
-        self.elapsed += 300
-        await self.ws_auth(proof("ws", self.now, "after-block"), extra=attacker)
+        for attempt in range(11):
+            response, _ = await self.ota_post(headers={**unknown, "Device-Auth": "invalid"})
+            self.assertEqual(response.status, 401 if attempt < 9 else 429)
+
+        self.elapsed += 1
+        ws_proof = proof("ws", TS)
+        departures_proof = proof(HTTP_SCOPE, TS, "fresh-nonce")
+        limiter = self.service._limiter
+        with patch.object(limiter, "fail", wraps=limiter.fail) as fail:
+            await self.ota_challenge(headers=unknown)
+            challenge = await self.ota_challenge()
+            self.assertEqual((await self.retry(challenge))[0].status, 200)
+            await self.ws_auth(ws_proof)
+            self.assertEqual((await self.http_get(departures_proof)).status, 200)
+            fail.assert_not_called()
+
+            response, payload = await self.retry(challenge)
+            self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
+            self.assertEqual(payload, {"success": False, "error": "rate_limited"})
+            self.assert_reason("replay")
+            with self.assertRaisesRegex(AuthenticationError, "Device authentication failed"):
+                await self.ws_auth(ws_proof)
+            self.assert_reason("replay")
+            response = await self.http_get(departures_proof)
+            self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
+            self.assert_reason("replay")
+            self.assertEqual(fail.call_count, 3)
 
     async def test_direct_peer_cannot_spoof_client_ip(self):
         attacker = self.peer
@@ -840,7 +848,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                     keys = [("ip", self.peer), ("device_ip", device, self.peer)]
                     for key in keys:
                         self.assertEqual(len(self.service._limiter._failures[key]), 9)
-                    # The tenth failure also blocks other device IDs on this IP.
+                    # The tenth failure also throttles failures for other device IDs on this IP.
                     response = await self.http_get(headers=headers)
                     self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
                     ota, payload = await self.ota_post(headers={**headers, "Device-Id": OTHER_DEVICE})
@@ -848,7 +856,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(payload, {"success": False, "error": "rate_limited"})
                     with self.assertRaisesRegex(AuthenticationError, "Device authentication failed"):
                         await self.ws_auth(headers=headers)
-                    self.assert_reason("rate_limited")
+                    self.assert_reason("bad_format")
 
     async def test_missing_and_blank_ids_use_active_mode_refusals(self):
         for policy in ("grace", "enforce"):

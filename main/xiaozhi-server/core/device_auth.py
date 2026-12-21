@@ -269,15 +269,7 @@ class DeviceAuth:
         valid_ids = (from_headers and single_header(headers, "Device-Id") and device_id
                      and not _INVALID_ID_CHARACTERS.search(device_id)
                      and client_id and client_id.strip() and not _INVALID_ID_CHARACTERS.search(client_id))
-        rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
-
         with self._lock:
-            clock = time.monotonic()
-            retry = self._limiter.retry_after(rate_keys, clock)
-            if retry:
-                logger.debug(f"device auth: rate_limited {log_scope} {log_id}")
-                return Decision(429, {"success": False, "error": "rate_limited"}, retry)
-
             now = time.time()
             auth_key = config["server"]["auth_key"] if scope == "ota" else None
             if not valid_ids:
@@ -301,10 +293,12 @@ class DeviceAuth:
                 return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
 
+            # The initial OTA challenge is stateless and does not spend the failure budget.
             if scope != "ota" or reason != "missing":
-                retry = self._limiter.fail(rate_keys, clock)
-            if retry or reason == "rate_limited":
-                return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
+                rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
+                retry = self._limiter.fail(rate_keys, time.monotonic())
+                if retry or reason == "rate_limited":
+                    return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
 
             payload = {"success": False, "error": "device_auth_required"}
             if scope == "ota" and valid_ids:

@@ -206,7 +206,7 @@ class OTAHandler(BaseHandler):
         scope = None
         if self.scopes:
             from core.device_scope import private_logs
-            scope, private = self.scopes.resolve_ota(request.headers.get("device-id", ""))
+            scope, private = await asyncio.to_thread(self.scopes.resolve_ota, request.headers.get("device-id", ""))
             token = private_logs.set(private)
         try:
             response = await self._robot_post(request, scope)
@@ -237,11 +237,9 @@ class OTAHandler(BaseHandler):
                 raise Exception("OTA请求ClientID为空")
 
             if self.scopes:
-                allowed = bool(scope and scope.current())
-            elif active:
-                allowed = await asyncio.to_thread(known_devices.is_known, self.config, device_id)
+                allowed = bool(scope and await asyncio.to_thread(scope.current))
             else:
-                allowed = known_devices.is_known(self.config, device_id)
+                allowed = await asyncio.to_thread(known_devices.is_known, self.config, device_id)
             if not active and not allowed:
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 return web.json_response({"success": False, "message": "unknown device"}, status=403)
@@ -313,9 +311,9 @@ class OTAHandler(BaseHandler):
 
             # ai-robot: only keep the allowlisted model/version, never the OTA body.
             from core.device_scope import services_for
-            services = services_for(scope) if scope else turn_record.services
+            services = await asyncio.to_thread(services_for, scope) if scope else turn_record.services
             if services:
-                services.devices.ota(device_id, device_version, device_model, request.remote)
+                await asyncio.to_thread(services.devices.ota, device_id, device_version, device_model, request.remote)
 
             return_json = {
                 "server_time": {
@@ -433,10 +431,8 @@ class OTAHandler(BaseHandler):
     async def _legacy_firmware(self, return_json, device_model, device_version, log_device_id, active,
                                offer_firmware, local_ip, http_port):
         try:
-            if active and offer_firmware:
+            if offer_firmware:
                 await asyncio.to_thread(self._refresh_bin_cache_if_needed)
-            elif not active:
-                self._refresh_bin_cache_if_needed()
             files_by_model = self._bin_cache.get("files_by_model", {})
             candidates = files_by_model.get(device_model, []) if offer_firmware else []
 
@@ -515,24 +511,7 @@ class OTAHandler(BaseHandler):
                 if not _FIRMWARE_NAME.match(fname):
                     raise web.HTTPBadRequest(text="invalid filename")
 
-            file_path = os.path.join(self.bin_dir, fname)
-            # ensure realpath is under bin_dir
-            file_real = os.path.realpath(file_path)
-            bin_dir_real = os.path.realpath(self.bin_dir)
-            if (
-                not file_real.startswith(bin_dir_real + os.sep)
-                and file_real != bin_dir_real
-            ):
-                if active:
-                    raise web.HTTPNotFound()
-                raise web.HTTPForbidden(text="forbidden")
-
-            if not os.path.isfile(file_real):
-                if active:
-                    raise web.HTTPNotFound()
-                raise web.HTTPNotFound(text="file not found")
-
-            # use FileResponse to stream file
+            file_real = await asyncio.to_thread(self._resolve_download, fname, active=active)
             resp = web.FileResponse(path=file_real)
         except web.HTTPError as e:
             resp = e
@@ -543,3 +522,18 @@ class OTAHandler(BaseHandler):
             resp.headers["Cache-Control"] = "private, no-store"
         self._add_cors_headers(resp)
         return resp
+
+    def _resolve_download(self, fname, *, active):
+        file_real = os.path.realpath(os.path.join(self.bin_dir, fname))
+        bin_dir_real = os.path.realpath(self.bin_dir)
+        if not file_real.startswith(bin_dir_real + os.sep) and file_real != bin_dir_real:
+            if active:
+                raise web.HTTPNotFound()
+            raise web.HTTPForbidden(text="forbidden")
+
+        if not os.path.isfile(file_real):
+            if active:
+                raise web.HTTPNotFound()
+            raise web.HTTPNotFound(text="file not found")
+
+        return file_real

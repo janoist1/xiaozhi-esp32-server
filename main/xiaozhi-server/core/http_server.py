@@ -66,7 +66,7 @@ class SimpleHttpServer:
             return await handler(request)
         if not reserved_identity(request):
             device = request.headers.get("device-id") or request.query.get("device-id")
-            if not device or not self.scopes.private_device(device):
+            if not device or not await asyncio.to_thread(self.scopes.private_device, device):
                 return await handler(request)
         request[PRIVATE_ROBOT] = True  # The access logger runs after middleware returns.
         token = private_logs.set(True)

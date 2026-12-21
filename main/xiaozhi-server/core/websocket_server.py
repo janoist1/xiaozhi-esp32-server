@@ -135,7 +135,7 @@ class WebSocketServer:
             await self._handle_auth(websocket)
             scope = None
             if getattr(self, "scopes", None):
-                scope = self.scopes.resolve_robot(dict(websocket.request.headers)["device-id"])
+                scope = await asyncio.to_thread(self.scopes.resolve_robot, dict(websocket.request.headers)["device-id"])
                 if not scope:
                     raise AuthenticationError("Unknown device")
         except AuthenticationError:
@@ -149,7 +149,8 @@ class WebSocketServer:
             websocket.private_robot = True  # Transport callbacks outlive this task's context.
         token = private_logs.set(private)
         try:
-            await self._serve_robot(websocket, scope, project_config(self.config, scope) if scope else self.config)
+            config = await asyncio.to_thread(project_config, self.config, scope) if scope else self.config
+            await self._serve_robot(websocket, scope, config)
         except Exception:
             if not scope or scope.legacy:
                 raise
@@ -286,7 +287,7 @@ class WebSocketServer:
             # Preserve the original conversion (including duplicate-header errors).
             if known_devices.enabled(self.config):
                 device_id = dict(websocket.request.headers).get("device-id")
-                if not known_devices.is_known(self.config, device_id):
+                if not await asyncio.to_thread(known_devices.is_known, self.config, device_id):
                     self.logger.bind(tag=TAG).warning(f"WS: unknown device {redact(device_id)}, refused")
                     raise AuthenticationError("Unknown device")
             if self.auth_enable:
