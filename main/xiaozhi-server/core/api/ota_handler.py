@@ -10,6 +10,7 @@ import hmac
 import os
 import re
 import glob
+import sqlite3
 from contextvars import Context, copy_context
 from dataclasses import dataclass
 from functools import partial
@@ -36,8 +37,8 @@ DOWNLOAD_PATH = "/xiaozhi/ota/download/"
 DOWNLOAD_TTL = 15 * 60
 VERIFIED_ELIGIBILITY_BUDGET = 5.0
 VERIFIED_BOOT_BUDGET = 6.5
-# The store refuses to start a commit this long before the response cutoff. Only
-# a commit already under way can still finish after the robot has been answered.
+# The store makes its final deadline check this long before the response cutoff.
+# Only a transaction that has passed it can still finish after the response.
 STORE_COMMIT_MARGIN = 0.1
 MAX_VERIFIED_PENDING = 32
 
@@ -88,17 +89,14 @@ def _start_before(cutoff, func, *args, **kwargs):
     return func(*args, **kwargs)
 
 
-_MAC = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{2}(?:[:._-]?[0-9a-f]{2}){5}(?![0-9a-f])")
-_LONG_VALUE = re.compile(r"[\w+/=.~%:-]{20,}")
-
-
-def _short_error(exc, *device_ids):
-    """A bounded, one-line message without device ids, credentials, URLs or paths."""
-    text = " ".join(str(exc).split())
-    for value in filter(None, device_ids):
-        text = re.sub(re.escape(value), "<device>", text, flags=re.IGNORECASE)
-    text = _MAC.sub("<device>", redact(text))
-    return _LONG_VALUE.sub("<value>", text)[:120]
+def _error_detail(exc):
+    """The exception type, plus text only where it is fixed: SQLite and OS errors."""
+    name = type(exc).__name__
+    if isinstance(exc, sqlite3.Error):
+        detail = " ".join(str(exc).split())
+    else:
+        detail = exc.strerror if isinstance(exc, OSError) else None
+    return f"{name}: {detail}"[:160] if detail else name
 
 
 class _VerifiedBusy(Exception):
@@ -444,7 +442,8 @@ class OTAHandler(BaseHandler):
         # waiter must leave the slot occupied until the shared worker actually finishes.
         loop = asyncio.get_running_loop()
         asked = monotonic()
-        while loop.time() < boot_deadline:
+        limit = min(boot_deadline, loop.time() + VERIFIED_ELIGIBILITY_BUDGET)
+        while loop.time() < limit:
             job = self._eligibility_jobs.get(device)
             if job is None:
                 if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
@@ -453,13 +452,13 @@ class OTAHandler(BaseHandler):
                 job.task = asyncio.create_task(self._lookup_eligibility(device, job))
                 self._eligibility_jobs[device] = job
             try:
-                result = await _wait_until(job.task, min(job.deadline, boot_deadline))
+                result = await _wait_until(job.task, min(job.deadline, limit))
             except asyncio.TimeoutError:
                 break
-            # A joined lookup may have read the list before this boot arrived. Its
-            # approval could predate a revocation, so ask again. The next lookup
-            # starts after our arrival, which ends the loop.
-            if not result[0] or job.read_at >= asked:
+            # A joined lookup may have read the list before this boot arrived, so its
+            # answer can be out of date either way. Ask again within the same limit:
+            # the next lookup starts after our arrival, which ends the loop.
+            if job.read_at >= asked:
                 return result
         return self._eligibility_failure("timed out")
 
@@ -685,8 +684,7 @@ class OTAHandler(BaseHandler):
                 except _VerifiedBusy:
                     self._boot_warning("OTA legacy offer skipped (verified pool full)")
                 except Exception as exc:
-                    self._boot_warning("OTA bootstrap lookup failed: "
-                                       f"{type(exc).__name__}: {_short_error(exc, device_id, device)}")
+                    self._boot_warning(f"OTA bootstrap lookup failed: {_error_detail(exc)}")
             elif not self.signed_ota_enabled and (not active or verified):
                 await self._legacy_firmware(
                     return_json, device_model, version_header or reported_version, log_device_id, active,

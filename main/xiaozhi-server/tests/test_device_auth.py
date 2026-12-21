@@ -6,6 +6,7 @@ import importlib.util
 import itertools
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -612,35 +613,63 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(handler._eligibility_jobs)
         self.assertFalse(self.service._limiter._failures)
 
-    async def test_joined_boot_cannot_inherit_an_approval_older_than_itself(self):
+    async def test_joined_boot_never_inherits_an_answer_older_than_itself(self):
         path, scopes = self.boot_scopes()
         handler = self.ota_handler
-        first, second = await self.ota_challenge(), await self.ota_challenge()
         loop = asyncio.get_running_loop()
-        approved, release = asyncio.Event(), threading.Event()
         lookup = handler._read_verified_eligibility
+        for before, after, status in ((DEVICE + "\n", "", 401), ("", DEVICE + "\n", 200)):
+            with self.subTest(status=status):
+                self.write_allowlist(path, before)
+                first, second = await self.ota_challenge(), await self.ota_challenge()
+                decided, release = asyncio.Event(), threading.Event()
 
-        def paused(device):
-            result = lookup(device)
-            loop.call_soon_threadsafe(approved.set)
-            release.wait(5)
-            return result
+                def paused(device):
+                    result = lookup(device)
+                    loop.call_soon_threadsafe(decided.set)
+                    release.wait(5)
+                    return result
 
-        with patch.object(handler, "_read_verified_eligibility", side_effect=paused) as read:
+                with patch.object(handler, "_read_verified_eligibility", side_effect=paused) as read, \
+                        patch.object(handler, "_observe"):
+                    older = asyncio.create_task(self.retry(first))
+                    await asyncio.wait_for(decided.wait(), 1)
+                    older.cancel()  # The robot dropped its first request. The shared read goes on.
+                    with self.assertRaises(asyncio.CancelledError):
+                        await older
+                    self.write_allowlist(path, after)
+                    newer = asyncio.create_task(self.retry(second))
+                    try:
+                        for _ in range(10):
+                            await asyncio.sleep(0)
+                        read.assert_called_once()
+                    finally:
+                        release.set()
+                    response, _ = await asyncio.wait_for(newer, 2)
+                self.assertEqual(response.status, status)
+                self.assertEqual(read.call_count, 2)
+        self.assertFalse(self.service._limiter._failures)
+
+    async def test_joined_boot_asks_again_only_within_its_own_budget(self):
+        handler = self.ota_handler
+        loop = asyncio.get_running_loop()
+        first, second = await self.ota_challenge(), await self.ota_challenge()
+        started = asyncio.Event()
+
+        def slow(device):
+            loop.call_soon_threadsafe(started.set)
+            time.sleep(0.25)
+            return True, None, True
+
+        with patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 0.4), \
+                patch.object(handler, "_read_verified_eligibility", side_effect=slow) as read:
             older = asyncio.create_task(self.retry(first))
-            await asyncio.wait_for(approved.wait(), 1)
-            older.cancel()  # The robot dropped its first request. The shared read goes on.
-            with self.assertRaises(asyncio.CancelledError):
-                await older
-            self.write_allowlist(path, "")
-            newer = asyncio.create_task(self.retry(second))
-            try:
-                for _ in range(10):
-                    await asyncio.sleep(0)
-                read.assert_called_once()
-            finally:
-                release.set()
-            self.assert_uncharged_challenge(await asyncio.wait_for(newer, 2), second)
+            await asyncio.wait_for(started.wait(), 1)
+            start = loop.time()
+            self.assert_uncharged_challenge(await self.retry(second), second)
+            self.assertLess(loop.time() - start, 0.6)
+            self.assertEqual((await older)[0].status, 200)
+            await asyncio.gather(*(job.task for job in handler._eligibility_jobs.values()))
         self.assertEqual(read.call_count, 2)
 
     async def test_v1_order_follows_proofs_even_when_an_older_body_arrives_last(self):
@@ -1190,20 +1219,15 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             _, body = await self.retry(await self.ota_challenge(), **{"Device-Version": "1"})
         self.assertEqual(body["firmware"], {"version": "1", "url": ""})
 
-    def test_short_error_hides_identifiers_and_credentials(self):
-        short = self.ota._short_error
-        for text, expected in (
-                ("disk I/O error", "disk I/O error"),
-                ("database is locked", "database is locked"),
-                ("bad row a1-b2-c3-d4-e5-f6", "bad row <device>"),
-                ("bad row A1B2C3D4E5F6", "bad row <device>"),
-                (f"no {DEVICE.upper()}", "no <device>"),
-                ("sent Bearer abc.def", "sent Bearer ***"),
-                ("at https://host/xiaozhi/ota/bootstrap/secret.bin", "at <value>"),
+    def test_error_detail_keeps_only_fixed_text(self):
+        for error, expected in (
+                (sqlite3.OperationalError("database is\nlocked"), "OperationalError: database is locked"),
+                (OSError(28, "No space left on device", "/data/ota/secret"), "OSError: No space left on device"),
+                (OSError(f"custom text {DEVICE}"), "OSError"),
+                (ValueError(f"{DEVICE} at https://host/x?token=abc"), "ValueError"),
         ):
-            with self.subTest(text=text):
-                self.assertEqual(short(RuntimeError(text), DEVICE), expected)
-        self.assertLessEqual(len(short(RuntimeError("word " * 100))), 120)
+            with self.subTest(expected=expected):
+                self.assertEqual(self.ota._error_detail(error), expected)
 
     async def test_order_failure_still_records_boot_and_logs_visibly(self):
         handler = self.ota_handler
@@ -1232,7 +1256,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("websocket", body)
         warnings = [c.args[0] for c in handler.logger.bind.return_value.warning.call_args_list]
-        self.assertEqual(warnings, ["OTA bootstrap lookup failed: RuntimeError: disk error for <device> more"])
+        self.assertEqual(warnings, ["OTA bootstrap lookup failed: RuntimeError"])
 
     async def test_blocked_observations_keep_futures_and_coalesce_without_delaying_boot(self):
         handler = self.ota_handler
