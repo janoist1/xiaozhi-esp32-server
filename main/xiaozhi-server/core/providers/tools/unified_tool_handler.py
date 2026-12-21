@@ -4,6 +4,7 @@ import json
 from core.agent_policy import allowed, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
+from core import board
 from plugins_func.loadplugins import auto_import_modules
 
 from .base import ToolType
@@ -121,7 +122,10 @@ class UnifiedToolHandler:
 
     def get_functions(self) -> List[Dict[str, Any]]:
         """获取所有工具的函数描述"""
-        return self.tool_manager.get_function_descriptions()
+        functions = self.tool_manager.get_function_descriptions()
+        if board.hub.connected(getattr(self.conn, "device_id", None), getattr(self.conn, "scope", None)):
+            return functions
+        return [f for f in functions if f.get("function", {}).get("name") != "board_show"]
 
     def current_support_functions(self) -> List[str]:
         """获取当前支持的函数名称列表"""
@@ -134,12 +138,14 @@ class UnifiedToolHandler:
         self.tool_manager.refresh_tools()
         self.logger.info("函数描述列表已刷新")
 
-    def has_tool(self, tool_name: str) -> bool:
+    def has_tool(self, tool_name: str, *, advertised_tools=frozenset()) -> bool:
         """检查是否有指定工具"""
+        if tool_name == "board_show" and tool_name not in advertised_tools:
+            return False
         return self.tool_manager.has_tool(tool_name)
 
     async def handle_llm_function_call(
-        self, conn, function_call_data: Dict[str, Any], speaker=None
+        self, conn, function_call_data: Dict[str, Any], speaker=None, *, advertised_tools=frozenset()
     ) -> Optional[ActionResponse]:
         """处理LLM函数调用。speaker: 本轮说话人快照。"""
         try:
@@ -147,10 +153,14 @@ class UnifiedToolHandler:
             scope = getattr(self.conn, "scope", None)
             if scope and not scope.current():
                 return ActionResponse(action=Action.NOTFOUND)
+            calls = function_call_data.get("function_calls", [function_call_data])
+            # Viewer presence can change after the provider request was sent.
+            if "board_show" not in advertised_tools and any(
+                    isinstance(call, dict) and call.get("name") == "board_show" for call in calls):
+                return ActionResponse(action=Action.NOTFOUND, response="工具 board_show 不存在")
             if isolated(self.conn):
-                calls = function_call_data.get("function_calls", [function_call_data])
                 if not all(isinstance(call, dict) and "function_calls" not in call
-                           and self.has_tool(call.get("name")) for call in calls):
+                           and self.has_tool(call.get("name"), advertised_tools=advertised_tools) for call in calls):
                     return ActionResponse(action=Action.NOTFOUND)
             if "function_calls" in function_call_data:
                 responses = []
@@ -164,6 +174,21 @@ class UnifiedToolHandler:
             # 处理单函数调用
             function_name = function_call_data["name"]
             arguments = function_call_data.get("arguments", {})
+
+            # Board calls never wait for the robot display socket. Keep the
+            # provider call ID out of the model-controlled arguments.
+            if function_name == "board_show":
+                marker = board.call_id.set(function_call_data.get("id"))
+                try:
+                    if "board_error" in function_call_data:
+                        raise board.Invalid(function_call_data["board_error"])
+                    return await self.tool_manager.execute_tool(
+                        function_name, board.arguments(arguments), speaker=speaker
+                    )
+                except board.Invalid as exc:
+                    return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
+                finally:
+                    board.call_id.reset(marker)
 
             # 如果arguments是字符串，尝试解析为JSON
             if isinstance(arguments, str):

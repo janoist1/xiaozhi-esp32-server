@@ -73,7 +73,7 @@ def test_unsupported_clients(guard):
 
 
 def make_connection():
-    from core import agent_policy, device_scope, voiceid
+    from core import agent_policy, board, device_scope, voiceid
     stubs = {name: Mock() for name in (
         "websockets", "opuslib_next", "numpy", "config.logger", "config.config_loader",
         "config.manage_api_client", "plugins_func.loadplugins", "plugins_func.register",
@@ -84,6 +84,7 @@ def make_connection():
         "core.providers.asr.dto.dto", "core.providers.tools.unified_tool_handler",
     )}
     stubs["core"].voiceid = voiceid
+    stubs["core"].board = board
     stubs["core.agent_policy"] = agent_policy
     stubs["core.device_scope"] = device_scope
     stubs["core.providers.tts.dto.dto"] = SimpleNamespace(
@@ -108,6 +109,7 @@ def make_connection():
     conn.client_abort = False
     conn.intent_type = "nointent"
     conn.dialogue = Mock()
+    conn.dialogue.get_llm_dialogue_with_memory.return_value = []
     conn.memory = None
     conn.llm = Mock()
     return module, conn
