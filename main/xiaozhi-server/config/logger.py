@@ -3,6 +3,7 @@ import sys
 import asyncio
 import logging
 from loguru import logger
+from core.demo import demo_selector, private_logs, reserved_query
 from config.config_loader import load_config
 from config.settings import check_config_file
 from core.utils.cache.manager import cache_manager, CacheType
@@ -13,8 +14,22 @@ _logger_initialized = False
 _STDLIB_NOISY_LOGGERS = ("websockets.server",)
 
 
+class _PublicSocketFilter(logging.Filter):
+    def filter(self, record):
+        ws = getattr(record, "websocket", None)
+        if ws is None:
+            return True
+        # The request line is logged before process_request sees the upgrade.
+        if (record.msg == "< GET %s HTTP/1.1" and record.args
+                and (demo_selector(record.args[0]) or reserved_query(record.args[0]))):
+            ws.demo_private = True
+        return not getattr(ws, "demo_private", False)
+
+
 class _StdlibLogBridge(logging.Handler):
     def emit(self, record):
+        if private_logs.get():
+            return
         if record.name == "root" and record.levelno < logging.ERROR:
             return
         try:
@@ -37,6 +52,7 @@ def _install_stdlib_bridge():
     if not any(isinstance(h, _StdlibLogBridge) for h in root.handlers):
         root.addHandler(_StdlibLogBridge())
     for name in _STDLIB_NOISY_LOGGERS:
+        logging.getLogger(name).addFilter(_PublicSocketFilter())
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

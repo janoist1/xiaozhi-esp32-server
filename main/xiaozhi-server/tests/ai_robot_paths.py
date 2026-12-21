@@ -3,6 +3,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]  # main/xiaozhi-server
 _MAP = {
+    "demo_init": "core/demo/__init__.py",
+    "demo_config": "core/demo/config.py",
+    "demo_admission": "core/demo/admission.py",
+    "demo_budget": "core/demo/budget.py",
+    "demo_turns": "core/demo/turns.py",
+    "demo_speech_worker": "core/demo/speech_worker.py",
+    "demo_providers": "core/demo/providers.py",
+    "demo_session": "core/demo/session.py",
+    "demo_handler": "core/api/demo_handler.py",
+    "demo_prompt": "prompts/demo-hu.txt",
+    "demo_fakes": "tests/demo_fakes.py",
+    "robot_auth": "core/auth.py",
+    "server_logger": "config/logger.py",
+    "web_demo_e2e": "../../ai-robot/tools/web_demo_e2e.py",
     "admin_voices": "core/admin/voices.py",
     "voice_profile": "plugins_func/functions/voice_profile.py",
     "asr_base": "core/providers/asr/base.py",
