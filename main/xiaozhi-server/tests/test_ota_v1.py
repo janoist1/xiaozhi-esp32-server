@@ -458,6 +458,26 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert signed_url.path.endswith(name) and "sig=" in signed_url.query
     assert environment.store.view()["devices"][DEVICE].get("running") is None
 
+    # A slow optional observation must not hold up the boot configuration.
+    release_order = threading.Event()
+    started = threading.Event()
+    next_order = environment.store.next_observation
+
+    def slow_order():
+        started.set()
+        release_order.wait(5)
+        return next_order()
+
+    with patch.object(environment.store, "next_observation", slow_order):
+        try:
+            response = await asyncio.wait_for(verified_post(payload), 1)
+            assert started.is_set()
+            boot = json.loads(response.text)
+            assert "websocket" in boot and "server_time" in boot
+            assert not boot["firmware"]["url"]
+        finally:
+            release_order.set()
+
     await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
     forged = {**payload, "application": {"version": "2.6.37"}, "board": {"type": "different"}}
@@ -470,7 +490,12 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     release = threading.Event()
     blocked = [environment.store.workers.submit(release.wait, 5) for _ in range(MAX_PENDING)]
     try:
-        response = await asyncio.wait_for(verified_post(payload), 1)
+        with patch.object(enabled._verified, "submit", wraps=enabled._verified.submit) as submit:
+            response = await asyncio.wait_for(verified_post(payload), 1)
+            jobs = [call.args[0] for call in submit.call_args_list]
+            assert environment.store.legacy_post in jobs
+            assert environment.store.next_observation in jobs
+            assert all(call.kwargs.get("essential") for call in submit.call_args_list)
         assert not any(job.done() for job in blocked)
     finally:
         release.set()

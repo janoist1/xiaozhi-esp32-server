@@ -89,6 +89,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         modules = {
             "aiohttp": SimpleNamespace(web=SimpleNamespace(Response=response)),
             "core": SimpleNamespace(households=self.households),
+            "core.api.robot_privacy": Mock(),
             "core.auth": SimpleNamespace(AuthManager=lambda **_: self.auth),
             "core.device_auth": SimpleNamespace(
                 mode=lambda _: "off", valid_ids=Mock(),
@@ -128,6 +129,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.get(headers={})).status, 401)
         self.assertEqual((await self.get(headers={**self.headers, "Device-Id": "wrong"})).status, 401)
         self.assertEqual((await self.get(headers={**self.headers, "Client-Id": "wrong"})).status, 401)
+        self.households.is_known.assert_not_called()
         self.lookup.assert_not_awaited()
 
     async def test_unknown_device_or_unconfigured_allowlist(self):

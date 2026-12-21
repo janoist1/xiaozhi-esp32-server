@@ -79,7 +79,7 @@ async def main():
 
     # 启动 WebSocket 服务器
     scopes = await asyncio.to_thread(ScopeRegistry, config, version=SERVER_VERSION)
-    auth_task = await device_auth.start(config, scopes=scopes)
+    auth_task = await device_auth.start(config)
     demo = DemoAdmission.start(config)
     ota = create_ota(config, scopes)
     ws_server = WebSocketServer(config, scopes=scopes, demo=demo, ota=ota)

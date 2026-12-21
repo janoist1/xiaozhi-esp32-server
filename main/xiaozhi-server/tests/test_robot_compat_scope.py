@@ -130,6 +130,19 @@ class RobotCompatibility(Fixture):
                     access.log(req, result, 0)
                 shared.assert_called_once()
                 self.assertEqual(shared.call_args.args[0].headers["device-id"], A)
+
+                # In active modes the handlers must explicitly clear suppression
+                # after verifying the public owner. An ID alone never does so.
+                self.config["server"]["auth"]["device_auth"] = {"mode": "enforce"}
+                with patch.object(self.registry, "resolve_ota") as resolve:
+                    for method, path in (("POST", "/xiaozhi/ota/"), ("GET", "/xiaozhi/departures/line")):
+                        req = make_mocked_request(method, path, headers={"Device-Id": A, "Client-Id": "client"}, app=app)
+                        result = await app._handle(req)
+                        self.assertEqual(result.text, "True")
+                        self.assertFalse(private_logs.get())
+                        access.log(req, result, 0)
+                    resolve.assert_not_called()
+                shared.assert_called_once()
         asyncio.run(check())
 
     def _local_memory(self):

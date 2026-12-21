@@ -22,6 +22,7 @@ from websockets.datastructures import Headers, MultipleValuesError
 
 from config import config_loader
 from core import device_auth as protocol, device_keys
+from core.api.robot_privacy import PRIVATE_ROBOT
 from core.auth import AuthManager, AuthenticationError
 from core.device_keys import b64url
 from core.ota.workers import MAX_PENDING
@@ -193,7 +194,6 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
 
     async def assert_closed(self):
         self.elapsed += 301
-        self.service.refresh_allowlist(self.config)
         self.assertEqual((await self.ota_post(capability=False))[0].status, 401)
         challenge = await self.ota_challenge()
         self.assertEqual((await self.retry(challenge))[0].status, 401)
@@ -322,51 +322,93 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
 
-    async def test_eligibility_refresh_publishes_off_loop_and_fails_closed(self):
-        from core import device_scope
+    def boot_scopes(self):
+        from core.device_scope import ScopeRegistry
 
         path = Path(self.auth_config["known_devices_file"])
         path.write_text(DEVICE + "\n")
-        scopes = device_scope.ScopeRegistry(self.config, self.root / "data", self.root / "tmp")
+        scopes = ScopeRegistry(self.config, self.root / "data", self.root / "tmp")
         self.addCleanup(scopes.close)
-        loop = asyncio.get_running_loop()
-        published = asyncio.Event()
-        threads = []
-        refresh = scopes.refresh_eligibility
-
-        def watch(interval):
-            threads.append(threading.get_ident())
-            refresh(interval)
-            if not path.exists():
-                loop.call_soon_threadsafe(published.set)
-
-        with patch.object(scopes, "refresh_eligibility", watch):
-            task = await self.service.start(self.config, scopes=scopes, interval=0.25)
-            try:
-                scope, private = scopes.resolve_ota_cached(DEVICE)
-                self.assertEqual(scope.device_id, DEVICE)
-                self.assertFalse(private)
-                with patch.object(scopes, "_allowlist", side_effect=AssertionError("file lookup")):
-                    self.assertEqual(scopes.resolve_ota_cached(self.headers["Device-Id"]), (scope, False))
-                    with patch.object(device_scope, "time", SimpleNamespace(monotonic=lambda: float("inf"))):
-                        self.assertEqual(scopes.resolve_ota_cached(DEVICE), (None, True))
-                path.unlink()
-                await asyncio.wait_for(published.wait(), 2)
-                self.assertNotIn(threading.get_ident(), threads)
-                self.assertEqual(scopes.resolve_ota_cached(DEVICE), (None, True))
-            finally:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-
         self.ota_handler.scopes = self.departures_handler.scopes = scopes
-        dummy = await self.ota_challenge()
-        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
-        path.write_text(DEVICE + "\n")
-        await asyncio.to_thread(scopes.refresh_eligibility)
-        self.assertEqual((await self.retry(dummy))[0].status, 401)
-        self.assert_reason("bad_challenge")
-        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 200)
-        self.assertEqual(self.lookup.await_args.kwargs["scope"], scope)
+        return path, scopes
+
+    async def test_allowlist_recovers_before_retry_and_revocation_applies_immediately(self):
+        path, scopes = self.boot_scopes()
+        for registry in (None, scopes):
+            self.ota_handler.scopes = registry
+            path.unlink()
+            with patch.object(self.ota.known_devices, "_data", side_effect=AssertionError("challenge I/O")) as read:
+                challenge = await self.ota_challenge()
+                read.assert_not_called()
+            path.write_text(DEVICE + "\n")
+            with patch.object(self.ota_handler, "_observe"):
+                response, body = await self.retry(challenge)
+            self.assertEqual(response.status, 200)
+            self.assertIn("websocket", body)
+            challenge = await self.ota_challenge()
+            path.write_text("")
+            response, body = await self.retry(challenge)
+            self.assertEqual(response.status, 401)
+            self.assertEqual(set(body), {"success", "error", "device_auth"})
+            self.assertFalse(self.service._limiter._failures)
+
+    async def test_verified_oversize_body_stops_before_eligibility(self):
+        nonce = await self.ota_challenge()
+        headers = {**self.headers, "Device-Auth-Version": "1", "Device-Auth": proof("ota", TS, nonce)}
+        stream = Mock(readany=AsyncMock(side_effect=[b"x" * 64, b""]))
+        req = make_mocked_request("POST", "/xiaozhi/ota/", headers=headers, payload=stream, client_max_size=32)
+        with patch.object(self.ota_handler, "_eligibility") as lookup:
+            with self.assertRaises(web.HTTPRequestEntityTooLarge):
+                await self.ota_handler.handle_post(req)
+            lookup.assert_not_called()
+
+    async def test_revocation_while_reading_verified_body_denies_boot(self):
+        path, scopes = self.boot_scopes()
+        nonce = await self.ota_challenge()
+        headers = CIMultiDict({**self.headers, "Device-Auth-Version": "1", "Device-Auth": proof("ota", TS, nonce)})
+        threads = []
+        resolve = scopes.resolve_ota
+
+        def lookup(device):
+            threads.append(threading.get_ident())
+            return resolve(device)
+
+        async def read_body():
+            self.assertFalse(threads)
+            self.assertIn((DEVICE, nonce), self.service._challenges._keys)
+            path.write_text("")
+            return "{}"
+
+        req = SimpleNamespace(headers=headers, method="POST", remote=self.peer, text=read_body)
+        with patch.object(scopes, "resolve_ota", lookup), patch.object(self.ota_handler, "_observe") as observe:
+            response = await self.ota_handler.handle_post(req)
+        self.assertEqual(response.status, 401)
+        self.assertEqual(set(json.loads(response.text)), {"success", "error", "device_auth"})
+        self.assertEqual(len(threads), 1)
+        self.assertNotIn(threading.get_ident(), threads)
+        observe.assert_not_called()
+
+    async def test_departures_resolves_only_after_authentication_and_off_loop(self):
+        path, scopes = self.boot_scopes()
+        threads = []
+        resolve = scopes.resolve_ota
+
+        def lookup(device):
+            threads.append(threading.get_ident())
+            return resolve(device)
+
+        with patch.object(scopes, "resolve_ota", lookup):
+            self.assertEqual((await self.http_get("invalid")).status, 401)
+            self.assertEqual((await self.http_get()).status, 401)
+            self.assertFalse(threads)
+            path.unlink()
+            self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
+            self.lookup.assert_not_awaited()
+            path.write_text(DEVICE + "\n")
+            self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS, "fresh"))).status, 200)
+            self.assertEqual(self.lookup.await_args.kwargs["scope"].device_id, DEVICE)
+        self.assertEqual(len(threads), 2)
+        self.assertNotIn(threading.get_ident(), threads)
 
     async def test_vision_rechecks_verified_subject_and_strict_revocation(self):
         vision = load_handler("vision_handler", {
@@ -507,9 +549,8 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.logs.error.assert_called_once()
 
     async def test_ota_challenge_retry_success_and_replay(self):
-        with patch.object(protocol.secrets, "token_bytes", return_value=bytes(range(16))):
-            challenge = await self.ota_challenge()
-        self.assertEqual(challenge, f"{TS}.{NONCE}.7ZbET7D7QRI8ojEv4JhOlg")
+        challenge = await self.ota_challenge()
+        self.assertRegex(challenge, rf"^{TS}\.[A-Za-z0-9_-]{{22}}\.[A-Za-z0-9_-]{{22}}$")
         response, result = await self.retry(challenge)
         self.assertEqual(response.status, 200)
         self.assertEqual(result["websocket"]["url"], self.config["server"]["websocket"])
@@ -538,7 +579,6 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         scopes = ScopeRegistry(self.config, self.root / "data", self.root / "tmp")
         self.addCleanup(scopes.close)
         allowlist.write_text(f"{OTHER_DEVICE}\n{DEVICE}\n")
-        await asyncio.to_thread(scopes.refresh_eligibility)
         server = http.SimpleHttpServer(self.config, scopes=scopes)
         handler = server.ota_handler
         handler.bin_dir = self.ota_handler.bin_dir
@@ -550,25 +590,49 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         app = runner.app
 
-        async def send(headers, *, board=False):
+        async def send(headers, *, board=False, private=True):
             body = b'{"application":{"version":"2.6.0-r35b"}}'
             stream = Mock(readany=AsyncMock(side_effect=[body, b""]))
             method, path = ("GET", "/xiaozhi/departures/line") if board else ("POST", "/xiaozhi/ota/")
             req = make_mocked_request(method, path, headers=headers, payload=stream, app=app).clone(remote=self.peer)
             result = await asyncio.wait_for(app._handle(req), 1)
-            self.assertTrue(req.get(http.PRIVATE_ROBOT))
-            if result.status != 200:
+            self.assertIs(req.get(PRIVATE_ROBOT), private)
+            self.assertFalse(http.private_logs.get())
+            if result.status in (401, 429):
                 stream.readany.assert_not_awaited()
             return result
 
         loop = asyncio.get_running_loop()
         loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
         release = threading.Event()
-        blocked = [loop.run_in_executor(None, release.wait, 10)]
-        blocked.extend(handler._legacy.submit(release.wait, 10) for _ in range(MAX_PENDING))
+        # A status GET uses the default executor. Proof-less, unkeyed grace
+        # POSTs use the legacy pool. Hold both through the actual middleware.
+        unknown_id = "02:00:00:00:00:01"
         headers = {**self.headers, "Device-Auth-Version": "1"}
+        legacy = {**headers, "Device-Id": unknown_id}
+        resolve = scopes.resolve_ota
+        default_busy = asyncio.Event()
+
+        def slow_lookup(device):
+            if device == unknown_id:
+                loop.call_soon_threadsafe(default_busy.set)
+                release.wait(10)
+            return resolve(device)
+
+        self.enterContext(patch.object(scopes, "resolve_ota", slow_lookup))
+        self.auth_config["device_auth"]["mode"] = "grace"
+        status = make_mocked_request("GET", "/xiaozhi/ota/", headers=legacy, app=app)
+        blocked = [asyncio.create_task(app._handle(status))]
         try:
-            with patch.object(scopes, "resolve_ota_cached", wraps=scopes.resolve_ota_cached) as lookup:
+            await asyncio.wait_for(default_busy.wait(), 1)
+            for _ in range(MAX_PENDING):
+                stream = Mock(readany=AsyncMock(return_value=b""))
+                req = make_mocked_request("POST", "/xiaozhi/ota/", headers=legacy, app=app, payload=stream)
+                blocked.append(asyncio.create_task(app._handle(req)))
+            await asyncio.sleep(0)
+            self.assertEqual((await send(legacy)).status, 503)
+            self.auth_config["device_auth"]["mode"] = "enforce"
+            with patch.object(scopes, "resolve_ota", wraps=scopes.resolve_ota) as lookup:
                 for invalid in ({"Device-Id": DEVICE}, {"Client-Id": CLIENT},
                                 {**headers, "Device-Id": " "}, {**headers, "Client-Id": " "},
                                 [*headers.items(), ("Device-Id", DEVICE)]):
@@ -578,21 +642,32 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(self.service._limiter._failures)
 
             with patch.object(loop, "run_in_executor", wraps=loop.run_in_executor) as submit:
+                for _ in range(MAX_PENDING):
+                    self.assertEqual((await send(headers)).status, 401)
+                # This invalid departures proof also spends one of the ten shared failures.
+                self.assertEqual((await send({**headers, "Device-Auth": "invalid"}, board=True)).status, 401)
                 seed = await send(headers)
                 nonce = json.loads(seed.text)["device_auth"]["challenge"]
                 forged = proof("ota", TS, nonce, key=OTHER_KEY)
                 for attempt in range(MAX_PENDING):
                     bad = await send({**headers, "Device-Auth": forged if attempt % 2 else "garbage"})
-                    self.assertEqual(bad.status, 401 if attempt < 9 else 429)
-                unknown = await send({**headers, "Device-Id": "02:00:00:00:00:01"})
+                    self.assertEqual(bad.status, 401 if attempt + 2 < protocol.FAILURE_LIMIT else 429)
+                unknown = await send(legacy)
                 challenge = await send(headers)
                 self.assertEqual((unknown.status, challenge.status), (401, 401))
                 nonce = json.loads(challenge.text)["device_auth"]["challenge"]
                 submit.assert_not_called()
                 signed = {**headers, "Device-Auth": proof("ota", TS, nonce)}
-                with patch.object(scopes, "services_for", return_value=Mock()) as observe:
+                observing = asyncio.Event()
+
+                def observe(*args):
+                    loop.call_soon_threadsafe(observing.set)
+                    release.wait(10)
+
+                with patch.object(handler, "_observe", observe):
                     result = await send(signed)
-                    observe.assert_called_once()
+                    await asyncio.wait_for(observing.wait(), 1)
+                    self.assertFalse(release.is_set())
                 self.assertEqual(result.status, 200)
                 payload = json.loads(result.text)
                 self.assertEqual(payload["server_time"]["timestamp"], TS * 1000)
@@ -602,13 +677,131 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["firmware"]["url"], "")
                 self.assertEqual((await send(signed)).status, 429)
                 self.assert_reason("replay")
-                self.assertTrue(all(call.args[0] is handler._verified._pool for call in submit.call_args_list))
+
+                # Only a verified, eligible public owner can lift log suppression.
+                self.auth_config["device_auth"]["mode"] = "grace"
+                owner = {**headers, "Device-Id": OTHER_DEVICE}
+                challenge = await send(owner)
+                self.assertEqual(challenge.status, 401)
+                nonce = json.loads(challenge.text)["device_auth"]["challenge"]
+                owner["Device-Auth"] = proof("ota", TS, nonce, key=OTHER_KEY, device_id=OTHER_DEVICE)
+                with patch.object(handler, "_observe"):
+                    self.assertEqual((await send(owner, private=False)).status, 200)
+                pools = [call.args[0] for call in submit.call_args_list]
+                self.assertEqual(set(pools), {handler._verified._pool, handler._status_workers._pool})
+                self.assertEqual(pools.count(handler._status_workers._pool), 2)
                 self.assertFalse(any(job.done() for job in blocked))
         finally:
             release.set()
             await asyncio.gather(*blocked)
             handler._legacy.close()
             handler._verified.close()
+            handler._status_workers.close()
+
+    async def drain_observations(self):
+        # Completion of the running write can start one coalesced update.
+        for _ in range(2):
+            jobs = self.ota_handler._observation_futures
+            if jobs:
+                _, pending = await asyncio.wait(jobs, timeout=2)
+                self.assertFalse(pending)
+        self.assertFalse(self.ota_handler._observation_futures)
+
+    async def test_observation_failure_logs_only_device_hash_and_exception_type(self):
+        handler = self.ota_handler
+        handler.logger = Mock()
+        self.ota.turn_record.services = Mock()
+        self.ota.turn_record.services.devices.ota.side_effect = ValueError("private message")
+        response, _ = await self.retry(await self.ota_challenge())
+        self.assertEqual(response.status, 200)
+        await self.drain_observations()
+        error = handler.logger.bind.return_value.error
+        error.assert_called_once()
+        self.assertRegex(error.call_args.args[0], r"^OTA observation failed for device #[0-9a-f]{10}: ValueError$")
+        self.assertNotIn("private message", str(error.call_args))
+
+    async def test_late_order_failure_is_retained_and_logged_after_boot(self):
+        handler = self.ota_handler
+        handler.logger = Mock()
+        handler.ota = Mock()
+        handler.signed_ota_enabled = True
+        release = threading.Event()
+
+        def reserve():
+            release.wait(5)
+            raise RuntimeError("private message")
+
+        handler.ota.next_observation.side_effect = reserve
+        try:
+            response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+            self.assertEqual(response.status, 200)
+            self.assertIn("websocket", body)
+            handler.ota.legacy_post.assert_not_called()
+            self.assertEqual(len(handler._observation_futures), 1)
+        finally:
+            release.set()
+            await self.drain_observations()
+        error = handler.logger.bind.return_value.error
+        error.assert_called_once()
+        self.assertRegex(error.call_args.args[0], r"^OTA observation failed for device #[0-9a-f]{10}: RuntimeError$")
+
+    async def test_blocked_observations_keep_futures_and_coalesce_without_delaying_boot(self):
+        handler = self.ota_handler
+        self.ota.turn_record.services = Mock()
+        loop = asyncio.get_running_loop()
+        started = {device: asyncio.Event() for device in (DEVICE, OTHER_DEVICE)}
+        release = threading.Event()
+        writes = []
+
+        def record(device, version, model, remote):
+            device = self.ota.known_devices.normalize(device)
+            if version == "1":
+                loop.call_soon_threadsafe(started[device].set)
+                release.wait(5)
+            writes.append((device, version))
+
+        self.ota.turn_record.services.devices.ota.side_effect = record
+
+        async def boot(device, key, version):
+            challenge = await self.ota_challenge(headers={"Device-Id": device, "Client-Id": CLIENT})
+            retry = self.retry(challenge, device_id=device, key=key, **{"Device-Version": version})
+            response, body = await asyncio.wait_for(retry, 1)
+            self.assertEqual(response.status, 200)
+            self.assertIn("websocket", body)
+
+        try:
+            for device, key in ((DEVICE, KEY), (OTHER_DEVICE, OTHER_KEY)):
+                await boot(device, key, "1")
+                await asyncio.wait_for(started[device].wait(), 1)
+            self.assertEqual(len(handler._observation_futures), 2)
+            self.assertTrue(all(not job.done() for job in handler._observation_futures))
+            await boot(DEVICE, KEY, "2")
+            await boot(self.headers["Device-Id"], KEY, "3")
+            self.assertEqual(len(handler._observation_futures), 2)
+            self.assertFalse(writes)
+        finally:
+            release.set()
+            await self.drain_observations()
+        self.assertEqual([version for device, version in writes if device == DEVICE], ["1", "3"])
+        self.assertFalse(handler._observation_futures)
+
+    async def test_slow_older_body_cannot_overwrite_completed_newer_status(self):
+        self.ota.turn_record.services = Mock()
+        record = self.ota.turn_record.services.devices.ota
+        nonce = await self.ota_challenge()
+        headers = CIMultiDict({**self.headers, "Device-Auth-Version": "1", "Device-Auth": proof("ota", TS, nonce)})
+
+        async def slow_body():
+            response, _ = await self.retry(await self.ota_challenge(), **{"Device-Version": "2"})
+            self.assertEqual(response.status, 200)
+            await self.drain_observations()
+            return '{"application":{"version":"1"}}'
+
+        request = SimpleNamespace(headers=headers, method="POST", remote=self.peer, text=slow_body)
+        response = await self.ota_handler.handle_post(request)
+        self.assertEqual(response.status, 200)
+        await self.drain_observations()
+        record.assert_called_once_with(DEVICE, "2", "default", self.peer)
 
     async def test_legacy_saturation_does_not_consume_verified_admission(self):
         handler = self.ota_handler
@@ -654,7 +847,6 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         scope.current.return_value = False
         self.ota_handler.scopes.resolve_ota.return_value = scope, True
         loop = asyncio.get_running_loop()
-        self.ota_handler.scopes.resolve_ota_cached.return_value = scope, True
         for policy, status, jobs in (("enforce", 401, 0), ("off", 403, 2)):
             self.auth_config["device_auth"]["mode"] = policy
             scope.current.reset_mock()
@@ -825,32 +1017,59 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.ota_handler._bin_cache["files_by_model"], {"robot": [("2.0", "robot_2.0.bin")]})
             self.assertEqual(self.ota_handler._bin_cache["updated_at"], self.now)
 
-    async def test_ota_expired_and_future_challenge(self):
-        challenge = await self.ota_challenge()
-        self.now = TS + 121
-        self.assertEqual((await self.retry(challenge))[0].status, 401)
+    async def test_ota_challenge_lifetime_and_cache_use_only_monotonic_time(self):
+        old = await self.ota_challenge()
+        self.assertEqual((await self.retry(old))[0].status, 200)
+        unused = await self.ota_challenge()
+        self.elapsed += protocol.CHALLENGE_TTL + 1
+        self.assertEqual((await self.retry(unused))[0].status, 401)
         self.assert_reason("expired")
-        self.now = TS - 6
-        self.assertEqual((await self.retry(challenge))[0].status, 401)
-        self.assert_reason("future")
-        self.now = TS - 5
-        self.assertEqual((await self.retry(challenge))[0].status, 200)
 
-    async def test_ota_replay_after_wall_clock_rolls_back(self):
+        # Consuming a fresh challenge purges the first, despite the earlier wall timestamp.
+        self.now -= 3600
+        fresh = await self.ota_challenge()
+        self.assertEqual((await self.retry(fresh))[0].status, 200)
+        self.assertNotIn((DEVICE, old), self.service._challenges._keys)
+        self.assertEqual((await self.retry(old))[0].status, 401)
+        self.assert_reason("expired")
+
+    async def test_wall_clock_rollback_between_challenge_and_proof(self):
         challenge = await self.ota_challenge()
-        self.assertEqual((await self.retry(challenge))[0].status, 200)
-        self.elapsed += 121
-        self.service.refresh_allowlist(self.config)
-        self.now -= 1
+        self.elapsed += 1
+        self.now -= 3600
+        response, body = await self.retry(challenge)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["server_time"]["timestamp"], self.now * 1000)
+        self.assertIn("websocket", body)
+        self.now += 7200
         self.assertEqual((await self.retry(challenge))[0].status, 401)
         self.assert_reason("replay")
 
-        self.now = TS + 121
-        fresh = await self.ota_challenge()
-        self.assertEqual((await self.retry(fresh))[0].status, 200)
-        self.now = TS + 120
-        self.assertEqual((await self.retry(challenge))[0].status, 401)
-        self.assert_reason("expired")
+    async def test_restart_reissues_challenge_without_charging_even_at_failure_limit(self):
+        challenge = await self.ota_challenge()
+        for failures in (0, protocol.FAILURE_LIMIT):
+            with self.subTest(failures=failures):
+                self.ota.device_auth = self.service = protocol.DeviceAuth()
+                self.refresh()
+                limiter = self.service._limiter
+                for attempt in range(failures):
+                    response, _ = await self.retry(challenge, key=OTHER_KEY)
+                    self.assertEqual(response.status, 429 if attempt + 1 == protocol.FAILURE_LIMIT else 401)
+                    self.assertEqual(len(limiter._failures[("ip", self.peer)]), attempt + 1)
+
+                with patch.object(limiter, "fail", wraps=limiter.fail) as fail:
+                    response, body = await self.retry(challenge)
+                    self.assertEqual(response.status, 401)
+                    self.assertNotIn("Retry-After", response.headers)
+                    self.assertEqual(set(body), {"success", "error", "device_auth"})
+                    self.assertEqual(body["error"], "device_auth_required")
+                    fresh = body["device_auth"]["challenge"]
+                    self.assertNotEqual(fresh, challenge)
+                    self.assertFalse(self.service._challenges._keys)
+                    response, body = await self.retry(fresh)
+                    self.assertEqual(response.status, 200)
+                    self.assertIn("websocket", body)
+                    fail.assert_not_called()
 
     async def test_duplicate_ota_version_headers_preserve_capability(self):
         for versions in (("1", "2"), ("2", "1"), ("1", "1")):
@@ -1086,7 +1305,6 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
 
     async def test_allowlist_refusal_matches_failed_proof(self):
         Path(self.auth_config["known_devices_file"]).write_text("", encoding="utf-8")
-        self.service.refresh_allowlist(self.config)
         challenge = await self.ota_challenge()
         self.assertEqual((await self.retry(challenge))[0].status, 401)
         with self.assertRaisesRegex(AuthenticationError, "Device authentication failed"):

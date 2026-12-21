@@ -1,6 +1,7 @@
 """Device proof verification shared by OTA, WebSocket and device HTTP endpoints."""
 
 import asyncio
+import base64
 import hashlib
 import heapq
 import hmac
@@ -11,19 +12,16 @@ import secrets
 import threading
 import time
 from collections import OrderedDict, deque
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from ipaddress import ip_address, ip_network
 
 from loguru import logger
 
-from core import households
 from core.device_keys import DeviceKeyStore, b64url, fingerprint, key_path
 from core.households import normalize
 from core.utils.log_redact import redact
 
 CHALLENGE_TTL = 120
-CHALLENGE_FUTURE = 5
 PROOF_WINDOW = 300
 NONCE_TTL = 600
 FAILURE_WINDOW = 300
@@ -43,33 +41,8 @@ def sign(key, scope, device_id, client_id, ts, nonce) -> str:
     return b64url(hmac.digest(key, canonical(scope, device_id, client_id, ts, nonce), hashlib.sha256))
 
 
-def _challenge_mac(auth_key, device_id, client_id, ts, random, *, dummy=False):
-    domain = b"devauth-dummy" if dummy else b"devauth-challenge"
-    key = hmac.digest(auth_key.encode("utf-8"), domain, hashlib.sha256)
-    message = f"chal|{device_id}|{client_id}|{ts}|{random}".encode("utf-8")
-    return b64url(hmac.digest(key, message, hashlib.sha256)[:16])
-
-
-def _new_challenge(auth_key, device_id, client_id, now, *, dummy=False):
-    ts = str(int(now))
-    random = b64url(secrets.token_bytes(16))
-    mac = _challenge_mac(auth_key, device_id, client_id, ts, random, dummy=dummy)
-    return f"{ts}.{random}.{mac}"
-
-
-# Fail closed if the eligibility refresher has not published for this long.
-SNAPSHOT_MAX_AGE = 30
-
-
 def _auth_config(config):
     return config["server"].get("auth") or {}
-
-
-def _allowlist_source(config):
-    if "_households" in config:
-        return id(config["_households"])
-    auth = _auth_config(config)
-    return auth.get("households_file"), auth.get("known_devices_file")
 
 
 def _settings(config):
@@ -177,7 +150,8 @@ def _rate_keys(device_id, headers, peer, trusted_proxies):
 
 
 class _ReplayCache:
-    def __init__(self, capacity):
+    def __init__(self, capacity, *, wall_clock=True):
+        self._wall_clock = wall_clock
         self._capacity = capacity
         self._expirations = []
         self._keys = set()
@@ -189,9 +163,10 @@ class _ReplayCache:
         while self._expirations and self._expirations[0][0] <= now:
             _, expired_ts, expired_key = heapq.heappop(self._expirations)
             self._keys.remove(expired_key)
-            self._expired_through = max(self._expired_through, expired_ts)
+            if self._wall_clock:
+                self._expired_through = max(self._expired_through, expired_ts)
         # A rollback can put an already discarded proof back in the wall-clock window.
-        if ts <= self._expired_through:
+        if self._wall_clock and ts <= self._expired_through:
             return "expired"
         if key in self._keys:
             return "replay"
@@ -249,71 +224,64 @@ class DeviceAuth:
     def __init__(self, capacity=16384):
         self._store = DeviceKeyStore()
         self._trusted_proxies = ()
-        self._challenges = _ReplayCache(capacity)
+        # The listener owns one DeviceAuth for its lifetime. A restart invalidates
+        # outstanding challenges along with the in-memory replay cache.
+        self._challenge_secret = secrets.token_bytes(32)
+        self._epoch_ms = secrets.randbits(63)
+        self._challenges = _ReplayCache(capacity, wall_clock=False)
         self._nonces = _ReplayCache(capacity)
         self._limiter = _FailureLimiter(capacity)
         self._lock = threading.Lock()
-        self._standalone = (None, 0, frozenset())
 
-    def refresh_allowlist(self, config, interval=2):
-        """Handlers without a ScopeRegistry need only membership."""
-        # The refresher normally republishes every interval / 2. The longer expiry only
-        # fails closed when refreshing has stalled, so slow I/O never denies a robot.
-        expires = time.monotonic() + max(interval, SNAPSHOT_MAX_AGE)
-        try:
-            data = households._data(config)
-            devices = frozenset(data["devices"]) if data is not None else frozenset()
-        except Exception as exc:
-            logger.error(f"Cannot refresh robot allowlist ({type(exc).__name__})")
-            devices = frozenset()
-        self._standalone = _allowlist_source(config), expires, devices
-
-    def known_cached(self, config, device_id):
-        source, expires, devices = self._standalone
-        return not households.enabled(config) or (
-            source == _allowlist_source(config) and time.monotonic() < expires and normalize(device_id) in devices
-        )
-
-    async def start(self, config, interval=2, *, scopes=None):
-        """Prime before either listener starts. Refresh independently of request workers."""
-        active = mode(config) != "off"
-        if active and (reason := _unsupported(config)):
-            logger.error(f"device auth: {reason}, refusing robot access")
-            active = False
-        if active:
-            self._trusted_proxies = _trusted_proxies(config)
-            path = key_path(_auth_config(config))
-            require_store = _require_store(config)
-        elif scopes is None:
+    async def start(self, config, interval=2):
+        """Prime the snapshot before either listener starts, then poll off-loop."""
+        if mode(config) == "off":
             return
-
-        def refresh():
-            if scopes is None:
-                self.refresh_allowlist(config, interval)
-            else:
-                scopes.refresh_eligibility(interval)
-            if active:
-                self._store.refresh(path, logger, require_store=require_store)
+        if reason := _unsupported(config):
+            logger.error(f"device auth: {reason}, refusing robot access")
+            return
+        self._trusted_proxies = _trusted_proxies(config)
+        path = key_path(_auth_config(config))
+        require_store = _require_store(config)
 
         async def watch():
-            pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="robot-auth")
-            try:
-                while True:
-                    # Refresh early so ordinary I/O latency never opens an expiry gap.
-                    await asyncio.sleep(interval / 2)
-                    await asyncio.get_running_loop().run_in_executor(pool, refresh)
-            finally:
-                pool.shutdown(wait=False)
+            while True:
+                await asyncio.sleep(interval)
+                await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
 
-        await asyncio.to_thread(refresh)
+        await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
         return asyncio.create_task(watch())
 
     def snapshot(self, config):
         if not _unsupported(config):
             return self._store.snapshot(key_path(_auth_config(config)), require_store=_require_store(config))
 
+    def _challenge_mac(self, auth_key, device_id, client_id, ts, stamp, *, dummy):
+        domain = b"devauth-dummy" if dummy else b"devauth-challenge"
+        key = hmac.digest(auth_key.encode("utf-8"), domain + self._challenge_secret, hashlib.sha256)
+        message = f"chal|{device_id}|{client_id}|{ts}|{stamp}".encode("utf-8")
+        return b64url(hmac.digest(key, message, hashlib.sha256)[:16])
+
+    def ota_challenge(self, config, device_id, client_id):
+        """Issue the same 401 for missing proof, failed proof and denied eligibility."""
+        device_id = normalize(device_id)
+        snapshot = self.snapshot(config)
+        dummy = snapshot is None or device_id not in snapshot.records
+        now = time.time()
+        ts = str(int(now))
+        issued = self._epoch_ms + int(time.monotonic() * 1000)
+        stamp = b64url(issued.to_bytes(8, "big") + secrets.token_bytes(8))
+        mac = self._challenge_mac(config["server"]["auth_key"], device_id, client_id, ts, stamp, dummy=dummy)
+        return Decision(401, {
+            "success": False, "error": "device_auth_required",
+            "device_auth": {
+                "version": 1, "challenge": f"{ts}.{stamp}.{mac}",
+                "expires_in": CHALLENGE_TTL, "server_time": int(now * 1000),
+            },
+        })
+
     def check(self, config, scope, headers, device_id, peer, *, from_headers=True, allowed=True):
-        """Unknown IDs follow the same challenge and failure limits as known IDs."""
+        """Verify possession only for HTTP. Handlers authorize against the live allowlist afterwards."""
         active_mode = mode(config)
         if active_mode == "off":
             return Decision()
@@ -360,6 +328,11 @@ class DeviceAuth:
             if reason is None:
                 logger.info(f"device auth ok {scope} {log_id}")
                 return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
+            if reason == "stale_challenge":
+                # The device signed the challenge, but this process cannot accept
+                # it. Restart the exchange even when the IP budget is exhausted.
+                logger.debug(f"device auth: bad_challenge {log_scope} {log_id}")
+                return self.ota_challenge(config, device_id, client_id)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
 
             # A valid proof that cannot be stored is not an authentication failure.
@@ -373,15 +346,9 @@ class DeviceAuth:
                 if retry:
                     return Decision(429, {"success": False, "error": "rate_limited"}, retry)
 
-            payload = {"success": False, "error": "device_auth_required"}
-            if scope == "ota" and usable_ids:
-                payload["device_auth"] = {
-                    "version": 1,
-                    "challenge": _new_challenge(auth_key, device_id, client_id, now, dummy=record is None),
-                    "expires_in": CHALLENGE_TTL,
-                    "server_time": int(now * 1000),
-                }
-            return Decision(401, payload)
+            if scope == "ota":
+                return self.ota_challenge(config, device_id, client_id)
+            return Decision(401, {"success": False, "error": "device_auth_required"})
 
     def legacy_failure(self, config, scope, headers, device_id, peer):
         """Count a failed legacy check on the grace path."""
@@ -400,27 +367,33 @@ class DeviceAuth:
         ts_text, nonce, signature = fields
         ts = int(ts_text)
         seconds = int(now)
+        expected_signature = sign(key or bytes(32), scope, device_id, client_id, ts_text, nonce)
+        matches = hmac.compare_digest(signature, expected_signature)
         if scope == "ota":
             challenge = _CHALLENGE.fullmatch(nonce)
             if challenge is None or challenge[1] != ts_text:
                 return "bad_challenge"
-            expected = _challenge_mac(auth_key, device_id, client_id, ts_text, challenge[2], dummy=key is None)
+            expected = self._challenge_mac(auth_key, device_id, client_id, ts_text, challenge[2], dummy=key is None)
             if not hmac.compare_digest(challenge[3], expected):
-                return "bad_challenge"
-            past, future = CHALLENGE_TTL, CHALLENGE_FUTURE
-            cache, expiry = self._challenges, ts + CHALLENGE_TTL + 1
+                return "stale_challenge" if key is not None and matches else "bad_challenge"
+            # The signed decimal prefix is for the firmware clock only. Keep both
+            # acceptance and replay expiry in the same monotonic millisecond domain.
+            stamp = base64.urlsafe_b64decode(challenge[2] + "==")
+            issued = int.from_bytes(stamp[:8], "big") - self._epoch_ms
+            now = int(time.monotonic() * 1000)
+            expiry = issued + CHALLENGE_TTL * 1000
+            if now < issued or now >= expiry:
+                return "expired"
+            cache = self._challenges
         else:
-            past = future = PROOF_WINDOW
+            if seconds - ts > PROOF_WINDOW:
+                return "expired"
+            if ts - seconds > PROOF_WINDOW:
+                return "future"
             cache = self._nonces
             # Keep future-dated proofs through the final accepted timestamp second.
             expiry = max(now + NONCE_TTL, ts + PROOF_WINDOW + 1)
 
-        if seconds - ts > past:
-            return "expired"
-        if ts - seconds > future:
-            return "future"
-        expected = sign(key or bytes(32), scope, device_id, client_id, ts_text, nonce)
-        matches = hmac.compare_digest(signature, expected)
         if key is None:
             return "no_key"
         if not matches:

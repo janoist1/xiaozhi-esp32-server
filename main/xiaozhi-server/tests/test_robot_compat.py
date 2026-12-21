@@ -47,6 +47,7 @@ class Compatibility(f.Case):
             "core.utils.util": Mock(get_local_ip=lambda: "192.0.2.1",
                                     get_vision_url=lambda cfg: "https://example.invalid/mcp/vision/explain"),
             "core.api.base_handler": NS(BaseHandler=Base),
+            "core.api.robot_privacy": Mock(),
             "core.connection": NS(ConnectionHandler=self.construct),
             "aiohttp": NS(web=f.web), "websockets": NS(ServerConnection=object),
             # Device auth off (its own tests: test_device_auth*.py): every check defers to the legacy path.
