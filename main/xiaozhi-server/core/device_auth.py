@@ -326,7 +326,9 @@ class DeviceAuth:
                                       device_id, client_id, fields.groups(), now)
 
             if reason is None:
-                logger.info(f"device auth ok {scope} {log_id}")
+                # OTA can log success only after resolving eligibility and privacy.
+                if scope != "ota":
+                    logger.info(f"device auth ok {scope} {log_id}")
                 return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
             if reason == "stale_challenge":
                 # The device signed the challenge, but this process cannot accept

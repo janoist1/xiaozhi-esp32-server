@@ -64,7 +64,7 @@ class Compatibility(f.Case):
         self.config = {"server": {"auth_key": "test-key", "auth": {"enabled": True},
                                   "websocket": "wss://example.invalid/xiaozhi/v1/"}}
         self.handler = self.ota.OTAHandler(self.config)
-        self.handler._refresh_bin_cache_if_needed = Mock()
+        self.handler._refresh_bin_cache_if_needed = AsyncMock()
         self.handler._bin_cache["files_by_model"] = {"default": [("2", "test.bin")]}
         self.server = self.ws.WebSocketServer.__new__(self.ws.WebSocketServer)
         self.server.config = self.config

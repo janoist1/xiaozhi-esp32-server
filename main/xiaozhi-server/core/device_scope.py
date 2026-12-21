@@ -206,7 +206,9 @@ class ScopeRegistry:
         self._allowlist()
 
     def _allowlist(self):
-        data = households._data(self.config)
+        return self._observe_allowlist(households._data(self.config))
+
+    def _observe_allowlist(self, data):
         if data is not None and not self.owner and not self._blocked:
             with self._lock:
                 if not self.owner and not self._blocked:
@@ -268,8 +270,11 @@ class ScopeRegistry:
         return self._private_device(self._allowlist(), households.normalize(device_id))
 
     def resolve_ota(self, device_id):
+        return self.resolve_ota_snapshot(device_id, households._data(self.config))
+
+    def resolve_ota_snapshot(self, device_id, data):
         """Decide privacy from the same allowlist snapshot, even for an invalid profile."""
-        data = self._allowlist()
+        self._observe_allowlist(data)
         device = households.normalize(device_id)
         return self._resolve(data, device), self._private_device(data, device)
 

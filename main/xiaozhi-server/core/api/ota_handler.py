@@ -10,9 +10,9 @@ import hmac
 import os
 import re
 import glob
-import threading
 from contextvars import Context, copy_context
 from dataclasses import dataclass
+from functools import partial
 from typing import Dict, List, Tuple
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from weakref import WeakValueDictionary
@@ -34,7 +34,29 @@ TAG = __name__
 DOWNLOAD_PATH = "/xiaozhi/ota/download/"
 DOWNLOAD_TTL = 15 * 60
 VERIFIED_ELIGIBILITY_BUDGET = 5.0
+VERIFIED_BOOT_BUDGET = 6.5
 MAX_VERIFIED_PENDING = 32
+
+
+@dataclass(frozen=True)
+class _EligibilityJob:
+    task: asyncio.Task
+    deadline: float
+
+
+async def _wait_until(job, deadline):
+    """Keep the worker running, but never accept a result after the cutoff."""
+    loop = asyncio.get_running_loop()
+    remaining = deadline - loop.time()
+    if remaining <= 0:
+        raise asyncio.TimeoutError
+    result = await asyncio.wait_for(asyncio.shield(job), remaining)
+    # A busy loop can deliver the completion before an overdue timer callback.
+    if loop.time() >= deadline:
+        raise asyncio.TimeoutError
+    return result
+
+
 class _VerifiedBusy(Exception):
     """Verified-pool cap. Deliberately not OtaBusy, so it can never become a 503."""
 
@@ -107,18 +129,9 @@ class OTAHandler(BaseHandler):
             "ttl": config.get("firmware_cache_ttl", 30),
             "files_by_model": {},
         }
-        self._bin_cache_lock = threading.Lock()
         self._bin_scan_generation = 0
 
-    def _refresh_bin_cache_if_needed(self):
-        with self._bin_cache_lock:
-            now = int(time.time())
-            ttl = int(self._bin_cache["ttl"])
-            if now - self._bin_cache["updated_at"] < ttl and self._bin_cache["files_by_model"]:
-                return
-            self._bin_scan_generation += 1
-            generation = self._bin_scan_generation
-
+    def _scan_firmware(self):
         files_by_model: Dict[str, List[Tuple[str, str]]] = {}
         try:
             if not os.path.isdir(self.bin_dir):
@@ -133,16 +146,24 @@ class OTAHandler(BaseHandler):
             for items in files_by_model.values():
                 items.sort(key=lambda it: _legacy_version(it[0]), reverse=True)
 
-            with self._bin_cache_lock:
-                if generation != self._bin_scan_generation:
-                    return
-                self._bin_cache.update(files_by_model=files_by_model, updated_at=now)
-            self.logger.bind(tag=TAG).info(
-                f"Firmware cache refreshed: {len(files_by_model)} models"
-            )
+            return files_by_model
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"刷新固件缓存失败: {e}")
             # keep previous cache if any
+
+    async def _refresh_bin_cache_if_needed(self, run):
+        # Only the listener publishes scans. A cancelled or timed-out request
+        # cannot populate the cache after its worker eventually returns.
+        now = int(time.time())
+        ttl = int(self._bin_cache["ttl"])
+        if now - self._bin_cache["updated_at"] < ttl and self._bin_cache["files_by_model"]:
+            return
+        self._bin_scan_generation += 1
+        generation = self._bin_scan_generation
+        files = await run(self._scan_firmware)
+        if files is not None and generation == self._bin_scan_generation:
+            self._bin_cache.update(files_by_model=files, updated_at=now)
+            self.logger.bind(tag=TAG).info(f"Firmware cache refreshed: {len(files)} models")
 
     def generate_password_signature(self, content: str, secret_key: str) -> str:
         """生成MQTT密码签名
@@ -272,6 +293,7 @@ class OTAHandler(BaseHandler):
         - include an armed bootstrap offer after a verified OTA proof when signed OTA is enabled
         - otherwise use data/bin firmware selection when signed OTA is disabled
         """
+        boot_deadline = asyncio.get_running_loop().time() + VERIFIED_BOOT_BUDGET
         active = mode(self.config) != "off"
         if active and not valid_ids(request.headers):
             response = web.json_response({"success": False, "error": "device_auth_required"}, status=401,
@@ -290,7 +312,7 @@ class OTAHandler(BaseHandler):
                 device = request.headers.get("device-id", "")
                 scope, private = await self._legacy.run(self.scopes.resolve_ota, device)
                 token = private_logs.set(private or private_logs.get())
-            response = await self._robot_post(request, scope, active)
+            response = await self._robot_post(request, scope, active, boot_deadline)
         except OtaBusy:
             response = web.json_response({"success": False, "error": "busy"}, status=503,
                                          headers={"Retry-After": "1", "Cache-Control": "no-store"})
@@ -300,12 +322,17 @@ class OTAHandler(BaseHandler):
         self._add_cors_headers(response)
         return response
 
-    async def _run_verified(self, func, *args, **kwargs):
+    async def _run_verified(self, func, *args, deadline=None, **kwargs):
         # Also bound firmware and bootstrap work after a shared lookup fans out.
         # Check and submit on the listener loop without yielding between them.
         if self._verified._pending >= MAX_VERIFIED_PENDING:
             raise _VerifiedBusy()
-        return await asyncio.shield(self._verified.submit(func, *args, essential=True, **kwargs))
+        if deadline is not None and asyncio.get_running_loop().time() >= deadline:
+            raise asyncio.TimeoutError
+        job = self._verified.submit(func, *args, essential=True, **kwargs)
+        if deadline is None:
+            return await asyncio.shield(job)
+        return await _wait_until(job, deadline)
 
     def _eligibility(self, device_id):
         if not self.scopes:
@@ -314,22 +341,34 @@ class OTAHandler(BaseHandler):
         return bool(scope and scope.current()), scope, private
 
     def _read_verified_eligibility(self, device):
-        result = self._eligibility(device)
-        if not result[0] and "_households" not in self.config:
-            # households._data converts file errors to an empty list. Only retry
-            # a failed read of our file, never a successfully loaded revocation.
-            auth = self.config["server"].get("auth") or {}
-            path = auth.get("households_file") or auth.get("known_devices_file")
-            cache = known_devices._cache
-            if path and cache["path"] == known_devices._abs(path) and cache["mtime"] is None:
-                raise OSError("allowlist unavailable")
-        return result
+        data = known_devices._data(self.config)
+        # A failed load creates a distinct empty snapshot. A later reader's
+        # failure must never turn a loaded revocation into a retry.
+        failed = False
+        if data is not None and "_households" not in self.config:
+            with known_devices._lock:
+                cache = known_devices._cache
+                failed = cache["data"] is data and cache["mtime"] is None
+        if self.scopes:
+            scope, private = self.scopes.resolve_ota_snapshot(device, data)
+            allowed = scope is not None
+            # With no allowlist the fallback legacy scope identifies no public owner.
+            private = private or data is None
+        else:
+            scope, private = None, True
+            allowed = data is None or device in data["devices"]
+        if failed:
+            raise OSError("allowlist unavailable")
+        return allowed, scope, private
 
     def _eligibility_failure(self, reason):
         # Emit only a fixed operational warning in a clean context. Keep the
         # request's private log suppression in force, including for access logs.
         Context().run(self.logger.bind(tag=TAG).warning, f"Verified OTA eligibility {reason}")
         return False, None, True
+
+    def _offer_timeout(self):
+        Context().run(self.logger.bind(tag=TAG).warning, "Verified OTA firmware lookup timed out, offer omitted")
 
     async def _lookup_eligibility(self, device, deadline):
         loop = asyncio.get_running_loop()
@@ -349,18 +388,21 @@ class OTAHandler(BaseHandler):
         finally:
             del self._eligibility_jobs[device]
 
-    async def _verified_eligibility(self, device):
+    async def _verified_eligibility(self, device, boot_deadline):
         # Admission and removal run on the listener loop. A timed-out or disconnected
         # waiter must leave the slot occupied until the shared worker actually finishes.
+        now = asyncio.get_running_loop().time()
+        if now >= boot_deadline:
+            return self._eligibility_failure("timed out")
         job = self._eligibility_jobs.get(device)
         if job is None:
             if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
                 return self._eligibility_failure("limit reached")
-            deadline = asyncio.get_running_loop().time() + VERIFIED_ELIGIBILITY_BUDGET
-            job = asyncio.create_task(self._lookup_eligibility(device, deadline))
+            deadline = now + VERIFIED_ELIGIBILITY_BUDGET
+            job = _EligibilityJob(asyncio.create_task(self._lookup_eligibility(device, deadline)), deadline)
             self._eligibility_jobs[device] = job
         try:
-            return await asyncio.wait_for(asyncio.shield(job), VERIFIED_ELIGIBILITY_BUDGET)
+            return await _wait_until(job.task, min(job.deadline, boot_deadline))
         except asyncio.TimeoutError:
             return self._eligibility_failure("timed out")
 
@@ -372,7 +414,7 @@ class OTAHandler(BaseHandler):
             response.headers["Retry-After"] = str(decision.retry_after)
         return response
 
-    async def _robot_post(self, request, scope, active):
+    async def _robot_post(self, request, scope, active, boot_deadline):
         try:
             device_id = request.headers.get("device-id", "")
             client_id = request.headers.get("client-id", "")
@@ -385,7 +427,7 @@ class OTAHandler(BaseHandler):
                     return self._refusal(decision)
                 verified = decision.status == 200
 
-            run = self._run_verified if verified else self._legacy.run
+            run = partial(self._run_verified, deadline=boot_deadline) if verified else self._legacy.run
             # Reserve v1 report ordering before a slow body can be overtaken by
             # another report. Never wait for this optional observation.
             observation = None
@@ -397,16 +439,24 @@ class OTAHandler(BaseHandler):
                 # Optional v1 ordering must leave room for eligibility.
                 if self.ota is not None and self._verified._pending < MAX_VERIFIED_PENDING - 1:
                     observation = self._submit_observation(state, self._verified, self.ota.next_observation)
-            data = await request.text()  # Bounded by aiohttp's client_max_size.
+                try:
+                    remaining = boot_deadline - asyncio.get_running_loop().time()
+                    data = await asyncio.wait_for(request.text(), remaining)
+                except asyncio.TimeoutError:
+                    self._eligibility_failure("timed out reading body")
+                    return self._refusal(device_auth.ota_challenge(self.config, device_id, client_id))
+            else:
+                data = await request.text()
             if active:
                 if verified:
-                    allowed, scope, private = await self._verified_eligibility(device)
+                    allowed, scope, private = await self._verified_eligibility(device, boot_deadline)
                 else:
                     allowed, scope, private = await run(self._eligibility, device_id)
                 if not allowed:
                     return self._refusal(device_auth.ota_challenge(self.config, device_id, client_id))
                 if verified and not private:
                     allow_public_logs(request)
+                    self.logger.bind(tag=TAG).info(f"device auth ok ota {redact(device)}")
 
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
             if not device_id or not client_id:
@@ -571,6 +621,8 @@ class OTAHandler(BaseHandler):
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
+                except asyncio.TimeoutError:
+                    self._offer_timeout()
                 except Exception as exc:
                     self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
             elif not self.signed_ota_enabled and (not active or verified):
@@ -614,7 +666,7 @@ class OTAHandler(BaseHandler):
             if current is None:
                 self.logger.bind(tag=TAG).info(f"No usable legacy firmware version reported by {log_device_id}")
                 return
-            await run(self._refresh_bin_cache_if_needed)
+            await self._refresh_bin_cache_if_needed(run)
             files_by_model = self._bin_cache.get("files_by_model", {})
             candidates = files_by_model.get(device_model, [])
 
@@ -652,6 +704,8 @@ class OTAHandler(BaseHandler):
                     f"No newer compatible legacy firmware for {log_device_id}"
                 )
 
+        except asyncio.TimeoutError:
+            self._offer_timeout()
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"检查固件版本时出错: {type(e).__name__}")
 
