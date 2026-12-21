@@ -6,9 +6,12 @@ sleep. Outside a lesson the prompt, the tools and the reply path are unchanged.
 
 - **Where:** `core/learning/lesson.py` (start, stop, prompt block, notes), `phrases.py` (which sentences start and end a lesson),
   `catalog.py` (subjects and topic hints),
-  `store.py` (`data/learning.json`, per robot scope). Hooks in `core/connection.py`: `on_user_turn`, `with_lesson`, `finish`.
+  `store.py` (`data/learning.json`, per robot scope). Hooks in `core/connection.py`: `claims` (a lesson
+  request during a riddle), `on_user_turn`, `asked`, `with_lesson`, `finish`.
 - **How it steers:** a `<lesson>` block goes to the end of the dynamic system prompt, so the cached static prompt stays the
-  same. No extra tool and no extra LLM call before the reply. A story turn leaves the block out.
+  same. No extra tool and no extra LLM call before the reply. Stories, the usual commands (lights, volume, time, weather,
+  departures, jokes: `phrases.aside`) and other known speakers get no block. Other off-topic questions still get it; it tells
+  the model to simply answer them. A stop in the same sentence as a story or command ends the lesson.
 - **Who:** the child is the one who says "X vagyok", or the voice that is recognised for sure, or the only profile when
   voice recognition is off. A probable voice only sets the level. Grade: spoken, then profile, then the age in the family
   memory, then the robot asks once. Another child takes over by saying who they are, or by asking for a lesson in a voice
@@ -19,6 +22,9 @@ sleep. Outside a lesson the prompt, the tools and the reply path are unchanged.
   notes up to three topics as `new`, `practice` or `good`. The next lesson sees the last six of that child. Story turns are
   left out. No notes are written or used when the digest is disabled, or for an additional robot without the `family_memory`
   grant. Notes that arrive after the robot was reassigned or the child's profile was deleted are dropped.
+  The transcript is capped at 40 entries / 8000 characters, and at most two such calls run at once. A topic is at most 40
+  characters and six words, without family names, addresses or contacts (a pattern check, not a guarantee). The store keeps 100
+  rows per household for 90 days.
 - **Board:** with a viewer connected the block asks for drawings, sums and quiz cards through `board_show`.
 
 ## Limits of the prototype
