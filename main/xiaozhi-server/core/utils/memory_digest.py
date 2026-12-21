@@ -150,6 +150,21 @@ class MemoryDigest:
             self.llm = provider
         return self.llm
 
+    def ask(self, system, prompt):
+        """One background call with the digest's provider, owner check and metering."""
+        with self.lock:
+            if not self._can_digest():
+                raise ValueError("Digest unavailable")
+            scope, provider = self.scope, self._provider()
+        if scope and not scope.current():
+            raise ValueError("Inactive robot")
+        return provider.response_no_stream(system, prompt)
+
+    def available(self):
+        """May generated notes about the family be used on this robot right now?"""
+        with self.lock:
+            return bool(self._can_digest())
+
     def _load(self):
         if self.scope and not self.scope.legacy:
             self.scope.path("memories.json")

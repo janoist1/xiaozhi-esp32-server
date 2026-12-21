@@ -27,7 +27,7 @@ class Services:
         self.stop = threading.Event()
         self.worker = threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True)
         self.voice = None
-        self.learning = LearningStore(store_path(config, "learning.json"))
+        self.learning = LearningStore(store_path(config, "learning.json"), scoped=bool(config.get("_scope_root")))
         self.history = HistoryStore(config, self.devices)
         try:
             self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
