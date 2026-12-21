@@ -169,6 +169,23 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(protocol.canonical("ws", "AA-BB-CC-DD-EE-FF", CLIENT, TS, NONCE), canonical)
         self.assertEqual(protocol.sign(KEY, "ws", DEVICE, CLIENT, TS, NONCE), SIGNATURE)
 
+    async def test_off_accepts_quoted_and_unquoted_yaml(self):
+        for value in ('"off"', "off"):
+            with self.subTest(value=value):
+                self.auth_config.update(yaml.safe_load(f"device_auth: {{mode: {value}}}"))
+                self.assertEqual((await self.ota_post(**{"Device-Auth": "ignored"}))[0].status, 200)
+        self.logs.error.assert_not_called()
+
+    async def test_invalid_mode_enforces_and_logs_once(self):
+        with patch.object(protocol, "_invalid_mode_logged", False):
+            for settings in ({}, None, "off", {"mode": None}, {"mode": "typo"}, {"mode": 0}, {"mode": True}):
+                with self.subTest(settings=settings):
+                    self.auth_config["device_auth"] = settings
+                    self.assertEqual((await self.ota_post(capability=False))[0].status, 401)
+                    with self.assertRaises(AuthenticationError):
+                        await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
+        self.logs.error.assert_called_once()
+
     async def test_ota_challenge_retry_success_and_replay(self):
         with patch.object(protocol.secrets, "token_bytes", return_value=bytes(range(16))):
             challenge = await self.ota_challenge()
@@ -196,6 +213,35 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assert_reason("future")
         self.now = TS - 5
         self.assertEqual((await self.retry(challenge))[0].status, 200)
+
+    async def test_ota_replay_after_wall_clock_rolls_back(self):
+        challenge = await self.ota_challenge()
+        self.assertEqual((await self.retry(challenge))[0].status, 200)
+        self.elapsed += 121
+        self.now -= 1
+        self.assertEqual((await self.retry(challenge))[0].status, 401)
+        self.assert_reason("replay")
+
+        self.now = TS + 121
+        fresh = await self.ota_challenge()
+        self.assertEqual((await self.retry(fresh))[0].status, 200)
+        self.now = TS + 120
+        self.assertEqual((await self.retry(challenge))[0].status, 401)
+        self.assert_reason("expired")
+
+    async def test_duplicate_ota_version_headers_preserve_capability(self):
+        for versions in (("1", "2"), ("2", "1"), ("1", "1")):
+            with self.subTest(versions=versions):
+                self.auth_config["device_auth"]["mode"] = "grace"
+                headers = CIMultiDict(self.headers)
+                for version in versions:
+                    headers.add("Device-Auth-Version", version)
+                response, payload = await self.ota_post(headers=headers, capability=False)
+                self.assertEqual(response.status, 401)
+                challenge = payload["device_auth"]["challenge"]
+                headers.add("Device-Auth", proof("ota", TS, challenge))
+                self.auth_config["device_auth"]["mode"] = "enforce"
+                self.assertEqual((await self.ota_post(headers=headers, capability=False))[0].status, 200)
 
     async def test_ota_bound_to_device_client_and_timestamp(self):
         challenge = await self.ota_challenge()
@@ -230,6 +276,27 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.now += 1
         self.elapsed += 1
         await self.ws_auth(proof("ws", self.now))
+
+    async def test_nonce_replay_after_wall_clock_rolls_back(self):
+        self.service._nonces = protocol._ReplayCache(1)
+        value = proof("ws", TS + 300)
+        await self.ws_auth(value)
+        self.elapsed += 601
+        self.now -= 1
+        with self.assertRaises(AuthenticationError):
+            await self.ws_auth(proof("ws", TS + 299, "fresh-nonce"))
+        self.assert_reason("rate_limited")
+        self.now = TS
+        with self.assertRaises(AuthenticationError):
+            await self.ws_auth(value)
+        self.assert_reason("replay")
+
+        self.now = TS + 601
+        await self.ws_auth(proof("ws", self.now, "fresh-nonce"))
+        self.now -= 1
+        with self.assertRaises(AuthenticationError):
+            await self.ws_auth(value)
+        self.assert_reason("expired")
 
     async def test_ws_bad_format_and_query_identity(self):
         valid = proof("ws", TS)
@@ -305,6 +372,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.http_get("ignored", Authorization=f"Bearer {self.legacy}")).status, 200)
 
     async def test_rate_limit_shared_across_endpoints_by_ip_without_device_lockout(self):
+        self.peer = "::1"
         attacker = {"CF-Connecting-IP": "198.51.100.1"}
         for _ in range(12):
             await self.ota_challenge()
@@ -326,6 +394,31 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.now += 300
         self.elapsed += 300
         await self.ws_auth(proof("ws", self.now, "after-block"), extra=attacker)
+
+    async def test_direct_peer_cannot_spoof_client_ip(self):
+        attacker = self.peer
+        for attempt in range(10):
+            response, _ = await self.ota_post(**{
+                "Device-Auth": "invalid", "CF-Connecting-IP": f"198.51.100.{attempt + 1}",
+            })
+            self.assertEqual(response.status, 429 if attempt == 9 else 401)
+        self.peer = "192.0.2.2"
+        await self.ws_auth(proof("ws", TS), extra={"CF-Connecting-IP": attacker})
+
+    def test_full_failure_limiter_evicts_oldest_on_new_failure(self):
+        limiter = protocol._FailureLimiter(2)
+        old = [("ip", "192.0.2.1")]
+        recent = [("ip", "192.0.2.2")]
+        new = [("ip", "192.0.2.3")]
+        for attempt in range(10):
+            limiter.fail(old, 100 + attempt)
+        for attempt in range(10):
+            limiter.fail(recent, 110 + attempt)
+        self.assertGreater(limiter.retry_after(old, 120), 0)
+        self.assertEqual(limiter.retry_after(new, 120), 0)
+        self.assertEqual(limiter.fail(new, 120), 0)
+        self.assertEqual(limiter.retry_after(old, 120), 0)
+        self.assertGreater(limiter.retry_after(recent, 120), 0)
 
     async def test_departures_with_proof_and_cross_endpoint_replay(self):
         await self.ws_auth(proof("ws", TS))
@@ -350,13 +443,19 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
     async def test_missing_and_broken_key_store(self):
         self.key_path.unlink()
         self.assertEqual((await self.ota_post())[0].status, 403)
-        self.logs.error.assert_called_once()
-        self.write_keys()
-        self.assertEqual((await self.ota_post())[0].status, 401)
-        self.key_path.write_text("devices: [broken", encoding="utf-8")
-        with self.assertRaises(AuthenticationError):
-            await self.ws_auth(proof("ws", TS))
-        self.assertEqual(self.logs.error.call_count, 2)
         self.auth_config["device_auth"]["mode"] = "grace"
         self.assertEqual((await self.ota_post())[0].status, 200)
         self.logs.warning.assert_any_call(f"device auth: legacy ota access for {DEVICE}")
+        self.logs.error.assert_called_once()
+        self.auth_config["device_auth"]["mode"] = "enforce"
+        self.write_keys(require=True)
+        self.assertEqual((await self.ota_post())[0].status, 401)
+        self.key_path.write_text("devices: [broken", encoding="utf-8")
+        await self.ws_auth(proof("ws", TS))
+        self.auth_config["device_auth"]["mode"] = "grace"
+        self.assertEqual((await self.ota_post(capability=False))[0].status, 401)
+        with self.assertRaises(AuthenticationError):
+            await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
+        self.assertEqual(self.logs.error.call_count, 2)
+        self.write_keys(devices=())
+        self.assertEqual((await self.ota_post())[0].status, 200)

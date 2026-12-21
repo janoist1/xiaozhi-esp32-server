@@ -27,6 +27,8 @@ FAILURE_LIMIT = 10
 _PROOF = re.compile(r"v1 ts=([0-9]+) nonce=([A-Za-z0-9_.-]{1,128}) sig=([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])")
 _CHALLENGE = re.compile(r"([0-9]+)\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{22})")
 _INVALID_ID_CHARACTERS = re.compile(r"[\r\n\ud800-\udfff]")
+_mode_log_lock = threading.Lock()
+_invalid_mode_logged = False
 
 
 def canonical(scope, device_id, client_id, ts, nonce) -> bytes:
@@ -54,13 +56,21 @@ def _auth_config(config):
 
 
 def mode(config):
-    settings = _auth_config(config).get("device_auth")
-    if settings is None:
+    global _invalid_mode_logged
+    auth = _auth_config(config)
+    if "device_auth" not in auth:
         return "off"
+    settings = auth["device_auth"]
     if isinstance(settings, dict):
-        configured = settings.get("mode", "off")
+        configured = settings.get("mode")
+        if configured is False:
+            return "off"
         if configured in ("off", "grace", "enforce"):
             return configured
+    with _mode_log_lock:
+        if not _invalid_mode_logged:
+            logger.error("device auth: missing or invalid mode, enforcing device authentication")
+            _invalid_mode_logged = True
     return "enforce"
 
 
@@ -78,16 +88,20 @@ def single_header(headers, name):
 
 
 def _client_ip(headers, peer):
-    forwarded = single_header(headers, "CF-Connecting-IP")
     if isinstance(peer, tuple):
         peer = peer[0]
-    for candidate in (forwarded, peer):
-        if candidate:
+    try:
+        address = ip_address(peer)
+    except ValueError:
+        return None
+    if address.is_loopback:
+        forwarded = single_header(headers, "CF-Connecting-IP")
+        if forwarded:
             try:
-                return str(ip_address(candidate))
+                return str(ip_address(forwarded))
             except ValueError:
-                continue
-    return None
+                pass
+    return str(address)
 
 
 def _rate_keys(device_id, headers, peer):
@@ -106,18 +120,23 @@ class _ReplayCache:
         self._capacity = capacity
         self._expirations = []
         self._keys = set()
+        self._expired_through = -1
 
-    def consume(self, key, now, expires):
+    def consume(self, key, ts, now, expires):
         """Return an error code or remember the proof until its replay window ends."""
         while self._expirations and self._expirations[0][0] <= now:
-            _, expired_key = heapq.heappop(self._expirations)
+            _, expired_ts, expired_key = heapq.heappop(self._expirations)
             self._keys.remove(expired_key)
+            self._expired_through = max(self._expired_through, expired_ts)
+        # A rollback can put an already discarded proof back in the wall-clock window.
+        if ts <= self._expired_through:
+            return "expired"
         if key in self._keys:
             return "replay"
         if len(self._keys) >= self._capacity:
             return "rate_limited"
         self._keys.add(key)
-        heapq.heappush(self._expirations, (expires, key))
+        heapq.heappush(self._expirations, (expires, ts, key))
         return None
 
 
@@ -136,20 +155,18 @@ class _FailureLimiter:
             times = self._failures.get(key)
             if times and len(times) == FAILURE_LIMIT:
                 until = max(until, times[-1] + FAILURE_WINDOW)
-        new_keys = sum(key not in self._failures for key in keys)
-        if len(self._failures) + new_keys > self._capacity:
-            oldest = next(iter(self._failures.values()), None)
-            until = max(until, (oldest[-1] if oldest else now) + FAILURE_WINDOW)
         return math.ceil(until - now)
 
     def fail(self, keys, now):
         cutoff = now - FAILURE_WINDOW
         for key in keys:
-            times = self._failures.setdefault(key, deque())
+            times = self._failures.setdefault(key, deque(maxlen=FAILURE_LIMIT))
             while times and times[0] <= cutoff:
                 times.popleft()
             times.append(now)
             self._failures.move_to_end(key)
+        while len(self._failures) > self._capacity:
+            self._failures.popitem(last=False)
         return self.retry_after(keys, now)
 
 
@@ -185,7 +202,7 @@ class DeviceAuth:
         record = self._store.lookup(key_path(_auth_config(config)), device_id, logger)
         strict = active_mode == "enforce" or (record is not None and record.require)
         proof = header_values(headers, "Device-Auth")
-        capable = single_header(headers, "Device-Auth-Version") == "1"
+        capable = "1" in header_values(headers, "Device-Auth-Version")
         rate_keys = _rate_keys(device_id, headers, peer)
 
         with self._lock:
@@ -216,7 +233,7 @@ class DeviceAuth:
             elif len(proof) != 1 or len(proof[0]) > 512 or not (fields := _PROOF.fullmatch(proof[0])):
                 reason = "bad_format"
             else:
-                reason = self._verify(record.key, scope, auth_key, device_id, client_id, fields.groups(), now, clock)
+                reason = self._verify(record.key, scope, auth_key, device_id, client_id, fields.groups(), now)
 
             if reason is None:
                 logger.info(f"device auth ok {scope} {log_id}")
@@ -253,7 +270,7 @@ class DeviceAuth:
         logger.debug(f"device auth: {reason} {scope} {redact(device_id)}")
         return retry
 
-    def _verify(self, key, scope, auth_key, device_id, client_id, fields, now, clock):
+    def _verify(self, key, scope, auth_key, device_id, client_id, fields, now):
         ts_text, nonce, signature = fields
         ts = int(ts_text)
         seconds = int(now)
@@ -265,12 +282,12 @@ class DeviceAuth:
             if not hmac.compare_digest(challenge[3], expected):
                 return "bad_challenge"
             past, future = CHALLENGE_TTL, CHALLENGE_FUTURE
-            cache, expiry = self._challenges, clock + ts + CHALLENGE_TTL + 1 - now
+            cache, expiry = self._challenges, ts + CHALLENGE_TTL + 1
         else:
             past = future = PROOF_WINDOW
             cache = self._nonces
             # Keep future-dated proofs through the final accepted timestamp second.
-            expiry = clock + max(NONCE_TTL, ts + PROOF_WINDOW + 1 - now)
+            expiry = max(now + NONCE_TTL, ts + PROOF_WINDOW + 1)
 
         if seconds - ts > past:
             return "expired"
@@ -279,7 +296,7 @@ class DeviceAuth:
         expected = sign(key, scope, device_id, client_id, ts_text, nonce)
         if not hmac.compare_digest(signature, expected):
             return "bad_sig"
-        return cache.consume((device_id, nonce), clock, expiry)
+        return cache.consume((device_id, nonce), ts, now, expiry)
 
 
 device_auth = DeviceAuth()

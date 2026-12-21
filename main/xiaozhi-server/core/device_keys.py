@@ -11,6 +11,7 @@ import stat
 import sys
 import tempfile
 import threading
+from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -99,35 +100,49 @@ def _read_store(path):
     return records
 
 
+@dataclass
+class _StoreSnapshot:
+    version: tuple = ()
+    bad_mtime: tuple = ()
+    records: dict[str, DeviceKey] = field(default_factory=dict, repr=False)
+
+
 class DeviceKeyStore:
-    """Reload on file changes and discard the last snapshot on any read failure."""
+    """Reload on file changes and retain the last good snapshot for each path."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._version = None
-        self._records = {}
+        self._snapshots = defaultdict(_StoreSnapshot)
 
     def lookup(self, path, device_id, logger):
         with self._lock:
             try:
                 path = os.path.abspath(path)
-                try:
-                    info = os.lstat(path)
-                    version = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
-                except OSError:
-                    version = (path,)
             except (TypeError, ValueError):
-                version = ()
-            if self._version != version:
-                self._version = version
-                try:
-                    self._records = _read_store(path) if len(version) > 1 else {}
-                    if len(version) <= 1:
-                        logger.error("device auth: could not load device key store")
-                except (OSError, ValueError, RecursionError, yaml.YAMLError, KeyStoreError):
-                    self._records = {}
+                path = None
+            try:
+                info = os.lstat(path)
+                version = (info.st_mtime_ns, info.st_dev, info.st_ino, info.st_ctime_ns)
+            except (OSError, TypeError, ValueError):
+                version = (None,)
+
+            snapshot = self._snapshots[path]
+            if snapshot.version != version:
+                snapshot.version = version
+                records = None
+                if version[0] is not None:
+                    try:
+                        records = _read_store(path)
+                    except (OSError, ValueError, RecursionError, yaml.YAMLError, KeyStoreError,
+                            AttributeError, LookupError):
+                        # YAML constructors can also raise built-in exceptions for invalid values.
+                        pass
+                if records is not None:
+                    snapshot.records = records
+                elif snapshot.bad_mtime != version[:1]:
+                    snapshot.bad_mtime = version[:1]
                     logger.error("device auth: could not load device key store")
-            return self._records.get(device_id)
+            return snapshot.records.get(device_id)
 
 
 @contextmanager

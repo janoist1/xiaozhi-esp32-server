@@ -84,12 +84,10 @@ class TestDeviceKeys(unittest.TestCase):
 
     def test_insecure_permissions_and_reserved_ids_fail_closed(self):
         self.cli("import", DEVICE, input=KEY)
-        self.assertIsNotNone(self.lookup())
         os.chmod(self.path, 0o644)
         self.assertIsNone(self.lookup())
         self.logs.error.assert_called_once()
         os.chmod(self.path, 0o600)
-        self.assertIsNotNone(self.lookup())
         for name in ("demo-browser", " DEMO-browser ", "demo:browser"):
             refused = self.cli("import", name, input=KEY, status=1)
             self.assertNotIn(KEY, refused.stdout + refused.stderr)
@@ -97,6 +95,45 @@ class TestDeviceKeys(unittest.TestCase):
         self.path.write_text(store_text.replace(DEVICE, "demo-browser"), encoding="utf-8")
         self.assertIsNone(self.lookup())
         self.assertIsNone(self.store.lookup(self.path, "demo:browser", self.logs))
+        self.assertEqual(self.logs.error.call_count, 2)
+
+    def test_failed_reload_keeps_keys_and_logs_once_per_mtime(self):
+        self.cli("import", DEVICE, "--require", input=KEY)
+        snapshot = self.lookup()
+        self.assertTrue(snapshot.require)
+        self.path.chmod(0o644)
+        self.assertEqual(self.lookup(), snapshot)
+        self.path.chmod(0o400)
+        self.assertEqual(self.lookup(), snapshot)
+        self.logs.error.assert_called_once()
+
+        self.path.chmod(0o600)
+        mtime = self.path.stat().st_mtime_ns
+        self.path.write_text("devices: [broken", encoding="utf-8")
+        os.utime(self.path, ns=(mtime, mtime + 1_000_000_000))
+        self.assertEqual(self.lookup(), snapshot)
+        self.assertEqual(self.lookup(), snapshot)
+        self.assertEqual(self.logs.error.call_count, 2)
+
+        self.path.unlink()
+        self.assertEqual(self.lookup(), snapshot)
+        self.assertEqual(self.logs.error.call_count, 3)
+        self.cli("import", DEVICE, input=NEW_KEY)
+        self.assertEqual(self.lookup().key, decode_key(NEW_KEY))
+        self.assertFalse(self.lookup().require)
+
+    def test_snapshots_and_errors_are_scoped_to_the_configured_path(self):
+        self.cli("import", DEVICE, input=KEY)
+        snapshot = self.lookup()
+        other_path = self.path.with_name("other_keys.yaml")
+        other_path.write_text("devices: {}", encoding="utf-8")
+        other_path.chmod(0o600)
+        self.assertIsNone(self.store.lookup(other_path, DEVICE, self.logs))
+        self.path.unlink()
+        self.assertEqual(self.lookup(), snapshot)
+        other_path.unlink()
+        self.assertIsNone(self.store.lookup(other_path, DEVICE, self.logs))
+        self.assertEqual(self.lookup(), snapshot)
         self.assertEqual(self.logs.error.call_count, 2)
 
     def test_broken_store_is_not_overwritten_or_exposed(self):
