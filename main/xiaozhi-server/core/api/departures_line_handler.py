@@ -39,7 +39,7 @@ class DeparturesLineHandler:
         device_id = request.headers.get("Device-Id", "")
         client_id = request.headers.get("Client-Id", "")
         active = mode(self.config) != "off"
-        if not device_id or (not active and not client_id):
+        if not active and (not device_id or not client_id):
             return self._response(401)
         # Household data always requires an allowlist entry.
         allowed = not active or await asyncio.to_thread(self._is_known, device_id)

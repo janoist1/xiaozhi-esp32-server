@@ -12,11 +12,13 @@ import re
 import glob
 import threading
 from typing import Dict, List, Tuple
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from aiohttp import web
 
 from core.auth import AuthManager
 from core.demo import reserved_identity
 from core.device_auth import device_auth, mode
+from core.device_keys import b64url
 from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
@@ -24,6 +26,9 @@ from core.utils.util import get_local_ip, get_vision_url
 from core.api.base_handler import BaseHandler
 
 TAG = __name__
+DOWNLOAD_PATH = "/xiaozhi/ota/download/"
+DOWNLOAD_TTL = 15 * 60
+_FIRMWARE_NAME = re.compile(r"^[A-Za-z0-9.\-_]+\.bin$")
 
 
 def _safe_basename(filename: str) -> str:
@@ -158,6 +163,33 @@ class OTAHandler(BaseHandler):
         else:
             return f"ws://{local_ip}:{port}/xiaozhi/v1/"
 
+    def _download_signature(self, filename, exp):
+        auth_key = self.config["server"]["auth_key"].encode("utf-8")
+        key = hmac.digest(auth_key, b"devauth-download", hashlib.sha256)
+        # Ota::Upgrade uses a fresh HTTP client without the robot identity headers.
+        return b64url(hmac.digest(key, f"{filename}|{exp}".encode("utf-8"), hashlib.sha256))
+
+    def _signed_download_url(self, filename, local_ip, http_port):
+        vision = urlsplit(get_vision_url(self.config))
+        if vision.scheme not in ("http", "https") or not vision.netloc:
+            vision = urlsplit(f"http://{local_ip}:{http_port}")
+        vision_path = "/mcp/vision/explain"
+        prefix = vision.path.removesuffix(vision_path) if vision.path.endswith(vision_path) else ""
+        exp = int(time.time()) + DOWNLOAD_TTL
+        query = urlencode({"exp": exp, "sig": self._download_signature(filename, exp)})
+        return urlunsplit((vision.scheme, vision.netloc, f"{prefix}{DOWNLOAD_PATH}{filename}", query, ""))
+
+    def _valid_download(self, request, filename):
+        expirations = request.query.getall("exp", ())
+        signatures = request.query.getall("sig", ())
+        if len(expirations) != 1 or len(signatures) != 1:
+            return False
+        exp, signature = expirations[0], signatures[0]
+        return (re.fullmatch(r"[0-9]{1,12}", exp) is not None
+                and re.fullmatch(r"[A-Za-z0-9_-]{43}", signature) is not None
+                and time.time() < int(exp)
+                and hmac.compare_digest(signature, self._download_signature(filename, exp)))
+
     async def handle_post(self, request):
         """处理 OTA POST 请求
 
@@ -186,23 +218,24 @@ class OTAHandler(BaseHandler):
 
     async def _robot_post(self, request, scope):
         try:
-            data = await request.text()
+            active = mode(self.config) != "off"
+            if not active:
+                data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
 
             device_id = request.headers.get("device-id", "")
+            log_device_id = redact(device_id)
             if device_id:
-                log_device_id = redact(device_id)
                 self.logger.bind(tag=TAG).info(f"OTA请求设备ID: {log_device_id}")
-            else:
+            elif not active:
                 raise Exception("OTA请求设备ID为空")
 
             client_id = request.headers.get("client-id", "")
             if client_id:
                 self.logger.bind(tag=TAG).info(f"OTA请求ClientID: {redact(client_id)}")
-            else:
+            elif not active:
                 raise Exception("OTA请求ClientID为空")
 
-            active = mode(self.config) != "off"
             if self.scopes:
                 allowed = bool(scope and scope.current())
             elif active:
@@ -222,6 +255,8 @@ class OTAHandler(BaseHandler):
                     response.headers["Retry-After"] = str(decision.retry_after)
                 return response
 
+            if active:
+                data = await request.text()
             data_json = {}
             try:
                 data_json = json.loads(data) if data else {}
@@ -371,7 +406,12 @@ class OTAHandler(BaseHandler):
                 except Exception as exc:
                     self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
             elif not self.signed_ota_enabled:
-                await self._legacy_firmware(return_json, device_model, device_version, log_device_id, active)
+                # Only proof-authenticated OTA requests can receive updates in active modes.
+                offer_firmware = not active or decision.status == 200
+                await self._legacy_firmware(
+                    return_json, device_model, device_version, log_device_id, active,
+                    offer_firmware, local_ip, http_port,
+                )
 
             response = web.Response(
                 text=json.dumps(return_json, separators=(",", ":")),
@@ -379,6 +419,8 @@ class OTAHandler(BaseHandler):
             )
             if self.ota is not None and return_json["firmware"].get("force") == 1:
                 response.headers["Cache-Control"] = "no-store"
+            if active and return_json["firmware"].get("url"):
+                response.headers["Cache-Control"] = "private, no-store"
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"OTA POST处理异常: {e}")
             return_json = {"success": False, "message": "request error."}
@@ -388,14 +430,15 @@ class OTAHandler(BaseHandler):
             )
         return response
 
-    async def _legacy_firmware(self, return_json, device_model, device_version, log_device_id, active):
+    async def _legacy_firmware(self, return_json, device_model, device_version, log_device_id, active,
+                               offer_firmware, local_ip, http_port):
         try:
-            if active:
+            if active and offer_firmware:
                 await asyncio.to_thread(self._refresh_bin_cache_if_needed)
-            else:
+            elif not active:
                 self._refresh_bin_cache_if_needed()
             files_by_model = self._bin_cache.get("files_by_model", {})
-            candidates = files_by_model.get(device_model, [])
+            candidates = files_by_model.get(device_model, []) if offer_firmware else []
 
             self.logger.bind(tag=TAG).info(
                 f"查找型号 {redact(device_model)} 的固件，找到 {len(candidates)} 个候选"
@@ -406,16 +449,18 @@ class OTAHandler(BaseHandler):
 
             # candidates are sorted descending by version
             for ver, fname in candidates:
-                if _is_higher_version(ver, device_version):
-                    # build download url (only allow download via our download endpoint)
-                    chosen_version = ver
-                    # Use get_vision_url to get the base URL and replace the path
-                    vision_url = get_vision_url(self.config)
-                    # Replace the path from "/mcp/vision/explain" to "/xiaozhi/ota/download/{fname}"
-                    chosen_url = vision_url.replace(
-                        "/mcp/vision/explain", f"/xiaozhi/ota/download/{fname}"
+                if not _is_higher_version(ver, device_version):
+                    continue
+                if active:
+                    if not _FIRMWARE_NAME.fullmatch(fname):
+                        continue
+                    chosen_url = self._signed_download_url(fname, local_ip, http_port)
+                else:
+                    chosen_url = get_vision_url(self.config).replace(
+                        "/mcp/vision/explain", f"{DOWNLOAD_PATH}{fname}"
                     )
-                    break
+                chosen_version = ver
+                break
 
             if chosen_url:
                 return_json["firmware"]["version"] = chosen_version
@@ -423,7 +468,7 @@ class OTAHandler(BaseHandler):
                 self.logger.bind(tag=TAG).info(
                     f"为设备 {log_device_id} 下发固件 {redact(chosen_version)}"
                 )
-            else:
+            elif offer_firmware:
                 self.logger.bind(tag=TAG).info(
                     f"设备 {log_device_id} 固件已是最新: {redact(device_version)}"
                 )
@@ -457,16 +502,18 @@ class OTAHandler(BaseHandler):
         """
         if self.signed_ota_enabled:
             return web.Response(status=404)
+        active = mode(self.config) != "off"
         try:
             fname = request.match_info.get("filename", "")
-            if not fname:
-                raise web.HTTPBadRequest(text="filename required")
-
-            # sanitize
-            fname = _safe_basename(fname)
-            # pattern: allow letters, numbers, dot, underscore, dash
-            if not re.match(r"^[A-Za-z0-9\.\-_]+\.bin$", fname):
-                raise web.HTTPBadRequest(text="invalid filename")
+            if active:
+                if not _FIRMWARE_NAME.fullmatch(fname) or not self._valid_download(request, fname):
+                    raise web.HTTPNotFound()
+            else:
+                if not fname:
+                    raise web.HTTPBadRequest(text="filename required")
+                fname = _safe_basename(fname)
+                if not _FIRMWARE_NAME.match(fname):
+                    raise web.HTTPBadRequest(text="invalid filename")
 
             file_path = os.path.join(self.bin_dir, fname)
             # ensure realpath is under bin_dir
@@ -476,9 +523,13 @@ class OTAHandler(BaseHandler):
                 not file_real.startswith(bin_dir_real + os.sep)
                 and file_real != bin_dir_real
             ):
+                if active:
+                    raise web.HTTPNotFound()
                 raise web.HTTPForbidden(text="forbidden")
 
             if not os.path.isfile(file_real):
+                if active:
+                    raise web.HTTPNotFound()
                 raise web.HTTPNotFound(text="file not found")
 
             # use FileResponse to stream file
@@ -488,9 +539,7 @@ class OTAHandler(BaseHandler):
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"固件下载异常: {e}")
             resp = web.Response(text="download error", status=500)
-        finally:
-            try:
-                self._add_cors_headers(resp)
-            except Exception:
-                pass
-            return resp
+        if active:
+            resp.headers["Cache-Control"] = "private, no-store"
+        self._add_cors_headers(resp)
+        return resp

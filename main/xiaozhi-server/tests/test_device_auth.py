@@ -1,6 +1,7 @@
 """Offline protocol and handler tests using public test keys."""
 
 import asyncio
+import hmac
 import importlib.util
 import json
 import sys
@@ -10,8 +11,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import yaml
+from aiohttp import web
+from aiohttp.test_utils import make_mocked_request
 from multidict import CIMultiDict
 from websockets.datastructures import Headers, MultipleValuesError
 
@@ -158,8 +162,8 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         return await self.ota_post(headers={"Device-Id": device_id, "Client-Id": client_id, "Device-Auth": value},
                                    capability=capability)
 
-    async def ws_auth(self, value=None, *, extra=(), from_headers=True):
-        headers = Headers(self.headers)
+    async def ws_auth(self, value=None, *, headers=None, extra=(), from_headers=True):
+        headers = Headers(self.headers if headers is None else headers)
         if value is not None:
             headers["Device-Auth"] = value
         headers.update(extra)
@@ -167,8 +171,8 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         await self.ws_handler._handle_auth(ws, from_headers=from_headers)
         return ws
 
-    async def http_get(self, value=None, **extra):
-        headers = CIMultiDict(self.headers, **extra)
+    async def http_get(self, value=None, *, headers=None, **extra):
+        headers = CIMultiDict(self.headers if headers is None else headers, **extra)
         if value is not None:
             headers["Device-Auth"] = value
         return await self.departures_handler.handle_get(SimpleNamespace(
@@ -441,8 +445,95 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(challenge, str(self.logs.mock_calls))
         self.assertNotIn(b64url(KEY), str(self.logs.mock_calls))
 
+    async def test_ota_firmware_url_requires_proof_and_authorizes_a_headerless_get(self):
+        folder = Path(self.ota_handler.bin_dir)
+        folder.mkdir()
+        filename = "default_2.0.bin"
+        (folder / filename).write_bytes(b"test firmware")
+        (folder / "other_2.0.bin").write_bytes(b"other firmware")
+        path = f"/xiaozhi/ota/download/{filename}"
+        app = web.Application()
+        app.router.add_get("/xiaozhi/ota/download/{filename}", self.ota_handler.handle_download)
+        app.freeze()
+
+        async def download(target):
+            return await app._handle(make_mocked_request("GET", target, app=app))
+
+        self.ota.get_vision_url.return_value = "https://example.invalid/mcp/vision/explain"
+        self.auth_config["device_auth"]["mode"] = "off"
+        _, payload = await self.ota_post(capability=False)
+        self.assertEqual(payload["firmware"], {"version": "2.0", "url": f"https://example.invalid{path}"})
+        self.assertIsInstance(await download(path), web.FileResponse)
+        self.assertEqual((await download("/xiaozhi/ota/download/invalid")).status, 400)
+
+        self.auth_config["device_auth"]["mode"] = "grace"
+        with patch.object(self.ota_handler, "_refresh_bin_cache_if_needed") as scan:
+            _, payload = await self.ota_post(capability=False)
+            scan.assert_not_called()
+        self.assertEqual(payload["firmware"], {"version": "0.0.0", "url": ""})
+
+        for policy, vision_url, origin in (
+            ("grace", "https://example.invalid/mcp/vision/explain?other=value#fragment", "https://example.invalid"),
+            ("enforce", "", "http://127.0.0.1:8003"),
+        ):
+            with self.subTest(policy=policy):
+                self.now = TS
+                self.auth_config["device_auth"]["mode"] = policy
+                self.ota.get_vision_url.return_value = vision_url
+                response, payload = await self.retry(await self.ota_challenge())
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+                self.assertEqual(payload["firmware"]["version"], "2.0")
+                url = urlsplit(payload["firmware"]["url"])
+                self.assertEqual(f"{url.scheme}://{url.netloc}{url.path}", f"{origin}{path}")
+                self.assertFalse(url.fragment)
+                exp = str(TS + 900)
+                derived_key = hmac.digest(b"test-auth-key", b"devauth-download", "sha256")
+                sig = b64url(hmac.digest(derived_key, f"{filename}|{exp}".encode(), "sha256"))
+                self.assertEqual(parse_qs(url.query), {"exp": [exp], "sig": [sig]})
+                target = f"{url.path}?{url.query}"
+                self.now = TS + 899
+                firmware = await download(target)
+                self.assertIsInstance(firmware, web.FileResponse)
+                self.assertEqual(firmware.status, 200)
+                self.assertEqual(firmware.headers["Cache-Control"], "private, no-store")
+
+                missing = "/xiaozhi/ota/download/missing_2.0.bin"
+                for invalid in (
+                    path, missing, f"{missing}?{url.query}", target.replace("default", "other"),
+                    target.replace("default", "sub%2Fdefault"), f"{target}&sig={sig}", f"{target}&exp={exp}",
+                    f"{path}?{urlencode({'exp': exp, 'sig': 'A' * 43})}",
+                    f"{path}?{urlencode({'exp': TS + 901, 'sig': sig})}",
+                    f"{path}?{urlencode({'exp': 'invalid', 'sig': sig})}",
+                ):
+                    denied = await download(invalid)
+                    self.assertEqual((denied.status, denied.text), (404, "404: Not Found"))
+                    self.assertEqual(denied.headers["Cache-Control"], "private, no-store")
+                self.now = TS + 900
+                self.assertEqual((await download(target)).status, 404)
+
+    def test_signed_download_query_is_excluded_from_access_logs(self):
+        http = load_handler("http_server", {
+            "config.logger": SimpleNamespace(setup_logging=Mock()),
+            "core.api.ota_handler": self.ota,
+            "core.api.departures_line_handler": self.departures,
+            "core.api.vision_handler": SimpleNamespace(VisionHandler=Mock()),
+        })
+        app = web.Application()
+        app[http.SIGNED_FIRMWARE] = True
+        access = http.AccessLogger(Mock(), "%r")
+        target = "/xiaozhi/ota/download/default_2.0.bin?exp=1&sig=test"
+        with patch.object(web.AccessLogger, "log") as shared_log:
+            access.log(make_mocked_request("GET", target, app=app), web.Response(status=404), 0)
+            shared_log.assert_not_called()
+            app[http.SIGNED_FIRMWARE] = False
+            access.log(make_mocked_request("GET", target, app=app), web.Response(status=200), 0)
+            shared_log.assert_called_once()
+
     async def test_ota_cancellation_keeps_newest_firmware_scan(self):
         self.auth_config["device_auth"]["mode"] = "grace"
+        old_challenge = await self.ota_challenge()
+        new_challenge = await self.ota_challenge()
         old_scanning = asyncio.Event()
         old_finished = asyncio.Event()
         release_old = threading.Event()
@@ -469,14 +560,14 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.ota.glob, "glob", scan), patch.object(
             self.ota_handler, "_refresh_bin_cache_if_needed", refresh_and_signal
         ):
-            old_request = asyncio.create_task(self.ota_post(capability=False))
+            old_request = asyncio.create_task(self.retry(old_challenge))
             try:
                 await asyncio.wait_for(old_scanning.wait(), 2)
                 old_request.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await old_request
                 self.now += 1
-                self.assertEqual((await self.ota_post(capability=False))[0].status, 200)
+                self.assertEqual((await self.retry(new_challenge))[0].status, 200)
             finally:
                 release_old.set()
                 await asyncio.wait_for(old_finished.wait(), 2)
@@ -715,7 +806,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         Path(self.auth_config["known_devices_file"]).write_text("", encoding="utf-8")
         challenge = await self.ota_challenge()
         self.assertEqual((await self.retry(challenge))[0].status, 401)
-        with self.assertRaisesRegex(AuthenticationError, "Unknown device"):
+        with self.assertRaisesRegex(AuthenticationError, "Device authentication failed"):
             await self.ws_auth(proof("ws", TS))
         self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
         self.lookup.assert_not_awaited()
@@ -725,6 +816,68 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.auth_config["device_auth"]["mode"] = "off"
         self.assertEqual((await self.ota_post())[0].status, 403)
         self.assertEqual((await self.http_get(Authorization=f"Bearer {self.legacy}")).status, 403)
+
+    async def test_known_and_unknown_failures_share_the_three_endpoint_limits(self):
+        unknown = "02:00:00:00:00:01"
+        for policy in ("grace", "enforce"):
+            self.auth_config["device_auth"]["mode"] = policy
+            for device in (DEVICE, unknown):
+                with self.subTest(policy=policy, device=device):
+                    self.elapsed += 301
+                    headers = {"Device-Id": device, "Client-Id": CLIENT, "Device-Auth": "invalid"}
+                    for _ in range(3):
+                        ota, payload = await self.ota_post(headers=headers)
+                        self.assertEqual(ota.status, 401)
+                        self.assertNotIn("Retry-After", ota.headers)
+                        self.assertEqual(payload["error"], "device_auth_required")
+                        self.assertEqual(payload["device_auth"]["expires_in"], 120)
+                        with self.assertRaisesRegex(AuthenticationError, "Device authentication failed"):
+                            await self.ws_auth(headers=headers)
+                        response = await self.http_get(headers=headers)
+                        self.assertEqual((response.status, response.text), (401, None))
+                        self.assertNotIn("Retry-After", response.headers)
+
+                    keys = [("ip", self.peer), ("device_ip", device, self.peer)]
+                    for key in keys:
+                        self.assertEqual(len(self.service._limiter._failures[key]), 9)
+                    # The tenth failure also blocks other device IDs on this IP.
+                    response = await self.http_get(headers=headers)
+                    self.assertEqual((response.status, response.headers["Retry-After"]), (429, "300"))
+                    ota, payload = await self.ota_post(headers={**headers, "Device-Id": OTHER_DEVICE})
+                    self.assertEqual((ota.status, ota.headers["Retry-After"]), (429, "300"))
+                    self.assertEqual(payload, {"success": False, "error": "rate_limited"})
+                    with self.assertRaisesRegex(AuthenticationError, "Device authentication failed"):
+                        await self.ws_auth(headers=headers)
+                    self.assert_reason("rate_limited")
+
+    async def test_missing_and_blank_ids_use_active_mode_refusals(self):
+        for policy in ("grace", "enforce"):
+            self.auth_config["device_auth"]["mode"] = policy
+            for name in ("Device-Id", "Client-Id"):
+                for value in (None, "", " \t "):
+                    with self.subTest(policy=policy, header=name, value=value):
+                        self.elapsed += 301
+                        headers = {**self.headers, "Authorization": f"Bearer {self.legacy}"}
+                        if value is None:
+                            del headers[name]
+                        else:
+                            headers[name] = value
+                        ota, payload = await self.ota_post(headers=headers, capability=False)
+                        self.assertEqual(ota.status, 401)
+                        self.assertEqual(payload, {"success": False, "error": "device_auth_required"})
+                        self.assertEqual((await self.http_get(headers=headers)).status, 401)
+
+                        for path in ("/xiaozhi/v1/", f"/xiaozhi/v1/?device-id={DEVICE}&client-id={CLIENT}"):
+                            request = SimpleNamespace(path=path, headers=Headers(headers))
+                            ws = SimpleNamespace(request=request, remote_address=(self.peer, 54321),
+                                                 send=AsyncMock(), close=AsyncMock())
+                            await self.ws_handler._handle_connection(ws)
+                            ws.send.assert_awaited_once_with("认证失败")
+                            ws.close.assert_awaited_once_with()
+
+        self.auth_config["device_auth"]["mode"] = "off"
+        ota, payload = await self.ota_post(headers={"Device-Id": DEVICE}, capability=False)
+        self.assertEqual((ota.status, payload), (200, {"success": False, "message": "request error."}))
 
     async def test_missing_and_broken_key_store(self):
         self.key_path.unlink()

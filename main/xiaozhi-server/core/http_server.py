@@ -6,20 +6,25 @@ from core.api.demo_handler import AccessLogger as DemoAccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 from core.demo import MINT_PATH, reserved_identity
+from core.device_auth import mode
 from core.log_privacy import private_logs
 from core.ota import BOOTSTRAP_PREFIX, create_ota
 
 TAG = __name__
 OTA_ROUTES = web.AppKey("ota_routes", bool)
 PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
+SIGNED_FIRMWARE = web.AppKey("signed_firmware", bool)
 
 
 class AccessLogger(DemoAccessLogger):
     def log(self, request, response, time):
-        if not request.get(PRIVATE_ROBOT) and not (
-            request.app.get(OTA_ROUTES, False) and request.path.startswith(BOOTSTRAP_PREFIX)
-        ):
-            super().log(request, response, time)
+        if request.get(PRIVATE_ROBOT):
+            return
+        if request.app.get(OTA_ROUTES, False) and request.path.startswith(BOOTSTRAP_PREFIX):
+            return
+        if request.app.get(SIGNED_FIRMWARE) and request.path.startswith("/xiaozhi/ota/download/"):
+            return  # The query string contains the download credential.
+        super().log(request, response, time)
 
 
 class SimpleHttpServer:
@@ -79,6 +84,7 @@ class SimpleHttpServer:
 
             if port:
                 app = web.Application(middlewares=[self._robot_privacy] if self.scopes else [])
+                app[SIGNED_FIRMWARE] = mode(self.config) != "off"
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
 
