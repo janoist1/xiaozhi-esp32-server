@@ -1,6 +1,7 @@
 # ai-robot patch (mounted over core/api/ota_handler.py): OTA hands out a WebSocket config + token only to
 # devices on the allowlist (server.auth.households_file or known_devices_file, see core/households.py), and with auth enabled
 # every device gets a token (upstream `allowed_devices` would let listed devices in without one).
+import asyncio
 import json
 import time
 import base64
@@ -14,7 +15,7 @@ from aiohttp import web
 
 from core.auth import AuthManager
 from core.demo import reserved_identity
-from core.device_auth import device_auth
+from core.device_auth import device_auth, mode
 from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
@@ -191,14 +192,21 @@ class OTAHandler(BaseHandler):
             else:
                 raise Exception("OTA请求ClientID为空")
 
-            known = scope and scope.current() if self.scopes else known_devices.is_known(self.config, device_id)
-            if not known:
+            active = mode(self.config) != "off"
+            if self.scopes:
+                allowed = bool(scope and scope.current())
+            elif active:
+                allowed = await asyncio.to_thread(known_devices.is_known, self.config, device_id)
+            else:
+                allowed = known_devices.is_known(self.config, device_id)
+            if not active and not allowed:
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 # the `finally` below returns `response`, so set it instead of returning another object
                 response = web.json_response({"success": False, "message": "unknown device"}, status=403)
                 return response
 
-            decision = device_auth.check(self.config, "ota", request.headers, device_id, getattr(request, "remote", None))
+            decision = device_auth.check(self.config, "ota", request.headers, device_id,
+                                         getattr(request, "remote", None), allowed=allowed)
             if decision.status not in (None, 200):
                 response = web.json_response(decision.payload, status=decision.status)
                 response.headers["Cache-Control"] = "no-store"
@@ -344,7 +352,10 @@ class OTAHandler(BaseHandler):
 
             # Now check firmware files for updates
             try:
-                self._refresh_bin_cache_if_needed()
+                if active:
+                    await asyncio.to_thread(self._refresh_bin_cache_if_needed)
+                else:
+                    self._refresh_bin_cache_if_needed()
                 files_by_model = self._bin_cache.get("files_by_model", {})
                 candidates = files_by_model.get(device_model, [])
 

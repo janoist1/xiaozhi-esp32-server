@@ -39,7 +39,7 @@ from core.utils import turn_record  # ai-robot: local turn observation
 from core.connection import ConnectionHandler
 from config.config_loader import get_config_from_api_async
 from core.auth import AuthManager, AuthenticationError
-from core.device_auth import device_auth, single_header
+from core.device_auth import device_auth, mode, single_header
 from core import households as known_devices
 from core.utils.llm_guard import harden_llm_client, selected_llm_config
 from core.utils.log_redact import redact
@@ -102,7 +102,10 @@ class WebSocketServer:
         if reserved_identity(websocket.request):
             return await websocket.close(4401, "unauthorized")
 
-        from_headers = "device-id" in websocket.request.headers
+        if mode(self.config) == "off":
+            from_headers = dict(websocket.request.headers).get("device-id") is not None
+        else:
+            from_headers = "device-id" in websocket.request.headers
         if not from_headers:
             # 尝试从 URL 的查询参数中获取 device-id
             from urllib.parse import parse_qs, urlparse
@@ -261,15 +264,27 @@ class WebSocketServer:
         if reserved_identity(websocket.request):
             raise AuthenticationError("Reserved identity")
         # 先认证，后建立连接
+        if mode(self.config) == "off":
+            # Preserve the original conversion (including duplicate-header errors).
+            if known_devices.enabled(self.config):
+                device_id = dict(websocket.request.headers).get("device-id")
+                if not known_devices.is_known(self.config, device_id):
+                    self.logger.bind(tag=TAG).warning(f"WS: unknown device {redact(device_id)}, refused")
+                    raise AuthenticationError("Unknown device")
+            if self.auth_enable:
+                headers = dict(websocket.request.headers)
+                self._verify_legacy_token(headers.get("device-id"), headers.get("client-id"),
+                                          headers.get("authorization", ""))
+            return
+
         headers = websocket.request.headers
         device_id = single_header(headers, "Device-Id")
         if known_devices.enabled(self.config):
-            if not known_devices.is_known(self.config, device_id):
+            if not await asyncio.to_thread(known_devices.is_known, self.config, device_id):
                 self.logger.bind(tag=TAG).warning(f"WS: unknown device {redact(device_id)}, refused")
                 raise AuthenticationError("Unknown device")
-        decision = device_auth.check(
-            self.config, "ws", headers, device_id, getattr(websocket, "remote_address", None), from_headers=from_headers
-        )
+        peer = getattr(websocket, "remote_address", None)
+        decision = device_auth.check(self.config, "ws", headers, device_id, peer, from_headers=from_headers)
         # Keep proof headers out of the connection handler and its diagnostics.
         for name in ("Device-Auth", "Device-Auth-Version"):
             if name in headers:
@@ -279,23 +294,17 @@ class WebSocketServer:
         if decision.status is not None:
             raise AuthenticationError("Device authentication failed")
         if self.auth_enable:
-            client_id = single_header(headers, "Client-Id")
-            if (self.allowed_devices and device_id in self.allowed_devices
-                    and not known_devices.enabled(self.config)):
-                # 如果属于白名单内的设备，不校验token，直接放行
-                return
-            else:
-                # 否则校验token
-                token = single_header(headers, "Authorization") or ""
-                if token.startswith("Bearer "):
-                    token = token[7:]  # 移除'Bearer '前缀
-                else:
-                    device_auth.legacy_failure(self.config, "ws", headers, device_id, getattr(websocket, "remote_address", None))
-                    raise AuthenticationError("Missing or invalid Authorization header")
-                # 进行认证
-                auth_success = self.auth.verify_token(
-                    token, client_id=client_id, username=device_id
-                )
-                if not auth_success:
-                    device_auth.legacy_failure(self.config, "ws", headers, device_id, getattr(websocket, "remote_address", None))
-                    raise AuthenticationError("Invalid token")
+            try:
+                self._verify_legacy_token(device_id, single_header(headers, "Client-Id"),
+                                          single_header(headers, "Authorization") or "")
+            except AuthenticationError:
+                device_auth.legacy_failure(self.config, "ws", headers, device_id, peer)
+                raise
+
+    def _verify_legacy_token(self, device_id, client_id, token):
+        if self.allowed_devices and device_id in self.allowed_devices and not known_devices.enabled(self.config):
+            return
+        if not token.startswith("Bearer "):
+            raise AuthenticationError("Missing or invalid Authorization header")
+        if not self.auth.verify_token(token[7:], client_id=client_id, username=device_id):
+            raise AuthenticationError("Invalid token")

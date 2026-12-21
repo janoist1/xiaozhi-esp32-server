@@ -7,6 +7,7 @@ from config.settings import load_config
 from config.logger import SERVER_VERSION, setup_logging
 from core.utils.util import get_local_ip, validate_mcp_endpoint
 from core.demo.admission import DemoAdmission
+from core.device_auth import device_auth
 from core.device_scope import ScopeRegistry
 from core.http_server import SimpleHttpServer
 from core.admin.server import serve as serve_admin  # ai-robot: separate ingress site
@@ -76,6 +77,7 @@ async def main():
     await gc_manager.start()
 
     # 启动 WebSocket 服务器
+    key_task = await device_auth.start(config)
     scopes = ScopeRegistry(config, version=SERVER_VERSION)
     demo = DemoAdmission.start(config)
     ws_server = WebSocketServer(config, scopes=scopes, demo=demo)
@@ -136,6 +138,9 @@ async def main():
     except asyncio.CancelledError:
         print("任务被取消，清理资源中...")
     finally:
+        if key_task:
+            key_task.cancel()
+            await asyncio.gather(key_task, return_exceptions=True)
         # 停止全局GC管理器
         await demo.shutdown()
         await gc_manager.stop()
