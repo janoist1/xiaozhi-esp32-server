@@ -47,7 +47,7 @@ _OPEN = set("""
     akarok akarom akarod tudnál tudnád tudod kérnék kérném mondd mondjad mutass keress kérdezd tegyél
     rakj játszd játssz kapcsold
 """.split())
-_QUESTION = set("""
+QUESTION_WORDS = set("""
     mi mit mikor hol hová hova honnan hogyan miért ki kit kinek hány mennyi melyik milyen merre mire miről mivel
 """.split())
 _IMPERATIVES = set("""
@@ -71,7 +71,7 @@ def pause_ms(text):
         return 450
     last = words[-1]
     if (last in _OPEN or re.fullmatch(r"[öő]+|hm+|m{2,}", last)
-            or last in _QUESTION and (len(words) == 1 or words[-2] in names)
+            or last in QUESTION_WORDS and (len(words) == 1 or words[-2] in names)
             or last == "meg" and (len(words) == 1 or words[-2] not in _IMPERATIVES)):
         return 1800
     return 800

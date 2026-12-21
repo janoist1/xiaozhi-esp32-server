@@ -106,6 +106,10 @@ In this table `U` = `core/utils/`, `H` = `core/handle/`, `P` = `core/providers/`
 - Send the emotion on the first non-whitespace character. Start speech as soon as the first sentence is ready. Split long sentences at a comma or space near 120 characters. At `reply_chars` or `finish_reason="length"`, close the stream, retain finished sentences and discard the unfinished tail. On tool or function output, tool markup or non-text content, close the stream and use the fixed fallback if speech has not started. Otherwise end the turn. Escape text for Azure SSML and stream raw mono PCM in memory. Use session-owned `opuslib_next` codecs and bypass recording and reporting.
 - Use only the public persona in `prompts/demo-hu.txt`. On each turn append a fresh `<context>` block with Europe/Budapest time, date, Hungarian weekday and the fixed location Hungary. Count the block in `input_bytes`. Store only the last three complete exchanges of user text and spoken answers in tab-local RAM, dropping oldest pairs to fit the input cap. Treat all STT as user text, including JSON-looking speech.
 
+### Jokes and riddles
+
+After the sleep check, `core/demo/humor_route.py` selects curated jokes and riddles and judges guesses locally. It defaults to age four and uses a stated age only for that request. The socket keeps recent IDs and the game in memory. Only the visitor's words and spoken replies enter dialogue. Each local reply counts toward the session limit and daily `llm_turns` cap. Settlement charges actual STT and TTS usage and refunds all reserved tokens. The gateway stays stateless and tool-less. Client MCP calls remain forbidden.
+
 ### Configuration
 
 Code defaults in `DemoSettings`, documented as an optional block in repo-root `ai-robot/config.example.yaml`. **Disabled by default**. Only a boolean `true` enables the demo. No Home Assistant settings change. Treat zero or invalid positive limits as unavailable, never unlimited.
@@ -432,7 +436,7 @@ Update `scripts/check.mjs:18–53,86–109` to resolve the directory index in li
 Run the offline tests from `main/xiaozhi-server`. They use synthetic inputs, fake providers and temporary SQLite files. The unittest command avoids the general pytest configuration loader.
 
 ```sh
-python -m unittest tests.test_demo_admission tests.test_demo_budget tests.test_demo_protocol tests.test_demo_privacy tests.test_demo_speech tests.test_demo_e2e tests.test_robot_compat
+python -m unittest tests.test_demo_admission tests.test_demo_budget tests.test_demo_protocol tests.test_demo_humor tests.test_demo_privacy tests.test_demo_speech tests.test_demo_e2e tests.test_device_auth_keys tests.test_robot_compat
 ```
 
 For the separate client check, use an isolated staging server with `demo.enabled: true`, a three-slot cap, Turnstile off and fake providers. Install `aiohttp`, `websockets` 14.2 and `opuslib_next` with libopus in the client environment. From the repository root, supply a short, synthetic 16 kHz mono signed 16-bit PCM WAV. The example uses a placeholder host.

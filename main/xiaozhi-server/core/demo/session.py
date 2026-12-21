@@ -12,6 +12,7 @@ from core.demo import IDENTITY, WS_PATH, headers_of, parse_object, private_logs
 from core.demo.admission import Denied
 from core.demo.budget import BudgetError
 from core.demo.config import COMPLETION_LIMIT_S, FALLBACK, GOODBYE, PLAYBACK_LIMIT_S, WAKE_BUFFER_MS
+from core.demo.humor_route import HumorRoute
 from core.demo.providers import CompletionLength, Overloaded, UnsafeCompletion
 from core.demo.turns import wants_sleep
 
@@ -141,6 +142,18 @@ def _split(text, capped=False):
     return text[:end], text[end:].lstrip()
 
 
+def _sentences(text):
+    """Split fixed speech like a streamed reply, also pausing before a punchline."""
+    for line in text.splitlines():
+        pending = line.strip()
+        while pending:
+            part, pending = _split(pending)
+            if not part:
+                yield pending
+                break
+            yield part.rstrip()
+
+
 class _Speech:
     """One reader and one synthesizer. Total queued text is bounded by reply_chars."""
 
@@ -171,6 +184,7 @@ class DemoSession:
         self.wall = service.wall
         self.lease = self.media = None
         self.dialogue = deque(maxlen=3)
+        self.humor = HumorRoute(self.settings.reply_chars)
         self.controls = deque()
         self.turns = 0
         self.speaking = self.closed = False
@@ -222,6 +236,7 @@ class DemoSession:
                 self.media.close()
                 self.media = None
             self.dialogue.clear()
+            self.humor = None
             if code:
                 with suppress(Exception):
                     await self.ws.close(code, reason)
@@ -475,25 +490,38 @@ class DemoSession:
                 await self._send("llm", text="😴", emotion="sleepy")
                 await self._play_reply(hold, _Speech(SLEEP_GOODBYE))
                 return "sleep"
-            hold.used = hold.used._replace(llm_turns=1, llm_tokens=hold.limit.llm_tokens)
-            speech = _Speech()
-            reader = asyncio.create_task(self._read_reply(hold, messages, speech))
-            player = asyncio.create_task(self._play_reply(hold, speech))
-            try:
-                await asyncio.gather(reader, player)
-            except UnsafeCompletion:
-                # The reader closed before any audio. Discard any queued PCM.
-                await _cancel(player)
-                speech = _Speech(*re.split(r"(?<=[.!?…])\s+", FALLBACK))
+            # Local replies use a daily turn too. Only dispatching a completion risks tokens.
+            hold.used = hold.used._replace(llm_turns=1)
+            routed = self.humor.reply(text)
+            if routed:
+                emoji, answer = routed
+                await self._send("llm", text=emoji, emotion=EMOTIONS[emoji])
+                speech = _Speech(*_sentences(answer))
                 await self._play_reply(hold, speech)
-            finally:
-                await _cancel(reader, player)
+            else:
+                speech = await self._stream_reply(hold, messages)
             if speech.spoken:
                 self.dialogue.append((text, " ".join(speech.spoken)))
             if speech.sleep:
                 return "sleep"
         except asyncio.TimeoutError:
             raise RuntimeError from None
+
+    async def _stream_reply(self, hold, messages):
+        hold.used = hold.used._replace(llm_tokens=hold.limit.llm_tokens)
+        speech = _Speech()
+        reader = asyncio.create_task(self._read_reply(hold, messages, speech))
+        player = asyncio.create_task(self._play_reply(hold, speech))
+        try:
+            await asyncio.gather(reader, player)
+        except UnsafeCompletion:
+            # The reader closed before any audio. Discard any queued PCM.
+            await _cancel(player)
+            speech = _Speech(*_sentences(FALLBACK))
+            await self._play_reply(hold, speech)
+        finally:
+            await _cancel(reader, player)
+        return speech
 
     async def _read_reply(self, hold, messages, speech):
         async def report_usage(tokens):

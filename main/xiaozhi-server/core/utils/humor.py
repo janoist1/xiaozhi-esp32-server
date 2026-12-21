@@ -11,11 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 from weakref import WeakValueDictionary
 
-from core import households, voiceid
 from core.agent_policy import HUMOR_TOOLS
-from core.utils.history_store import atomic_json
 from core.utils.stop_phrases import fold
-from plugins_func.functions import family_core
 
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parents[2] / "config/assets/humor"
@@ -57,15 +54,20 @@ def turn_tools(conn, text):
         except ValueError:
             pass
     words = fold(text) if isinstance(text, str) else ""
+    return requested_tools(words, getattr(conn, "last_humor", None), game=game,
+                           story_active=getattr(conn, "story_active", False))
+
+
+def requested_tools(words, previous=None, *, game=False, story_active=False):
+    """Match folded speech and immediate follow-ups without inspecting a connection."""
     names = set()
     if _JOKE.search(words):
         names.add("tell_joke")
     if _RIDDLE.search(words):
         names.add("get_riddle")
     again = _AGAIN.fullmatch(words)
-    if getattr(conn, "story_active", False) and (again or words == "folytasd"):
+    if story_active and (again or words == "folytasd"):
         return set()
-    previous = getattr(conn, "last_humor", None)
     if previous and again:
         names.add(previous)
     if game:
@@ -97,6 +99,9 @@ def filter_tools(functions, names):
 
 def listener_age(conn, speaker):
     """Only a recognized speaker in this household can raise the household minimum."""
+    from core import households, voiceid
+    from plugins_func.functions import family_core
+
     config = getattr(conn, "common_config", None) or getattr(conn, "config", {})
     try:
         if hasattr(conn, "voice_household"):
@@ -214,7 +219,8 @@ def correct_guess(item, guess):
     return False
 
 
-def judge(game, action, guess):
+def judge(game, action, guess, *, praise="Ügyes vagy!", encourage="Most nem találtad el. Segítsek?",
+          reveal_prefix="A megfejtés:"):
     """Return only the authorized instruction, spoken fallback and next state."""
     item = game.item
     if action == "hint":
@@ -226,20 +232,21 @@ def judge(game, action, guess):
     if action == "guess" and isinstance(guess, str) and fold(guess):
         if correct_guess(item, guess):
             explanation = item["explanation"]
-            return f"Correct. Praise briefly and say: {explanation}", f"Ügyes vagy! {explanation}", None
+            return f"Correct. Praise briefly and say: {explanation}", f"{praise} {explanation}", None
         if game.hints_given < len(item["hints"]):
-            return ("Wrong. Encourage, offer a hint. Do not reveal.",
-                    "Most nem találtad el. Segítsek?", game)
+            return "Wrong. Encourage, offer a hint. Do not reveal.", encourage, game
         game = replace(game, wrong_after_hints=game.wrong_after_hints + 1)
     if action == "give_up" or game.wrong_after_hints:
         answer = item["answer"]
         end = "" if answer.endswith((".", "!", "?")) else "."
-        reveal = f'A megfejtés: {answer}{end} {item["explanation"]}'
+        reveal = f'{reveal_prefix} {answer}{end} {item["explanation"]}'
         return f"Reveal and explain: {reveal}", reveal, None
     return "Ask for a guess. Do not reveal.", "Mire gondolsz?", game
 
 
 def _identity(conn):
+    from core import households
+
     scope = getattr(conn, "scope", None)
     device = (getattr(scope, "device_id", None) or getattr(conn, "device_id", None)
               or getattr(getattr(conn, "lease", None), "device", None))
@@ -320,6 +327,20 @@ def _round(path, device, kind):
     return _Round()
 
 
+def pick_recent(kind, age, recent, fits, *, rng=random):
+    """A session keeps its full oldest-first list, so no shared lap or reservation is needed."""
+    pool, _ = _pool(_catalog(kind), None, age, None, None)
+    pool = [item for item in pool if fits(item)]
+    if not pool:
+        return None
+    item = _Round().draw(pool, recent, rng)
+    key = item["id"]
+    if key in recent:
+        recent.remove(key)
+    recent.append(key)
+    return item
+
+
 def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, speaker=None, rng=random):
     trusted = listener_age(conn, speaker)
     if age is None or (type(age) is int and age > trusted):
@@ -349,6 +370,13 @@ def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, sp
         item = lap.draw(pool, recent, rng)
         lap.pending[item["id"]] = commit
     return item, relaxed, commit
+
+
+def atomic_json(path, data):
+    # Keep robot storage off the public catalog import path.
+    from core.utils import history_store
+
+    history_store.atomic_json(path, data)
 
 
 def _remember(path, device, kind, item_id, limit):
