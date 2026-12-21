@@ -1,7 +1,8 @@
 """Physical robot capabilities. Never infer permission from a sanitized tool alias."""
 from dataclasses import dataclass
 
-LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", "tell_joke", "get_riddle")
+HUMOR_TOOLS = ("tell_joke", "get_riddle", "riddle_answer")
+LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", *HUMOR_TOOLS)
 
 
 @dataclass(frozen=True)

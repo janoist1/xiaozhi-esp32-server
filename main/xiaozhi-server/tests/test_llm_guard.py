@@ -73,19 +73,18 @@ def test_unsupported_clients(guard):
 
 
 def make_connection():
-    from core import agent_policy, device_scope, voiceid
+    import core
+    import core.utils
+
     stubs = {name: Mock() for name in (
         "websockets", "opuslib_next", "numpy", "config.logger", "config.config_loader",
         "config.manage_api_client", "plugins_func.loadplugins", "plugins_func.register",
-        "core", "core.auth", "core.utils", "core.utils.llm_guard", "core.utils.log_redact",
+        "core.auth", "core.utils.llm_guard", "core.utils.log_redact",
         "core.utils.util", "core.utils.modules_initialize", "core.utils.dialogue",
         "core.utils.prompt_manager", "core.utils.voiceprint_provider", "core.handle.reportHandle",
         "core.handle.textHandle", "core.handle.sendAudioHandle", "core.providers.tts.default",
         "core.providers.asr.dto.dto", "core.providers.tools.unified_tool_handler",
     )}
-    stubs["core"].voiceid = voiceid
-    stubs["core.agent_policy"] = agent_policy
-    stubs["core.device_scope"] = device_scope
     stubs["core.providers.tts.dto.dto"] = SimpleNamespace(
         TTSMessageDTO=SimpleNamespace,
         SentenceType=SimpleNamespace(FIRST="first", MIDDLE="middle", LAST="last"),
@@ -95,8 +94,9 @@ def make_connection():
     with patch.dict(sys.modules, stubs):
         filler = load_patch("thinking_filler")
         filler.threading = SimpleNamespace(Lock=filler.threading.Lock, Timer=Mock())
-        stubs["core"].thinking_filler = filler
-        module = load_patch("connection")
+        with patch.object(core, "thinking_filler", filler, create=True), \
+                patch.object(core.utils, "turn_timing", Mock(), create=True):
+            module = load_patch("connection")
 
     handler = module.ConnectionHandler
     conn = handler.__new__(handler)

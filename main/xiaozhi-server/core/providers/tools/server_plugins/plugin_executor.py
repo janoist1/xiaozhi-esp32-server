@@ -45,6 +45,8 @@ class ServerPluginExecutor(ToolExecutor):
                 if tool_name in ("family_memory", "voice_profile"):
                     from core.voiceid import VoiceTurn
                     arguments = dict(arguments, _voice=speaker if isinstance(speaker, VoiceTurn) else None)
+                elif tool_name in ("tell_joke", "get_riddle"):
+                    arguments = dict(arguments, _speaker=speaker)
                 call = functools.partial(func_item.func, conn, **arguments)
             else:  # WAIT 等不传conn（含 type 未指定的插件）
                 call = functools.partial(func_item.func, **arguments)

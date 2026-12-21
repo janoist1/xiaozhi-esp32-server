@@ -5340,14 +5340,14 @@
   },
   {
    "id": "r0233",
-   "question": "Csillogó kabátban lógok a fán. Ha ügyesen eszel meg, az üres kabátom ott marad, és senki sem sejt semmit. Mi vagyok?",
+   "question": "Csillogó papírba bújva hintázom a fenyőágon. Dísz is vagyok, édesség is. Mi vagyok?",
    "answer": "a szaloncukor",
    "accept": [],
    "hints": [
-    "A fát decemberben viszik be a szobába.",
-    "Csokiréteg alatt sokféle töltelékem lehet."
+    "Karácsonykor a gömbök és a fényfüzérek közé akasztanak.",
+    "A csokibevonatom alatt lehet zselés, kókuszos vagy marcipános töltelék."
    ],
-   "explanation": "A szaloncukor papírját üresen is vissza lehet csavarni.",
+   "explanation": "A szaloncukor csillogó papírba csomagolt édesség, amellyel a karácsonyfát is díszítjük.",
    "category": "food",
    "min_age": 7,
    "difficulty": 2,

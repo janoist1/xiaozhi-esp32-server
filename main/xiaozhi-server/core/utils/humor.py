@@ -6,12 +6,16 @@ import random
 import re
 import threading
 import time
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from weakref import WeakValueDictionary
 
-from core.households import normalize
+from core import households, voiceid
+from core.agent_policy import HUMOR_TOOLS
 from core.utils.history_store import atomic_json
 from core.utils.stop_phrases import fold
+from plugins_func.functions import family_core
 
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parents[2] / "config/assets/humor"
@@ -24,6 +28,104 @@ CATEGORIES = {
 _SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answer")}
 _lock = threading.Lock()
 _MAX_DEVICES = 128
+_JOKE = re.compile(r"\b(?:vicc(?:et|ek(?:et)?|elj|el|eset)?|nevettess|poent)\b")
+_RIDDLE = re.compile(r"\b(?:talalos(?:t|kerdes\w*)?|rejtveny(?:t|eket)?|fejtoro(?:t|ket)?)\b")
+_AGAIN = re.compile(r"(?:(?:kerlek|mondj|kerek|legyszi) )*(?:meg egyet|(?:egy )?masikat)"
+                    r"(?: (?:kerlek|legyszi|kerek))?")
+
+
+@dataclass(frozen=True)
+class Riddle:
+    item: dict = field(repr=False)
+    started: float
+    hints_given: int = 0
+    wrong_after_hints: int = 0
+
+    @property
+    def expired(self):
+        return time.monotonic() >= self.started + 15 * 60
+
+
+def turn_tools(conn, text):
+    """Resolve follow-ups before the next reply replaces the activity marker."""
+    game = getattr(conn, "active_riddle", None)
+    if game and game.expired:
+        conn.active_riddle = game = None
+    if isinstance(text, str) and text.lstrip().startswith("{"):
+        try:
+            text = json.loads(text).get("content", "")
+        except ValueError:
+            pass
+    words = fold(text) if isinstance(text, str) else ""
+    names = set()
+    if _JOKE.search(words):
+        names.add("tell_joke")
+    if _RIDDLE.search(words):
+        names.add("get_riddle")
+    again = _AGAIN.fullmatch(words)
+    if getattr(conn, "story_active", False) and (again or words == "folytasd"):
+        return set()
+    previous = getattr(conn, "last_humor", None)
+    if previous and again:
+        names.add(previous)
+    if game:
+        names.add("riddle_answer")
+    return names
+
+
+def filter_tools(functions, names):
+    """Keep the registered schemas intact and mention only tools offered this turn."""
+    visible = []
+    offered = set()
+    for schema in functions:
+        name = schema.get("function", {}).get("name")
+        if name in HUMOR_TOOLS:
+            if name not in names:
+                continue
+            offered.add(name)
+        visible.append(schema)
+    if not offered:
+        return visible, None
+    rule = "Jokes/riddles: never invent them."
+    starters = offered - {"riddle_answer"}
+    if starters:
+        rule += " Call " + " or ".join(sorted(starters)) + " immediately."
+    if "riddle_answer" in offered:
+        rule += " Call riddle_answer only for guesses, hint requests or giving up. Never solve it yourself."
+    return visible, rule
+
+
+def listener_age(conn, speaker):
+    """Only a recognized speaker in this household can raise the household minimum."""
+    config = getattr(conn, "common_config", None) or getattr(conn, "config", {})
+    try:
+        if hasattr(conn, "voice_household"):
+            home = conn.voice_household
+        elif getattr(conn, "scope", None):
+            home = conn.scope.household
+        elif households.enabled(config):
+            info = households.device_info(config, conn.device_id)
+            home = info[1] if info else None
+        else:
+            home = "default"
+        if not home:
+            return 4
+        store = getattr(getattr(conn, "services", None), "family", None) or family_core.configured_store(config)
+        ages = {family_core._key(member["name"]): age for member in store.members(home)
+                if type(age := family_core.current_age(member)) is int and 0 <= age <= 120}
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        log.warning("Cannot resolve listener age (%s)", type(exc).__name__)
+        return 4
+    youngest = min(ages.values(), default=4)
+    if isinstance(speaker, voiceid.VoiceTurn):
+        if speaker.row.get("household") != home:
+            return youngest
+        if speaker.decision.level == "sure":
+            return ages.get(family_core._key(speaker.decision.name), youngest)
+        speaker = speaker.upstream
+    if getattr(speaker, "speaker_id", None):
+        return ages.get(family_core._key(speaker.name), youngest)
+    return youngest
 
 
 def _text(value):
@@ -69,7 +171,7 @@ def _catalog(kind):
 
 
 def _pool(items, category, age, topic, difficulty):
-    age = 10 if age is None else age
+    age = 4 if age is None else age
     if type(age) is not int or (difficulty is not None and type(difficulty) is not int):
         return [], False
     eligible = [i for i in items if i["min_age"] <= age
@@ -86,36 +188,62 @@ def _pool(items, category, age, topic, difficulty):
     return eligible, True
 
 
-def start_riddle(conn, item):
-    # Keep the solution out of tool history, which legacy intent can discard.
-    conn.active_riddle = (getattr(conn, "sentence_id", None), time.monotonic() + 15 * 60, item)
+def _guess_words(text):
+    filler = {"a", "az", "egy", "szerintem", "talan", "biztos", "hat", "tippem", "valasz", "megfejtes"}
+    return " ".join(word for word in fold(text).split() if word not in filler)
 
 
-def riddle_context(conn, sentence_id):
-    active = getattr(conn, "active_riddle", None)
-    if not active:
-        return None
-    asked_on, expires, item = active
-    if time.monotonic() >= expires:
-        conn.active_riddle = None
-        return None
-    if sentence_id == asked_on:
-        return None
-    return (
-        "SECRET for follow-ups to the last riddle only. Accept synonyms and speech recognition errors.\n"
-        "Correct guess: praise and explain.\n"
-        "Wrong guess with hints left: encourage and offer the next hint. Give requested hints in order.\n"
-        "Giving up (feladom, mondd meg, nem tudom) or a miss after both hints: reveal the answer and explain.\n"
-        f"Answer: {item['answer']}\nAccept: {', '.join(item['accept'])}\n"
-        f"Hints: 1. {item['hints'][0]} 2. {item['hints'][1]}\nExplanation: {item['explanation']}"
-    )
+def _one_edit(a, b):
+    # One insertion, deletion or substitution. Short words need an exact match.
+    if len(b) < 4 or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            return a[i + 1:] == b[i + 1:] if len(a) == len(b) else a[i:] == b[i + 1:]
+    return True
+
+
+def correct_guess(item, guess):
+    words = _guess_words(guess)
+    for variant in (item["answer"], *item["accept"]):
+        answer = _guess_words(variant)
+        if answer and (f" {answer} " in f" {words} " or _one_edit(words, answer)):
+            return True
+    return False
+
+
+def judge(game, action, guess):
+    """Return only the authorized instruction, spoken fallback and next state."""
+    item = game.item
+    if action == "hint":
+        if game.hints_given == len(item["hints"]):
+            return ("No hints left. Offer giving up. Do not reveal.",
+                    "Több segítségem nincs. Feladod?", game)
+        hint = item["hints"][game.hints_given]
+        return f"Give only this hint: {hint}", hint, replace(game, hints_given=game.hints_given + 1)
+    if action == "guess" and isinstance(guess, str) and fold(guess):
+        if correct_guess(item, guess):
+            explanation = item["explanation"]
+            return f"Correct. Praise briefly and say: {explanation}", f"Ügyes vagy! {explanation}", None
+        if game.hints_given < len(item["hints"]):
+            return ("Wrong. Encourage, offer a hint. Do not reveal.",
+                    "Most nem találtad el. Segítsek?", game)
+        game = replace(game, wrong_after_hints=game.wrong_after_hints + 1)
+    if action == "give_up" or game.wrong_after_hints:
+        answer = item["answer"]
+        end = "" if answer.endswith((".", "!", "?")) else "."
+        reveal = f'A megfejtés: {answer}{end} {item["explanation"]}'
+        return f"Reveal and explain: {reveal}", reveal, None
+    return "Ask for a guess. Do not reveal.", "Mire gondolsz?", game
 
 
 def _identity(conn):
     scope = getattr(conn, "scope", None)
     device = (getattr(scope, "device_id", None) or getattr(conn, "device_id", None)
               or getattr(getattr(conn, "lease", None), "device", None))
-    device = normalize(device)
+    device = households.normalize(device)
     if not device or device.startswith("demo:") or (scope and scope.policy.demo):
         return device, None
     path = scope.path("humor.json") if scope else Path("data/humor.json").absolute()
@@ -155,30 +283,36 @@ class _Round:
         self.pool = set()
         self.remaining = set()
         self.first = None
+        # Concurrent draws avoid each other. Dropping an uncommitted response releases its reservation.
+        self.pending = WeakValueDictionary()
 
     def draw(self, pool, recent, rng):
-        seen = set(recent)
+        reserved = list(self.pending)
+        seen = set(recent) | set(reserved)
         fresh = [i for i in pool if i["id"] not in seen]
         if not fresh:
             by_id = {i["id"]: i for i in pool}
-            return next(by_id[key] for key in recent if key in by_id)
+            return next(by_id[key] for key in [*recent, *reserved] if key in by_id)
 
         ids = {i["id"] for i in pool}
-        if ids != self.pool:
-            self.pool = ids
-            self.first = None
-            self.remaining.clear()
-        pending = [i for i in fresh if i["id"] in self.remaining]
-        if pending:
-            item = _weighted(pending, rng)
-        else:
+        if ids == self.pool:
+            remaining = [i for i in fresh if i["id"] in self.remaining]
+            if remaining:
+                return _weighted(remaining, rng)
             # At a full lap the oldest choice has already fallen out of recent.
             oldest = next((i for i in fresh if i["id"] == self.first), None)
-            item = oldest or _weighted(fresh, rng)
-            self.first = item["id"]
+            if oldest:
+                return oldest
+        return _weighted(fresh, rng)
+
+    def record(self, pool, key):
+        self.pending.pop(key, None)
+        ids = {i["id"] for i in pool}
+        if ids != self.pool or key not in self.remaining:
+            self.pool = ids
+            self.first = key
             self.remaining = ids.copy()
-        self.remaining.remove(item["id"])
-        return item
+        self.remaining.remove(key)
 
 
 @lru_cache(maxsize=2 * _MAX_DEVICES)
@@ -186,33 +320,48 @@ def _round(path, device, kind):
     return _Round()
 
 
-def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, rng=random):
-    # Synchronous plugins run on worker threads. Keep selection and update indivisible.
-    with _lock:
-        items = _catalog(kind)
-        pool, relaxed = _pool(items, category, age, topic, difficulty)
-        if not pool:
-            return None, False
-        try:
-            device, path = _identity(conn)
-        except (OSError, ValueError, RuntimeError) as exc:
-            log.error("Cannot resolve humor history: %s", exc)
-            return _weighted(pool, rng), relaxed
+def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, speaker=None, rng=random):
+    trusted = listener_age(conn, speaker)
+    if age is None or (type(age) is int and age > trusted):
+        age = trusted
+    items = _catalog(kind)
+    pool, relaxed = _pool(items, category, age, topic, difficulty)
+    if not pool:
+        return None, False, None
+    try:
+        device, path = _identity(conn)
+    except (OSError, ValueError, RuntimeError) as exc:
+        log.error("Cannot resolve humor history: %s", exc)
+        device, path = "", None
 
-        # Keep both the devices and their distinct item IDs in oldest-first order.
-        history = _history(path)
-        lists = history.pop(device, {})
-        recent = lists.get(kind, [])
-        limit = min(150, len(items) * 3 // 5)
-        item = _round(path, device, kind).draw(pool, recent, rng)
-        recent = [key for key in recent if key != item["id"]] + [item["id"]]
-        lists[kind] = recent[-limit:] if limit else []
-        history[device] = lists
-        if len(history) > _MAX_DEVICES:
-            del history[next(iter(history))]
-        if path is not None:
-            try:
-                atomic_json(path, history)
-            except (OSError, ValueError) as exc:
-                log.error("Cannot save humor history: %s", exc)
-        return item, relaxed
+    def commit():
+        conn.last_humor = "tell_joke" if kind == "jokes" else "get_riddle"
+        conn.story_active = False
+        if kind == "riddles":
+            conn.active_riddle = Riddle(item, time.monotonic())
+        with _lock:
+            lap.record(pool, item["id"])
+            _remember(path, device, kind, item["id"], min(150, len(items) * 3 // 5))
+
+    with _lock:
+        recent = _history(path).get(device, {}).get(kind, [])
+        lap = _round(path, device, kind)
+        item = lap.draw(pool, recent, rng)
+        lap.pending[item["id"]] = commit
+    return item, relaxed, commit
+
+
+def _remember(path, device, kind, item_id, limit):
+    # Keep both the devices and their distinct item IDs in oldest-first order.
+    history = _history(path)
+    lists = history.pop(device, {})
+    recent = [key for key in lists.get(kind, []) if key != item_id] + [item_id]
+    lists[kind] = recent[-limit:] if limit else []
+    history[device] = lists
+    if len(history) > _MAX_DEVICES:
+        del history[next(iter(history))]
+    if path is not None:
+        try:
+            atomic_json(path, history)
+        except (OSError, ValueError) as exc:
+            log.error("Cannot save humor history: %s", exc)

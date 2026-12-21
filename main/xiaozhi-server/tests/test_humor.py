@@ -10,10 +10,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from core import voiceid
 from core.agent_policy import AgentPolicy
 from core.utils import humor
+from plugins_func.functions import family_core
 
 
 JOKES = [
@@ -42,7 +44,7 @@ class CatalogTests(unittest.TestCase):
                  dict(JOKES[1], id="j0006", punchline="Fut a ló.", topics=["állat"])]
         for item in items:
             item["_search"] = "\n".join(map(humor.fold, [*item["topics"], item["setup"], item["punchline"]]))
-        hits, relaxed = humor._pool(items, None, None, "ló", None)
+        hits, relaxed = humor._pool(items, None, 7, "ló", None)
         self.assertFalse(relaxed)
         self.assertEqual([item["id"] for item in hits], ["j0006"])
         hits, relaxed = humor._pool(items, None, None, "GÓLLÖV", None)
@@ -54,7 +56,11 @@ class CatalogTests(unittest.TestCase):
         for kind in ("jokes", "riddles"):
             with self.subTest(kind=kind):
                 path = humor.ASSETS / f"{kind}_hu.json"
-                humor.validate(kind, json.loads(path.read_text(encoding="utf-8")))
+                items = humor.validate(kind, json.loads(path.read_text(encoding="utf-8")))
+                if kind == "riddles":
+                    for item in items:
+                        for guess in [item["answer"], *item["accept"]]:
+                            self.assertTrue(humor.correct_guess(item, guess), item["id"])
 
     def test_invalid_items(self):
         for invalid in (dict(id="r0002"), dict(answer=" "), dict(hints=["egy"]),
@@ -62,6 +68,13 @@ class CatalogTests(unittest.TestCase):
                         dict(category="school"), dict(topics=[""]), dict(accept=None)):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 humor.validate("riddles", dict(version=1, items=[dict(RIDDLES[0], **invalid), RIDDLES[1]]))
+
+    def test_szaloncukor_clue(self):
+        data = json.loads((humor.ASSETS / "riddles_hu.json").read_text())
+        item = next(r for r in data["items"] if r["id"] == "r0233")
+        self.assertEqual(item["answer"], "a szaloncukor")
+        self.assertIn("csillogó papír", item["question"].lower())
+        self.assertNotRegex(str(item), "üres|senki|sejt|visszacsavar")
 
 
 class HumorTests(unittest.TestCase):
@@ -81,13 +94,19 @@ class HumorTests(unittest.TestCase):
             self.addCleanup(cache.cache_clear)
         self.conn = self.robot("aa:bb")
         self.path = self.root / "humor.json"
+        self.family = family_core.configured_store(self.conn.config)
+        self.family.remember("home", "Ági", age=14)
 
     def robot(self, device):
-        scope = NS(device_id=device, path=self.root.joinpath, policy=AgentPolicy(), current=lambda: True)
-        return NS(scope=scope, device_id="ignored", config={"selected_module": {"Intent": "I"}, "Intent": {"I": {}}})
+        scope = NS(device_id=device, path=self.root.joinpath, household="home", policy=AgentPolicy(), current=lambda: True)
+        config = {"selected_module": {"Intent": "I"}, "Intent": {"I": {}},
+                  "plugins": {"family_memory": {"file": str(self.root / "family.json")}}}
+        return NS(scope=scope, device_id="ignored", config=config)
 
     def pick(self, conn=None, kind="jokes", **filters):
-        item, relaxed = humor.pick(conn or self.conn, kind, rng=random.Random(9), **filters)
+        item, relaxed, commit = humor.pick(conn or self.conn, kind, rng=random.Random(9), **filters)
+        if commit:
+            commit()
         return item and item["id"], relaxed
 
     def test_filters_and_relaxation(self):
@@ -95,7 +114,7 @@ class HumorTests(unittest.TestCase):
             self.assertEqual(self.pick(topic=term), ("j0001", False))
         self.assertEqual(self.pick(category="school"), ("j0003", False))
         self.assertEqual(self.pick(age=14, category="food"), ("j0004", False))
-        self.assertTrue(self.pick(category="food")[1])
+        self.assertTrue(self.pick(category="food", age=10)[1])
         self.assertEqual(self.pick(category="school", topic="levél"), ("j0003", True))
         self.assertEqual(self.pick(category="animals", topic="levél", age=6), ("j0001", True))
         self.assertEqual(self.pick(age=3), (None, False))
@@ -116,6 +135,16 @@ class HumorTests(unittest.TestCase):
         first, second = json.loads(self.path.read_text())["aa:bb"]["jokes"]
         self.assertEqual(self.pick(category="everyday")[0], first)
         self.assertEqual(self.pick(category="everyday")[0], second)
+
+    def test_only_committed_jokes_affect_history(self):
+        first = self.plugin.tell_joke(self.conn, category="everyday")
+        second = self.plugin.tell_joke(self.conn, category="everyday")
+        self.assertNotEqual(first.response, second.response)
+        self.assertFalse(self.path.exists())
+        self.assertFalse(humor.turn_tools(self.conn, "Még egyet"))
+        second.commit()
+        told = json.loads(self.path.read_text())["aa:bb"]["jokes"]
+        self.assertEqual(told, ["j0001" if "párnán" in second.response else "j0002"])
 
     def test_full_pool_larger_than_recent_window(self):
         draws = [self.pick(age=14)[0] for _ in range(9)]
@@ -152,9 +181,10 @@ class HumorTests(unittest.TestCase):
     def test_demo_memory_only(self):
         with patch.object(humor, "atomic_json") as write:
             for device in ("demo-first", "demo-second"):
-                demo = NS(lease=NS(device=device))
+                demo = NS(lease=NS(device=device), config=self.conn.config, voice_household="home")
                 self.assertEqual(self.pick(demo, category="everyday")[0], "j0002")
-                self.assertEqual(self.pick(NS(device_id=device), category="everyday")[0], "j0001")
+                demo.device_id = device
+                self.assertEqual(self.pick(demo, category="everyday")[0], "j0001")
             write.assert_not_called()
 
     def test_broken_catalog_cached_and_isolated(self):
@@ -171,14 +201,25 @@ class HumorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Use the real registry without loading a deployment's data/.config.yaml.
-        with patch.dict(sys.modules, {"config.logger": NS(setup_logging=Mock)}):
+        with patch.dict(sys.modules, {
+            "config.logger": NS(setup_logging=Mock),
+            "core.utils.voiceprint_provider": NS(UNKNOWN_SPEAKER_NAME="unknown"),
+            "core.handle.helloHandle": Mock(), "core.handle.reportHandle": Mock(),
+            "core.handle.sendAudioHandle": NS(send_stt_message=AsyncMock()),
+            "core.utils.util": Mock(get_system_error_response=lambda config: "Generic error"),
+            "plugins_func.functions.hass_init": Mock(_devices_text=Mock(return_value="")),
+            "plugins_func.functions.play_music": Mock(initialize_music_handler=Mock(return_value={"music_file_names": []})),
+        }):
             cls.plugin = importlib.import_module("plugins_func.functions.humor")
             cls.executor = importlib.import_module("core.providers.tools.server_plugins").ServerPluginExecutor
+            cls.dialogue = importlib.import_module("core.utils.dialogue")
+            cls.handler = importlib.import_module("core.handle.intentHandler")
+            cls.provider = importlib.import_module("core.providers.intent.intent_llm.intent_llm").IntentProvider
 
     def test_local_tools_without_grants(self):
         executor = self.executor(self.conn)
         tools = executor.get_tools()
-        for name in ("tell_joke", "get_riddle"):
+        for name in humor.HUMOR_TOOLS:
             self.assertIn(name, tools)
             self.assertLess(len(tools[name].description["function"]["description"]), 300)
             self.assertFalse(self.conn.scope.policy.allows("device_mcp", name))
@@ -192,121 +233,404 @@ class HumorTests(unittest.TestCase):
         self.assertIn("No match", result.result)
         self.assertTrue(result.response.endswith("Ki tanul?\nA bagoly."))
 
-    def test_riddle_secret_and_spoken_fallback(self):
-        self.conn.sentence_id = "ask"
-        result = self.plugin.get_riddle(self.conn, difficulty=1, topic="nincs")
-        self.assertIs(result.action, self.plugin.Action.REQLLM)
+    def test_listener_age_caps_both_tools(self):
+        self.conn.voice_household = "unknown"
+        self.conn.current_speaker = "Ági"  # Display text alone is untrusted.
+        for age in (None, 14):
+            self.assertEqual(self.pick(age=age, category="food"), ("j0001", True))
+            self.assertEqual(self.pick(kind="riddles", age=age, difficulty=2), (None, False))
+        self.conn.voice_household = "home"
+        self.family.remember("home", "Bori", age=7)
+        self.family.remember("other", "Jani", age=4)
+        self.assertEqual(self.pick(kind="riddles", difficulty=2), ("r0002", False))
+        self.assertTrue(self.pick(category="school", age=14)[1])
+        self.assertEqual(self.pick(kind="riddles", age=4, difficulty=2), (None, False))
+        speaker = voiceid.VoiceTurn({"household": "home"}, NS(name="agi", level="sure"), None, 0, "")
+        executor = self.executor(self.conn)
+        args = {"category": "food", "age": 14, "_speaker": speaker}
+        for level, home, expected in (("sure", "home", True), ("probable", "home", False),
+                                      ("sure", "other", False)):
+            speaker.decision.level, speaker.row["household"] = level, home
+            response = asyncio.run(executor.execute(self.conn, "tell_joke", args, speaker=speaker))
+            self.assertEqual("szakács" in response.response, expected)
+        response = asyncio.run(executor.execute(self.conn, "tell_joke", args))
+        self.assertNotIn("szakács", response.response)
+        self.assertEqual(humor.listener_age(self.conn, NS(speaker_id="1", name="Ági")), 14)
+
+    def test_judge_articles_filler_accents_and_noise(self):
+        for guess in ("FŰ!", "Szerintem a fu", "az a PÁZSIT lehet", "Egy pazst", "pázsitt", "pázsit?"):
+            self.assertTrue(humor.correct_guess(RIDDLES[0], guess), guess)
+        for guess in ("füst", "tű", "az", "pázsitfű", "fűrész", ""):
+            self.assertFalse(humor.correct_guess(RIDDLES[0], guess), guess)
+        self.assertTrue(humor.correct_guess(RIDDLES[1], "szerintem az égboly"))
+
+    def start_game(self, **kwargs):
+        response = self.plugin.get_riddle(self.conn, difficulty=1, **kwargs)
+        self.assertIs(response.action, self.plugin.Action.RESPONSE)
+        response.commit()
+        return response
+
+    def move(self, action, guess=None):
+        response = self.plugin.riddle_answer(self.conn, action, guess)
+        self.assertIs(response.action, self.plugin.Action.REQLLM)
+        response.commit()
+        return response
+
+    def assert_private(self, text, hints_seen=0):
         r = RIDDLES[0]
-        self.assertEqual(result.response, r["question"])
-        self.assertIn("No match", result.result)
-        self.assertIn(r["question"], result.result)
-        self.assertIn("No hints or answer this turn", result.result)
-        self.assertIsNone(humor.riddle_context(self.conn, "ask"))
-        secret = humor.riddle_context(self.conn, "guess")
-        for part in ("SECRET", r["answer"], *r["accept"], *r["hints"], r["explanation"]):
-            self.assertNotIn(part, result.result)
-            self.assertIn(part, secret)
-        self.assertLess(secret.index(r["hints"][0]), secret.index(r["hints"][1]))
-        self.assertIn("Correct guess: praise and explain", secret)
-        self.assertIn("encourage and offer the next hint", secret)
-        self.assertIn("feladom, mondd meg, nem tudom", secret)
-        self.assertIn("miss after both hints: reveal the answer and explain", secret)
+        for part in (r["answer"], *r["accept"], *r["hints"][hints_seen:], r["explanation"]):
+            self.assertNotIn(part, str(text))
+
+    def test_riddle_hints_then_miss(self):
+        question = self.start_game(topic="nincs")
+        self.assertTrue(question.response.endswith(RIDDLES[0]["question"]))
+        self.assert_private((question.result, question.response))
+        for index, hint in enumerate(RIDDLES[0]["hints"]):
+            wrong = self.move("guess", "kő")
+            self.assertIn("Wrong", wrong.result)
+            self.assert_private((wrong.result, wrong.response))
+            self.assertEqual(self.conn.active_riddle.wrong_after_hints, 0)
+            response = self.move("hint")
+            self.assertEqual(response.response, hint)
+            self.assertIn(hint, response.result)
+            self.assert_private((response.result, response.response), index + 1)
+            self.assertEqual(self.conn.active_riddle.hints_given, index + 1)
+        empty = self.move("hint")
+        self.assertIn("No hints left", empty.result)
+        self.assert_private((empty.result, empty.response))
+        self.assert_private(self.move("guess", " ").result)
+        reveal = self.move("guess", "kő")
+        self.assertIn(RIDDLES[0]["answer"], reveal.result)
+        self.assertIn(RIDDLES[0]["explanation"], reveal.result)
+        self.assertIsNone(self.conn.active_riddle)
+
+    def test_correct_give_up_and_no_active_game(self):
+        self.start_game()
+        correct = self.move("guess", "a pázsit")
+        self.assertIn("Correct", correct.result)
+        self.assertIn(RIDDLES[0]["explanation"], correct.result)
+        self.assertIsNone(self.conn.active_riddle)
+        self.assertEqual(humor.turn_tools(self.conn, "másikat"), {"get_riddle"})
+        self.start_game()
+        give_up = self.move("give_up")
+        for part in ("fű", RIDDLES[0]["explanation"]):
+            self.assertIn(part, give_up.result)
+            self.assertIn(part, give_up.response)
+        self.assertIsNone(self.conn.active_riddle)
+        inactive = self.plugin.riddle_answer(self.conn, "give_up")
+        self.assert_private((inactive.result, inactive.response))
 
     def test_riddle_is_local_replaced_and_expires(self):
         with patch.object(humor.time, "monotonic", return_value=100) as now:
-            self.plugin.get_riddle(self.conn, difficulty=1)
-            self.assertIsNone(humor.riddle_context(self.robot("cc:dd"), "guess"))
-            self.plugin.get_riddle(self.conn, difficulty=2)
-            secret = humor.riddle_context(self.conn, "guess")
-            self.assertIn(RIDDLES[1]["explanation"], secret)
-            self.assertNotIn(RIDDLES[0]["explanation"], secret)
+            self.start_game()
+            self.assertFalse(humor.turn_tools(self.robot("cc:dd"), "segíts"))
+            pending = self.plugin.riddle_answer(self.conn, "give_up")
+            self.plugin.get_riddle(self.conn, difficulty=2).commit()
+            self.assertFalse(pending.commit())
+            self.assertEqual(self.conn.active_riddle.item["id"], "r0002")
+            self.assertEqual(self.conn.active_riddle.started, 100)
             now.return_value += 15 * 60
-            self.assertIsNone(humor.riddle_context(self.conn, "later"))
+            self.assertFalse(humor.turn_tools(self.conn, "segíts"))
             self.assertIsNone(self.conn.active_riddle)
 
-    def chat_connection(self, intent):
+    def chat_connection(self, intent="function_call"):
         from tests.test_llm_guard import make_connection
 
         module, conn = make_connection()
-        with patch.dict(sys.modules, {"core.utils.voiceprint_provider": NS(UNKNOWN_SPEAKER_NAME="unknown")}):
-            dialogue = importlib.import_module("core.utils.dialogue")
-        module.Message, module.Action, module.humor = dialogue.Message, self.plugin.Action, humor
-        conn.dialogue = dialogue.Dialogue()
+        module.Message, module.Action = self.dialogue.Message, self.plugin.Action
+        conn.dialogue = self.dialogue.Dialogue()
         conn.dialogue.update_system_message("static<!-- dynamic -->context")
         conn.scope = self.conn.scope
         conn.scope.legacy = intent != "function_call"
+        conn.device_id = conn.scope.device_id
+        conn.config.update(self.conn.config)
         conn.intent_type = intent
         conn.features = {"emoji": False}
         conn.func_handler = Mock()
-        conn.func_handler.get_functions.return_value = [self.plugin.RIDDLE]
+        conn.func_handler.get_functions.return_value = [
+            {"function": {"name": "story_tempo"}}, self.plugin.JOKE, self.plugin.RIDDLE, self.plugin.ANSWER,
+        ]
         conn.tts.store_tts_text = Mock()
         conn.tts.tts_one_sentence = Mock()
+        conn.active_riddle = conn.last_humor = None
         return conn
 
-    def test_continue_chat_after_tool_history_is_removed(self):
-        conn = self.chat_connection("intent_llm")
+    def test_stale_worker_cannot_commit(self):
+        conn = self.chat_connection()
+        sid = conn.sentence_id
+        conn.sentence_id = "new"
         result = self.plugin.get_riddle(conn, difficulty=1)
-        # continue_chat keeps the spoken question but discards the tool message.
-        conn.dialogue.put(NS(role="assistant", content=result.response, is_temporary=False, tool_calls=None))
-        conn.llm.response.return_value = iter(["Segítek."])
-        conn.chat("Segítesz?")
-        messages = conn.llm.response.call_args.args[1]
-        self.assertEqual(messages[0]["content"], "static")
-        self.assertEqual(messages[1]["role"], "system")
-        for part in (RIDDLES[0]["answer"], *RIDDLES[0]["accept"], *RIDDLES[0]["hints"]):
-            self.assertIn(part, messages[1]["content"])
-        self.assertNotIn("SECRET", str(conn.dialogue.get_llm_dialogue()))
+        self.assertIsNone(conn.active_riddle)
+        self.assertFalse(self.path.exists())
+        conn._handle_function_result([(result, {"name": "get_riddle"})], 0, current_sentence_id=sid)
+        self.assertIsNone(conn.active_riddle)
+        self.assertIsNone(conn.last_humor)
+        self.assertFalse(self.path.exists())
+        conn.tts.tts_one_sentence.assert_not_called()
+        self.plugin.get_riddle(conn, difficulty=1).commit()
+        conn.client_abort = True
+        for action in ("hint", "give_up"):
+            result = self.plugin.riddle_answer(conn, action)
+            conn._handle_function_result([(result, {})], 0, current_sentence_id=conn.sentence_id)
+        self.assertEqual(conn.active_riddle.hints_given, 0)
+        conn.llm.response_with_functions.assert_not_called()
 
-    def test_function_call_spoken_fallback(self):
-        def interrupted():
-            yield "Mi ", None
-            raise TimeoutError
+    def test_close_retires_pending_riddle(self):
+        conn = self.chat_connection()
+        self.plugin.get_riddle(conn, difficulty=1).commit()
+        pending = self.plugin.get_riddle(conn, difficulty=2)
+        conn.stop_event = conn.timeout_task = conn.websocket = conn.asr = conn.executor = None
+        conn.clear_queues = Mock()
+        conn.func_handler.cleanup = conn.tts.close = AsyncMock()
+        asyncio.run(conn.close())
+        conn._handle_function_result([(pending, {})], 0, current_sentence_id=conn.sentence_id)
+        self.assertIsNone(conn.active_riddle)
+        self.assertIsNone(conn.last_humor)
+        self.assertEqual(json.loads(self.path.read_text())["aa:bb"]["riddles"], ["r0001"])
 
-        for mode in ("error", "stream_error", "empty", "blank", "success"):
-            with self.subTest(mode=mode):
-                conn = self.chat_connection("function_call")
-                result = self.plugin.get_riddle(conn, difficulty=1)
-                call = dict(id="one", name="get_riddle", arguments="{}")
-                llm = conn.llm.response_with_functions
-                if mode == "error":
-                    llm.side_effect = TimeoutError
-                elif mode == "stream_error":
-                    llm.return_value = interrupted()
-                elif mode == "empty":
-                    llm.return_value = iter([])
-                else:
-                    llm.return_value = iter([(result.response if mode == "success" else " ", None)])
-                conn._handle_function_result([(result, call)], 0, current_sentence_id=conn.sentence_id)
-                self.assertNotIn("SECRET", str(llm.call_args.args[1]))
-                if mode == "success":
-                    conn.tts.tts_one_sentence.assert_not_called()
-                else:
-                    expected = "zöld?" if mode == "stream_error" else result.response
-                    conn.tts.tts_one_sentence.assert_called_once_with(
-                        conn, "text", content_detail=expected, sentence_id=conn.sentence_id
-                    )
-                self.assertEqual(conn.dialogue.dialogue[-1].content, result.response)
-                conn.tts.store_tts_text.assert_called_once_with(conn.sentence_id, result.response)
-                self.assertIn("SECRET", humor.riddle_context(conn, "guess"))
+    def test_open_question_then_model_echo_does_not_leak(self):
+        from tests.test_barge_in import tool
 
-    def test_humor_rule_requires_both_tools(self):
+        conn = self.chat_connection()
+        llm = conn.llm.response_with_functions
+        llm.return_value = iter([(None, [tool("get_riddle", '{"difficulty":1}')])])
+
+        async def invoke(conn, data, speaker):
+            return await self.executor(conn).execute(conn, data["name"], json.loads(data["arguments"]), speaker)
+
+        async def play():
+            conn.loop = asyncio.get_running_loop()
+            conn.func_handler.handle_llm_function_call.side_effect = invoke
+            await asyncio.to_thread(conn.chat, "Kérek egy találós kérdést.")
+
+        asyncio.run(play())
+        llm.assert_called_once()
+        question = RIDDLES[0]["question"]
+        conn.tts.tts_one_sentence.assert_called_once_with(
+            conn, "text", content_detail=question, sentence_id=conn.sentence_id
+        )
+        self.assertEqual(conn.dialogue.dialogue[-1].content, question)
+        self.assertEqual(conn.active_riddle.item["id"], "r0001")
+        self.assertEqual(json.loads(self.path.read_text())["aa:bb"]["riddles"], ["r0001"])
+        llm.side_effect = lambda sid, messages, functions: iter([(str(messages), None)])
+        conn.chat("Mennyi az idő?")
+        self.assert_private(llm.call_args)
+        self.assert_private([getattr(m, "content_detail", "") for m in conn.tts.tts_text_queue.queue])
+        self.assert_private(conn.dialogue.get_llm_dialogue())
+        self.assertIn("riddle_answer", llm.call_args.args[1][1]["content"])
+
+    def test_turn_schemas_rule_and_story_continuation(self):
+        conn = self.chat_connection()
+        llm = conn.llm.response_with_functions
+        llm.side_effect = lambda *a, **kw: iter([("Rendben.", None)])
+
+        def check(text, *expected):
+            conn.chat(text)
+            schemas = llm.call_args.kwargs["functions"]
+            self.assertEqual({s["function"]["name"] for s in schemas}, {"story_tempo", *expected})
+            messages = llm.call_args.args[1]
+            self.assertEqual(messages[0]["content"], "static")
+            context = messages[1]["content"]
+            self.assertEqual("Jokes/riddles" in context, bool(expected))
+            for name in humor.HUMOR_TOOLS:
+                self.assertEqual(name in context, name in expected)
+            self.assertNotIn("Jokes/riddles", str(conn.dialogue.get_llm_dialogue()))
+
+        for text in ("Milyen idő lesz?", "Még egyet!", "Másikat", "Egy vicces történet volt."):
+            check(text)
+        check(json.dumps({"speaker": "Vicc", "content": "Hány óra van?"}))
+        for text in ("Mondj egy viccet!", "Nevettess meg!", "Mondj valami vicceset!", "Viccelj!"):
+            check(text, "tell_joke")
+        for text in ("TALÁLÓS KÉRDÉS", "Rejtvényt kérek", "Egy fejtörőt!"):
+            check(text, "get_riddle")
+        self.plugin.tell_joke(conn).commit()
+        check("Még egyet!", "tell_joke")
+        check("Még egy viccet!", "tell_joke")
+        self.plugin.tell_joke(conn).commit()
+        check("Mesélj egy mesét!")
+        check("Még egyet!")
+        self.assertTrue(conn.story_active)
+        check("Folytasd!")
+        self.assertTrue(conn.story_active)
+        self.plugin.get_riddle(conn, difficulty=1).commit()
+        check("Másikat!", "get_riddle", "riddle_answer")
+        check("Kérek egy kis segítséget", "riddle_answer")
+        check("Mesélj egy mesét!", "riddle_answer")
+        check("Még egyet!")
+        check("Folytasd!")
+        self.assertEqual(len(conn.func_handler.get_functions.return_value), 4)
+
+    def test_prompts_leave_humor_to_the_turn(self):
         from jinja2 import Template
 
-        template = Template((Path(__file__).resolve().parents[1] / "prompts/agent-prompt.txt").read_text())
-        conn = self.chat_connection("nointent")
-        conn.config["prompt"] = "Test"
-        conn.common_config, conn.headers = {}, {}
-        conn.device_id, conn.client_ip = "aa:bb", ""
-        conn.prompt_manager = Mock()
-        conn.prompt_manager.build_enhanced_prompt.side_effect = lambda *a, **kw: template.render(**kw)
-        both = {"tell_joke", "get_riddle"}
-        for tools in (set(), {"tell_joke"}, {"tts_voice"}, both, both | {"tts_voice"}):
-            with self.subTest(tools=tools), patch.dict(sys.modules, {"plugins_func.functions.family_memory": Mock()}):
-                conn.func_handler = NS(server_plugin_executor=NS(has_tool=tools.__contains__)) if tools else None
-                conn._init_prompt_enhancement()
-                self.assertEqual("tell_joke" in conn.prompt, both <= tools)
-                self.assertEqual("get_riddle" in conn.prompt, both <= tools)
-                if "tts_voice" in tools:
-                    self.assertIn(f"{7 if both <= tools else 6}. Voice changes", conn.prompt)
+        root = Path(__file__).resolve().parents[1] / "prompts"
+        for file in ("agent-prompt.txt", "isolated-robot-hu.txt"):
+            prompt = (root / file).read_text()
+            for name in (*humor.HUMOR_TOOLS, "humor_enabled"):
+                self.assertNotIn(name, prompt)
+        template = Template((root / "agent-prompt.txt").read_text())
+        self.assertIn("6. Voice changes", template.render(tts_voice_enabled=True))
+        self.assertNotIn("Voice changes", template.render(tts_voice_enabled=False))
+
+    def test_tool_fallback_history_and_last(self):
+        def interrupted(prefix):
+            yield prefix, None
+            raise TimeoutError
+
+        fallback = "Mi zöld?"
+        for depth in (0, 1):
+            for prefix in (None, "", " ", "Mi ", "Segítek. ", fallback):
+                with self.subTest(depth=depth, prefix=prefix):
+                    conn = self.chat_connection()
+                    llm = conn.llm.response_with_functions
+                    if prefix is None:
+                        llm.side_effect = TimeoutError
+                    elif not prefix.strip():
+                        llm.return_value = iter([(prefix, None)])
+                    else:
+                        llm.return_value = interrupted(prefix)
+                    conn.chat("Segíts", depth=depth, current_sentence_id=conn.sentence_id, tool_fallback=fallback)
+                    queued = list(conn.tts.tts_text_queue.queue)
+                    speech = "".join(m.content_detail for m in queued if m.sentence_type == "middle")
+                    self.assertEqual(speech, prefix or "")
+                    remaining = fallback.removeprefix(speech)
+                    if remaining:
+                        conn.tts.tts_one_sentence.assert_called_once_with(
+                            conn, "text", content_detail=remaining, sentence_id=conn.sentence_id
+                        )
+                    else:
+                        conn.tts.tts_one_sentence.assert_not_called()
+                    expected = speech + remaining
+                    self.assertEqual(conn.dialogue.dialogue[-1].content, expected)
+                    conn.tts.store_tts_text.assert_called_once_with(conn.sentence_id, expected)
+                    edges = [m.sentence_type for m in queued if m.sentence_type != "middle"]
+                    self.assertEqual(edges, ["first", "last"] if depth == 0 else [])
+
+    def test_wrong_guess_followup_does_not_get_another_move(self):
+        conn = self.chat_connection()
+        self.plugin.get_riddle(conn, difficulty=1).commit()
+        result = self.plugin.riddle_answer(conn, "guess", "kő")
+        call = dict(id="one", name="riddle_answer", arguments='{"action":"guess","guess":"kő"}')
+        llm = conn.llm.response_with_functions
+        llm.return_value = iter([])
+        conn._handle_function_result([(result, call)], 0, current_sentence_id=conn.sentence_id)
+        self.assert_private(llm.call_args)
+        self.assertNotIn("riddle_answer", str(llm.call_args.kwargs["functions"]))
+        self.assertEqual(conn.dialogue.dialogue[-1].content, result.response)
+        self.assertIsNotNone(conn.active_riddle)
+
+    def test_tool_fallback_only_includes_speech_from_tool_stream(self):
+        from tests.test_barge_in import tool
+
+        def interrupted():
+            yield None, [tool("direct_answer", '{"response":"Segítek.12345"}')]
+            raise TimeoutError
+
+        for stream, prefix in ((interrupted(), "Segítek."), (iter([("<tool_call>broken", None)]), "")):
+            conn = self.chat_connection()
+            conn.scope.legacy = True
+            conn.llm.response_with_functions.return_value = stream
+            conn.chat("Segíts", tool_fallback="Mi zöld?")
+            self.assertEqual(conn.dialogue.dialogue[-1].content, prefix + "Mi zöld?")
+            self.assertEqual(conn.tts.tts_text_queue.queue[-1].sentence_type, "last")
+
+    def legacy_connection(self):
+        conn = self.chat_connection("intent_llm")
+        conn.executor = Mock()
+        conn.intent = provider = self.provider.__new__(self.provider)
+        provider.config = conn.config
+        provider.llm = Mock()
+        provider.promot = ""
+        provider.CacheType = NS(INTENT="intent")
+        provider.cache_manager = Mock()
+        provider.cache_manager.get.return_value = None
+        provider.history_count = 4
+        return conn
+
+    def legacy_call(self, conn, name, text, result):
+        request = json.dumps({"function_call": {"name": name}})
+
+        async def run():
+            conn.loop = asyncio.get_running_loop()
+            conn.func_handler.handle_llm_function_call = AsyncMock(side_effect=result)
+            self.assertTrue(await self.handler.process_intent_result(conn, request, text))
+            await asyncio.to_thread(conn.executor.submit.call_args.args[0])
+
+        asyncio.run(run())
+
+    def test_legacy_provider_signals_failure_and_speaks_fallback(self):
+        for mode in ("error", "empty", "blank", "success"):
+            with self.subTest(mode=mode):
+                conn = self.legacy_connection()
+                llm = conn.intent.llm.response_no_stream
+                if mode == "error":
+                    llm.side_effect = TimeoutError
+                    self.assertEqual(asyncio.run(conn.intent.replyResult("x", "y")), "Generic error")
+                    with self.assertRaises(TimeoutError):
+                        asyncio.run(conn.intent.replyResult("x", "y", raise_on_error=True))
                 else:
-                    self.assertNotIn("Voice changes", conn.prompt)
+                    llm.return_value = {"empty": "", "blank": "  ", "success": "Rendben."}[mode]
+                self.plugin.get_riddle(conn, difficulty=1).commit()
+                result = self.plugin.riddle_answer(conn, "hint")
+                self.legacy_call(conn, "riddle_answer", "Segíts!", lambda *a, **kw: result)
+                expected = "Rendben." if mode == "success" else RIDDLES[0]["hints"][0]
+                self.assertEqual(conn.dialogue.dialogue[-1].content, expected)
+                conn.tts.store_tts_text.assert_called_once_with(conn.sentence_id, expected)
+                self.assertEqual(conn.active_riddle.hints_given, 1)
+                self.assert_private(llm.call_args, 1)
+
+    def test_legacy_turn_ownership(self):
+        for stale in (True, False):
+            with self.subTest(stale=stale):
+                conn = self.legacy_connection()
+
+                def worker(*a, **kw):
+                    if stale:
+                        conn.sentence_id = "next"
+                    return self.plugin.get_riddle(conn, difficulty=1)
+
+                self.legacy_call(conn, "get_riddle", "Találós kérdést!", worker)
+                conn.intent.llm.response_no_stream.assert_not_called()
+                if stale:
+                    conn.tts.tts_one_sentence.assert_not_called()
+                    self.assertIsNone(conn.active_riddle)
+                    self.assertFalse(self.path.exists())
+                else:
+                    self.assertEqual(conn.active_riddle.item["id"], "r0001")
+                    self.assertEqual(conn.dialogue.dialogue[-1].content, RIDDLES[0]["question"])
+
+    def test_legacy_gate_does_not_cache_humor_or_reuse_story_intent(self):
+        conn = self.legacy_connection()
+        provider = conn.intent
+        llm = provider.llm.response_no_stream
+        llm.return_value = '{"function_call":{"name":"continue_chat"}}'
+
+        def detect():
+            asyncio.run(provider.detect_intent(conn, [], "Még egyet!"))
+            return llm.call_args.kwargs["system_prompt"]
+
+        self.assertNotIn("tell_joke", detect())
+        self.plugin.tell_joke(conn).commit()
+        self.assertIn("tell_joke", detect())
+        self.assertEqual(provider.cache_manager.get.call_count, 1)
+        self.assertEqual(provider.cache_manager.set.call_count, 1)
+        conn.last_humor = None
+        self.assertNotIn("tell_joke", detect())
+        self.plugin.get_riddle(conn, difficulty=1).commit()
+        self.assertIn("riddle_answer", detect())
+        self.assert_private(llm.call_args)
+
+    def test_continue_chat_after_tool_history_is_removed(self):
+        conn = self.legacy_connection()
+        question = self.plugin.get_riddle(conn, difficulty=1)
+        question.commit()
+        conn.dialogue.put(self.dialogue.Message(role="assistant", content=question.response))
+        conn.dialogue.put(self.dialogue.Message(role="tool", content="Wrong."))
+        conn.intent.llm.response_no_stream.return_value = '{"function_call":{"name":"continue_chat"}}'
+        asyncio.run(conn.intent.detect_intent(conn, conn.dialogue.dialogue, "Hány óra van?"))
+        conn.llm.response.return_value = iter(["Kettő."])
+        conn.chat("Hány óra van?")
+        messages = conn.llm.response.call_args.args[1]
+        self.assertFalse(any(m["role"] == "tool" for m in messages))
+        self.assert_private(messages)
+        self.assertEqual(conn.active_riddle.item["id"], "r0001")
