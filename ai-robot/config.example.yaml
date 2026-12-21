@@ -235,7 +235,7 @@ wakeup_words:
 # Optional: answer the wake word with one random short phrase instead of silence (no LLM). Empty = silent.
 wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 
-# Board (docs/BOARD.md): board_show is always offered with function_call; set the public origin for links/QR.
+# Board (docs/BOARD.md): set the HTTPS origin for links and QR codes. The tool requires a connected viewer.
 # board:
 #   public_base_url: https://robot.example.org
 

@@ -83,6 +83,11 @@ assert(timers[1].delay >= 500 && timers[1].delay <= 8000);
 timers[1].fn();
 sockets[1].onopen();
 assert.deepEqual(sockets[1].sent, [{v:1,resume:4}]);
+sockets[1].frame({v:1,session:"new",seq:1,turn:1,ops:[{op:"clear"}]});
+assert.equal(nodes.title.textContent, "Várjuk Mikrobit…");
+assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
+sockets[1].frame(frames[0]);
+assert.equal(nodes.drawing.children.length, 0);
 extra.forEach((ops, i) => {
   render(ops);
   if (!i) assert.equal(nodes.copy.querySelectorAll(".fraction").length, 3);

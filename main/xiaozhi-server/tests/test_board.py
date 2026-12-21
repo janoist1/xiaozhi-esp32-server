@@ -129,7 +129,10 @@ def test_session_rate_retries_and_overflow():
         assert [json.loads(m)["seq"] for m in b.replay(0)] == list(range(116, 121))
     previous = b.session
     b.reset("new")
-    assert b.session != previous and not b.log and not b.seq
+    assert b.session != previous and b.seq == b.turn == 1
+    reset = {"v":1, "session":b.session, "seq":1, "turn":1, "ops":[CLEAR]}
+    assert json.loads(fast.queue.get_nowait()) == reset
+    assert list(map(json.loads, b.replay(0))) == [reset]
     assert b.publish(1, [CLEAR], owner="old") == "stale"
     assert b.publish(2, [CLEAR], owner="new") == "queued"
     for turn in (1, 0, True, 2**32):

@@ -260,7 +260,7 @@ class ConnectionHandler:
             if self.services:  # Only authenticated sockets reach here.
                 self.services.devices.connect(self.device_id, self.client_ip)
             if self.device_id:
-                board.hub.board(self.device_id).reset(self.session_id)
+                board.hub.board(self.device_id, board.assignment(self.scope)).reset(self.session_id)
             turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
 
             # 认证通过,继续处理
@@ -1370,20 +1370,6 @@ class ConnectionHandler:
                 )
             )
 
-        # Define intent functions
-        functions = None
-        # 达到最大深度时，禁用工具调用，强制 LLM 直接回答
-        if (
-                self.intent_type == "function_call"
-                and hasattr(self, "func_handler")
-                and not force_final_answer
-        ):
-            functions = list(self.func_handler.get_functions())
-            # 仅在第一层调用时注入 direct_answer 虚拟工具
-            # 递归调用（depth>0）不注入，避免模型在生成文本回复时再次调 direct_answer 导致循环
-            if functions is not None and depth == 0 and not isolated(self):
-                functions.append(DIRECT_ANSWER_TOOL)
-
         response_message = []
 
         def queue_llm_error():
@@ -1441,14 +1427,19 @@ class ConnectionHandler:
                 self.system_introduced_speakers.add(cs)
                 speaker_for_system = cs
 
-            if self.intent_type == "function_call" and functions is not None:
-                # 使用支持functions的streaming接口
+            # Sample viewer presence after memory lookup, for this request only.
+            functions = None
+            if self.intent_type == "function_call" and hasattr(self, "func_handler") and not force_final_answer:
+                functions = list(self.func_handler.get_functions())
+                if depth == 0 and not isolated(self):
+                    functions.append(DIRECT_ANSWER_TOOL)
+                messages = self.dialogue.get_llm_dialogue_with_memory(
+                    memory_str, self.config.get("voiceprint", {}), speaker_for_system
+                )
+                if any(f.get("function", {}).get("name") == "board_show" for f in functions):
+                    board.with_instruction(messages)
                 llm_responses = self.llm.response_with_functions(
-                    self.session_id,
-                    board.with_status(self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
-                    ), getattr(self, "device_id", None)),
-                    functions=functions,
+                    self.session_id, messages, functions=functions,
                 )
             else:
                 llm_responses = self.llm.response(
@@ -1606,17 +1597,18 @@ class ConnectionHandler:
                                 ),
                             }
                         )
-                    except Exception as e:
+                    except Exception:
                         bHasError = True
-                        response_message.append(voiceid.output(self, a))
+                        if "board_show" not in a:  # board bodies stay private
+                            response_message.append(voiceid.output(self, a))
                 else:
                     bHasError = True
-                    response_message.append(voiceid.output(self, content_arguments))
+                    if "board_show" not in str(content_arguments):
+                        response_message.append(voiceid.output(self, content_arguments))
                 if bHasError:
-                    turn_record.flag(self, current_sentence_id, "error")  # ai-robot: malformed call
-                    self.logger.bind(tag=TAG).error(
-                        f"function call error: {redact(content_arguments)}"
-                    )
+                    # An undecodable tool envelope may still contain private board content.
+                    turn_record.flag(self, current_sentence_id, "error")
+                    self.logger.bind(tag=TAG).error("Malformed function call")
 
             if isolated(self) and (bHasError or any(
                     not self.func_handler.has_tool(call["name"]) for call in tool_calls_list)):
@@ -1691,10 +1683,9 @@ class ConnectionHandler:
 
                 # 收集所有工具调用的 Future
                 futures_with_data = []
-                observations = {}  # ai-robot: keep metadata out of the tool payload
 
                 def cancel_pending_tools():
-                    for pending, _, _ in futures_with_data:
+                    for pending, *_ in futures_with_data:
                         pending.cancel()
 
                 async def invoke_tool(data):
@@ -1709,32 +1700,34 @@ class ConnectionHandler:
                     if self._turn_cancelled(current_sentence_id):
                         cancel_pending_tools()
                         return True
-                    self.logger.bind(tag=TAG).debug(
-                        f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, function_arguments={redact(tool_call_data['arguments'])}"
-                    )
-
-                    # 使用公共方法上报工具调用
+                    # Only the executor needs the bodies. RECORD and REQLLM share the safe copy.
+                    invocation = tool_call_data
                     if tool_call_data["name"] == "board_show":
                         tool_input = board.report_input(tool_call_data)
+                        tool_call_data = dict(tool_call_data, arguments=json.dumps(tool_input))
                     else:
                         tool_input = json.loads(tool_call_data.get("arguments") or "{}")
                     tool_input = voiceid.output(self, tool_input)
+                    self.logger.bind(tag=TAG).debug(
+                        f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, "
+                        f"function_arguments={redact(tool_input)}"
+                    )
                     enqueue_tool_report(self, tool_call_data['name'], tool_input)
                     # ai-robot: track calls even when the turn is interrupted.
-                    observations[id(tool_call_data)] = turn_record.tool_start(
+                    observation = turn_record.tool_start(
                         self, current_sentence_id, tool_call_data, tool_input)
 
                     future = asyncio.run_coroutine_threadsafe(
-                        invoke_tool(tool_call_data), self.loop
+                        invoke_tool(invocation), self.loop
                     )
-                    futures_with_data.append((future, tool_call_data, tool_input))
+                    futures_with_data.append((future, tool_call_data, tool_input, observation))
 
                 # 工具调用超时时间，可配置，默认30秒
                 tool_call_timeout = int(self.config.get("tool_call_timeout", 30))
                 # 等待协程结束（实际等待时长为最慢的那个）
                 tool_results = []
 
-                for future, tool_call_data, tool_input in futures_with_data:
+                for future, tool_call_data, tool_input, observation in futures_with_data:
                     try:
                         # Poll for barge-in without resetting the per-tool timeout.
                         deadline = time.monotonic() + tool_call_timeout
@@ -1764,25 +1757,28 @@ class ConnectionHandler:
                                 action=Action.ERROR, result="工具没有返回结果，请稍后再试下！"
                             )
                         tool_results.append((result, tool_call_data))
-                        # ai-robot: the spoken reply may differ from this tool result.
-                        turn_record.tool_end(self, current_sentence_id, observations[id(tool_call_data)],
-                                             result.result or result.response,
+                        reported = result.result
+                        if tool_call_data["name"] == "board_show":
+                            reported = board.outcome(reported)
+                        turn_record.tool_end(self, current_sentence_id, observation,
+                                             reported or result.response,
                                              result.action in (Action.ERROR, Action.NOTFOUND))
                         # 使用公共方法上报工具调用结果
                         enqueue_tool_report(
                             self, tool_call_data['name'], tool_input,
-                            voiceid.output(self, str(result.result)) if result.result else None, report_tool_call=False
+                            voiceid.output(self, str(reported)) if reported else None, report_tool_call=False
                         )
 
                     except Exception as e:
                         if self._turn_cancelled(current_sentence_id):
                             cancel_pending_tools()
                             return True
+                        error = "error" if tool_call_data["name"] == "board_show" else str(e)
                         self.logger.bind(tag=TAG).error(
-                            f"工具调用超时或异常: {tool_call_data['name']}, 错误: {redact(str(e))}"
+                            f"Tool call failed: {tool_call_data['name']}, {redact(error)}"
                         )
                         # ai-robot: store exception type only.
-                        turn_record.tool_end(self, current_sentence_id, observations[id(tool_call_data)],
+                        turn_record.tool_end(self, current_sentence_id, observation,
                                              type(e).__name__, True)
                         # 超时时返回错误响应，避免整个流程卡死
                         tool_results.append((
@@ -1790,7 +1786,7 @@ class ConnectionHandler:
                             tool_call_data
                         ))
                         # 上报工具调用错误
-                        enqueue_tool_report(self, tool_call_data['name'], tool_input, str(e), report_tool_call=False)
+                        enqueue_tool_report(self, tool_call_data['name'], tool_input, error, report_tool_call=False)
 
                 # 统一处理工具调用结果
                 if self._turn_cancelled(current_sentence_id):

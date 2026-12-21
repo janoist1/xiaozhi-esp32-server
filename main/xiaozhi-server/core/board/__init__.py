@@ -7,11 +7,19 @@ from collections import deque
 from contextvars import ContextVar
 
 from core.households import normalize
-from .validation import Invalid, Scene, arguments, encode, require, unique_object, wire
+from .validation import FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
 
 call_id = ContextVar("board_call_id", default=None)
 
 UINT32 = 2**32 - 1
+UNSCOPED = ("legacy", "", "")
+
+
+def assignment(scope):
+    # The pinned owner's scope key stays "legacy" across household moves.
+    if scope is None or scope._setup is None:
+        return UNSCOPED
+    return scope.key, scope.household, scope.profile
 
 
 class Viewer:
@@ -20,6 +28,17 @@ class Viewer:
         self.closed = asyncio.Event()
         self.ack = 0
         self.close_code = 1000
+        self.credit = 2
+        self.last_resume = time.monotonic()
+
+    def allow_resume(self):
+        now = time.monotonic()
+        self.credit = min(2, self.credit + now - self.last_resume)
+        self.last_resume = now
+        if self.credit < 1:
+            return False
+        self.credit -= 1
+        return True
 
     def discard(self):
         while not self.queue.empty():
@@ -27,7 +46,8 @@ class Viewer:
 
 
 class Board:
-    def __init__(self):
+    def __init__(self, binding=UNSCOPED):
+        self.binding = binding
         self.viewers = set()
         self.reset()
 
@@ -42,6 +62,8 @@ class Board:
         for viewer in self.viewers:
             viewer.discard()
             viewer.ack = 0
+        if self.viewers:
+            self.publish(1, [{"op": "clear"}], owner=owner)
 
     def subscribe(self):
         viewer = Viewer()
@@ -128,10 +150,20 @@ class Hub:
     def __init__(self):
         self.boards = {}
 
-    def board(self, device):
+    def retire(self, device, current):
         key = normalize(device)
+        board = self.boards.get(key)
+        if board and board.binding != current:
+            del self.boards[key]
+            board.revoke()
+            board.reset()
+
+    def board(self, device, binding=None):
+        key = normalize(device)
+        if binding is not None:
+            self.retire(key, binding)
         if key not in self.boards:
-            self.boards[key] = Board()
+            self.boards[key] = Board(binding or UNSCOPED)
         return self.boards[key]
 
     def interrupt(self, conn):
@@ -144,31 +176,53 @@ class Hub:
             board.revoke()
             board.reset(conn.session_id)
 
-    def connected(self, device):
+    def connected(self, device, scope=None):
         # Also queried by the chat worker when assembling the dynamic prompt.
         board = self.boards.get(normalize(device))
-        return bool(board and board.viewers)
+        return bool(board and board.binding == assignment(scope) and board.viewers)
 
 
 hub = Hub()
 
 
+def summary(args):
+    """Allow only counts and known operation names, including for invalid calls."""
+    ops = args.get("ops") if isinstance(args, dict) else None
+    if isinstance(ops, list):
+        names = [op.get("op") for op in ops[:12] if isinstance(op, dict)]
+        count = len(ops)
+    elif type(ops) is int and isinstance(args.get("types"), list):
+        # Reports and history may receive an already summarized call.
+        names, count = args["types"][:12], ops
+    else:
+        names, count = [], 0
+    return {"ops": count, "types": [name for name in names if isinstance(name, str) and name in FIELDS]}
+
+
+def outcome(result):
+    status = result.partition(":")[0] if isinstance(result, str) else None
+    return status if status in ("queued", "invalid", "busy", "stale", "no_viewer") else "error"
+
+
 def report_input(call):
-    """Keep invalid JSON out of tool reports and the next LLM request."""
+    """Validate duplicate keys before dispatch. Never report model-controlled bodies."""
     try:
-        return arguments(call["arguments"])
+        return summary(arguments(call["arguments"]))
     except Invalid as exc:
         call.update(arguments="{}", board_error=str(exc))
-        return {}
+        return summary({})
 
 
-def with_status(messages, device):
+INSTRUCTION = (
+    "When a board viewer is connected, use board_show for explanations, diagrams, math and quizzes. "
+    "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
+    'Say "Nézd a táblát!" only with a connected viewer. Otherwise explain verbally without mentioning the board.'
+)
+
+
+def with_instruction(messages):
     """Only modify the dynamic tail of the request, never cached history."""
-    if not device or not isinstance(messages, list):
-        return messages
     for message in reversed(messages):
-        if isinstance(message, dict) and message.get("role") == "system" and isinstance(message.get("content"), str):
-            status = "yes" if hub.connected(device) else "no"
-            message["content"] += f"\nboard viewer connected: {status}"
+        if message.get("role") == "system" and isinstance(message.get("content"), str):
+            message["content"] += "\n" + INSTRUCTION
             break
-    return messages

@@ -1,8 +1,8 @@
 # Mikrobi board (household prototype)
 
-The private admin panel's **Tábla** tab shows one link per known robot. Anyone with the link can view that board. Keep it private. Rotating the link disconnects current viewers and invalidates the previous URL. Tokens live in `data/admin/board.json`. Scenes and the replay log stay in memory.
+The private admin panel's **Tábla** tab shows the selected robot's link. Anyone with the link can view its board. Keep it private. Rotating the link disconnects current viewers and invalidates the previous URL.
 
-Set the public origin of the HTTP listener (normally port 8003 behind the tunnel) in `data/.config.yaml`. Without it the link uses the admin request's scheme and host, which may be private.
+Set the public HTTPS address of the HTTP listener (normally port 8003 behind the tunnel) in `data/.config.yaml`. Without a valid HTTPS address the tab shows a setup hint and the server cannot create or rotate links.
 
 ```yaml
 board:
@@ -12,13 +12,21 @@ selected_module:
 ```
 
 - Public GET `/board/{token}`, assets `/board/static/board.js` and `/board/static/board.css`, WebSocket `/board/{token}/live`. Keep token paths out of proxy logs.
-- Private GET `/api/boards` returns device, name, URL and an SVG QR code per row. Without Segno, `qr` is null. POST `/api/boards/rotate` accepts `{"device":"aa:bb:cc:dd:ee:ff"}` with the usual JSON and `X-Robi-Admin: 1` headers.
+- Private GET `/api/boards` returns device, name, URL and an SVG QR code per row. With no valid public address, `url` and `qr` are null and `hint` gives the configuration instruction. Without Segno, `qr` is null. POST `/api/boards/rotate` accepts `{"device":"aa:bb:cc:dd:ee:ff"}` with the usual JSON and `X-Robi-Admin: 1` headers.
+
+Both admin endpoints use the selected `scope`. Tokens in `data/admin/board.json` are bound to a device, scope, household and profile. Unbound links from older versions expire on upgrade. Open **Tábla** to get a new link. Removing or reassigning a device invalidates its link, disconnects viewers and clears the scene and replay log. The server checks the allowlist on reload, periodically for idle tabs and on public page and WebSocket requests.
+
+Scene and replay data stay in memory. Tool logs, reports and saved turn history retain only operation counts, known operation types and outcomes alongside normal call metadata. Spoken explanations and user messages follow the usual conversation history settings.
 
 ## Voice and wire contract
+
+An isolated robot needs an explicit `board_show` entry in its device's `grants` list in `households.yaml`. With function calling enabled, the server includes the tool and the dynamic prompt instruction only when the robot has permission and a viewer is connected.
 
 `board_show({"ops":[{"op":"clear"},{"op":"text","id":"title","text":"Törtek"}]})` accepts only operations. The authenticated robot connection starts a board session and supplies the device and turn. The tool queues a validated batch without waiting for paint. A spoken preamble yields RECORD. A silent call, unavailable viewer, invalid batch or busy board yields REQLLM.
 
 Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only viewer messages are `{"v":1,"resume":0}` (or the last applied sequence) and `{"v":1,"ack":1}` after paint. Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
+
+A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Excess resumes close the socket with code 4008. Sends and closes each have a five-second deadline.
 
 Supported operations are clear, text, markdown, math, shape, svg, diagram, image, quiz and highlight. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. The raster manifest is empty, so image requests currently fail validation.
 

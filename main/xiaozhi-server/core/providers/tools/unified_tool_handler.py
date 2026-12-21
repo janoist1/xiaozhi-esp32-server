@@ -122,7 +122,10 @@ class UnifiedToolHandler:
 
     def get_functions(self) -> List[Dict[str, Any]]:
         """获取所有工具的函数描述"""
-        return self.tool_manager.get_function_descriptions()
+        functions = self.tool_manager.get_function_descriptions()
+        if board.hub.connected(getattr(self.conn, "device_id", None), getattr(self.conn, "scope", None)):
+            return functions
+        return [f for f in functions if f.get("function", {}).get("name") != "board_show"]
 
     def current_support_functions(self) -> List[str]:
         """获取当前支持的函数名称列表"""

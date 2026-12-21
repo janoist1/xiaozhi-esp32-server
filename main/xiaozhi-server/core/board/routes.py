@@ -1,7 +1,9 @@
 """Public read-only board routes, independent of the admin listener."""
 import asyncio
 import json
+import logging
 import re
+from collections import Counter
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -11,6 +13,11 @@ from .links import links
 from .validation import unique_object
 
 STATIC = Path(__file__).parent / "static"
+SCOPES = web.AppKey("board_scopes", object)
+PER_BOARD = 3
+GLOBAL_LIMIT = 32
+DEADLINE = 5
+slots = Counter()
 
 
 def headers(request):
@@ -60,9 +67,9 @@ async def send(ws, viewer, board):
             for frame in frames:
                 if session != board.session or viewer.closed.is_set():
                     break
-                await ws.send_str(frame)
+                await asyncio.wait_for(ws.send_str(frame), DEADLINE)
         else:
-            await ws.send_str(msg)
+            await asyncio.wait_for(ws.send_str(msg), DEADLINE)
 
 
 async def receive(ws, viewer, board):
@@ -75,45 +82,65 @@ async def receive(ws, viewer, board):
             if n <= board.seq:
                 viewer.ack = max(viewer.ack, n)
         else:
+            if not viewer.allow_resume():
+                viewer.close_code = 4008
+                return
             if n and not board.seq:
-                await ws.close(code=4001)
+                viewer.close_code = 4001
                 return
             viewer.discard()
             viewer.queue.put_nowait(n)
 
 
-async def live(request, device):
-    ws = web.WebSocketResponse(max_msg_size=128, heartbeat=15, compress=False)
+async def close(request, ws, code):
+    try:
+        await asyncio.wait_for(ws.close(code=code), DEADLINE)
+    except (asyncio.TimeoutError, ConnectionError):
+        if request.transport:
+            request.transport.abort()
+
+
+async def live(request, device, binding):
+    ws = web.WebSocketResponse(max_msg_size=128, heartbeat=15, compress=False, timeout=DEADLINE)
     ws.headers.update(headers(request))
     if not ws.can_prepare(request).ok:
         return web.Response(status=400, headers=headers(request))
-    await ws.prepare(request)
-    # Rotation may have happened while the upgrade was in flight.
-    if links.resolve(request.match_info["token"]) != device:
-        await ws.close()
-        return ws
-    board = hub.board(device)
-    viewer = board.subscribe()
-    tasks = [asyncio.create_task(task) for task in (
-        send(ws, viewer, board), receive(ws, viewer, board), viewer.closed.wait()
-    )]
+    # Count pending upgrades and closing transports as well as active viewers.
+    if slots[device] >= PER_BOARD or sum(slots.values()) >= GLOBAL_LIMIT:
+        return web.Response(status=429, headers=headers(request))
+    slots[device] += 1
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        await ws.prepare(request)
+        # Rotation or reassignment may have happened during the upgrade.
+        if await links.resolve(request.match_info["token"], request.app[SCOPES]) != (device, binding):
+            await close(request, ws, 4001)
+            return ws
+        board = hub.board(device, binding)
+        viewer = board.subscribe()
+        tasks = [asyncio.create_task(task) for task in (
+            send(ws, viewer, board), receive(ws, viewer, board), viewer.closed.wait()
+        )]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            board.disconnect(viewer)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await close(request, ws, viewer.close_code)
+        return ws
     finally:
-        board.disconnect(viewer)
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await ws.close(code=viewer.close_code)
-    return ws
+        slots[device] -= 1
+        if not slots[device]:
+            del slots[device]
 
 
 async def handle(request):
-    device = links.resolve(request.match_info["token"])
-    if device is None:
+    target = await links.resolve(request.match_info["token"], request.app[SCOPES])
+    if target is None:
         return web.Response(status=404, headers=headers(request))
     if request.path.endswith("/live"):
-        return await live(request, device)
+        return await live(request, *target)
     return web.FileResponse(STATIC / "index.html", headers=headers(request))
 
 
@@ -124,7 +151,38 @@ async def asset(request):
     return web.FileResponse(STATIC / name, headers=headers(request))
 
 
-def register(app):
+async def watch_assignments(app):
+    scopes = app[SCOPES]
+    loop = asyncio.get_running_loop()
+    changes = asyncio.Queue()
+    scopes.on_allowlist_reload = lambda resolve: loop.call_soon_threadsafe(changes.put_nowait, resolve)
+
+    async def watch():
+        resolve = scopes.resolve_robot
+        while resolve is not None:
+            try:
+                await links.reconcile(resolve)
+            except (OSError, ValueError):
+                logging.getLogger(__name__).warning("Could not reconcile board assignments")
+            # Also check idle sockets when no other request reads the allowlist.
+            try:
+                resolve = await asyncio.wait_for(changes.get(), 1)
+            except asyncio.TimeoutError:
+                resolve = scopes.resolve_robot
+
+    task = asyncio.create_task(watch())
+    try:
+        yield
+    finally:
+        scopes.on_allowlist_reload = None
+        changes.put_nowait(None)
+        await task
+
+
+def register(app, scopes=None):
+    app[SCOPES] = scopes
+    if scopes is not None:
+        app.cleanup_ctx.append(watch_assignments)
     app.router.add_get("/board/static/{name}", asset)
     app.router.add_get("/board/{token}", handle)
     app.router.add_get("/board/{token}/live", handle, allow_head=False)

@@ -12,7 +12,7 @@ from core.device_scope import private_logs
 from core.admin import audio, diagnostics, tts, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
-from core.board.links import board_url, links, qr_svg
+from core.board.links import CONFIG_HINT, links, public_base, qr_svg
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -154,7 +154,15 @@ def create_app(services, scopes=None):
     get("settings", settings)
 
     async def boards(request):
-        devices = (await asyncio.to_thread(services.overview))["devices"]
+        selected = request[SERVICE]
+        scope = getattr(selected, "scope", None)
+        config = scopes.config if scopes else services.config
+        base = public_base(config)
+        devices = (await asyncio.to_thread(selected.overview))["devices"]
+        # The legacy status file can still contain removed or previously shared devices.
+        if scopes and households.enabled(config):
+            devices = {k: v for k, v in devices.items()
+                       if scope and k == scope.device_id and scope.current()}
         rotate = None
         if request.method == "POST":
             rotate = request[BODY].get("device")
@@ -162,7 +170,11 @@ def create_app(services, scopes=None):
                 raise web.HTTPNotFound()
         rows = []
         for device, info in devices.items():
-            url = board_url(services.config, request, links.token(device, rotate == device))
+            if not base:
+                rows.append(dict(device=device, name=info.get("name"), url=None, qr=None, hint=CONFIG_HINT))
+                continue
+            token = await links.token(device, rotate == device, scopes=scopes, scope=scope)
+            url = f"{base}/board/{token}"
             rows.append(dict(device=device, name=info.get("name"), url=url,
                              qr=await asyncio.to_thread(qr_svg, url)))
         return web.json_response(rows)

@@ -10,7 +10,7 @@ from aiohttp import web
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.board import hub, routes
+from core.board import UNSCOPED, hub, routes
 
 DEVICE = "demo"
 # Exact v1 fixture from the offline mockup.
@@ -40,7 +40,7 @@ EXTRA = [
 
 async def main(port, host="127.0.0.1"):
     token = secrets.token_urlsafe(24)
-    routes.links._tokens = {DEVICE: token}
+    routes.links._tokens = {DEVICE: dict(token=token, binding=list(UNSCOPED))}
     board = hub.board(DEVICE)
     board.session = FRAMES[0]["session"]
     app = web.Application()

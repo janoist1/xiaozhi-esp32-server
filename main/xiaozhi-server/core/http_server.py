@@ -70,7 +70,7 @@ class SimpleHttpServer:
 
             if port:
                 app = web.Application(middlewares=[self._robot_privacy] if self.scopes else [])
-                board_routes.register(app)
+                board_routes.register(app, self.scopes)
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
 

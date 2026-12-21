@@ -210,6 +210,12 @@ def enqueue_tool_report(conn: "ConnectionHandler", tool_name: str, tool_input: d
     try:
         timestamp = int(time.time() * 1000)
 
+        if tool_name == "board_show":
+            from core import board
+            tool_input = board.summary(tool_input)
+            if tool_result is not None:
+                tool_result = board.outcome(tool_result)
+
         # 构建工具调用内容
         if report_tool_call:
             tool_text = json.dumps(

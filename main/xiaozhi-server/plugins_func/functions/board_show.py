@@ -37,10 +37,14 @@ DESC = {
 async def board_show(conn, /, ops=None, **extra):
     try:
         board.require(not extra, "arguments: require exactly ops")
-        result = board.hub.board(conn.device_id).publish(
-            getattr(conn, "turn_count", 1), ops,
-            owner=getattr(conn, "session_id", None), call_id=board.call_id.get(),
-        )
+        target = board.hub.board(conn.device_id)
+        if target.binding != board.assignment(getattr(conn, "scope", None)):
+            result = "stale"
+        else:
+            result = target.publish(
+                getattr(conn, "turn_count", 1), ops,
+                owner=getattr(conn, "session_id", None), call_id=board.call_id.get(),
+            )
     except board.Invalid as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
     if result == "queued":
