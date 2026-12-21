@@ -5,13 +5,14 @@ from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
 from core.ota import consent
 from core.utils import story_mode
+from core.handle.sendAudioHandle import playback_active
 
 
 def _busy(conn):
     tts = getattr(conn, "tts", None)
     queues = (getattr(tts, "tts_audio_queue", None), getattr(tts, "tts_text_queue", None))
     rate = getattr(conn, "audio_rate_controller", None)
-    return (getattr(conn, "ota_session", None) or story_mode.active(conn)
+    return (consent.blocked(conn) or story_mode.active(conn) or playback_active(conn)
             or getattr(conn, "client_is_speaking", False) or getattr(conn, "calling", False)
             or getattr(rate, "queue", None) or any(queue is not None and not queue.empty() for queue in queues))
 
@@ -41,7 +42,7 @@ class OtaTextMessageHandler(TextMessageHandler):
         if op != "begin" or action not in ("install", "rollback") or version_tuple(version) is None:
             return
         device = households.normalize(conn.device_id)
-        if not getattr(conn, "ota_verified", False) or not store.known(device) or _busy(conn):
+        if not getattr(conn, "ota_verified", False) or _busy(conn) or not await asyncio.to_thread(store.known, device):
             await consent.send(conn, "busy", offer_id)
             return
         if action == "install":
@@ -49,9 +50,10 @@ class OtaTextMessageHandler(TextMessageHandler):
             if not assignment or assignment["manifest"].split("\n")[3] != version or _busy(conn):
                 await consent.send(conn, "busy", offer_id)
                 return
-        session = consent.Consent(offer_id, asyncio.get_running_loop().time() + consent.TIMEOUT)
-        conn.ota_session = conn.ota_reply = session
-        session.timer = asyncio.create_task(consent.expire(conn, session))
+        if _busy(conn):
+            await consent.send(conn, "busy", offer_id)
+            return
+        session = consent.begin(conn, offer_id)
         try:
             await consent.send(conn, "ready", offer_id)
         except BaseException:

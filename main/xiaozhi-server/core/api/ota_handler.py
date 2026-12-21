@@ -177,6 +177,7 @@ class OTAHandler(BaseHandler):
                 private_logs.reset(token)
 
     async def _robot_post(self, request, scope):
+        response = None
         try:
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
@@ -201,7 +202,9 @@ class OTAHandler(BaseHandler):
                 response = web.json_response({"success": False, "message": "unknown device"}, status=403)
                 return response
 
-            decision = device_auth.check(self.config, "ota", request.headers, device_id, getattr(request, "remote", None))
+            decision = await asyncio.to_thread(
+                device_auth.check, self.config, "ota", request.headers, device_id, getattr(request, "remote", None)
+            )
             if decision.status not in (None, 200):
                 response = web.json_response(decision.payload, status=decision.status)
                 response.headers["Cache-Control"] = "no-store"
@@ -346,7 +349,7 @@ class OTAHandler(BaseHandler):
                     f"未配置MQTT网关，为设备 {log_device_id} 下发WebSocket配置"
                 )
 
-            if self.ota is not None:
+            if self.ota is not None and decision.status == 200:
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
                 try:
@@ -374,8 +377,9 @@ class OTAHandler(BaseHandler):
                 content_type="application/json",
             )
         finally:
-            self._add_cors_headers(response)
-            return response
+            if response is not None:
+                self._add_cors_headers(response)
+        return response
 
     def _legacy_firmware(self, return_json, device_model, device_version, log_device_id):
         # Now check firmware files for updates

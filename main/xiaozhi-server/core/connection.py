@@ -510,7 +510,7 @@ class ConnectionHandler:
 
     def flush_pending_voice_stop(self):
         """缓冲排空后补做一次 stop。"""
-        if not self._pending_voice_stop or self.asr is None:
+        if consent.blocked(self) or not self._pending_voice_stop or self.asr is None:
             return
         if not self.asr_audio_queue.empty():
             return
@@ -523,19 +523,20 @@ class ConnectionHandler:
         audio = voiceid.capture(self)
         self.reset_audio_states()
         if audio:
+            frames = consent.TurnFrames(audio, consent.snapshot(self))
             asyncio.run_coroutine_threadsafe(
-                self.asr.handle_voice_stop(self, audio), self.loop
+                self.asr.handle_voice_stop(self, frames), self.loop
             )
 
     async def finish_ota_listen(self, reply):
-        if getattr(self, "ota_session", None) is not reply or not reply.listening:
+        if not reply.listening or consent.stale(self, consent.snapshot(self)) or consent.current(self) is not reply:
             return
         reply.listening = False
         self.client_voice_stop = True
         if self.asr.interface_type == InterfaceType.STREAM:
             await self.asr._send_stop_request()
         else:
-            audio = consent.ReplyFrames(self.asr_audio, reply)
+            audio = consent.TurnFrames(self.asr_audio, consent.snapshot(self))
             self.reset_audio_states()
             if audio:
                 await self.asr.handle_voice_stop(self, audio)

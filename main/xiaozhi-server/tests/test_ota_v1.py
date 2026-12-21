@@ -1,10 +1,12 @@
 """Offline OTA tests. Dispatch requests through aiohttp without opening a socket."""
 
+import asyncio
 import base64
 import hashlib
 import io
 import json
 import secrets
+import struct
 import tarfile
 import time
 import unicodedata
@@ -31,6 +33,25 @@ DEVICE = "aa:bb:cc:dd:ee:ff"
 OTHER = "aa:bb:cc:dd:ee:01"
 KEY = bytes(range(32))
 GUARD = {"X-Robi-Admin": "1"}
+
+
+def app_image(version="2.6.37", *, project=b"xiaozhi", chip=9, suffix=b""):
+    header = bytearray(24)
+    header[:2] = b"\xe9\x01"
+    header[12:14] = chip.to_bytes(2, "little")
+    header[23] = 1
+    descriptor = bytearray(256)
+    descriptor[:4] = b"\x32\x54\xcd\xab"
+    descriptor[16:16 + len(version)] = version.encode()
+    descriptor[48:48 + len(project)] = project
+    segment = descriptor + suffix
+    image = header + struct.pack("<II", 0x3C260020, len(segment)) + segment
+    checksum = 0xEF
+    for byte in segment:
+        checksum ^= byte
+    image.extend(bytes(15 - (len(image) % 16)))
+    image.append(checksum)
+    return bytes(image) + hashlib.sha256(image).digest()
 
 
 def tar(members):
@@ -79,7 +100,7 @@ def environment(tmp_path, monkeypatch):
     store = OtaStore(config, clock=lambda: clock.now)
 
     def signed(version="2.6.37", *, board=BOARD, image=None, fields=None):
-        image = image if image is not None else f"ESP application {version}".encode()
+        image = image if image is not None else app_image(version)
         sha = hashlib.sha256(image).hexdigest()
         manifest = ["mikrobi-ota-v1", "release-1", board, version, str(len(image)), sha]
         for index, value in (fields or {}).items():
@@ -124,9 +145,11 @@ def test_even_signed_malformed_manifest_is_rejected(environment, fields):
 def test_bundle_contents_and_immutability(environment):
     files, sha = environment.signed()
     store = environment.store
+    signature = files["signature.b64u"]
+    replacement = b"A" if signature[:1] != b"A" else b"B"
     for name, corrupted in [
         ("app.bin", files["app.bin"] + b"b"), ("manifest.txt", files["manifest.txt"] + b"\n"),
-        ("signature.b64u", b"B" + files["signature.b64u"][1:]), ("release.json", b"{}"),
+        ("signature.b64u", replacement + signature[1:]), ("release.json", b"{}"),
         ("../app.bin", b"bad"),
     ]:
         with pytest.raises(ValueError):
@@ -135,7 +158,7 @@ def test_bundle_contents_and_immutability(environment):
     path = store.images / f"{sha}.bin"
     assert path.read_bytes() == files["app.bin"]
     assert store.upload(tar(files)) == release
-    other_files, _ = environment.signed(image=b"different image")
+    other_files, _ = environment.signed(image=app_image(suffix=b"different!!!"))
     with pytest.raises(ValueError):
         store.upload(tar(other_files))
     assert OtaStore(environment.config).view()["releases"] == [release]
@@ -145,7 +168,7 @@ def test_bundle_contents_and_immutability(environment):
 @pytest.mark.parametrize(("text", "expected"), [
     *((phrase, "yes") for phrase in sorted(consent.YES)),
     *((phrase, "no") for phrase in sorted(consent.NO)),
-    (" „IGEN   KÉRLEK!” ", "yes"), (unicodedata.normalize("NFD", "később"), "no"),
+    (" „IGEN   KÉRLEK!” ", "yes"), ("Igen, kérlek.", "yes"), ("Nem, kérem.", "no"), (unicodedata.normalize("NFD", "később"), "no"),
     ({"content": "Igen."}, "yes"), ("igen, de később", "unclear"), ("i.g.e.n", "unclear"),
     ("persze hogy nem", "unclear"), ("", "unclear"), (None, "unclear"),
 ])
@@ -376,11 +399,31 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert json.loads(response.text)["firmware"] == {"version": "2.6.0-r35b", "url": ""}
     response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
     assert json.loads(response.text)["firmware"]["url"].endswith(name)
+    assert environment.store.view()["devices"][DEVICE].get("running") is None
+    capable = {**legacy_headers, "Device-Auth-Version": "1"}
+
+    async def verified_post(body):
+        challenge_response = await request(app, "POST", "/enabled", headers=capable, data=body)
+        assert challenge_response.status == 401
+        challenge = json.loads(challenge_response.text)["device_auth"]["challenge"]
+        timestamp = challenge.split(".")[0]
+        signature = device_auth.sign(KEY, "ota", DEVICE, "test-client", timestamp, challenge)
+        proof = f"v1 ts={timestamp} nonce={challenge} sig={signature}"
+        return await request(app, "POST", "/enabled", headers={**capable, "Device-Auth": proof}, data=body)
+
+    await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
-    response = await request(app, "POST", "/enabled", headers=legacy_headers, data=payload)
+    forged = {**payload, "application": {"version": "2.6.37"}, "board": {"type": "different"}}
+    response = await request(app, "POST", "/enabled", headers=legacy_headers, data=forged)
+    assert json.loads(response.text)["firmware"] == {"version": "2.6.37", "url": ""}
+    status = environment.store.view()["devices"][DEVICE]
+    assert status["running"] == "2.6.0-r35b" and status["board"] == BOARD and status["bootstrap"]
+    response = await verified_post(payload)
     assert json.loads(response.text)["firmware"]["force"] == 1
     assert response.headers["Cache-Control"] == "no-store"
     assert environment.store.view()["devices"][DEVICE]["slot"] == "ota_1"
+    await verified_post(forged)
+    assert environment.store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", "/enabled/" + name)).status == 404
     assert isinstance(await request(app, "GET", "/disabled/" + name), web.FileResponse)
 
@@ -408,14 +451,29 @@ async def test_ws_busy_timeout_end_and_single_decision(environment, monkeypatch,
     environment.store.upload(tar(files))
     environment.store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
     environment.store.policy(DEVICE, True, "stable", sha)
-    for flag in ("story_active", "client_is_speaking"):
-        setattr(conn, flag, True)
+    for flag in ("story_active", "client_is_speaking", "playback_active"):
+        if flag == "playback_active":
+            conn._playback_token = object()
+        else:
+            setattr(conn, flag, True)
         await dispatch(message)
         assert last()["op"] == "busy"
         setattr(conn, flag, False)
+    conn._playback_token = None
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(consent, "time", SimpleNamespace(monotonic=lambda: clock.now))
     await dispatch(message)
     assert last()["op"] == "ready"
     active = conn.ota_session
+    assert active.deadline is None and active.setup_deadline == 120
+    clock.now += 16
+    consent.listen_start(conn, "auto")
+    assert active.deadline is None
+    consent.listen_start(conn, "manual")
+    assert active.deadline == 128
+    clock.now += 1
+    consent.listen_start(conn, "manual")
+    assert active.deadline == 128
     await consent.finish(conn, active, "igen")
     assert last()["decision"] == "yes"
     calls = conn.websocket.send.await_count
@@ -423,15 +481,25 @@ async def test_ws_busy_timeout_end_and_single_decision(environment, monkeypatch,
     assert conn.websocket.send.await_count == calls
     message["action"] = "rollback"
     await dispatch(message)
+    assert last()["op"] == "busy"
+    clock.now += 3
+    await dispatch(message)
     active = conn.ota_session
     await dispatch({"op": "end", "offer_id": message["offer_id"], "result": "button_yes"})
     await consent.finish(conn, active, "igen")
     assert last()["op"] == "ready"
+    clock.now += 3
     await dispatch(message)
     active = conn.ota_session
-    active.deadline = 0
-    await active.timer
+    clock.now += 20
+    await consent.expire(conn, active)
     assert last()["decision"] == "unclear" and conn.ota_session is None
+    clock.now += 4
+    consent.listen_start(conn, "manual")
+    assert consent.reply_for(conn) is active and not active.listening
+    assert consent.stale(conn, consent.snapshot(conn))
+    consent.listen_start(conn, "manual")
+    assert consent.reply_for(conn) is None
 
 
 @pytest.mark.asyncio
@@ -467,15 +535,299 @@ async def test_azure_stream_consent_uses_final_uncorrected_transcript(tmp_path, 
     monkeypatch.setattr(base, "startToChat", AsyncMock(side_effect=AssertionError("chat path")))
     monkeypatch.setattr(base.voiceid, "begin", Mock(side_effect=AssertionError("history path")))
     conn = SimpleNamespace(session_id="test", websocket=SimpleNamespace(send=AsyncMock()))
-    for final, partial, expected in [(["igen"], "", "yes"), ([], "igen", "unclear"), (["igen"], "de", "unclear")]:
+    for final, partial, expected in [("igen", "", "yes"), (None, "igen", "unclear"),
+                                     ("igen", "de", "yes"), ("", "igen", "unclear")]:
         session = consent.Consent("e" * 32, float("inf"))
         conn.ota_session = conn.ota_reply = session
-        turn = azure_stream._Turn(conn, ota_reply=session)
+        turn = azure_stream._Turn(conn, owner=consent.snapshot(conn))
         turn.result.failed = False
-        turn.result.finals = final
+        turn.result.first_final = final
         turn.result.partial = partial
         turn.result.status = "Partial" if partial else "Success"
         provider._turn = turn
         await provider._deliver(turn, [b"pcm"])
         assert json.loads(conn.websocket.send.await_args.args[0])["decision"] == expected
         assert conn.ota_session is None
+
+
+def test_upload_requires_valid_esp_descriptor_segments_and_integrity(environment):
+    valid = app_image()
+    bad_descriptor = bytearray(valid)
+    bad_descriptor[0x20] ^= 1
+    bad_segment = bytearray(valid)
+    struct.pack_into("<I", bad_segment, 28, len(valid))
+    bad_checksum = bytearray(valid[:-32])
+    bad_checksum[-1] ^= 1
+    cases = (
+        (app_image(chip=0), "ESP32-S3"),
+        (app_image(project=b"other"), "xiaozhi"),
+        (app_image(version="2.6.38"), "version"),
+        (bytes(bad_descriptor), "descriptor"),
+        (bytes(bad_segment), "segment"),
+        (bytes(bad_checksum) + hashlib.sha256(bad_checksum).digest(), "checksum"),
+        (valid[:-1] + bytes([valid[-1] ^ 1]), "digest"),
+        (valid[:80], "segment"),
+        (valid + b"\0", "trailer"),
+    )
+    for image, reason in cases:
+        files, _ = environment.signed(image=image)
+        with pytest.raises(ValueError, match=reason):
+            environment.store.upload(tar(files))
+
+
+@pytest.mark.asyncio
+async def test_image_and_bootstrap_recheck_bytes_before_serving(environment, tmp_path, monkeypatch):
+    store = environment.store
+    files, sha = environment.signed("2.6.36")
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
+    store.policy(DEVICE, True, "stable", sha)
+    store.bootstrap(DEVICE, sha)
+    bootstrap = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    path = PREFIX + f"/images/{sha}.bin"
+    app, handler = public_app(environment)
+    send = AsyncMock()
+    monkeypatch.setattr(handler, "_send_bootstrap", send)
+    image = store.images / f"{sha}.bin"
+    good = tmp_path / "good.bin"
+    good.write_bytes(files["app.bin"])
+    image.unlink()
+    image.write_bytes(b"X" + files["app.bin"][1:])
+    for substitute in ("corrupt", "symlink", "fifo"):
+        if substitute != "corrupt":
+            image.unlink()
+            if substitute == "symlink":
+                image.symlink_to(good)
+            else:
+                import os
+
+                os.mkfifo(image)
+        assert (await request(app, "GET", path, headers=headers(path))).status == 404
+        assert (await request(app, "GET", bootstrap)).status == 404
+    send.assert_not_awaited()
+    assert store.view()["devices"][DEVICE]["bootstrap"]["downloads"] == 0
+
+
+@pytest.mark.asyncio
+async def test_cancelled_bootstrap_reservation_is_released(environment, monkeypatch):
+    import threading
+
+    store = environment.store
+    files, sha = environment.signed("2.6.36")
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    path = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    app, _ = public_app(environment)
+    loop = asyncio.get_running_loop()
+    started, finished = asyncio.Event(), asyncio.Event()
+    proceed = threading.Event()
+    reserve, finish = store.reserve_bootstrap, store.finish_bootstrap
+
+    def slow_reserve(token):
+        reservation = reserve(token)
+        loop.call_soon_threadsafe(started.set)
+        proceed.wait(timeout=5)
+        return reservation
+
+    def complete(digest, success):
+        finish(digest, success)
+        loop.call_soon_threadsafe(finished.set)
+
+    monkeypatch.setattr(store, "reserve_bootstrap", slow_reserve)
+    monkeypatch.setattr(store, "finish_bootstrap", complete)
+    task = asyncio.create_task(request(app, "GET", path))
+    await asyncio.wait_for(started.wait(), 2)
+    task.cancel()
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        proceed.set()
+    await asyncio.wait_for(finished.wait(), 2)
+    assert store._inflight == {}
+    assert store.view()["devices"][DEVICE]["bootstrap"]["downloads"] == 0
+
+
+def test_observed_board_and_allowlist_changes_do_not_assign(environment):
+    store = environment.store
+    first, sha_first = environment.signed("2.6.36")
+    second, sha_second = environment.signed()
+    store.upload(tar(first))
+    store.upload(tar(second))
+    for robot in (DEVICE, OTHER):
+        store.legacy_post(robot, BOARD, "2.6.0-r35b", "ota_0")
+        store.policy(robot, True, "stable", None, BOARD)
+    initial = store.channel_preview(BOARD, "stable", sha_first)
+    store.set_channel(BOARD, "stable", sha_first, initial)
+    old = store.assignment(OTHER)
+    store.legacy_post(DEVICE, "different-board", "2.6.36", "ota_1")
+    allowlist = store.root.parent / "allowlist"
+    allowlist.write_text(f"{DEVICE}\n")
+    preview = store.channel_preview(BOARD, "stable", sha_second)
+    assert preview["affected"] == [DEVICE]
+    store.set_channel(BOARD, "stable", sha_second, preview)
+    allowlist.write_text(f"{DEVICE}\n{OTHER}\n")
+    store.legacy_post(OTHER, BOARD, "2.6.36", "ota_0")
+    assert store.assignment(OTHER) == old
+    status = store.view()["devices"][DEVICE]
+    assert status["board"] is None and status["enrollment_board"] == BOARD and status["sha"] == sha_second
+    assert store.channel_preview(BOARD, "stable", sha_second)["affected"] == [OTHER]
+
+
+@pytest.mark.asyncio
+async def test_admin_offer_now_nudges_only_verified_live_sockets(environment, monkeypatch):
+    from core.utils import turn_record
+
+    store = environment.store
+    files, sha = environment.signed()
+    store.upload(tar(files))
+    store.policy(DEVICE, True, "stable", sha)
+    app = create_app(None, ota=store)
+    app.freeze()
+    verified = SimpleNamespace(ota_store=store, ota_verified=True, websocket=SimpleNamespace(send=AsyncMock()))
+    legacy = SimpleNamespace(ota_store=store, ota_verified=False, websocket=SimpleNamespace(send=AsyncMock()))
+    discover = Mock(return_value={"verified": verified, "legacy": legacy})
+    monkeypatch.setattr(turn_record, "live_sessions", discover)
+    path = f"/api/ota/devices/{DEVICE}/offer-now"
+    response = await request(app, "PUT", path, headers=GUARD, data={})
+    assert json.loads(response.text) == {"ok": True, "notified": True}
+    assert json.loads(verified.websocket.send.await_args.args[0]) == {"type": "ota", "op": "check"}
+    legacy.websocket.send.assert_not_awaited()
+    discover.return_value = {}
+    response = await request(app, "PUT", path, headers=GUARD, data={})
+    assert json.loads(response.text) == {"ok": True, "notified": False}
+    assert store.assignment(DEVICE)["offer_now"]
+
+
+@pytest.mark.asyncio
+async def test_immutable_provider_turns_cannot_reach_a_later_ota_or_chat(monkeypatch, offline_logging):
+    from core.providers.asr import base
+
+    class Provider(base.ASRProviderBase):
+        async def speech_to_text(self, *args):
+            raise AssertionError("A stale callback may not start recognition")
+
+    provider = Provider()
+    conn = SimpleNamespace(session_id="test", asr=provider, websocket=SimpleNamespace(send=AsyncMock()))
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(consent, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    normal = consent.snapshot(conn)
+    first = consent.begin(conn, "1" * 32)
+    consent.listen_start(conn, "manual")
+    old = consent.snapshot(conn)
+    consent.end(conn, first)
+    assert consent.blocked(conn)
+    clock.now += 3
+    assert not consent.blocked(conn)
+    second = consent.begin(conn, "2" * 32)
+    consent.listen_start(conn, "manual")
+    provider.speech_to_text_wrapper = AsyncMock(side_effect=AssertionError)
+    for owner in (normal, old):
+        async def late_callback(connection):
+            await provider.handle_voice_stop(connection, [b"pcm"])
+
+        await consent.forward(owner, late_callback, conn)
+    clock.now = second.deadline
+    await provider.handle_voice_stop(conn, consent.TurnFrames([b"pcm"], consent.snapshot(conn)))
+    provider.speech_to_text_wrapper.assert_not_awaited()
+    conn.websocket.send.assert_not_awaited()
+    consent.end(conn, second)
+
+
+@pytest.mark.asyncio
+async def test_cached_playback_stays_busy_through_drain(monkeypatch, offline_logging):
+    from core.handle import sendAudioHandle as playback
+
+    draining, drained = asyncio.Event(), asyncio.Event()
+
+    async def drain(conn):
+        draining.set()
+        await drained.wait()
+
+    monkeypatch.setattr(playback, "_wait_for_audio_completion", drain)
+    conn = SimpleNamespace(config={}, session_id="playback", sentence_id="wake", logger=Mock(),
+                           websocket=SimpleNamespace(send=AsyncMock()), clearSpeakStatus=Mock())
+    await playback.send_tts_message(conn, "start")
+    task = asyncio.create_task(playback.send_tts_message(conn, "stop"))
+    await asyncio.wait_for(draining.wait(), 2)
+    assert playback.playback_active(conn)
+    drained.set()
+    await task
+    assert not playback.playback_active(conn)
+
+
+@pytest.mark.asyncio
+async def test_azure_ota_waits_for_first_final_within_consent_deadline(monkeypatch, offline_logging):
+    from core.providers.asr import azure_stream
+
+    reason = SimpleNamespace(NoMatch=1, RecognizedSpeech=2)
+    monkeypatch.setattr(azure_stream, "sdk", SimpleNamespace(ResultReason=reason))
+    provider = object.__new__(azure_stream.ASRProvider)
+    provider.final_wait = 0.4
+    provider._closed = False
+    provider._close_input = Mock()
+    provider._deliver = AsyncMock()
+    conn = SimpleNamespace(asr_audio=[b"pcm"], reset_audio_states=Mock(), stop_event=asyncio.Event())
+    conn.ota_reply = conn.ota_session = consent.Consent("f" * 32, time.monotonic() + 6)
+    turn = azure_stream._Turn(conn)
+    provider._turn = turn
+    waits = []
+
+    async def finalize(callback, timeout):
+        callback.close()
+        waits.append(timeout)
+        for text, status, final in (("igen", reason.RecognizedSpeech, False), ("", reason.NoMatch, True),
+                                    ("igen", reason.RecognizedSpeech, True)):
+            result = SimpleNamespace(text=text, offset=0, duration=0, reason=status, no_match_details=None)
+            turn.result.update(SimpleNamespace(result=result), final)
+
+    monkeypatch.setattr(azure_stream.asyncio, "wait_for", finalize)
+    await provider._finish(turn, "stop", 0)
+    assert 5 < waits[0] <= 6
+    assert turn.result.first_final == ""
+    provider._deliver.assert_awaited_once()
+
+    # A completed SDK result can be delivered before listen stop arrives.
+    provider._finish = AsyncMock()
+    turn.result.ready.set()
+    await provider._watch(turn)
+    provider._finish.assert_awaited_once_with(turn, "final", 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", [False, True])
+async def test_openai_removes_normalized_consent_recording(tmp_path, monkeypatch, offline_logging, fails):
+    import threading
+
+    from core.providers.asr import openai
+
+    source = tmp_path / "input.wav"
+    normalized = tmp_path / "input_norm.wav"
+    source.write_bytes(b"fixture")
+    provider = openai.ASRProvider({"output_dir": str(tmp_path), "base_url": "https://example.invalid"}, True)
+    log = Mock()
+    main_thread = threading.get_ident()
+
+    def normalize(path):
+        normalized.write_bytes(b"normalized")
+        return str(normalized)
+
+    def send(url, *, files, data, headers, timeout):
+        assert threading.get_ident() != main_thread and timeout == (3, 8)
+        assert files["file"].read() == b"normalized"
+        if fails:
+            raise OSError("transcript-canary")
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"text": "transcript-canary"})
+
+    monkeypatch.setattr(openai, "_normalize_wav", normalize)
+    monkeypatch.setattr(openai.requests, "post", send)
+    monkeypatch.setattr(openai, "logger", log)
+    token = consent.recognizing_reply.set(True)
+    try:
+        text, _ = await provider.speech_to_text([], "session", SimpleNamespace(file_path=str(source)))
+    finally:
+        consent.recognizing_reply.reset(token)
+    assert text == ("" if fails else "transcript-canary")
+    assert source.exists() and not normalized.exists()
+    assert "transcript-canary" not in str(log.mock_calls)

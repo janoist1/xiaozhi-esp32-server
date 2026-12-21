@@ -20,10 +20,39 @@ AUDIO_FRAME_DURATION = 60  # 音频帧时长（毫秒），与 Opus 编码 60ms/
 PRE_BUFFER_COUNT = 2  # 首段发送时不入队的帧数，避免流控延迟拉高首帧到达时间
 
 
+def playback_active(conn):
+    return type(getattr(conn, "_playback_token", None)) is object
+
+
+def _begin_playback(conn):
+    conn._playback_token = object()
+
+
+def stop_playback(conn, *, aborted=False):
+    token = getattr(conn, "_playback_token", None)
+    if type(token) is not object:
+        return
+
+    def clear():
+        if conn._playback_token is token:
+            conn._playback_token = None
+
+    if aborted:
+        # The stop is queued after possibly prebuffered device audio.
+        rate = getattr(conn, "audio_rate_controller", None)
+        interval = getattr(rate, "interval_ms", AUDIO_FRAME_DURATION)
+        asyncio.get_running_loop().call_later((PRE_BUFFER_COUNT + 2) * interval / 1000, clear)
+    else:
+        clear()
+
+
 async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text, sentence_id=None):
     # 跳过旧句子残留音频
     if sentence_id is not None and sentence_id != conn.sentence_id:
         return
+
+    if audios is not None and len(audios):
+        _begin_playback(conn)
 
     if conn.tts.tts_audio_first_sentence:
         conn.logger.bind(tag=TAG).info(f"发送第一段语音: {text}")
@@ -83,6 +112,13 @@ async def _wait_for_audio_completion(conn: "ConnectionHandler"):
         conn.logger.bind(tag=TAG).debug("音频发送完成")
 
 
+async def finish_abandoned_playback(conn, token):
+    if type(token) is object and getattr(conn, "_playback_token", None) is token:
+        await _wait_for_audio_completion(conn)
+        if conn._playback_token is token:
+            stop_playback(conn)
+
+
 async def _send_to_mqtt_gateway(
     conn: "ConnectionHandler", opus_packet, timestamp, sequence
 ):
@@ -132,6 +168,7 @@ async def sendAudio(
     if audios is None or len(audios) == 0:
         return
 
+    _begin_playback(conn)
     send_delay_ms = conn.config.get("tts_audio_send_delay", 0)
     is_single_packet = isinstance(audios, bytes)
 
@@ -288,6 +325,8 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
     """发送 TTS 状态消息"""
     if text is None and state == "sentence_start":
         return
+    if state == "start":
+        _begin_playback(conn)
     message = {"type": "tts", "state": state, "session_id": conn.session_id}
     if text is not None:
         message["text"] = textUtils.check_emoji(text)
@@ -305,6 +344,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
             audios = await audio_to_conn_data(conn, stop_tts_notify_voice)
             await sendAudio(conn, audios)
         # 等待所有音频包发送完成
+        playback = getattr(conn, "_playback_token", None)
         await _wait_for_audio_completion(conn)
 
         # 检查是否是当前轮次
@@ -325,6 +365,8 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
         turn_record.finish(conn, current_sentence_id)
     # 发送消息到客户端
     await conn.websocket.send(json.dumps(message))
+    if state == "stop" and getattr(conn, "_playback_token", None) is playback:
+        stop_playback(conn)
 
 
 async def send_stt_message(conn: "ConnectionHandler", text):

@@ -32,7 +32,7 @@ python3 ota_release_tool/release.py verify releases/2.6.37/release.tar --pub /pa
 python3 ota_release_tool/release.py selftest
 ```
 
-Key generation creates a mode-0600 private PEM and a public PEM. The header uses the public PEM filename stem as its key ID. The signer reads the version from the ESP app descriptor. It requires three decimal components, each in `0..65535`, with no leading zeroes. It writes `app.bin`, `manifest.txt`, `signature.b64u`, `release.json`, and `release.tar`. Verification accepts the directory or the tar.
+Key generation creates a mode-0600 private PEM and a public PEM. The header uses the public PEM filename stem as its key ID. The signer reads the version from the ESP app descriptor. Both the signer and server validate the ESP32-S3 segment layout, the `xiaozhi` application descriptor, the image checksum, and the appended SHA-256 digest. The server checks that the descriptor version matches the signed manifest. The version requires three decimal components, each in `0..65535`, with no leading zeroes. It writes `app.bin`, `manifest.txt`, `signature.b64u`, `release.json`, and `release.tar`. Verification accepts the directory or the tar.
 
 ## HTTP and consent
 
@@ -41,15 +41,15 @@ The public OTA listener on port 8003 serves these routes:
 | Method | Path | Response |
 | --- | --- | --- |
 | GET | `/xiaozhi/ota/v1/check` | Schema 1 and the current assignment, or `assignment: null`. |
-| GET | `/xiaozhi/ota/v1/images/{sha256}.bin` | Raw application bytes with exact length and `Cache-Control: no-store`. The device must hold the assignment or have lost it within the last 24 hours. Range requests receive 416. |
+| GET | `/xiaozhi/ota/v1/images/{sha256}.bin` | Raw application bytes with exact length and `Cache-Control: no-store`. The device must hold the assignment or have lost it within the last 24 hours. The server checks the stored image digest before sending any bytes. Range requests receive 416. |
 | POST | `/xiaozhi/ota/v1/report` | Validates schema 1 and returns `{"ok":true}`. Repeated event IDs for the same device receive the same acknowledgement and leave stored status unchanged. The panel displays the most recent 100 events per device. |
-| GET | `/xiaozhi/ota/v1/bootstrap/{token}.bin` | Raw bytes for one armed legacy bootstrap. This route uses a bearer URL because the legacy downloader sends a plain GET. |
+| GET | `/xiaozhi/ota/v1/bootstrap/{token}.bin` | Raw bytes for one armed legacy bootstrap. This route uses a bearer URL because the legacy downloader sends a plain GET. The server checks the stored image digest before sending any bytes. |
 
 The check, image and report routes require a fresh, verified `Device-Auth` proof. Use the existing HTTP scope with the path, such as `http:/xiaozhi/ota/v1/check`. Supply `Device-Id` and `Client-Id`, and exclude the query from the signed path. Check responses contain a relative image URL, exact manifest text, detached signature, assignment ID, channel, and `offer_now` flag.
 
-On the existing authenticated WebSocket, the robot opens a consent session with `ota/begin`. The server replies `busy` during playback or a story and when an install request no longer matches the assigned version. It classifies the first final ASR utterance using the fixed Hungarian phrase list and emits `yes`, `no`, or `unclear`. A 12-second timeout yields `unclear`. A button click is handled by the device. Consent speech stays out of normal chat, conversation history, and ASR reports.
+On the existing authenticated WebSocket, the robot opens a consent session with `ota/begin`. The server replies `busy` during playback or a story and when an install request no longer matches the assigned version. It classifies the first final ASR utterance using the fixed Hungarian phrase list and emits `yes`, `no`, or `unclear`. The robot has 20 seconds from `ota/begin` to begin listening. Its first manual `listen start` begins a 12-second reply window. Either timeout yields `unclear`. ASR stays out of normal conversation throughout the session and for three seconds after it ends. A button click is handled by the device. Consent speech stays out of normal chat, conversation history, and ASR reports.
 
-With OTA enabled, `POST /xiaozhi/ota/` still supplies the usual connection settings and firmware status. It issues a forced firmware URL only for an armed bootstrap. The old `data/bin` selection is disabled and `GET /xiaozhi/ota/download/{filename}` returns 404. That route previously served only firmware `.bin` files.
+With OTA enabled, `POST /xiaozhi/ota/` still supplies the usual connection settings and firmware status. Only a verified OTA device proof allows this POST to record OTA metadata or issue an armed bootstrap URL. The old `data/bin` selection is disabled and `GET /xiaozhi/ota/download/{filename}` returns 404. That route previously served only firmware `.bin` files.
 
 ## Admin workflow
 
@@ -64,7 +64,7 @@ The panel takes a single uncompressed tar via multipart form upload. Each app im
 
 ### Arm a legacy bootstrap for one robot
 
-1. Upload the signed `2.6.36` bundle. Check that the intended robot has made a legacy OTA POST since OTA was enabled and appears under **Robotok** with board `ai-chatbot-t25s` and its legacy version, such as `2.6.0-r35b`.
+1. Upload the signed `2.6.36` bundle. Check that the intended robot has made a device-authenticated legacy OTA POST since OTA was enabled and appears under **Robotok** with board `ai-chatbot-t25s` and its legacy version, such as `2.6.0-r35b`.
 2. In that robot's **Egyszeri átállás régi firmware-ről** section, choose `2.6.36` under **Átállási kiadás**, click **Élesítés**, and confirm the displayed robot ID and version.
 3. On its next normal boot check over Wi-Fi, that robot receives the forced bootstrap URL. After the update, check for `2.6.36` under **Futó verzió**. **Hatástalanítás** revokes the URL. The arm expires after two hours and automatically disarms after the target version is reported or the server completes three downloads.
 
@@ -73,7 +73,7 @@ The server treats the bootstrap URL as a temporary credential and omits it from 
 ### Offer 2.6.37 to one robot
 
 1. Upload the signed `2.6.37` bundle. Under **Robotok**, find the intended device by name and ID.
-2. Tick **Aláírt frissítések engedélyezése**, choose `2.6.37` under **Rögzített verzió**, and click **Mentés**.
-3. Confirm **Kijelölt verzió** shows `2.6.37`, then click **Felajánlás most**. The server marks the assignment for the next check and clears the flag when the device reports that assignment as offered. The robot still applies its idle, local-time, once-per-day and consent gates. Reported status and progress appear under **Frissítési előzmények**.
+2. Select `ai-chatbot-t25s` under **Célhardver**, tick **Aláírt frissítések engedélyezése**, choose `2.6.37` under **Rögzített verzió**, and click **Mentés**.
+3. Confirm **Kijelölt verzió** shows `2.6.37`, then click **Felajánlás most**. The server asks a connected robot to check immediately over its verified WebSocket. A disconnected robot gets the request at its next poll. The flag clears when the device reports that assignment as offered. The robot still applies its idle, local-time, once-per-day and consent gates. Reported status and progress appear under **Frissítési előzmények**.
 
 To change a board's cohort instead, choose a release under **Csatornák** for **Stabil** or **Béta**, click **Kiadás kijelölése**, and confirm the list of affected device IDs. A device's pinned release takes precedence over its channel selection. Devices start with signed-update enrollment disabled.

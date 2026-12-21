@@ -3,6 +3,7 @@ import gzip
 import uuid
 import asyncio
 import websockets
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 from config.logger import setup_logging
 from core.providers.asr.dto.dto import InterfaceType
@@ -67,6 +68,7 @@ class ASRProvider(ASRProviderBase):
         await super().open_audio_channels(conn)
 
     async def receive_audio(self, conn: "ConnectionHandler", pcm_frame, audio_have_voice):
+        turn = consent.snapshot(conn)
         # 先调用父类方法处理基础逻辑
         await super().receive_audio(conn, pcm_frame, audio_have_voice)
 
@@ -117,7 +119,12 @@ class ASRProvider(ASRProviderBase):
                     raise e
 
                 # 启动接收ASR结果的异步任务
-                self.forward_task = asyncio.create_task(self._forward_asr_results(conn))
+                if consent.stale(conn, turn):
+                    await self.asr_ws.close()
+                    self.asr_ws = None
+                    self.is_processing = False
+                    return
+                self.forward_task = asyncio.create_task(consent.forward(turn, self._forward_asr_results, conn))
 
                 # 发送缓存的音频数据
                 if conn.asr_audio and len(conn.asr_audio) > 0:
@@ -157,14 +164,18 @@ class ASRProvider(ASRProviderBase):
                 logger.bind(tag=TAG).info(f"发送音频数据时发生错误: {e}")
 
     async def _forward_asr_results(self, conn: "ConnectionHandler"):
+        turn = consent.recognition_turn.get() or consent.snapshot(conn)
         try:
-            while self.asr_ws and not conn.stop_event.is_set():
+            while self.asr_ws and not conn.stop_event.is_set() and not consent.stale(conn, turn):
                 # 获取当前连接的音频数据
                 audio_data = conn.asr_audio
                 try:
                     response = await self.asr_ws.recv()
+                    if consent.stale(conn, turn):
+                        break
                     result = self.parse_response(response)
-                    logger.bind(tag=TAG).debug(f"收到ASR结果: {result}")
+                    if turn.reply is None:
+                        logger.bind(tag=TAG).debug(f"收到ASR结果: {result}")
 
                     if "payload_msg" in result:
                         payload = result["payload_msg"]
@@ -204,9 +215,8 @@ class ASRProvider(ASRProviderBase):
                             for utterance in utterances:
                                 if utterance.get("definite", False):
                                     current_text = utterance["text"]
-                                    logger.bind(tag=TAG).info(
-                                        f"识别到文本: {current_text}"
-                                    )
+                                    if turn.reply is None:
+                                        logger.bind(tag=TAG).info(f"识别到文本: {current_text}")
 
                                     # 手动模式下累积识别结果
                                     if conn.client_listen_mode == "manual":
@@ -249,6 +259,7 @@ class ASRProvider(ASRProviderBase):
             if hasattr(e, "__cause__") and e.__cause__:
                 logger.bind(tag=TAG).error(f"错误原因: {str(e.__cause__)}")
         finally:
+            self.text = ""
             if self.asr_ws:
                 await self.asr_ws.close()
                 self.asr_ws = None
@@ -417,6 +428,7 @@ class ASRProvider(ASRProviderBase):
 
     async def close(self):
         """资源清理方法"""
+        self.text = ""
         if self.asr_ws:
             await self.asr_ws.close()
             self.asr_ws = None

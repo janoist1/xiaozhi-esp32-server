@@ -174,6 +174,7 @@ class ASRProvider(ASRProviderBase):
     async def handle_voice_stop(self, conn, asr_audio_task: List[bytes]):
         # The provider instance is shared by connections: mark by session id, consume after the turn.
         session_id = conn.session_id
+        owner = consent.turn_for(conn, asr_audio_task)
         self._not_understood.discard(session_id)
         # The base may run speech_to_text in a child task alongside voiceprint identification.
         token = self._turn_conn.set(conn)
@@ -184,7 +185,7 @@ class ASRProvider(ASRProviderBase):
         if session_id not in self._not_understood:
             return
         self._not_understood.discard(session_id)
-        if conn.stop_event.is_set() or conn.session_id != session_id:
+        if conn.stop_event.is_set() or conn.session_id != session_id or consent.stale(conn, owner):
             return
         if not (getattr(conn, "features", None) or {}).get("emoji", True):
             return

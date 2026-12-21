@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from config.logger import setup_logging
 from wsgiref.handlers import format_date_time
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 from core.providers.asr.dto.dto import InterfaceType
 
@@ -121,6 +122,7 @@ class ASRProvider(ASRProviderBase):
 
     async def _start_recognition(self, conn: "ConnectionHandler"):
         """开始识别会话"""
+        turn = consent.snapshot(conn)
         try:
             self.is_processing = True
             # 建立WebSocket连接
@@ -141,7 +143,12 @@ class ASRProvider(ASRProviderBase):
 
             logger.bind(tag=TAG).info("ASR WebSocket连接已建立")
             self.server_ready = False
-            self.forward_task = asyncio.create_task(self._forward_results(conn))
+            if consent.stale(conn, turn):
+                await self.asr_ws.close()
+                self.asr_ws = None
+                self.is_processing = False
+                return
+            self.forward_task = asyncio.create_task(consent.forward(turn, self._forward_results, conn))
 
             # 发送首帧音频
             if conn.asr_audio and len(conn.asr_audio) > 0:
@@ -187,12 +194,16 @@ class ASRProvider(ASRProviderBase):
 
     async def _forward_results(self, conn: "ConnectionHandler"):
         """转发识别结果"""
+        turn = consent.recognition_turn.get() or consent.snapshot(conn)
         try:
-            while not conn.stop_event.is_set():
+            while not conn.stop_event.is_set() and not consent.stale(conn, turn):
                 try:
                     response = await asyncio.wait_for(self.asr_ws.recv(), timeout=60)
+                    if consent.stale(conn, turn):
+                        break
                     result = json.loads(response)
-                    logger.bind(tag=TAG).debug(f"收到ASR结果: {result}")
+                    if turn.reply is None:
+                        logger.bind(tag=TAG).debug(f"收到ASR结果: {result}")
 
                     header = result.get("header", {})
                     payload = result.get("payload", {})
@@ -290,6 +301,7 @@ class ASRProvider(ASRProviderBase):
 
     async def _cleanup(self):
         """清理资源（关闭连接）"""
+        self.text = ""
         logger.bind(tag=TAG).debug(
             f"开始ASR会话清理 | 当前状态: processing={self.is_processing}, server_ready={self.server_ready}"
         )

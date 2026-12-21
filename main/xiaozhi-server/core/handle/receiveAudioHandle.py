@@ -21,13 +21,17 @@ TAG = __name__
 
 
 async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
+    turn = consent.snapshot(conn)
+    reply = turn.reply
+    cleanup = getattr(getattr(conn, "asr", None), "ota_cleanup_task", None)
+    if asyncio.isfuture(cleanup) and not cleanup.done():
+        return
+    if reply or consent.blocked(conn):
+        if reply and reply.listening and not consent.stale(conn, turn):
+            await conn.asr.receive_audio(conn, pcm_frame, conn.vad.is_vad(conn, pcm_frame))
+        return
     # 当前片段是否有人说话
     have_voice = conn.vad.is_vad(conn, pcm_frame)
-    reply = consent.reply_for(conn)
-    if reply:
-        if getattr(conn, "ota_session", None) is reply and reply.listening:
-            await conn.asr.receive_audio(conn, pcm_frame, have_voice)
-        return
     # 如果设备刚刚被唤醒，短暂忽略VAD检测
     if hasattr(conn, "just_woken_up") and conn.just_woken_up:
         have_voice = False
@@ -46,7 +50,8 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     await no_voice_close_connect(conn, have_voice)
     await follow_up.check(conn, have_voice)  # ai-robot: one question after a few silent seconds
     # 接收音频
-    await conn.asr.receive_audio(conn, pcm_frame, have_voice)
+    if not consent.stale(conn, turn):
+        await conn.asr.receive_audio(conn, pcm_frame, have_voice)
 
 
 async def resume_vad_detection(conn: "ConnectionHandler"):
@@ -57,6 +62,9 @@ async def resume_vad_detection(conn: "ConnectionHandler"):
 
 async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     """speaker: 本轮声纹身份快照，随调用链传递。"""
+    owner = consent.snapshot(conn)
+    if consent.blocked(conn):
+        return
     voiceid.new_user_turn(conn)  # Includes questions from listen/detect.
     follow_up.cancel(conn)  # ai-robot: a new turn replaces any pending follow-up question
     # 检查输入是否是JSON格式（包含说话人信息）
@@ -106,15 +114,19 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     if conn.client_is_speaking and conn.client_listen_mode != "manual":
         await handleAbortMessage(conn)
 
+    if consent.stale(conn, owner):
+        return
     # 首先进行意图分析，使用实际文本内容
     intent_handled = await handle_user_intent(conn, actual_text, speaker=speaker)
 
-    if intent_handled:
+    if intent_handled or consent.stale(conn, owner):
         # 如果意图已被处理，不再进行聊天
         return
 
     # 意图未被处理，继续常规聊天流程，使用实际文本内容
     await send_stt_message(conn, actual_text)
+    if consent.stale(conn, owner):
+        return
 
     # 准备开始新会话
     # Publish the new owner before clearing abort or scheduling the worker.

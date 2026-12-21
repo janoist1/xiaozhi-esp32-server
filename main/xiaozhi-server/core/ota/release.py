@@ -4,7 +4,9 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
+import stat
 import tarfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +14,8 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+from core.ota.esp_image import application_version
 
 BOARD = "ai-chatbot-t25s"
 MAX_IMAGE = 0x400000
@@ -50,6 +54,26 @@ def unique_object(pairs):
             raise ValueError("Duplicate JSON field")
         result[key] = value
     return result
+
+
+def read_verified_image(path: Path, size: int, sha256: str) -> bytes:
+    if not 0 < size <= MAX_IMAGE:
+        raise ValueError("Invalid stored image size")
+    # Open relative to a real images directory, without following a symlink.
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        # Nonblocking open also keeps a substituted FIFO from stalling a worker.
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+                raise ValueError("Invalid stored image")
+            contents = file.read(size + 1)
+    finally:
+        os.close(directory)
+    if len(contents) != size or hashlib.sha256(contents).hexdigest() != sha256:
+        raise ValueError("Stored image does not match manifest")
+    return contents
 
 
 def verify_bundle(blob: bytes, public_keys_dir: Path):
@@ -98,6 +122,8 @@ def verify_bundle(blob: bytes, public_keys_dir: Path):
         public.verify(der, manifest, ec.ECDSA(hashes.SHA256()))
     except (OSError, InvalidSignature, UnsupportedAlgorithm) as exc:
         raise ValueError("Signing key unavailable or signature invalid") from exc
+    if application_version(image) != version:
+        raise ValueError("Application descriptor version does not match the manifest")
     metadata = dict(key_id=key_id, board=board, version=version, size=size, sha256=sha256,
                     signature=signature.decode("ascii"))
     if "release.json" in members:

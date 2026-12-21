@@ -154,7 +154,7 @@ class ListenTextMessageHandler(TextMessageHandler):
                 f"客户端拾音模式：{conn.client_listen_mode}"
             )
         if msg_json["state"] == "start":
-            consent.listen_start(conn)
+            consent.listen_start(conn, msg_json.get("mode"))
             # 设备从播放模式切回录音模式,清除所有音频状态和缓冲区
             conn.discard_queued_audio()
             if getattr(conn, "client_listen_mode", None) == "manual":
@@ -162,9 +162,10 @@ class ListenTextMessageHandler(TextMessageHandler):
             conn.reset_audio_states()
         elif msg_json["state"] == "stop":
             reply = consent.reply_for(conn)
-            if reply:
-                # The audio consumer processes the stop after all preceding PCM frames.
-                conn.asr_audio_queue.put(reply)
+            if reply or consent.blocked(conn):
+                if reply and not consent.stale(conn, consent.snapshot(conn)):
+                    # Process stop after all preceding PCM frames.
+                    conn.asr_audio_queue.put(reply)
                 return
             now = None
             if getattr(conn, "client_listen_mode", None) == "manual":
@@ -191,7 +192,7 @@ class ListenTextMessageHandler(TextMessageHandler):
                     if len(asr_audio_task) > 0:
                         await conn.asr.handle_voice_stop(conn, asr_audio_task)
         elif msg_json["state"] == "detect":
-            if consent.reply_for(conn):
+            if consent.reply_for(conn) or consent.blocked(conn):
                 return
             conn.client_have_voice = False
             conn.reset_audio_states()

@@ -784,17 +784,22 @@ async function firmware(view) {
   if (!Object.keys(devices).length) robots.append(empty());
   for (const [id, device] of Object.entries(devices)) {
     const path = "ota/devices/" + encodeURIComponent(id) + "/";
-    const supported = data.boards.includes(device.board);
-    const enabled = input("checkbox", "", {checked: !!device.enabled, disabled: !supported});
+    const enrollmentBoard = select(data.boards.map(board => [board, board]),
+      device.enrollment_board || device.board || data.boards[0]);
+    const enabled = input("checkbox", "", {checked: !!device.enabled});
     const channel = select(otaChannels, device.channel || "stable");
-    const choices = releases.filter(r => r.board === device.board);
-    const pin = select([["", "Csatorna szerint"], ...choices.map(r => [r.sha256, r.version])], device.pin || "");
-    pin.disabled = channel.disabled = !supported;
+    const pin = el("select");
+    const fillPins = selected => {
+      const choices = releases.filter(r => r.board === enrollmentBoard.value);
+      pin.replaceChildren(new Option("Csatorna szerint", ""), ...choices.map(r => new Option(r.version, r.sha256)));
+      pin.value = choices.some(r => r.sha256 === selected) ? selected : "";
+    };
+    fillPins(device.pin);
+    enrollmentBoard.onchange = () => fillPins("");
     const save = button("Mentés", () => change(path + "policy", "PUT",
-      {enabled: enabled.checked, channel: channel.value, pin: pin.value || null}), "primary");
-    save.disabled = !supported;
+      {board: enrollmentBoard.value, enabled: enabled.checked, channel: channel.value, pin: pin.value || null}), "primary");
     const offer = button("Felajánlás most", () => change(path + "offer-now", "PUT", {}));
-    offer.disabled = !device.sha || !!device.offer_now;
+    offer.disabled = !device.sha;
     const history = el("details", "", el("summary", "", "Frissítési előzmények"));
     for (const event of device.history) {
       history.append(el("p", "", [otaDate(event.received_at), otaStates[event.state], event.target,
@@ -808,7 +813,7 @@ async function firmware(view) {
         + " · Letöltés " + arm.downloads + "/3"),
       button("Hatástalanítás", () => change(path + "bootstrap", "PUT", {sha: null}))));
     } else {
-      const bootChoices = choices.filter(r => {
+      const bootChoices = releases.filter(r => r.board === device.board).filter(r => {
         const [major, minor, patch] = r.version.split(".").map(Number);
         return major > 2 || major === 2 && (minor > 6 || minor === 6 && patch >= 36);
       });
@@ -826,9 +831,10 @@ async function firmware(view) {
 
     robots.append(el("section", "", el("h3", "", device.name + " · " + id),
       small("Futó verzió " + (device.running || "–") + " · Partíció " + (device.slot || "–")
-        + " · Állapot " + (otaStates[device.state] || "–") + " · Kijelölt verzió " + (versions[device.sha] || "–")),
+        + " · Jelentett hardver " + (device.board || "–") + " · Állapot " + (otaStates[device.state] || "–") + " · Kijelölt verzió " + (versions[device.sha] || "–")),
       row(field("Aláírt frissítések engedélyezése", enabled), field("Csatorna", channel),
-        field("Rögzített verzió", pin), save, offer),
+        field("Célhardver", enrollmentBoard), field("Rögzített verzió", pin), save, offer),
+      small("A csatlakozott robot azonnal ellenőriz, egyébként a következő ellenőrzéskor kapja meg a kérést."),
       ...(device.offer_now ? [small("A felajánlás kérve. A robot a saját feltételei szerint kér jóváhagyást.")] : []),
       history, legacy));
   }

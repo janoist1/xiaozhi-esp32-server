@@ -1,12 +1,15 @@
 """OTA administration on the private ingress application."""
 
 import asyncio
+import json
 
 from aiohttp import MultipartReader, StreamReader, web
+from websockets.exceptions import ConnectionClosed
 
 from core import households
-from core.ota.release import MAX_BUNDLE, SHA256
+from core.ota.release import BOARD, MAX_BUNDLE, SHA256
 from core.ota.store import Conflict
+from core.utils import turn_record
 
 UPLOAD_PATH = "/api/ota/releases"
 MAX_UPLOAD = MAX_BUNDLE + 4096
@@ -40,6 +43,27 @@ async def read_bundle(request):
     if len(blob) > MAX_BUNDLE:
         raise web.HTTPRequestEntityTooLarge(max_size=MAX_BUNDLE, actual_size=len(blob))
     return blob
+
+
+def _live_ota_connections(store, device_id):
+    scope = store.scopes.resolve_robot(device_id) if store.scopes else None
+    return [conn for conn in turn_record.live_sessions(device_id, scope).values()
+            if getattr(conn, "ota_store", None) is store and getattr(conn, "ota_verified", False) is True]
+
+
+async def _notify_poll(store, device):
+    connections = await asyncio.to_thread(_live_ota_connections, store, device)
+    if not connections:
+        return False
+
+    async def notify(conn):
+        try:
+            await asyncio.wait_for(conn.websocket.send(json.dumps({"type": "ota", "op": "check"})), timeout=1)
+        except (ConnectionClosed, OSError, asyncio.TimeoutError):
+            return False
+        return True
+
+    return any(await asyncio.gather(*(notify(conn) for conn in connections)))
 
 
 def register(app, store, body_key):
@@ -76,13 +100,16 @@ def register(app, store, body_key):
     async def device(request):
         body = request[body_key]
         device_id = households.normalize(request.match_info["device_id"])
-        if not store.known(device_id):
+        if not await asyncio.to_thread(store.known, device_id):
             raise web.HTTPNotFound()
         action = request.match_info["action"]
         if action == "policy":
-            await asyncio.to_thread(store.policy, device_id, body["enabled"], body["channel"], release_sha(body["pin"]))
+            await asyncio.to_thread(
+                store.policy, device_id, body["enabled"], body["channel"], release_sha(body["pin"]), body.get("board", BOARD)
+            )
         elif action == "offer-now":
             await asyncio.to_thread(store.offer_now, device_id)
+            return web.json_response({"ok": True, "notified": await _notify_poll(store, device_id)})
         elif action == "bootstrap":
             await asyncio.to_thread(store.bootstrap, device_id, release_sha(body["sha"]))
         else:

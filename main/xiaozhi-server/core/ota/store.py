@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from core import households
 from core.ota import BOOTSTRAP_PREFIX, PREFIX
-from core.ota.release import BOARD, SHA256, verify_bundle, version_tuple
+from core.ota.release import BOARD, SHA256, read_verified_image, verify_bundle, version_tuple
 
 BOOTSTRAP_MIN = (2, 6, 36)
 BOOTSTRAP_TTL = 2 * 3600
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS channel (
     board TEXT NOT NULL, name TEXT NOT NULL, sha TEXT NOT NULL, PRIMARY KEY (board, name)
 );
 CREATE TABLE IF NOT EXISTS device (
-    id TEXT PRIMARY KEY, board TEXT, running TEXT, slot TEXT, state TEXT,
+    id TEXT PRIMARY KEY, board TEXT, enrollment_board TEXT, running TEXT, slot TEXT, state TEXT,
     enabled INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT 'stable', pin TEXT,
     sha TEXT, assigned_as TEXT, assignment_id TEXT, offer_now INTEGER NOT NULL DEFAULT 0
 );
@@ -107,6 +107,11 @@ class OtaStore:
         self._inflight = {}
         with self._db() as db:
             db.executescript(SCHEMA)
+            # Migrate the original observed-board schema without changing existing assignments.
+            db.execute("BEGIN IMMEDIATE")
+            if "enrollment_board" not in {row["name"] for row in db.execute("PRAGMA table_info(device)")}:
+                db.execute("ALTER TABLE device ADD COLUMN enrollment_board TEXT")
+                db.execute("UPDATE device SET enrollment_board = ? WHERE enabled OR pin IS NOT NULL", (BOARD,))
 
     @contextmanager
     def _db(self):
@@ -133,8 +138,8 @@ class OtaStore:
             path = self.images / (release.sha256 + ".bin")
             if not path.exists():
                 self._publish(path, image)
-            elif path.read_bytes() != image:
-                raise OSError("Stored release does not match its digest")
+            else:
+                read_verified_image(path, release.size, release.sha256)
             if existing:
                 return json.loads(existing["data"])
             data = dict(asdict(release), uploaded_at=self.clock())
@@ -176,7 +181,7 @@ class OtaStore:
     def _assign(self, db, device):
         row = self._device(db, device)
         sha, assigned_as = None, None
-        if row["enabled"] and row["board"] == BOARD:
+        if row["enabled"] and row["enrollment_board"] == BOARD:
             sha = row["pin"] or self._channel(db, BOARD, row["channel"])
             assigned_as = ("pin" if row["pin"] else row["channel"]) if sha else None
         if (sha, assigned_as) == (row["sha"], row["assigned_as"]):
@@ -210,7 +215,7 @@ class OtaStore:
     def _image(self, db, sha):
         release = self._release(db, sha)
         if release:
-            return self.images / f"{sha}.bin", release["size"]
+            return self.images / f"{sha}.bin", release["size"], sha
 
     def report(self, device, event):
         with self._db() as db:
@@ -234,7 +239,6 @@ class OtaStore:
             db.execute("INSERT OR IGNORE INTO device (id) VALUES (?)", (device,))
             db.execute("UPDATE device SET board = ?, running = ?, slot = COALESCE(?, slot) WHERE id = ?",
                        (board if board == BOARD else None, running, slot if slot in ("ota_0", "ota_1") else None, device))
-            self._assign(db, device)
             self._disarm_if_updated(db, device, running)
             if board != BOARD or (version_tuple(running) or ()) >= BOOTSTRAP_MIN:
                 return None
@@ -308,17 +312,15 @@ class OtaStore:
             db.execute("INSERT OR REPLACE INTO bootstrap VALUES (?, ?, ?, ?, ?, 0)",
                        (device, sha, salt, digest, self.clock() + BOOTSTRAP_TTL))
 
-    def policy(self, device, enabled, channel, pin):
-        if type(enabled) is not bool or channel not in CHANNELS:
+    def policy(self, device, enabled, channel, pin, board=BOARD):
+        if type(enabled) is not bool or channel not in CHANNELS or board != BOARD:
             raise ValueError("Invalid policy")
         with self._db() as db:
-            row = self._device(db, device)
-            if (enabled or pin is not None) and (not row or row["board"] != BOARD):
-                raise ValueError("Unknown board")
             if pin is not None and not self._release(db, pin):
                 raise ValueError("Unknown release")
             db.execute("INSERT OR IGNORE INTO device (id) VALUES (?)", (device,))
-            db.execute("UPDATE device SET enabled = ?, channel = ?, pin = ? WHERE id = ?", (enabled, channel, pin, device))
+            db.execute("UPDATE device SET enabled = ?, enrollment_board = ?, channel = ?, pin = ? WHERE id = ?",
+                       (enabled, board, channel, pin, device))
             self._assign(db, device)
 
     def offer_now(self, device):
@@ -330,11 +332,10 @@ class OtaStore:
         if board != BOARD or channel not in CHANNELS or sha is not None and not self._release(db, sha):
             raise ValueError("Invalid channel selection")
         current = self._channel(db, board, channel)
-        affected = []
-        if current != sha:
-            affected = [row["id"] for row in db.execute(
-                "SELECT id FROM device WHERE enabled AND board = ? AND channel = ? AND pin IS NULL ORDER BY id",
-                (board, channel)) if self.known(row["id"])]
+        affected = [row["id"] for row in db.execute(
+            "SELECT id, sha, assigned_as FROM device WHERE enabled AND enrollment_board = ? "
+            "AND channel = ? AND pin IS NULL ORDER BY id", (board, channel))
+            if (row["sha"], row["assigned_as"]) != (sha, channel if sha else None) and self.known(row["id"])]
         return dict(board=board, channel=channel, sha=sha, current=current, affected=affected)
 
     def channel_preview(self, board, channel, sha):
@@ -350,8 +351,8 @@ class OtaStore:
                 db.execute("DELETE FROM channel WHERE board = ? AND name = ?", (board, channel))
             else:
                 db.execute("INSERT OR REPLACE INTO channel VALUES (?, ?, ?)", (board, channel, sha))
-            for row in db.execute("SELECT id FROM device WHERE board = ? AND channel = ? AND pin IS NULL", (board, channel)):
-                self._assign(db, row["id"])
+            for device in preview["affected"]:
+                self._assign(db, device)
 
     def view(self):
         with self._db() as db:

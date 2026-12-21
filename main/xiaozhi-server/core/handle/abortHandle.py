@@ -22,5 +22,8 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     await conn.websocket.send(
         json.dumps({"type": "tts", "state": "stop", "session_id": conn.session_id})
     )
+    from core.handle.sendAudioHandle import stop_playback
+
+    stop_playback(conn, aborted=True)
     conn.clearSpeakStatus()
     conn.logger.bind(tag=TAG).info("Abort message received-end")

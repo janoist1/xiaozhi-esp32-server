@@ -14,7 +14,7 @@ from core.utils.dialogue import Message
 from core.providers.tts.dto.dto import SentenceType
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.wakeup_word import WakeupWordsConfig
-from core.handle.sendAudioHandle import sendAudioMessage, send_tts_message
+from core.handle.sendAudioHandle import finish_abandoned_playback, sendAudioMessage, send_tts_message
 from core.handle.reportHandle import pcm_to_wav
 from core.providers.tools.device_mcp import (
     MCPClient,
@@ -164,7 +164,7 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     conn.logger.bind(tag=TAG).info(f"播放唤醒词回复: {response.get('text')}")
 
     await sendAudioMessage(conn, SentenceType.FIRST, audio_packets, response.get("text"))
-    asyncio.create_task(_finish_wakeup_reply(conn, conn.sentence_id))
+    asyncio.create_task(_finish_wakeup_reply(conn, conn.sentence_id, getattr(conn, "_playback_token", None)))
 
     # 检查是否需要更新唤醒词回复
     if time.time() - response.get("time", 0) > WAKEUP_CONFIG["refresh_time"]:
@@ -173,11 +173,13 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     return True
 
 
-async def _finish_wakeup_reply(conn: "ConnectionHandler", sentence_id):
+async def _finish_wakeup_reply(conn: "ConnectionHandler", sentence_id, playback=None):
     """音频发完后补 stop，不阻塞接收循环"""
     try:
         if not isolated(conn) or conn.sentence_id == sentence_id:
             await sendAudioMessage(conn, SentenceType.LAST, [], None)
+        elif playback is not None:
+            await finish_abandoned_playback(conn, playback)
     except asyncio.CancelledError:
         raise
     except Exception as e:
