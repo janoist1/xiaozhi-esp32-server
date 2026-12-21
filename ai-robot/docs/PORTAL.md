@@ -16,6 +16,17 @@ The portal uses existing history, memories and learning stores. Turn totals refl
 
 Protect `data/admin/portal.json`. It holds token digests and assignment metadata. If damaged, access stops. Stop the server, remove the damaged file, restart and issue fresh links. Do not restore an older session file.
 
+## Before enabling it for anyone
+
+Open items from the merge review (2026-12-21). The portal stays off until they are settled:
+
+- One link gives a 30-day bearer session with full read, edit and delete rights. Use shorter sessions and separate rights for
+  sensitive reads and deletion.
+- `GET /portal/api/board` and `/board/qr` can mint a board token without the Origin and header checks. Move minting to a guarded
+  POST and keep GET read-only.
+- The owner robot's spoken character totals are keyed by device only. After a reassignment they include the earlier household.
+  Omit them until the metrics carry the household.
+
 ## Local demo
 
 With server dependencies installed, run `cd main/xiaozhi-server && python3 tools/portal_demo.py --port 8014` from the repository root. The script prints a single-use login URL and listens only on 127.0.0.1. It uses a separate HTTP cookie and fictional data in a temporary directory. Stop with Ctrl+C and restart for a fresh demo.
