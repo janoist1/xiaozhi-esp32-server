@@ -468,31 +468,29 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(handler._eligibility_jobs)
         self.assertFalse(self.service._limiter._failures)
 
-    async def test_verified_pool_cap_includes_v1_work_before_eligibility(self):
+    async def test_v1_order_is_allocated_inline_and_cap_still_answers_401(self):
         handler = self.ota_handler
         handler.ota = Mock()
+        handler.ota.legacy_post.return_value = None
         handler.signed_ota_enabled = True
-        release = threading.Event()
-        handler.ota.next_observation.side_effect = lambda: release.wait(5)
-        with patch.object(self.ota, "MAX_VERIFIED_PENDING", 2):
+        handler.ota.next_observation.side_effect = [11, 12, 13]
+        with patch.object(self.ota, "MAX_VERIFIED_PENDING", 1):
+            for order in (11, 12):
+                response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+                self.assertEqual(response.status, 200)
+                self.assertIn("websocket", body)
+                self.assertEqual(handler.ota.legacy_post.call_args.kwargs["observation"], order)
+            release = threading.Event()
+            busy = handler._verified.submit(release.wait, 5)
             try:
-                # The first order is still pending. Leave the last slot for
-                # eligibility, even when another verified boot requests an order.
-                for _ in range(2):
-                    response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
-                    self.assertEqual(response.status, 200)
-                    self.assertIn("websocket", body)
-                handler.ota.next_observation.assert_called_once()
-                busy = handler._verified.submit(release.wait, 5)
-                try:
-                    nonce = await self.ota_challenge()
-                    self.assert_uncharged_challenge(await self.retry(nonce), nonce)
-                finally:
-                    release.set()
-                    await busy
+                nonce = await self.ota_challenge()
+                self.assert_uncharged_challenge(await self.retry(nonce), nonce)
             finally:
                 release.set()
-                await self.drain_observations()
+                await busy
+        # The order is taken right after the proof, before eligibility refuses.
+        self.assertEqual(handler.ota.next_observation.call_count, 3)
+        self.assertEqual(handler.ota.legacy_post.call_count, 2)
 
     async def test_verified_oversize_body_stops_before_eligibility(self):
         nonce = await self.ota_challenge()
@@ -864,30 +862,35 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(error.call_args.args[0], r"^OTA observation failed for device #[0-9a-f]{10}: ValueError$")
         self.assertNotIn("private message", str(error.call_args))
 
-    async def test_late_order_failure_is_retained_and_logged_after_boot(self):
+    async def test_order_failure_still_records_boot_and_logs_visibly(self):
+        handler = self.ota_handler
+        handler.logger = Mock()
+        handler.ota = Mock()
+        handler.ota.legacy_post.return_value = None
+        handler.signed_ota_enabled = True
+        handler.ota.next_observation.side_effect = RuntimeError("private message")
+        response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+        self.assertEqual(response.status, 200)
+        self.assertIn("websocket", body)
+        handler.ota.legacy_post.assert_called_once()
+        self.assertIsNone(handler.ota.legacy_post.call_args.kwargs["observation"])
+        warnings = [c.args[0] for c in handler.logger.bind.return_value.warning.call_args_list]
+        self.assertIn("OTA observation order unavailable: RuntimeError", warnings)
+        self.assertFalse(any(DEVICE in w or "private" in w for w in warnings))
+
+    async def test_bootstrap_failure_keeps_boot_and_logs_without_device_id(self):
         handler = self.ota_handler
         handler.logger = Mock()
         handler.ota = Mock()
         handler.signed_ota_enabled = True
-        release = threading.Event()
-
-        def reserve():
-            release.wait(5)
-            raise RuntimeError("private message")
-
-        handler.ota.next_observation.side_effect = reserve
-        try:
-            response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
-            self.assertEqual(response.status, 200)
-            self.assertIn("websocket", body)
-            handler.ota.legacy_post.assert_not_called()
-            self.assertEqual(len(handler._observation_futures), 1)
-        finally:
-            release.set()
-            await self.drain_observations()
-        error = handler.logger.bind.return_value.error
-        error.assert_called_once()
-        self.assertRegex(error.call_args.args[0], r"^OTA observation failed for device #[0-9a-f]{10}: RuntimeError$")
+        handler.ota.next_observation.return_value = 7
+        handler.ota.legacy_post.side_effect = RuntimeError(f"disk I/O error for {DEVICE}\nmore")
+        response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+        self.assertEqual(response.status, 200)
+        self.assertIn("websocket", body)
+        warnings = [c.args[0] for c in handler.logger.bind.return_value.warning.call_args_list]
+        self.assertIn("OTA bootstrap lookup failed: RuntimeError: disk I/O error for <device> more", warnings)
+        self.assertFalse(any(DEVICE in w for w in warnings))
 
     async def test_blocked_observations_keep_futures_and_coalesce_without_delaying_boot(self):
         handler = self.ota_handler

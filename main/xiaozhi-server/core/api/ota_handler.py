@@ -39,6 +39,15 @@ class _VerifiedBusy(Exception):
     """Verified-pool cap. Deliberately not OtaBusy, so it can never become a 503."""
 
 
+def _short_error(exc, *device_ids):
+    """A one-line, bounded exception message with device ids removed."""
+    text = " ".join(str(exc).split())
+    for value in device_ids:
+        if value:
+            text = text.replace(value, "<device>")
+    return text[:120]
+
+
 _FIRMWARE_NAME = re.compile(r"^[A-Za-z0-9.\-_]+\.bin$")
 
 
@@ -325,6 +334,10 @@ class OTAHandler(BaseHandler):
                 raise OSError("allowlist unavailable")
         return result
 
+    def _ota_warning(self, message):
+        # Fixed text in a clean context: visible even while the request is log-private.
+        Context().run(self.logger.bind(tag=TAG).warning, message)
+
     def _eligibility_failure(self, reason):
         # Emit only a fixed operational warning in a clean context. Keep the
         # request's private log suppression in force, including for access logs.
@@ -387,16 +400,21 @@ class OTAHandler(BaseHandler):
 
             run = self._run_verified if verified else self._legacy.run
             # Reserve v1 report ordering before a slow body can be overtaken by
-            # another report. Never wait for this optional observation.
+            # another report.
             observation = None
             if verified:
                 device = known_devices.normalize(device_id)
                 state = self._observations.setdefault(device, _DeviceObservations(device))
                 state.issued += 1
                 sequence = state.issued
-                # Optional v1 ordering must leave room for eligibility.
-                if self.ota is not None and self._verified._pending < MAX_VERIFIED_PENDING - 1:
-                    observation = self._submit_observation(state, self._verified, self.ota.next_observation)
+                if self.ota is not None:
+                    # An in-memory counter: allocate the order inline, right after the
+                    # proof, so a verified boot always reaches legacy_post.
+                    try:
+                        observation = self.ota.next_observation()
+                    except Exception as exc:
+                        # legacy_post then allocates its own order and still records the boot.
+                        self._ota_warning(f"OTA observation order unavailable: {type(exc).__name__}")
             data = await request.text()  # Bounded by aiohttp's client_max_size.
             if active:
                 if verified:
@@ -557,22 +575,23 @@ class OTAHandler(BaseHandler):
                     f"未配置MQTT网关，为设备 {log_device_id} 下发WebSocket配置"
                 )
 
-            # The store couples bootstrap selection to an ordered version report.
-            # If no order is available, omit the offer instead of waiting or
-            # letting a stale report overwrite a newer boot.
-            if (observation is not None and observation.done() and not observation.cancelled()
-                    and observation.exception() is None):
+            # Every verified boot records its version report in the v1 store, which
+            # also selects an armed bootstrap offer.
+            if self.ota is not None and verified:
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
                 try:
                     bootstrap = await run(
-                        self.ota.legacy_post, known_devices.normalize(device_id), device_model, reported_version, slot,
-                        observation=observation.result(),
+                        self.ota.legacy_post, device, device_model, reported_version, slot,
+                        observation=observation,
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
+                except _VerifiedBusy:
+                    self._ota_warning("OTA legacy offer skipped (verified pool full)")
                 except Exception as exc:
-                    self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
+                    self._ota_warning(
+                        f"OTA bootstrap lookup failed: {type(exc).__name__}: {_short_error(exc, device_id, device)}")
             elif not self.signed_ota_enabled and (not active or verified):
                 await self._legacy_firmware(
                     return_json, device_model, version_header or reported_version, log_device_id, active,
