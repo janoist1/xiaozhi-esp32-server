@@ -38,6 +38,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
         and is_exit_phrase(text)
         and not (is_greeting_only(text) and not _has_user_turn(conn))
     ):
+        humor.retire(conn)
         conn.logger.bind(tag=TAG).info(f"Hungarian exit request: {text}")
         await send_stt_message(conn, text)
         conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, text, speaker)))
@@ -83,6 +84,7 @@ async def check_direct_exit(conn: "ConnectionHandler", text, speaker=None):
     cmd_exit = conn.cmd_exit
     for cmd in cmd_exit:
         if text == cmd:
+            humor.retire(conn)
             conn.logger.bind(tag=TAG).info(f"识别到明确的退出命令: {text}")
             await send_stt_message(conn, text)
             turn_record.begin(conn, conn.sentence_id, text, speaker=speaker)  # ai-robot: silent exit
@@ -191,7 +193,7 @@ async def process_intent_result(
             await send_stt_message(conn, original_text)
             if not is_humor:
                 conn.client_abort = False
-            elif conn.client_abort or conn.sentence_id != playback_id:
+            elif conn._humor_stale(playback_id):
                 return True
 
             # 准备工具调用参数
@@ -210,9 +212,15 @@ async def process_intent_result(
             turn_record.begin(conn, sid, original_text, speaker=speaker)
             call = turn_record.tool_start(conn, sid, function_call_data, tool_input)
 
+            def speak_result(text):
+                if is_humor:
+                    conn._publish_humor(sid, text, riddle=function_name == "get_riddle", first=True, last=True)
+                else:
+                    speak_txt(conn, text)
+
             # 使用executor执行函数调用和结果处理
             def process_function_call():
-                if is_humor and (conn.client_abort or conn.sentence_id != sid):
+                if is_humor and conn._humor_stale(sid):
                     return
                 conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, original_text, speaker)))
                 
@@ -246,7 +254,7 @@ async def process_intent_result(
                     if result.action == Action.RESPONSE:  # 直接回复前端
                         text = result.response
                         if text is not None:
-                            speak_txt(conn, text, playback_id)
+                            speak_result(text)
                     elif result.action == Action.REQLLM:  # 调用函数后再请求llm生成回复
                         text = voiceid.output(conn, result.result)
                         conn.dialogue.put(Message(role="tool", content=text))
@@ -263,14 +271,14 @@ async def process_intent_result(
                             llm_result = None
                         if llm_result is None or (fallback and not llm_result.strip()):
                             llm_result = fallback or text
-                        speak_txt(conn, llm_result, playback_id)
+                        speak_result(llm_result)
                     elif (
                         result.action == Action.NOTFOUND
                         or result.action == Action.ERROR
                     ):
                         text = result.response if result.response else result.result
                         if text is not None:
-                            speak_txt(conn, text, playback_id)
+                            speak_result(text)
                     elif function_name != "play_music":
                         # For backward compatibility with original code
                         # 获取当前最新的文本索引
@@ -278,7 +286,7 @@ async def process_intent_result(
                         if text is None:
                             text = result.result
                         if text is not None:
-                            speak_txt(conn, text, playback_id)
+                            speak_result(text)
 
             # 将函数执行放在线程池中
             conn.executor.submit(process_function_call)
@@ -289,25 +297,22 @@ async def process_intent_result(
         return False
 
 
-def speak_txt(conn: "ConnectionHandler", text, sid=None):
-    playback = {"sentence_id": sid} if sid is not None else {}
-    if sid is not None and (conn.client_abort or conn.sentence_id != sid):
-        return
+def speak_txt(conn: "ConnectionHandler", text):
     text = voiceid.output(conn, text)
     # 记录文本到 sentence_id 映射
-    conn.tts.store_tts_text(sid or conn.sentence_id, text)
+    conn.tts.store_tts_text(conn.sentence_id, text)
 
     conn.tts.tts_text_queue.put(
         TTSMessageDTO(
-            sentence_id=sid or conn.sentence_id,
+            sentence_id=conn.sentence_id,
             sentence_type=SentenceType.FIRST,
             content_type=ContentType.ACTION,
         )
     )
-    conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=text, **playback)
+    conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=text)
     conn.tts.tts_text_queue.put(
         TTSMessageDTO(
-            sentence_id=sid or conn.sentence_id,
+            sentence_id=conn.sentence_id,
             sentence_type=SentenceType.LAST,
             content_type=ContentType.ACTION,
         )

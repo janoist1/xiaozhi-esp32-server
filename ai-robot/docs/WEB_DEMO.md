@@ -108,7 +108,11 @@ In this table `U` = `core/utils/`, `H` = `core/handle/`, `P` = `core/providers/`
 
 ### Jokes and riddles
 
-After the sleep check, `core/demo/humor_route.py` uses the request and riddle rules in `core/utils/humor.py`. Only affirmative requests start a joke or riddle. An unrelated question ends the game and goes to ordinary chat. The demo uses the age-four catalog because it cannot verify a visitor's age. The socket keeps recent catalog IDs and the game in memory. Only the visitor's words and spoken replies enter dialogue. Each local reply counts toward the session limit and daily `llm_turns` cap. Settlement charges actual STT and TTS usage and refunds all reserved tokens. The gateway stays stateless and tool-less. Client MCP calls remain forbidden.
+After the sleep check, `core/demo/humor_route.py` uses the shared rules in `core/utils/humor.py`. Direct requests such as “Mondasz egy találós kérdést?” and “Mesélsz egy viccet?” start an activity. Quotes, negations and passing mentions go to chat. During a riddle, the router accepts an exact normalized answer or alias, a short guess, a hint request or an explicit give-up. A wrong guess never reveals the answer, even after both hints. Unrelated speech such as “Ki vagy?” clears the game and goes to chat.
+
+The server remembers a hint, joke or riddle offer for one reply. A short “igen” accepts it, including when the fixed fallback asks “Kérsz egy találós kérdést?” A refusal gets a short acknowledgement and leaves any riddle open for another guess. After “Feladod?”, a bare “igen” prompts the visitor to say “Feladom” explicitly. The model names the exact request to say when suggesting humor. Its output never sets a pending offer.
+
+The demo uses the age-four catalog because it cannot verify a visitor's age. The socket keeps recent catalog IDs, the game and the pending offer in memory. Only the visitor's words and spoken replies enter dialogue. Each local reply counts toward the session limit and daily `llm_turns` cap. Settlement charges actual STT and TTS usage and refunds all reserved tokens. The gateway stays stateless and tool-less. Client MCP calls remain forbidden.
 
 ### Configuration
 

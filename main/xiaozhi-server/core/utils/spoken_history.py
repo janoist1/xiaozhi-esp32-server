@@ -65,6 +65,8 @@ def _turn_replies(dialogue):
 
 
 def truncate(conn, sid):
+    if getattr(conn, "_playback_only_sid", None) == sid:
+        return  # This turn has no dialogue entry. The last replies belong to an earlier turn.
     dialogue = getattr(conn, "dialogue", None)
     if dialogue is None:
         return

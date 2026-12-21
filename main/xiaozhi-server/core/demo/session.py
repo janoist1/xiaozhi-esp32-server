@@ -519,6 +519,7 @@ class DemoSession:
             await _cancel(player)
             speech = _Speech(*_sentences(FALLBACK))
             await self._play_reply(hold, speech)
+            self.humor.pending = "get_riddle"
         finally:
             await _cancel(reader, player)
         return speech

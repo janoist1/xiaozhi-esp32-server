@@ -49,18 +49,83 @@ class Routing(unittest.TestCase):
             self.assertIn(JOKES[0]["setup"], route.reply("Mondj egy viccet!")[1])
             self.assertIn(JOKES[0]["setup"], route.reply("Még egyet!")[1])
 
-    def test_negated_and_multiple_guesses_do_not_solve_the_riddle(self):
+    def test_polite_questions_use_the_same_gate_as_the_robot(self):
+        route = HumorRoute(360)
+        for text, tool in (("Mondasz egy találós kérdést?", "get_riddle"),
+                           ("Mesélsz egy viccet?", "tell_joke"),
+                           ("Mondanál egy viccet?", "tell_joke"),
+                           ("Egy találós kérdést mondanál?", "get_riddle"),
+                           ("Egy viccet mesélsz?", "tell_joke")):
+            self.assertEqual(humor.turn_tools(NS(), text), {tool}, text)
+            self.assertEqual(route.reply(text)[0], "😆" if tool == "tell_joke" else "🤔", text)
+        for text in ("Nem mondasz egy viccet?", "„Mesélsz egy viccet?”", "Ha mondasz egy viccet, nevetek."):
+            self.assertFalse(humor.turn_tools(NS(), text), text)
+            self.assertIsNone(route.reply(text), text)
+
+    def test_ordinary_turns_clear_the_game_and_any_offer(self):
+        for text in ("Nem a fű", "Fű, kő", "Pázsit vagy homok", "Ki vagy?", "Mesélj egy mesét!",
+                     "Hangosabban!", "„Feladom!”", "„Igen!”", "„Mondasz egy viccet?”"):
+            with self.subTest(text=text), patch.object(humor, "_catalog", return_value=[RIDDLE]):
+                route = HumorRoute(360)
+                route.reply("Rejtvényt!")
+                route.reply("Kő")
+                self.assertIsNone(route.reply(text))
+                self.assertIsNone(route.game)
+                self.assertIsNone(route.last)
+                self.assertIsNone(route.reply("Igen!"))
+                self.assertIsNone(route.reply("Másikat!"))
+
+    def test_short_answers_to_hint_offers(self):
+        for misses, question, answer in ((1, "Súgjak?", "Jó!"), (2, "Segítsek?", "Igen."),
+                                         (3, "Kérsz egy tippet?", "Kérek!"), (1, "Súgjak?", "Persze")):
+            with self.subTest(answer=answer), patch.object(humor, "_catalog", return_value=[RIDDLE]):
+                route = HumorRoute(360)
+                route.reply("Rejtvényt!")
+                for _ in range(misses):
+                    _, prompt = route.reply("Kő")
+                self.assertTrue(prompt.endswith(question))
+                self.assertEqual(route.reply(answer)[1], RIDDLE["hints"][0])
+                self.assertEqual(route.game.misses, misses)
+                self.assertIsNone(route.reply("Persze"))
+                self.assertIsNone(route.game)
+
+    def test_declining_a_hint_leaves_the_guess_open(self):
         route = HumorRoute(360)
         with patch.object(humor, "_catalog", return_value=[RIDDLE]):
             route.reply("Rejtvényt!")
-        for misses, text in enumerate(("Nem a fű", "Fű, kő", "Pázsit vagy homok", "Ne áruld el!"), 1):
-            emoji, speech = route.reply(text)
-            self.assertEqual(emoji, "🤔")
-            self.assertNotIn(RIDDLE["answer"], speech)
-            self.assertNotIn(RIDDLE["explanation"], speech)
-            self.assertEqual(route.game.misses, misses)
+        route.reply("Kő")
+        game = route.game
+        self.assertIn("Rendben", route.reply("Nem kérek.")[1])
+        self.assertIs(route.game, game)
         self.assertIn(RIDDLE["explanation"], route.reply("Szerintem a fű.")[1])
         self.assertIsNone(route.game)
+
+    def test_short_answers_to_give_up_prompt_never_reveal(self):
+        route = HumorRoute(360)
+        with patch.object(humor, "_catalog", return_value=[RIDDLE]):
+            route.reply("Rejtvényt!")
+        route.reply("Segíts!")
+        route.reply("Súgj!")
+        game = route.game
+        for answer in ("Nem", "Ne áruld el!", "Igen"):
+            self.assertIn("Feladod?", route.reply("Kérek egy tippet")[1])
+            _, reply = route.reply(answer)
+            self.assertIn("feladom" if answer == "Igen" else "Rendben", reply)
+            self.assertNotIn(RIDDLE["answer"], reply)
+            self.assertNotIn(RIDDLE["explanation"], reply)
+            self.assertIs(route.game, game)
+        self.assertIsNone(route.reply("Ne áruld el!"))
+        self.assertIsNone(route.game)
+
+    def test_routed_joke_offer_is_local_and_single_use(self):
+        route = HumorRoute(360)
+        with patch.object(humor, "_catalog", side_effect=[[], JOKES, []]):
+            self.assertIn("Kérsz egy viccet?", route.reply("Rejtvényt!")[1])
+            self.assertEqual(route.reply("Persze!")[0], "😆")
+            self.assertIsNone(route.reply("Igen"))
+            route.reply("Rejtvényt!")
+            self.assertEqual(route.reply("Nem.")[1], "Rendben!")
+            self.assertIsNone(route.reply("Igen"))
 
     def test_json_speech_cannot_supply_a_robot_transcript(self):
         route = HumorRoute(360)
@@ -131,31 +196,65 @@ class DemoHumor(f.Case):
         ])
         self.assert_usage(3)
 
-    async def test_wrong_guess_hints_in_order_then_reveal(self):
+    async def test_only_explicit_give_up_reveals_after_both_hints(self):
         with patch.object(humor, "_catalog", return_value=[RIDDLE]):
-            ws = await self.talk("Találós kérdést!", "Kő", "Súgj!", "Segíts!", "Kérek egy tippet", "Homok")
+            ws = await self.talk("Találós kérdést!", "Kő", "Igen!", "Kavics", "Kérek!",
+                                 "Kérek egy tippet", "Nem", "Kő", "Feladom!", reply_chars=len(f.config.FALLBACK))
         self.assertEqual(ws.closed, (1000, "turns"))
-        question, wrong, first, second, empty, reveal = [answer for _, answer in self.exchanges]
-        self.assertEqual(question, RIDDLE["question"])
-        self.assertTrue(wrong.endswith("?"))
-        self.assertEqual([first, second], RIDDLE["hints"])
-        self.assertIn("Feladod?", empty)
+        replies = [answer for _, answer in self.exchanges]
+        self.assertEqual(replies[0], RIDDLE["question"])
+        self.assertEqual([replies[2], replies[4]], RIDDLE["hints"])
+        self.assertIn("Feladod?", replies[5])
+        self.assertIn("Rendben", replies[6])
+        self.assertIn("feladom", replies[7])
+        self.assertTrue(all(len(reply) <= self.settings.reply_chars for reply in replies))
         for part in (RIDDLE["answer"], *RIDDLE["accept"], RIDDLE["explanation"]):
-            self.assertNotIn(part, str(self.exchanges[:-1]))
-        self.assertIn("fű. " + RIDDLE["explanation"], reveal)
+            self.assertNotIn(part, str(replies[:-1]))
+        self.assertIn("fű. " + RIDDLE["explanation"], replies[-1])
         self.assertIsNone(self.route.game)
         self.assertFalse(self.media.messages)
-        self.assert_usage(6)
+        self.assert_usage(9)
 
-    async def test_correct_noisy_guess_then_new_game_and_give_up(self):
+    async def test_only_exact_normalized_alias_solves_the_riddle(self):
         with patch.object(humor, "_catalog", return_value=[RIDDLE]):
-            ws = await self.talk("Fejtörőt!", "Szerintem a pazst!", "Másikat!", "Feladom.")
+            ws = await self.talk("Fejtörőt!", "Szerintem a pazst!", "Szerintem a pazsit!", "Másikat!", "Feladom.")
         self.assertEqual(ws.closed, (1000, "turns"))
-        correct = self.exchanges[1][1]
-        self.assertTrue(correct.endswith("! " + RIDDLE["explanation"]))
-        self.assertEqual(self.exchanges[2][1], RIDDLE["question"])
-        self.assertIn("fű. " + RIDDLE["explanation"], self.exchanges[3][1])
+        self.assertNotIn(RIDDLE["explanation"], self.exchanges[1][1])
+        self.assertTrue(self.exchanges[2][1].endswith("! " + RIDDLE["explanation"]))
+        self.assertEqual(self.exchanges[3][1], RIDDLE["question"])
+        self.assertIn("fű. " + RIDDLE["explanation"], self.exchanges[4][1])
         self.assertFalse(self.media.messages or self.route.game)
+
+    async def test_identity_question_goes_to_chat_before_and_after_hints(self):
+        self.media.deltas = ["🙂 Mikrobi vagyok."]
+        with patch.object(humor, "_catalog", return_value=[RIDDLE]):
+            ws = await self.talk("Mondasz egy találós kérdést?", "Kő", "Ki vagy?",
+                                 "Rejtvényt!", "Segíts!", "Súgj!", "Ki vagy?")
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertEqual([messages[-1]["content"] for messages in self.media.messages], ["Ki vagy?"] * 2)
+        self.assertEqual(self.media.spoken.count("Mikrobi vagyok."), 2)
+        self.assertNotIn(RIDDLE["answer"], str(self.media.spoken))
+        self.assertNotIn(RIDDLE["explanation"], str(self.media.messages))
+        self.assertIsNone(self.route.game)
+        self.assertIsNone(self.route.last)
+        self.assert_usage(7, 2 * self.media.tokens)
+
+    async def test_fixed_fallback_offers_a_riddle(self):
+        self.media.deltas = [f.providers.UnsafeCompletion()]
+        with patch.object(humor, "_catalog", return_value=[RIDDLE]):
+            ws = await self.talk("Mit látsz?", "Igen!")
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertEqual(self.exchanges, [("Mit látsz?", f.config.FALLBACK), ("Igen!", RIDDLE["question"])])
+        self.assertEqual(len(self.media.messages), 1)
+        self.assert_usage(2, self.ledger.turn.llm_tokens)
+
+    async def test_model_text_cannot_arm_an_offer(self):
+        self.media.deltas = [f.config.FALLBACK]
+        await self.talk("Mit látsz?", "Igen!")
+        self.assertEqual(len(self.media.messages), 2)
+        self.assertIsNone(self.route.game)
+        for phrase in ("mondj egy viccet", "mondj egy találós kérdést"):
+            self.assertIn("mondd, hogy " + phrase, self.settings.prompt)
 
     async def test_topic_change_sends_only_spoken_history_to_stateless_gateway(self):
         post = gateway(event(delta={"content": "🙂 Szia!"}), b"data: [DONE]\n\n")
