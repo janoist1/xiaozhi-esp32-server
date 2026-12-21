@@ -122,6 +122,14 @@ def validate_report(body):
     return event
 
 
+class OtaDeadline(TimeoutError):
+    """A deadline-bounded store call ran out of time. Its transaction was not committed."""
+
+
+def _remaining(deadline):
+    return None if deadline is None else deadline - time.monotonic()
+
+
 class OtaStore:
     def __init__(self, config, scopes=None, *, clock=time.time):
         self.config = config
@@ -222,28 +230,53 @@ class OtaStore:
         db.execute("DELETE FROM event_id WHERE received <= ?", (self.clock() - DEDUPE_TTL,))
 
     @contextmanager
-    def _db(self, *, timeout=5.0):
-        with self._lock, closing(sqlite3.connect(self.root / "ota.sqlite3", factory=_StoreDB, timeout=timeout)) as db:
-            db.row_factory = sqlite3.Row
-            db.revocations = set()
-            db.key_directory_checked = False
-            self._persist_key_revocations(db)
-            try:
-                with self._transaction(db):
-                    yield db
-            except BaseException:
-                # A rejected mutation must not roll back a revocation discovered during validation.
-                self._pending_key_revocations.update(db.revocations)
+    def _db(self, *, timeout=5.0, deadline=None):
+        """Locked store transaction.
+
+        deadline is an absolute time.monotonic() value for boot paths with a handler budget. The
+        store lock and the SQLite busy wait are bounded by it, and the transaction is rolled back
+        (OtaDeadline) instead of committed once it has passed, so a caller that already gave up
+        can never change state later (for example delete a newer bootstrap arm).
+        """
+        remaining = _remaining(deadline)
+        if remaining is None:
+            self._lock.acquire()
+        elif remaining <= 0 or not self._lock.acquire(timeout=remaining):
+            raise OtaDeadline()
+        try:
+            if deadline is not None:
+                timeout = max(0.0, min(timeout, _remaining(deadline)))
+            with closing(sqlite3.connect(self.root / "ota.sqlite3", factory=_StoreDB, timeout=timeout)) as db:
+                db.row_factory = sqlite3.Row
+                db.revocations = set()
+                db.key_directory_checked = False
                 self._persist_key_revocations(db)
-                raise
+                try:
+                    with self._transaction(db, deadline):
+                        yield db
+                except sqlite3.OperationalError as exc:
+                    self._pending_key_revocations.update(db.revocations)
+                    self._persist_key_revocations(db)
+                    if deadline is not None and _remaining(deadline) <= 0:
+                        raise OtaDeadline() from exc
+                    raise
+                except BaseException:
+                    # A rejected mutation must not roll back a revocation discovered during validation.
+                    self._pending_key_revocations.update(db.revocations)
+                    self._persist_key_revocations(db)
+                    raise
+        finally:
+            self._lock.release()
 
     @contextmanager
-    def _transaction(self, db):
+    def _transaction(self, db, deadline=None):
         db.bootstrap_changed = False
         snapshot = None
         with db:
             db.execute("BEGIN IMMEDIATE")
             yield
+            if deadline is not None and _remaining(deadline) <= 0:
+                raise OtaDeadline()  # Rolls back: the caller has already answered without this result.
             if db.bootstrap_changed or self._bootstrap_index_needs_refresh:
                 self._bootstrap_index_needs_refresh = True
                 snapshot = self._read_bootstrap_index(db)
@@ -500,8 +533,8 @@ class OtaStore:
         db.execute("UPDATE device SET sha = ?, assigned_as = ?, assignment_id = ?, offer_now = 0 WHERE id = ?",
                    (sha, assigned_as, uuid.uuid4().hex if sha else None, device))
 
-    def assignment(self, device, *, observed_version=None, observation=None, require_fresh=False):
-        with self._db() as db:
+    def assignment(self, device, *, observed_version=None, observation=None, require_fresh=False, deadline=None):
+        with self._db(deadline=deadline) as db:
             accepted = observation is not None and self._observe(db, device, observed_version, observation)
             row = self._device(db, device)
             if not row or not row["sha"]:
@@ -609,9 +642,9 @@ class OtaStore:
                        "offer_now = CASE WHEN assignment_id = ? AND ? = 'offered' THEN 0 ELSE offer_now END WHERE id = ?",
                        (event["state"], event["assignment_id"], event["state"], device))
 
-    def legacy_post(self, device, board, running, slot, *, observation=None):
+    def legacy_post(self, device, board, running, slot, *, observation=None, deadline=None):
         order = self.next_observation() if observation is None else observation
-        with self._db() as db:
+        with self._db(deadline=deadline) as db:
             if not self._observe(db, device, running, order, board=board, slot=slot, legacy_post=True):
                 return None
             if board != BOARD:
