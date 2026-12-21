@@ -14,6 +14,7 @@ from aiohttp import web
 
 from core.auth import AuthManager
 from core.demo import reserved_identity
+from core.device_auth import device_auth
 from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
@@ -180,6 +181,14 @@ class OTAHandler(BaseHandler):
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 # the `finally` below returns `response`, so set it instead of returning another object
                 response = web.json_response({"success": False, "message": "unknown device"}, status=403)
+                return response
+
+            decision = device_auth.check(self.config, "ota", request.headers, device_id, request.remote)
+            if decision.status not in (None, 200):
+                response = web.json_response(decision.payload, status=decision.status)
+                response.headers["Cache-Control"] = "no-store"
+                if decision.retry_after:
+                    response.headers["Retry-After"] = str(decision.retry_after)
                 return response
 
             data_json = {}

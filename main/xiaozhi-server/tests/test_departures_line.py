@@ -90,6 +90,10 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             "aiohttp": SimpleNamespace(web=SimpleNamespace(Response=response)),
             "core": SimpleNamespace(households=self.households),
             "core.auth": SimpleNamespace(AuthManager=lambda **_: self.auth),
+            "core.device_auth": SimpleNamespace(
+                mode=lambda _: "off",
+                device_auth=Mock(check=Mock(return_value=SimpleNamespace(status=None)), legacy_failure=Mock(return_value=0)),
+            ),
             "plugins_func.functions.departures_core": core,
             "plugins_func.functions.get_departures": SimpleNamespace(get_scheduled_departures=self.lookup),
         }
