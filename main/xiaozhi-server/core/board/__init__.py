@@ -1,0 +1,239 @@
+"""One board hub on the server event loop. Publishing never touches a socket."""
+import asyncio
+import json
+import secrets
+import time
+from collections import deque
+from contextvars import ContextVar
+
+from core.households import normalize
+from .validation import FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
+
+call_id = ContextVar("board_call_id", default=None)
+
+UINT32 = 2**32 - 1
+UNSCOPED = ("legacy", "", "")
+
+
+def assignment(scope):
+    # The pinned owner's scope key stays "legacy" across household moves.
+    if scope is None or scope._setup is None:
+        return UNSCOPED
+    return scope.key, scope.household, scope.profile
+
+
+class Viewer:
+    def __init__(self):
+        self.queue = asyncio.Queue(maxsize=8)
+        self.closed = asyncio.Event()
+        self.ack = 0
+        self.close_code = 1000
+        self.credit = 2
+        self.last_resume = time.monotonic()
+
+    def allow_resume(self):
+        now = time.monotonic()
+        self.credit = min(2, self.credit + now - self.last_resume)
+        self.last_resume = now
+        if self.credit < 1:
+            return False
+        self.credit -= 1
+        return True
+
+    def discard(self):
+        while not self.queue.empty():
+            self.queue.get_nowait()
+
+
+class Board:
+    def __init__(self, binding=UNSCOPED):
+        self.binding = binding
+        self.viewers = set()
+        self.resumes = deque()
+        self.reset()
+
+    def reset(self, owner=None):
+        self.owner = owner
+        self.session = secrets.token_urlsafe(18)
+        self.seq = self.turn = self.log_bytes = 0
+        self.scene = Scene()
+        self.log = deque()
+        self.times = deque()
+        self.calls = set()
+        for viewer in self.viewers:
+            viewer.discard()
+            viewer.ack = 0
+        if self.viewers:
+            self.publish(1, [{"op": "clear"}], owner=owner)
+
+    def allow_resume(self):
+        # Shared by all sockets for this binding, including reconnects.
+        now = time.monotonic()
+        while self.resumes and self.resumes[0] <= now - 60:
+            self.resumes.popleft()
+        if len(self.resumes) >= 10:
+            return False
+        self.resumes.append(now)
+        return True
+
+    def subscribe(self):
+        viewer = Viewer()
+        self.viewers.add(viewer)
+        return viewer
+
+    def disconnect(self, viewer):
+        self.viewers.discard(viewer)
+        viewer.closed.set()
+
+    def revoke(self):
+        for viewer in tuple(self.viewers):
+            viewer.close_code = 4001  # Drop the old scene immediately.
+            viewer.discard()
+            self.disconnect(viewer)
+
+    def frame(self, seq, turn, ops):
+        return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
+
+    def publish(self, turn, ops, *, owner=None, call_id=None):
+        if self.owner is not None and owner != self.owner:
+            return "stale"
+        if not self.viewers:
+            return "no_viewer"
+        require(type(turn) is int and max(self.turn, 1) <= turn <= UINT32, "turn: expected nondecreasing uint32")
+        if call_id and (turn, call_id) in self.calls:
+            return "queued"
+        now = time.monotonic()
+        while self.times and self.times[0] <= now - 1:
+            self.times.popleft()
+        if self.seq >= 120 or len(self.times) >= 4:
+            return "busy"
+
+        data = wire(self.frame(self.seq + 1, turn, ops))
+        # Decode once to detach all nested values from mutable tool arguments.
+        require(isinstance(ops, list), "ops: require array")
+        scene = self.scene.apply(json.loads(data)["ops"])
+        self.scene = scene
+        self.seq += 1
+        self.turn = turn
+        if call_id:
+            self.calls.add((turn, call_id))
+        self.times.append(now)
+        message = data.decode()
+        self.log.append((self.seq, ops[0]["op"] == "clear", message, len(data)))
+        self.log_bytes += len(data)
+        while self.log_bytes > 512 * 1024 or len(self.log) > 120:
+            self.log_bytes -= self.log.popleft()[3]
+
+        for viewer in tuple(self.viewers):
+            try:
+                viewer.queue.put_nowait(message)
+            except asyncio.QueueFull:
+                self.disconnect(viewer)
+        return "queued"
+
+    def replay(self, after):
+        if not self.log:
+            return []
+        if after > self.seq:
+            after = 0
+        if after and after >= self.log[0][0] - 1:
+            return [msg for seq, _, msg, _ in self.log if seq > after]
+        for seq, clear, _, _ in reversed(self.log):
+            if clear:
+                return [msg for n, _, msg, _ in self.log if n >= seq]
+        # No retained clear. Pack a snapshot into a contiguous suffix ending
+        # at the current seq, without allocating any new sequence numbers.
+        groups = [[{"op": "clear"}]]
+        for op in self.scene.ops():
+            group = groups[-1]
+            if len(group) == 12 or len(encode(self.frame(self.seq, self.turn, group + [op]))) > 8192:
+                groups.append([])
+            groups[-1].append(op)
+        first = self.seq - len(groups) + 1
+        if first < 1:
+            # E.g. a first batch of 12 items leaves no slot for an added clear.
+            # A complete replay from seq 1 starts with an empty scene.
+            return [msg for _, _, msg, _ in self.log]
+        return [wire(self.frame(first + i, self.turn, ops)).decode() for i, ops in enumerate(groups)]
+
+
+class Hub:
+    def __init__(self):
+        self.boards = {}
+
+    def retire(self, device, current):
+        key = normalize(device)
+        board = self.boards.get(key)
+        if board and board.binding != current:
+            del self.boards[key]
+            board.revoke()
+            board.reset()
+
+    def board(self, device, binding=None):
+        key = normalize(device)
+        if binding is not None:
+            self.retire(key, binding)
+        if key not in self.boards:
+            self.boards[key] = Board(binding or UNSCOPED)
+        return self.boards[key]
+
+    def interrupt(self, conn):
+        board = self.boards.get(normalize(getattr(conn, "device_id", None)))
+        if not board or board.owner != conn.session_id or board.turn != getattr(conn, "turn_count", None):
+            return
+        # A queued step from an interrupted explanation must not appear later.
+        # End that session on backlog, leaving already delivered lessons alone.
+        if any(not viewer.queue.empty() for viewer in board.viewers):
+            board.revoke()
+            board.reset(conn.session_id)
+
+    def connected(self, device, scope=None):
+        # Also queried by the chat worker when assembling the dynamic prompt.
+        board = self.boards.get(normalize(device))
+        return bool(board and board.binding == assignment(scope) and board.viewers)
+
+
+hub = Hub()
+
+
+def summary(args):
+    """Allow only counts and known operation names, including for invalid calls."""
+    ops = args.get("ops") if isinstance(args, dict) else None
+    if isinstance(ops, list):
+        names = [op.get("op") for op in ops[:12] if isinstance(op, dict)]
+        count = len(ops)
+    elif type(ops) is int and isinstance(args.get("types"), list):
+        # Reports and history may receive an already summarized call.
+        names, count = args["types"][:12], ops
+    else:
+        names, count = [], 0
+    return {"ops": count, "types": [name for name in names if isinstance(name, str) and name in FIELDS]}
+
+
+def outcome(result):
+    status = result.partition(":")[0] if isinstance(result, str) else None
+    return status if status in ("queued", "invalid", "busy", "stale", "no_viewer") else "error"
+
+
+def report_input(call):
+    """Validate duplicate keys before dispatch. Never report model-controlled bodies."""
+    try:
+        return summary(arguments(call["arguments"]))
+    except Invalid as exc:
+        call.update(arguments="{}", board_error=str(exc))
+        return summary({})
+
+
+INSTRUCTION = (
+    "When a board viewer is connected, use board_show for explanations, diagrams, math and quizzes. "
+    "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
+    'Say "Nézd a táblát!" only with a connected viewer. Otherwise explain verbally without mentioning the board.'
+)
+
+
+def with_instruction(messages):
+    """Only modify the dynamic tail of the request, never cached history."""
+    for message in reversed(messages):
+        if message.get("role") == "system" and isinstance(message.get("content"), str):
+            message["content"] += "\n" + INSTRUCTION
+            break

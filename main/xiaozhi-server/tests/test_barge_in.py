@@ -1,5 +1,6 @@
 """Offline turn ownership tests using the real chat and tool dispatch paths."""
 import asyncio
+import json
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -195,3 +196,177 @@ def test_abort_at_end_of_direct_answer(turn, fail):
     asyncio.run(chat(conn))
     assert history(conn) == ["user"]
     assert queued(conn) == [("parent", "first"), ("parent", "middle")]
+
+
+def test_literal_braces_release_in_order_without_delaying_speech(turn):
+    _, conn = turn
+
+    def spoken():
+        return "".join(getattr(msg, "content_detail", "") for msg in conn.tts.tts_text_queue.queue)
+
+    def chunks():
+        yield "Use {", None
+        assert spoken() == "Use {"
+        yield 'x, y} and { "na', None
+        assert spoken() == 'Use {x, y} and { "na'
+        yield 'ture": 1}. ```js', None
+        yield 'on\n{"x": 1}\n``` End with {', None
+
+    conn.llm.response_with_functions.return_value = chunks()
+    asyncio.run(chat(conn))
+    expected = 'Use {x, y} and { "nature": 1}. ```json\n{"x": 1}\n``` End with {'
+    assert spoken() == expected
+    assert conn.dialogue.put.call_args.args[0].content == expected
+    conn.tts.store_tts_text.assert_called_once_with("parent", expected)
+    conn.func_handler.handle_llm_function_call.assert_not_called()
+
+
+@pytest.fixture
+def board_turn(turn):
+    from core import board
+    module, conn = turn
+    module.board = board
+    module.redact = lambda value: value
+    conn.func_handler.get_functions.return_value = [{"function":{"name":"board_show"}}]
+    conn.dialogue.get_llm_dialogue_with_memory.return_value = []
+    return module, conn
+
+
+@pytest.mark.parametrize("raw", [
+    '<tool_call>{"name":"move","arguments":{"value":"private-data"',
+    '<tool_call>{"name":"move","arguments":"private-data"}</tool_call>',
+    '<tool_call>{"name":"board_show","arguments":{"ops":"private-data"}}',
+    '<tool_call>{"name":"board_show","arguments":{"ops":"private-data"}}extra</tool_call>',
+    '<tool_call>{"name":"move","arguments":{"value":' + '[' * 9 + '"private-data"' + ']' * 9 + '}}</tool_call>',
+])
+def test_malformed_text_call_is_only_a_spoken_error(board_turn, raw):
+    module, conn = board_turn
+    conn.config["voiceprint_local"] = {"enabled":True}
+    conn.llm.response_with_functions.return_value = ((c, None) for c in raw)
+    asyncio.run(chat(conn))
+    conn.func_handler.handle_llm_function_call.assert_not_called()
+    assert history(conn) == ["user"]
+    assert queued(conn) == [("parent", kind) for kind in ("first", "middle", "last")]
+    assert conn.tts.tts_text_queue.queue[1].content_detail == conn.config["system_error_response"]
+    conn.tts.store_tts_text.assert_not_called()
+    assert "private-data" not in str(conn.logger.mock_calls)
+    module.enqueue_tool_report.assert_not_called()
+
+
+def segments(conn):
+    return [(m.sentence_type, getattr(m, "content_detail", None)) for m in conn.tts.tts_text_queue.queue]
+
+
+@pytest.mark.parametrize("reply", [
+    "Hé, Anna! How are you?",
+    'Example: {"name":"Anna"} and more.',
+    "End with {",
+    '```json\n{"name":"Anna"}\n```',
+])
+@pytest.mark.parametrize("width", [1, 4, 13, 100])
+def test_no_viewer_speech_matches_upstream(turn, reply, width):
+    module, conn = turn
+    chunks = [reply[i:i + width] for i in range(0, len(reply), width)]
+    # 22d3cc4a queues each chunk verbatim before asking for the next one.
+    expected = [("first", None)] + [("middle", c) for c in chunks] + [("last", None)]
+
+    def stream():
+        for i, chunk in enumerate(chunks):
+            yield chunk, None
+            assert segments(conn) == expected[:i + 2]
+
+    conn.llm.response_with_functions.return_value = stream()
+    asyncio.run(chat(conn))
+    assert segments(conn) == expected
+    assert [(m.args[0].role, m.args[0].content) for m in conn.dialogue.put.call_args_list] == [
+        ("user", "hello"), ("assistant", reply)
+    ]
+    conn.tts.store_tts_text.assert_called_once_with("parent", reply)
+    module.extract_json_from_string.assert_not_called()
+
+
+def test_no_viewer_abort_keeps_spoken_json(turn):
+    _, conn = turn
+    chunks = ["Here is ", '{"name":"Anna"}']
+
+    def stream():
+        for chunk in chunks:
+            yield chunk, None
+        conn.client_abort = True
+        yield "unsaid", None
+
+    conn.llm.response_with_functions.return_value = stream()
+    asyncio.run(chat(conn))
+    assert segments(conn) == [("first", None), ("middle", chunks[0]), ("middle", chunks[1])]
+    assert history(conn) == ["user", "assistant"]
+    assert conn.dialogue.put.call_args.args[0].content == "".join(chunks)
+    conn.tts.store_tts_text.assert_called_once_with("parent", "".join(chunks))
+
+
+@pytest.mark.parametrize("valid", [False, True])
+def test_no_viewer_start_of_response_fallback(turn, valid):
+    module, conn = turn
+    body = '{"name":"move","arguments":{}}' if valid else '{"name":"move","private-data":true}'
+    raw = "<tool_call>" + body
+    module.extract_json_from_string.return_value = body
+    conn.llm.response_with_functions.return_value = iter([(raw, None)])
+    asyncio.run(chat(conn))
+    module.extract_json_from_string.assert_called_once_with(raw)
+    if valid:
+        conn.func_handler.handle_llm_function_call.assert_awaited_once()
+    else:
+        assert segments(conn) == [("first", None), ("middle", conn.config["system_error_response"]), ("last", None)]
+        assert history(conn) == ["user"]
+        assert "private-data" not in str(conn.logger.mock_calls)
+
+
+@pytest.mark.parametrize("reply", [
+    '{"name":"board_show","arguments":{"ops":[]}}',
+    '{"type":"function","function":{"name":"move","arguments":{}}}',
+    '```json\n{"name":"board_show","arguments":{"ops":[]}}\n```',
+    "a <toolbox <tool",
+])
+def test_board_unframed_text_is_speech(board_turn, reply):
+    _, conn = board_turn
+    conn.llm.response_with_functions.return_value = ((c, None) for c in reply)
+    asyncio.run(chat(conn))
+    assert "".join(text or "" for _, text in segments(conn)) == reply
+    assert conn.dialogue.put.call_args.args[0].content == reply
+    conn.func_handler.handle_llm_function_call.assert_not_called()
+
+
+@pytest.mark.parametrize("ending", ["native", "error", "cancel"])
+def test_pending_literal_precedes_native_audio_or_stream_error(board_turn, ending):
+    _, conn = board_turn
+
+    def stream():
+        yield "Use <", None
+        if ending == "native":
+            yield None, [tool("direct_answer", '{"response":"abcdefghij"}')]
+        else:
+            conn.client_abort = ending == "cancel"
+            raise TimeoutError
+
+    conn.llm.response_with_functions.return_value = stream()
+    asyncio.run(chat(conn))
+    expected = [("first", None), ("middle", "Use ")]
+    if ending != "cancel":
+        tail = ["abcde", "fghij"] if ending == "native" else [conn.config["system_error_response"]]
+        expected += [("middle", c) for c in ["<", *tail]] + [("last", None)]
+    assert segments(conn) == expected
+
+
+@pytest.mark.parametrize("failure", ["prepare", "start", "end"])
+def test_tool_reporting_failure_finishes_turn(board_turn, failure):
+    module, conn = board_turn
+    error = RuntimeError("private-data")
+    if failure == "prepare":
+        module.turn_record.tool_start.side_effect = error
+    else:
+        module.enqueue_tool_report.side_effect = [error] if failure == "start" else [None, error]
+    body = json.dumps({"name":"board_show", "arguments":{"ops":[]}})
+    conn.llm.response_with_functions.return_value = iter([("<tool_call>" + body + "</tool_call>", None)])
+    asyncio.run(chat(conn))
+    assert segments(conn) == [("first", None), ("middle", conn.config["system_error_response"]), ("last", None)]
+    assert history(conn) == ["user"]
+    assert "private-data" not in str(conn.logger.mock_calls)

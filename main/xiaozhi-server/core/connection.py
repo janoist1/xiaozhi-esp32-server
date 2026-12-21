@@ -46,6 +46,7 @@ from plugins_func.loadplugins import auto_import_modules
 from plugins_func.register import Action, ActionResponse, all_function_registry, module_func_map
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
+from core import board
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from core import thinking_filler
@@ -72,6 +73,61 @@ PENDING_AUDIO_MAX_BYTES = 15 * 32000
 ASR_UNAVAILABLE_NOTICE = "语音识别暂不可用，请查看服务端日志"
 
 auto_import_modules("plugins_func.functions")
+
+
+_TOOL_OPEN = "<tool_call>"
+
+
+def _split_tool_text(text):
+    """Return speech, a possible partial opener, and the start of a framed call."""
+    pos = text.find(_TOOL_OPEN)
+    if pos >= 0:
+        return text[:pos], "", text[pos:]
+    pos = text.rfind("<")
+    if pos >= 0 and _TOOL_OPEN.startswith(text[pos:]):
+        return text[:pos], text[pos:], ""
+    return text, "", ""
+
+
+def _check_argument_depth(value, depth=1):
+    if isinstance(value, (dict, list)):
+        if depth > 8:
+            raise ValueError("Tool arguments too deep")
+        for item in value.values() if isinstance(value, dict) else value:
+            _check_argument_depth(item, depth + 1)
+
+
+def _text_tool_call(text, framed):
+    if framed:
+        decoder = json.JSONDecoder(object_pairs_hook=board.unique_object)
+        body = text[len(_TOOL_OPEN):].lstrip()
+        data, end = decoder.raw_decode(body)
+        if body[end:].strip() != "</tool_call>" or not isinstance(data, dict):
+            raise ValueError("Invalid tool envelope")
+        if "name" in data and "function" in data:
+            raise ValueError("Ambiguous function call")
+        function = data.get("function", data)
+        if isinstance(function, str):
+            name, args = function, data["arguments"]
+        else:
+            name, args = function["name"], function["arguments"]
+        if isinstance(args, str):
+            args = decoder.decode(args)
+    else:
+        raw = extract_json_from_string(text)
+        data = json.loads(raw)
+        name, args = data["name"], data["arguments"]
+        if name == "board_show":
+            try:
+                json.loads(raw, object_pairs_hook=board.unique_object)
+            except board.Invalid:
+                args = {}
+    if not isinstance(name, str) or not name or not isinstance(args, dict):
+        raise ValueError("Invalid function call")
+    _check_argument_depth(args)
+    if name == "direct_answer" and not isinstance(args.get("response"), str):
+        raise ValueError("Invalid direct answer")
+    return {"id": uuid.uuid4().hex, "name": name, "arguments": json.dumps(args, ensure_ascii=False)}
 
 
 class TTSException(RuntimeError):
@@ -259,6 +315,8 @@ class ConnectionHandler:
                 voiceid.household(self, self.common_config)
             if self.services:  # Only authenticated sockets reach here.
                 self.services.devices.connect(self.device_id, self.client_ip)
+            if self.device_id:
+                board.hub.board(self.device_id, board.assignment(self.scope)).reset(self.session_id)
             turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
 
             # 认证通过,继续处理
@@ -1355,6 +1413,7 @@ class ConnectionHandler:
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
+            self.turn_count = getattr(self, "turn_count", 0) + 1
             self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
@@ -1382,20 +1441,6 @@ class ConnectionHandler:
                     content="[系统提示] 已达到最大工具调用次数限制，请你基于目前已经获取的所有信息，直接给出最终答案。不要再尝试调用任何工具。",
                 )
             )
-
-        # Define intent functions
-        functions = None
-        # 达到最大深度时，禁用工具调用，强制 LLM 直接回答
-        if (
-                self.intent_type == "function_call"
-                and hasattr(self, "func_handler")
-                and not force_final_answer
-        ):
-            functions = list(self.func_handler.get_functions())
-            # 仅在第一层调用时注入 direct_answer 虚拟工具
-            # 递归调用（depth>0）不注入，避免模型在生成文本回复时再次调 direct_answer 导致循环
-            if functions is not None and depth == 0 and not isolated(self):
-                functions.append(DIRECT_ANSWER_TOOL)
 
         response_message = []
 
@@ -1454,14 +1499,21 @@ class ConnectionHandler:
                 self.system_introduced_speakers.add(cs)
                 speaker_for_system = cs
 
-            if self.intent_type == "function_call" and functions is not None:
-                # 使用支持functions的streaming接口
+            # Sample viewer presence after memory lookup, for this request only.
+            functions = None
+            board_advertised = False
+            if self.intent_type == "function_call" and hasattr(self, "func_handler") and not force_final_answer:
+                functions = list(self.func_handler.get_functions())
+                if depth == 0 and not isolated(self):
+                    functions.append(DIRECT_ANSWER_TOOL)
+                messages = self.dialogue.get_llm_dialogue_with_memory(
+                    memory_str, self.config.get("voiceprint", {}), speaker_for_system
+                )
+                board_advertised = any(f.get("function", {}).get("name") == "board_show" for f in functions)
+                if board_advertised:
+                    board.with_instruction(messages)
                 llm_responses = self.llm.response_with_functions(
-                    self.session_id,
-                    self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
-                    ),
-                    functions=functions,
+                    self.session_id, messages, functions=functions,
                 )
             else:
                 llm_responses = self.llm.response(
@@ -1478,12 +1530,34 @@ class ConnectionHandler:
             return None
 
         # 处理流式响应
-        tool_call_flag = False
         # 支持多个并行工具调用 - 使用列表存储
         tool_calls_list = []  # 格式: [{"id": "", "name": "", "arguments": ""}]
+        tool_call_flag = False
         content_arguments = ""
+        pending = ""
         tags = voiceid.TagFilter() if voiceid.enabled(self) else None
         emotion_flag = True
+
+        def speak(content):
+            nonlocal emotion_flag
+            if tags and content:
+                content = tags.push(content)
+            if not content or self._turn_cancelled(current_sentence_id):
+                return
+            if emotion_flag and content.strip():
+                if (self.features or {}).get("emoji", True):
+                    asyncio.run_coroutine_threadsafe(textUtils.get_emotion(self, content), self.loop)
+                emotion_flag = False
+            response_message.append(content)
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(
+                    sentence_id=current_sentence_id,
+                    sentence_type=SentenceType.MIDDLE,
+                    content_type=ContentType.TEXT,
+                    content_detail=content,
+                )
+            )
+
         try:
             if self._turn_cancelled(current_sentence_id):
                 return True
@@ -1491,20 +1565,21 @@ class ConnectionHandler:
                 if self._turn_cancelled(current_sentence_id):
                     break
                 if self.intent_type == "function_call" and functions is not None:
-                    content, tools_call = response
-                    if "content" in response:
-                        content = response["content"]
-                        tools_call = None
+                    if isinstance(response, dict):
+                        content, tools_call = response["content"], None
+                    else:
+                        content, tools_call = response
                     if content or tools_call:
                         turn_timing.mark(self, "llm_first", only_once=True, sid=current_sentence_id)
-                    if content is not None and len(content) > 0:
+                    if not board_advertised and content:
+                        # Upstream only recognizes a tool at the start of the response.
                         content_arguments += content
-
-                    if not tool_call_flag and content_arguments.startswith("<tool_call>"):
-                        # print("content_arguments", content_arguments)
-                        tool_call_flag = True
-
-                    if tools_call is not None and len(tools_call) > 0:
+                        if content_arguments.startswith(_TOOL_OPEN):
+                            tool_call_flag = True
+                    if tools_call:
+                        if pending:
+                            speak(pending)
+                            pending = ""
                         tool_call_flag = True
                         self._merge_tool_calls(tool_calls_list, tools_call)
 
@@ -1541,36 +1616,24 @@ class ConnectionHandler:
                     if content:
                         turn_timing.mark(self, "llm_first", only_once=True, sid=current_sentence_id)
 
-                # Filter before provider-specific TTS queues, subtitles and partial history.
-                if tags and content and not tool_call_flag:
-                    content = tags.push(content)
-
-                # 在llm回复中获取情绪表情，一轮对话只在开头获取一次
-                if emotion_flag and content is not None and content.strip():
-                    if (self.features or {}).get("emoji", True):
-                        asyncio.run_coroutine_threadsafe(
-                            textUtils.get_emotion(self, content),
-                            self.loop,
-                        )
-                    emotion_flag = False
-
-                if content is not None and len(content) > 0:
-                    if not tool_call_flag:
-                        if self._turn_cancelled(current_sentence_id):
-                            return True
-                        response_message.append(content)
-                        self.tts.tts_text_queue.put(
-                            TTSMessageDTO(
-                                sentence_id=current_sentence_id,
-                                sentence_type=SentenceType.MIDDLE,
-                                content_type=ContentType.TEXT,
-                                content_detail=content,
-                            )
-                        )
+                if content and not tool_calls_list:
+                    if tool_call_flag:
+                        if board_advertised:
+                            content_arguments += content
+                        continue
+                    if board_advertised and (pending or "<" in content):
+                        content, pending, content_arguments = _split_tool_text(pending + content)
+                        tool_call_flag = bool(content_arguments)
+                    speak(content)
+            if pending:
+                speak(pending)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
-            self.logger.bind(tag=TAG).error(f"LLM stream processing error: {redact(str(e))}")
+            if pending:
+                speak(pending)
+            error = type(e).__name__ if tool_call_flag else redact(str(e))
+            self.logger.bind(tag=TAG).error(f"LLM stream processing error: {error}")
             queue_llm_error()
             return
         finally:
@@ -1580,7 +1643,8 @@ class ConnectionHandler:
                 try:
                     close_stream()
                 except Exception as e:
-                    self.logger.bind(tag=TAG).debug(f"LLM stream close failed: {redact(str(e))}")
+                    error = type(e).__name__ if tool_call_flag else redact(str(e))
+                    self.logger.bind(tag=TAG).debug(f"LLM stream close failed: {error}")
 
         # Even a complete-looking tool call may belong to an interrupted stream.
         if self._turn_cancelled(current_sentence_id):
@@ -1597,41 +1661,20 @@ class ConnectionHandler:
 
         # 处理function call
         if tool_call_flag:
-            bHasError = False
-            # 处理基于文本的工具调用格式
-            if len(tool_calls_list) == 0 and content_arguments:
-                a = extract_json_from_string(content_arguments)
-                if a is not None:
-                    try:
-                        content_arguments_json = json.loads(a)
-                        tool_calls_list.append(
-                            {
-                                "id": str(uuid.uuid4().hex),
-                                "name": content_arguments_json["name"],
-                                "arguments": json.dumps(
-                                    content_arguments_json["arguments"],
-                                    ensure_ascii=False,
-                                ),
-                            }
-                        )
-                    except Exception as e:
-                        bHasError = True
-                        response_message.append(voiceid.output(self, a))
-                else:
-                    bHasError = True
-                    response_message.append(voiceid.output(self, content_arguments))
-                if bHasError:
-                    turn_record.flag(self, current_sentence_id, "error")  # ai-robot: malformed call
-                    self.logger.bind(tag=TAG).error(
-                        f"function call error: {redact(content_arguments)}"
-                    )
+            if not tool_calls_list:
+                try:
+                    tool_calls_list.append(_text_tool_call(content_arguments, board_advertised))
+                except Exception:
+                    self.logger.bind(tag=TAG).error("Malformed function call")
+                    queue_llm_error()
+                    return True
 
-            if isolated(self) and (bHasError or any(
-                    not self.func_handler.has_tool(call["name"]) for call in tool_calls_list)):
+            if isolated(self) and any(
+                    not self.func_handler.has_tool(call["name"]) for call in tool_calls_list):
                 queue_llm_error()
                 return True
 
-            if not bHasError and len(tool_calls_list) > 0:
+            if tool_calls_list:
                 # 处理 direct_answer 虚拟工具
                 direct_answer_calls = [tc for tc in tool_calls_list if tc["name"] == "direct_answer"]
                 real_tool_calls = [tc for tc in tool_calls_list if tc["name"] != "direct_answer"]
@@ -1665,6 +1708,8 @@ class ConnectionHandler:
                             if self._turn_cancelled(current_sentence_id):
                                 return True
                             da_response = self._clean_response_garbage(da_response)
+                            if any(c.isalnum() for c in da_response):
+                                self.board_spoken_sid = current_sentence_id
                             self.tts.store_tts_text(current_sentence_id, da_response)
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
@@ -1681,7 +1726,7 @@ class ConnectionHandler:
 
                     tool_calls_list = real_tool_calls
 
-            if not bHasError and len(tool_calls_list) > 0:
+            if tool_calls_list:
                 self.logger.bind(tag=TAG).debug(
                     f"检测到 {len(tool_calls_list)} 个工具调用"
                 )
@@ -1690,15 +1735,16 @@ class ConnectionHandler:
                 streamed_text = ""
                 if len(response_message) > 0:
                     streamed_text = "".join(response_message)
+                    if any(c.isalnum() for c in streamed_text):
+                        self.board_spoken_sid = current_sentence_id
                     self.tts.store_tts_text(current_sentence_id, streamed_text)
                 response_message.clear()
 
                 # 收集所有工具调用的 Future
                 futures_with_data = []
-                observations = {}  # ai-robot: keep metadata out of the tool payload
 
                 def cancel_pending_tools():
-                    for pending, _, _ in futures_with_data:
+                    for pending, *_ in futures_with_data:
                         pending.cancel()
 
                 async def invoke_tool(data):
@@ -1709,32 +1755,45 @@ class ConnectionHandler:
                         self, data, speaker=speaker
                     )
 
-                for tool_call_data in tool_calls_list:
-                    if self._turn_cancelled(current_sentence_id):
-                        cancel_pending_tools()
-                        return True
+                def start_tool(tool_call_data):
+                    # Only the executor needs the bodies. RECORD and REQLLM share the safe copy.
+                    invocation = tool_call_data
+                    if tool_call_data["name"] == "board_show":
+                        tool_input = board.report_input(tool_call_data)
+                        tool_call_data = dict(tool_call_data, arguments=json.dumps(tool_input))
+                    else:
+                        tool_input = json.loads(tool_call_data.get("arguments") or "{}")
+                    tool_input = voiceid.output(self, tool_input)
                     self.logger.bind(tag=TAG).debug(
-                        f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, function_arguments={redact(tool_call_data['arguments'])}"
+                        f"function_name={tool_call_data['name']}, function_id={tool_call_data['id']}, "
+                        f"function_arguments={redact(tool_input)}"
                     )
-
-                    # 使用公共方法上报工具调用
-                    tool_input = voiceid.output(self, json.loads(tool_call_data.get("arguments") or "{}"))
                     enqueue_tool_report(self, tool_call_data['name'], tool_input)
                     # ai-robot: track calls even when the turn is interrupted.
-                    observations[id(tool_call_data)] = turn_record.tool_start(
+                    observation = turn_record.tool_start(
                         self, current_sentence_id, tool_call_data, tool_input)
 
                     future = asyncio.run_coroutine_threadsafe(
-                        invoke_tool(tool_call_data), self.loop
+                        invoke_tool(invocation), self.loop
                     )
-                    futures_with_data.append((future, tool_call_data, tool_input))
+                    futures_with_data.append((future, tool_call_data, tool_input, observation))
 
-                # 工具调用超时时间，可配置，默认30秒
-                tool_call_timeout = int(self.config.get("tool_call_timeout", 30))
+                try:
+                    tool_call_timeout = int(self.config.get("tool_call_timeout", 30))
+                    for call in tool_calls_list:
+                        if self._turn_cancelled(current_sentence_id):
+                            cancel_pending_tools()
+                            return True
+                        start_tool(call)
+                except Exception:
+                    cancel_pending_tools()
+                    queue_llm_error()
+                    return True
+
                 # 等待协程结束（实际等待时长为最慢的那个）
                 tool_results = []
 
-                for future, tool_call_data, tool_input in futures_with_data:
+                for future, tool_call_data, tool_input, observation in futures_with_data:
                     try:
                         # Poll for barge-in without resetting the per-tool timeout.
                         deadline = time.monotonic() + tool_call_timeout
@@ -1763,34 +1822,37 @@ class ConnectionHandler:
                             result = ActionResponse(
                                 action=Action.ERROR, result="工具没有返回结果，请稍后再试下！"
                             )
-                        tool_results.append((result, tool_call_data))
-                        # ai-robot: the spoken reply may differ from this tool result.
-                        turn_record.tool_end(self, current_sentence_id, observations[id(tool_call_data)],
-                                             result.result or result.response,
-                                             result.action in (Action.ERROR, Action.NOTFOUND))
-                        # 使用公共方法上报工具调用结果
-                        enqueue_tool_report(
-                            self, tool_call_data['name'], tool_input,
-                            voiceid.output(self, str(result.result)) if result.result else None, report_tool_call=False
-                        )
-
                     except Exception as e:
                         if self._turn_cancelled(current_sentence_id):
                             cancel_pending_tools()
                             return True
+                        error = "error" if tool_call_data["name"] == "board_show" else str(e)
                         self.logger.bind(tag=TAG).error(
-                            f"工具调用超时或异常: {tool_call_data['name']}, 错误: {redact(str(e))}"
+                            f"Tool call failed: {tool_call_data['name']}, {redact(error)}"
                         )
-                        # ai-robot: store exception type only.
-                        turn_record.tool_end(self, current_sentence_id, observations[id(tool_call_data)],
-                                             type(e).__name__, True)
-                        # 超时时返回错误响应，避免整个流程卡死
-                        tool_results.append((
-                            ActionResponse(action=Action.ERROR, result="哎呀，网络遇到点问题，请稍后再试下！"),
-                            tool_call_data
-                        ))
-                        # 上报工具调用错误
-                        enqueue_tool_report(self, tool_call_data['name'], tool_input, str(e), report_tool_call=False)
+                        result = ActionResponse(action=Action.ERROR, result="哎呀，网络遇到点问题，请稍后再试下！")
+                        failure = type(e).__name__
+                    else:
+                        failure = None
+
+                    try:
+                        if failure:
+                            turn_record.tool_end(self, current_sentence_id, observation, failure, True)
+                            reported = error
+                        else:
+                            reported = result.result
+                            if tool_call_data["name"] == "board_show":
+                                reported = board.outcome(reported)
+                            turn_record.tool_end(self, current_sentence_id, observation,
+                                                 reported or result.response,
+                                                 result.action in (Action.ERROR, Action.NOTFOUND))
+                            reported = voiceid.output(self, str(reported)) if reported else None
+                        enqueue_tool_report(self, tool_call_data["name"], tool_input, reported, report_tool_call=False)
+                    except Exception:
+                        cancel_pending_tools()
+                        queue_llm_error()
+                        return True
+                    tool_results.append((result, tool_call_data))
 
                 # 统一处理工具调用结果
                 if self._turn_cancelled(current_sentence_id):
