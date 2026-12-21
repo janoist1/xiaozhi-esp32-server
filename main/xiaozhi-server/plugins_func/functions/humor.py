@@ -1,6 +1,6 @@
 """Hungarian jokes go straight to speech. The LLM hosts the riddle game."""
 
-from core.utils.humor import CATEGORIES, pick
+from core.utils.humor import CATEGORIES, pick, start_riddle
 from core.utils.story_mode import ends_sentence
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
@@ -45,16 +45,8 @@ def get_riddle(conn, category=None, age=None, topic=None, difficulty=None):
     item, relaxed = pick(conn, "riddles", category, age, topic, difficulty)
     if not item:
         return ActionResponse(Action.RESPONSE, response="Most nem találtam neked való találós kérdést.")
+    start_riddle(conn, item)
     question = item["question"]
-    instructions = (
-        "Ask the question verbatim and wait. Nothing else this turn, no hints or answer. "
-        "Judge generously (accepted answers, synonyms, speech recognition errors). If right, praise and explain. "
-        "On a miss encourage and offer a hint. Give hints in order only on request or after a miss. "
-        "Reveal answer and explanation only on giving up (feladom, mondd meg, nem tudom) "
-        "or another miss after both hints.\n"
-        f"Question: {question}\n"
-        f"SECRET (for later turns only)\nAnswer: {item['answer']}\nAccept: {', '.join(item['accept'])}\n"
-        f"Hints: 1. {item['hints'][0]} 2. {item['hints'][1]}\nExplanation: {item['explanation']}"
-    )
+    instructions = f"Ask only the question verbatim and wait. No hints or answer this turn.\nQuestion: {question}"
     return ActionResponse(Action.REQLLM, result=(_OTHER + "\n" if relaxed else "") + instructions,
                           response=question)

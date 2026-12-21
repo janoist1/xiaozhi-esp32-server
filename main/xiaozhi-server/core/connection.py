@@ -55,6 +55,7 @@ from core.utils.prompt_manager import PromptManager
 from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
 from core import voiceid
+from core.utils import humor
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: abort cuts the history back to what was said
 from core.utils import story_mode  # ai-robot
@@ -195,6 +196,7 @@ class ConnectionHandler:
 
         # llm相关变量
         self.dialogue = Dialogue()
+        self.active_riddle = None
 
         # tts相关变量
         self.sentence_id = None
@@ -851,12 +853,14 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).warning(f"family block skipped: {type(e).__name__}")
             family = None
         func_handler = getattr(self, "func_handler", None)
+        plugins = func_handler and func_handler.server_plugin_executor
         enhanced_prompt = self.prompt_manager.build_enhanced_prompt(
             self.config["prompt"],
             self.device_id,
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
-            tts_voice_enabled=bool(func_handler and func_handler.server_plugin_executor.has_tool("tts_voice")),
+            tts_voice_enabled=bool(plugins and plugins.has_tool("tts_voice")),
+            humor_enabled=bool(plugins and plugins.has_tool("tell_joke") and plugins.has_tool("get_riddle")),
             family=family,
             voice_active=voiceid.enabled(self),
             memories=turn_record.memories(self),  # ai-robot: household digest
@@ -1315,7 +1319,7 @@ class ConnectionHandler:
     def _turn_cancelled(self, current_sentence_id):
         return self.client_abort or current_sentence_id != self.sentence_id
 
-    def chat(self, query, depth=0, speaker=None, current_sentence_id=None):
+    def chat(self, query, depth=0, speaker=None, current_sentence_id=None, *, tool_fallback=None):
         # speaker: 本轮声纹身份快照，随工具调用下传
         # 保存当前任务的sentence_id到局部变量，避免被新任务覆盖
         # Only direct top-level callers can claim a turn. A delayed worker must
@@ -1386,6 +1390,19 @@ class ConnectionHandler:
             turn_record.flag(self, current_sentence_id, "error")  # ai-robot: LLM failure
             if self._turn_cancelled(current_sentence_id):
                 return
+            if tool_fallback:
+                text = voiceid.output(self, tool_fallback)
+                remaining = text.removeprefix("".join(response_message))
+                if remaining:
+                    self.tts.tts_one_sentence(
+                        self, ContentType.TEXT, content_detail=remaining, sentence_id=current_sentence_id
+                    )
+                if self._turn_cancelled(current_sentence_id):
+                    return
+                self.tts.store_tts_text(current_sentence_id, text)
+                self.dialogue.put(Message(role="assistant", content=text))
+                spoken_history.after_put(self, current_sentence_id)
+                return
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
@@ -1437,22 +1454,17 @@ class ConnectionHandler:
                 self.system_introduced_speakers.add(cs)
                 speaker_for_system = cs
 
+            dialogue = self.dialogue.get_llm_dialogue_with_memory(
+                memory_str, self.config.get("voiceprint", {}), speaker_for_system,
+                turn_context=humor.riddle_context(self, current_sentence_id),
+            )
             if self.intent_type == "function_call" and functions is not None:
                 # 使用支持functions的streaming接口
                 llm_responses = self.llm.response_with_functions(
-                    self.session_id,
-                    self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
-                    ),
-                    functions=functions,
+                    self.session_id, dialogue, functions=functions,
                 )
             else:
-                llm_responses = self.llm.response(
-                    self.session_id,
-                    self.dialogue.get_llm_dialogue_with_memory(
-                        memory_str, self.config.get("voiceprint", {}), speaker_for_system
-                    ),
-                )
+                llm_responses = self.llm.response(self.session_id, dialogue)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
@@ -1577,6 +1589,10 @@ class ConnectionHandler:
                 self.dialogue.put(Message(role="assistant", content=partial))
                 spoken_history.after_put(self, current_sentence_id)
             return True
+
+        if tool_fallback and not tool_call_flag and not "".join(response_message).strip():
+            queue_llm_error()
+            return
 
         # 处理function call
         if tool_call_flag:
@@ -1933,10 +1949,11 @@ class ConnectionHandler:
                         )
                     )
 
-            self.chat(
-                None, depth=depth + 1, speaker=speaker,
-                current_sentence_id=current_sentence_id,
-            )
+            follow_up = dict(depth=depth + 1, speaker=speaker, current_sentence_id=current_sentence_id)
+            fallback = "\n".join(result.response for result, _ in need_llm_tools if result.response)
+            if fallback:
+                follow_up["tool_fallback"] = fallback
+            self.chat(None, **follow_up)
 
     def _report_worker(self):
         """聊天记录上报工作线程"""
@@ -1978,6 +1995,7 @@ class ConnectionHandler:
 
     async def close(self, ws=None):
         """资源清理方法"""
+        self.active_riddle = None
         voiceid.disconnect(self)
         try:
             # 清理 VAD 连接资源

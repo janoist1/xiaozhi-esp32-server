@@ -111,7 +111,7 @@ class Dialogue:
 
     def get_llm_dialogue_with_memory(
             self, memory_str: str = None, voiceprint_config: dict = None,
-            current_speaker: str = None,
+            current_speaker: str = None, *, turn_context: str = None,
     ) -> List[Dict[str, str]]:
         # 构建对话
         dialogue = []
@@ -163,8 +163,12 @@ class Dialogue:
             except:
                 pass
 
+            if turn_context:
+                full_prompt += "\n" + turn_context
             for part in split_system_prompt(full_prompt):
                 dialogue.append({"role": "system", "content": part})
+        elif turn_context:
+            dialogue.append({"role": "system", "content": turn_context})
 
         # 第二段：few-shot 示例（会话内不变）
         non_system_messages = [m for m in self.dialogue if m.role != "system"]

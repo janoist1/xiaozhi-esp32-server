@@ -3,7 +3,9 @@
 import json
 import logging
 import random
+import re
 import threading
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,7 +21,7 @@ CATEGORIES = {
     "riddles": ["animals", "nature", "household", "body", "food", "objects", "wordplay",
                 "logic", "weather_seasons", "people_jobs"],
 }
-_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answer", "explanation")}
+_SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answer")}
 _lock = threading.Lock()
 _MAX_DEVICES = 128
 
@@ -36,7 +38,8 @@ def validate(kind, data):
     ids = set()
     for index, item in enumerate(data["items"]):
         if (not isinstance(item, dict)
-                or not all(_text(item.get(k)) for k in ("id", *_FIELDS[kind]))
+                or not all(_text(item.get(k)) for k in ("id", *_SEARCH_FIELDS[kind]))
+                or (kind == "riddles" and not _text(item.get("explanation")))
                 or item["id"] in ids or item.get("category") not in CATEGORIES[kind]
                 or type(item.get("min_age")) is not int or item["min_age"] not in (4, 7, 10, 14)
                 or type(item.get("quality")) is not int or not 6 <= item["quality"] <= 10):
@@ -57,7 +60,7 @@ def _catalog(kind):
     try:
         items = validate(kind, json.loads(path.read_text(encoding="utf-8")))
         for item in items:
-            terms = [*item["topics"], *(item[k] for k in _FIELDS[kind])]
+            terms = [*item["topics"], *(item[k] for k in _SEARCH_FIELDS[kind])]
             item["_search"] = "\n".join(map(fold, terms))
         return items
     except (OSError, ValueError, RecursionError) as exc:
@@ -74,12 +77,38 @@ def _pool(items, category, age, topic, difficulty):
     matching = [i for i in eligible if category is None or i["category"] == category]
     term = fold(topic) if isinstance(topic, str) else ""
     if term:
-        hits = [i for i in matching if term in i["_search"]]
+        prefix = re.compile(r"\b" + re.escape(term))
+        hits = [i for i in matching if prefix.search(i["_search"])]
         if hits:
             return hits, False
     if matching:
         return matching, bool(term)
     return eligible, True
+
+
+def start_riddle(conn, item):
+    # Keep the solution out of tool history, which legacy intent can discard.
+    conn.active_riddle = (getattr(conn, "sentence_id", None), time.monotonic() + 15 * 60, item)
+
+
+def riddle_context(conn, sentence_id):
+    active = getattr(conn, "active_riddle", None)
+    if not active:
+        return None
+    asked_on, expires, item = active
+    if time.monotonic() >= expires:
+        conn.active_riddle = None
+        return None
+    if sentence_id == asked_on:
+        return None
+    return (
+        "SECRET for follow-ups to the last riddle only. Accept synonyms and speech recognition errors.\n"
+        "Correct guess: praise and explain.\n"
+        "Wrong guess with hints left: encourage and offer the next hint. Give requested hints in order.\n"
+        "Giving up (feladom, mondd meg, nem tudom) or a miss after both hints: reveal the answer and explain.\n"
+        f"Answer: {item['answer']}\nAccept: {', '.join(item['accept'])}\n"
+        f"Hints: 1. {item['hints'][0]} 2. {item['hints'][1]}\nExplanation: {item['explanation']}"
+    )
 
 
 def _identity(conn):

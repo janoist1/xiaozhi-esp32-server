@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 SERVICE_RETRY_SECONDS = 5
 
 REPIN = "python3 -m core.device_scope --pin-legacy-owner ORIGINAL_DEVICE_ID"
+# This literal prompt can name both humor tools because project_config always offers LOCAL_TOOLS.
 PROMPT = Path(__file__).resolve().parents[1] / "prompts/isolated-robot-hu.txt"
 
 
