@@ -50,6 +50,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
+from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from core import thinking_filler
@@ -291,6 +292,7 @@ class ConnectionHandler:
         self.dialogue = Dialogue()
         self.active_riddle = None
         self.last_humor = None
+        self.lesson = None
 
         # tts相关变量
         self.sentence_id = None
@@ -1520,6 +1522,8 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
             if depth == 0:
                 story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
+                if move.action == "ordinary":
+                    lesson.on_user_turn(self, query, speaker)
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
@@ -1636,6 +1640,7 @@ class ConnectionHandler:
                 board.with_instruction(messages)
             else:
                 messages = board.without_board_calls(messages)
+            lesson.with_lesson(self, messages, "board_show" in advertised_tools)
             if functions is not None:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,
@@ -2523,6 +2528,7 @@ class ConnectionHandler:
             self._humor_closed = True
             self._pending_riddle = None
             self.active_riddle = self.last_humor = None
+        lesson.finish(self)
         consent.end(self)
         voiceid.disconnect(self)
         try:

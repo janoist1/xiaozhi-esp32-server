@@ -150,6 +150,14 @@ class MemoryDigest:
             self.llm = provider
         return self.llm
 
+    def ask(self, system, prompt):
+        """One background call with the digest's provider, owner check and metering."""
+        with self.lock:
+            if not self._can_digest():
+                raise ValueError("Digest unavailable")
+            provider = self._provider()
+        return provider.response_no_stream(system, prompt)
+
     def _load(self):
         if self.scope and not self.scope.legacy:
             self.scope.path("memories.json")

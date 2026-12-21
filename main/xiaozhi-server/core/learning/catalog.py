@@ -82,9 +82,9 @@ SUBJECTS = {
 
 # Folded word stems. Longer names first where one contains the other.
 _SUBJECT_STEMS = (
-    ("kornyezet", r"kornyezet\w*|termeszet\w*|biologi\w*|fizika\w*|fizikat|kemia\w*|foldrajz\w*"),
+    ("kornyezet", r"kornyezet\w*|termeszet(?!es)\w*|biologi\w*|fizika\w*|kemia\w*|foldrajz\w*"),
     ("matematika", r"matek\w*|matematika\w*|szamolas\w*|szamolni"),
-    ("tortenelem", r"tori\w*|tortenelem\w*|tortenelmet"),
+    ("tortenelem", r"tori(?:t|bol|ora\w*)?|tortenelem\w*|tortenelmet"),
     ("angol", r"angol\w*"),
     ("digitalis", r"digitalis\w*|informatika\w*|programoz\w*"),
     ("magyar", r"nyelvtan\w*|irodalom\w*|irodalmat|helyesiras\w*|magyar(?:t|bol|ora|orat|nyelv\w*)?"),
@@ -93,7 +93,7 @@ _ORDINALS = {"elso": 1, "masodik": 2, "harmadik": 3, "negyedik": 4, "otodik": 5,
 _GRADE = re.compile(
     r"\b(?:(elso)s\w*|(masodik|harmadik|negyedik|otodik|hatodik|hetedik|nyolcadik)(?:os|as|es)\w*"
     r"|(elso|masodik|harmadik|negyedik|otodik|hatodik|hetedik|nyolcadik) osztaly\w*"
-    r"|([1-8]) ?(?:osztaly\w*|os|as|es)\b)"
+    r"|([1-8]) (?:osztaly\w*|(?:os|as|es) vagyok)\b)"  # "a 7-es busz" is no grade
 )
 
 
