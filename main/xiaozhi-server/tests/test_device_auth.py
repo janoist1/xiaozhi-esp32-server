@@ -3,10 +3,13 @@
 import asyncio
 import hmac
 import importlib.util
+import itertools
 import json
+import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -456,26 +459,32 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         path, scopes = self.boot_scopes()
         households = self.ota.known_devices
         load = households._data
+        stamps = itertools.count(1_700_000_000, 10)
+
+        def write(text):
+            path.write_text(text)
+            stamp = next(stamps)
+            os.utime(path, (stamp, stamp))  # Never rely on the filesystem's time resolution.
 
         def fail_then_recover():
             path.unlink()
             failed = load(self.config)
-            path.write_text(DEVICE + "\n")
+            write(DEVICE + "\n")
             load(self.config)  # Another reader recovers before classification.
             return failed
 
         def revoke_then_fail():
-            path.write_text("")
+            write("")
             revoked = load(self.config)
             path.unlink()
             load(self.config)  # Another reader fails before classification.
-            path.write_text("")
+            write("")
             return revoked
 
         def allow_then_revoke():
-            path.write_text(DEVICE + "\n")
+            write(DEVICE + "\n")
             allowed = load(self.config)
-            path.write_text("")
+            write("")
             load(self.config)
             return allowed
 
@@ -483,7 +492,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             self.ota_handler.scopes = registry
             for race, admitted in ((fail_then_recover, True), (revoke_then_fail, False), (allow_then_revoke, False)):
                 with self.subTest(race=race.__name__, scoped=registry is not None):
-                    path.write_text(DEVICE + "\n")
+                    write(DEVICE + "\n")
                     challenge = await self.ota_challenge()
                     pending = [race]
                     with patch.object(households, "_data", side_effect=lambda config: (
@@ -606,6 +615,68 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([res.status for res, _ in results], [200, 200])
         self.assertFalse(handler._eligibility_jobs)
         self.assertFalse(self.service._limiter._failures)
+
+    async def test_v1_order_follows_proofs_even_when_an_older_body_arrives_last(self):
+        handler = self.ota_handler
+        handler.ota = Mock()
+        handler.ota.legacy_post.return_value = None
+        handler.ota.next_observation.side_effect = itertools.count(1)
+        handler.signed_ota_enabled = True
+        reading, arrive = asyncio.Event(), asyncio.Event()
+
+        async def slow_body():
+            reading.set()
+            await arrive.wait()
+            return json.dumps({"application": {"version": "old"}})
+
+        nonce = await self.ota_challenge()
+        headers = CIMultiDict({**self.headers, "Device-Auth-Version": "1", "Device-Auth": proof("ota", TS, nonce)})
+        older = asyncio.create_task(handler.handle_post(
+            SimpleNamespace(headers=headers, method="POST", remote=self.peer, text=slow_body)))
+        await asyncio.wait_for(reading.wait(), 1)
+        response, _ = await self.retry(await self.ota_challenge())
+        self.assertEqual(response.status, 200)
+        arrive.set()
+        self.assertEqual((await asyncio.wait_for(older, 1)).status, 200)
+        self.assertEqual([call.kwargs["observation"] for call in handler.ota.legacy_post.call_args_list], [2, 1])
+
+    async def test_expired_eligibility_reads_never_run_ahead_of_a_fresh_boot(self):
+        handler = self.ota_handler
+        release = threading.Event()
+        blocked = [handler._eligibility_workers.submit(release.wait, 5) for _ in range(2)]
+        reads = []
+        read = handler._read_verified_eligibility
+
+        def record(device):
+            reads.append(device)
+            return read(device)
+
+        with patch.object(handler, "_read_verified_eligibility", side_effect=record):
+            try:
+                challenge = await self.ota_challenge()
+                with patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 0.1):
+                    self.assert_uncharged_challenge(await self.retry(challenge), challenge)
+            finally:
+                release.set()
+            await asyncio.gather(*blocked, *(job.task for job in handler._eligibility_jobs.values()))
+            self.assertEqual(reads, [])
+            response, _ = await self.retry(await self.ota_challenge())
+        self.assertEqual(response.status, 200)
+        self.assertEqual(reads, [DEVICE])
+
+    async def test_worker_cutoff_is_never_later_than_the_loop_deadline(self):
+        loop = asyncio.get_running_loop()
+        until = loop.time() + 1
+
+        def paused():
+            now = time.monotonic()
+            time.sleep(0.02)  # The thread is descheduled between the two clock reads.
+            return now
+
+        with patch.object(self.ota, "monotonic", side_effect=paused):
+            cutoff = self.ota._monotonic_cutoff(until)
+        now = time.monotonic()
+        self.assertLessEqual(cutoff - now, until - loop.time())
 
     async def test_v1_order_is_allocated_inline_and_full_pool_only_omits_the_offer(self):
         handler = self.ota_handler

@@ -74,6 +74,12 @@ async def _read_until(coro, deadline):
             task.exception()  # The cutoff may have hidden this failure.
 
 
+def _monotonic_cutoff(until):
+    """Convert a loop deadline for worker threads, never to a later moment."""
+    now = monotonic()  # Sampled first: a pause between the two clocks only shortens it.
+    return now + until - asyncio.get_running_loop().time()
+
+
 def _start_before(cutoff, func, *args, **kwargs):
     """Refuse queued work whose caller has already been answered."""
     if monotonic() >= cutoff:
@@ -362,10 +368,9 @@ class OTAHandler(BaseHandler):
         # Check and submit on the listener loop without yielding between them.
         if self._verified._pending >= MAX_VERIFIED_PENDING:
             raise _VerifiedBusy()
-        remaining = until - asyncio.get_running_loop().time()
-        if remaining <= 0:
+        if asyncio.get_running_loop().time() >= until:
             raise asyncio.TimeoutError
-        job = self._verified.submit(_start_before, monotonic() + remaining, func, *args,
+        job = self._verified.submit(_start_before, _monotonic_cutoff(until), func, *args,
                                     essential=True, **kwargs)
         return await _wait_until(job, until)
 
@@ -414,7 +419,8 @@ class OTAHandler(BaseHandler):
                 try:
                     # At most one job per device: _eligibility_jobs bounds this pool.
                     return await asyncio.shield(self._eligibility_workers.submit(
-                        self._read_verified_eligibility, device, essential=True))
+                        _start_before, _monotonic_cutoff(deadline), self._read_verified_eligibility, device,
+                        essential=True))
                 except Exception:
                     if loop.time() + delay >= deadline:
                         break
@@ -652,11 +658,10 @@ class OTAHandler(BaseHandler):
             if self.ota is not None and verified:
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
-                remaining = boot_deadline - asyncio.get_running_loop().time()
                 try:
                     bootstrap = await run(
                         self.ota.legacy_post, device, device_model, reported_version, slot,
-                        observation=observation, deadline=monotonic() + remaining - STORE_COMMIT_MARGIN,
+                        observation=observation, deadline=_monotonic_cutoff(boot_deadline) - STORE_COMMIT_MARGIN,
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
