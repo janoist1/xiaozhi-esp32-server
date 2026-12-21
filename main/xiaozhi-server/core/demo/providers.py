@@ -2,14 +2,13 @@
 
 import asyncio
 import queue
-import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from xml.sax.saxutils import escape
 
 from core.demo import parse_object, private_logs
-from core.demo.config import FALLBACK, ROOT
+from core.demo.config import COMPLETION_LIMIT_S, PLAYBACK_LIMIT_S, ROOT
 
 
 class Overloaded(Exception):
@@ -29,39 +28,70 @@ async def _post(url, timeout, **kwargs):
             yield response.content
 
 
+async def _bounded_chunks(content):
+    total = 0
+    async for part in content.iter_chunked(4096):
+        total += len(part)
+        if total > 65536:
+            raise ValueError
+        yield part
+
+
 async def post_json(url, **kwargs):
     async with _post(url, **kwargs) as content:
         data = bytearray()
-        async for part in content.iter_chunked(4096):
+        async for part in _bounded_chunks(content):
             data.extend(part)
-            if len(data) > 65536:
-                raise ValueError
         return parse_object(data.decode())
 
 
-def completion(result, limit):
-    if not isinstance(result, dict):
-        return FALLBACK, None
-    usage = result.get("usage")
-    tokens = None
+class UnsafeCompletion(Exception):
+    """Stop the public stream without passing provider payloads to speech."""
+
+
+async def _data_lines(content):
+    # Split bytes first. Both UTF-8 characters and CRLF can span HTTP chunks.
+    line = bytearray()
+    async for part in _bounded_chunks(content):
+        for piece in part.splitlines(keepends=True):
+            line.extend(piece)
+            if piece.endswith((b"\r", b"\n")):
+                if line.startswith(b"data:"):
+                    yield bytes(line[5:]).strip()
+                line.clear()
+    if line.startswith(b"data:"):
+        yield bytes(line[5:]).strip()
+
+
+def _usage(usage):
     if isinstance(usage, dict):
         counts = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
         if all(type(n) is int and n >= 0 for n in counts):
-            tokens = sum(counts)
-    try:
-        choice = result["choices"][0]
-        msg = choice["message"]
-        text = msg.get("content")
-        if (len(result["choices"]) != 1 or choice.get("finish_reason") not in (None, "stop")
-                or msg.get("role") != "assistant"
-                or any(obj.get(key) for obj in (result, choice, msg)
-                       for key in ("tool_calls", "function_call", "tool_call_id", "function"))
-                or not isinstance(text, str) or not text.strip() or len(text) > limit
-                or re.search(r'[<>{}\[\]`]|tools?/call|tool_calls?|function_call|\x00', text, re.I)):
-            text = FALLBACK
-        return text.strip(), tokens
-    except (AttributeError, IndexError, KeyError, TypeError):
-        return FALLBACK, tokens
+            return sum(counts)
+        total = usage.get("total_tokens")
+        if type(total) is int and total >= 0:
+            return total
+    return None
+
+
+def _delta(event):
+    if "error" in event:
+        raise RuntimeError
+    choices = event.get("choices", [])
+    if not isinstance(choices, list) or len(choices) > 1:
+        raise UnsafeCompletion
+    choice = choices[0] if choices else {}
+    if not isinstance(choice, dict):
+        raise UnsafeCompletion
+    delta = choice.get("delta", {})
+    if (not isinstance(delta, dict) or choice.get("index", 0) != 0
+            or choice.get("finish_reason") not in (None, "stop")
+            or delta.get("role", "assistant") != "assistant"
+            or any(obj.get(key) is not None for obj in (event, choice, delta)
+                   for key in ("tool_calls", "function_call", "tool_call_id", "function"))
+            or not isinstance(delta.get("content", ""), str)):
+        raise UnsafeCompletion
+    return delta.get("content", "")
 
 
 class _Detector:
@@ -235,12 +265,25 @@ class Providers:
             self.pool.permits.release()
             raise
 
-    async def complete(self, messages):
+    async def complete(self, messages, report_usage=None):
+        """Yield only text. A gateway may omit the final usage-only event."""
         s = self.settings
-        return await post_json(s.base_url + "/chat/completions", timeout=12,
-                               headers={"Authorization": "Bearer " + s.api_key},
-                               json={"model": s.model_name, "messages": messages,
-                                     "max_tokens": s.output_tokens, "stream": False})
+        body = {"model": s.model_name, "messages": messages, "max_tokens": s.output_tokens,
+                "stream": True, "stream_options": {"include_usage": True}}
+        async with _post(s.base_url + "/chat/completions", timeout=COMPLETION_LIMIT_S,
+                         headers={"Authorization": "Bearer " + s.api_key}, json=body) as content:
+            async for data in _data_lines(content):
+                if not data:
+                    continue
+                if data == b"[DONE]":
+                    return
+                event = parse_object(data.decode())
+                tokens = _usage(event.get("usage"))
+                if tokens is not None and report_usage is not None:
+                    report_usage(tokens)
+                text = _delta(event)
+                if text:
+                    yield text
 
     async def synthesize(self, text):
         s = self.settings
@@ -261,7 +304,7 @@ class Providers:
         headers = {"Ocp-Apim-Subscription-Key": s.tts_key, "Content-Type": "application/ssml+xml",
                    "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "MikrobiWeb"}
         url = f"https://{s.tts_region}.tts.speech.microsoft.com/cognitiveservices/v1"
-        async with _post(url, 20, headers=headers, data=ssml.encode()) as stream:
+        async with _post(url, PLAYBACK_LIMIT_S, headers=headers, data=ssml.encode()) as stream:
             async for chunk in stream.iter_chunked(2880):
                 yield fx.process(chunk) if fx else chunk
 

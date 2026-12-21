@@ -136,8 +136,9 @@ class Recognition:
 class Media:
     def __init__(self):
         self.text = "Szia!"
-        self.answer = {"choices": [{"message": {"role": "assistant", "content": "🙂 Szia! Hogy vagy?"}}],
-                       "usage": {"prompt_tokens": 40, "completion_tokens": 8}}
+        self.deltas = ["🙂", " Szia!", " Hogy vagy?"]
+        self.tokens = 48
+        self.stream_closed = False
         self.samples, self.messages, self.spoken, self.encoded = [], [], [], []
         self.closed = False
 
@@ -152,9 +153,21 @@ class Media:
         self.encoded.append(len(pcm))
         return b"opus"
 
-    async def complete(self, messages):
+    async def complete(self, messages, report_usage):
         self.messages.append(messages)
-        return self.answer
+        self.stream_closed = False
+        try:
+            for delta in self.deltas:
+                if isinstance(delta, Exception):
+                    raise delta
+                if isinstance(delta, asyncio.Event):
+                    await delta.wait()
+                else:
+                    yield delta
+            if self.tokens is not None:
+                report_usage(self.tokens)
+        finally:
+            self.stream_closed = True
 
     async def synthesize(self, text):
         self.spoken.append(text)

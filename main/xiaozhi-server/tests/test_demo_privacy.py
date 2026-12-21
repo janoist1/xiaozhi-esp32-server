@@ -3,6 +3,7 @@
 import asyncio
 import builtins
 import io
+import json
 import logging
 import sqlite3
 import sys
@@ -10,12 +11,28 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing, redirect_stderr
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 
 from tests.ai_robot_paths import load_module
 
 f = load_module("demo_fakes", "a1_fakes")
 CANARY = "never-forward-this-fixture"
+
+
+def gateway(*chunks):
+    @asynccontextmanager
+    async def post(url, **kwargs):
+        async def parts(size):
+            for chunk in chunks:
+                if isinstance(chunk, Exception):
+                    raise chunk
+                yield chunk
+        yield NS(iter_chunked=parts)
+    return Mock(side_effect=post)
+
+
+def event(**choice):
+    return b"data: " + json.dumps({"choices": [choice]}, ensure_ascii=False).encode() + b"\r\n\r\n"
 
 
 class Privacy(f.Case):
@@ -62,8 +79,10 @@ class Privacy(f.Case):
         self.assertFalse(imports or writes or stderr.getvalue())
         for trap in traps.values():
             self.assertFalse(trap.mock_calls)
-        self.assertEqual(self.media.messages[0], [{"role": "system", "content": settings.prompt},
-                                                  {"role": "user", "content": self.media.text}])
+        system, user = self.media.messages[0]
+        self.assertEqual(system["role"], "system")
+        self.assertTrue(system["content"].startswith(settings.prompt + "\n\n<context>"))
+        self.assertEqual(user, {"role": "user", "content": self.media.text})
         self.assertNotIn(CANARY, repr((settings, self.media.messages, self.media.spoken, ws.out)))
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
         with closing(sqlite3.connect(self.path)) as db:
@@ -73,14 +92,25 @@ class Privacy(f.Case):
 
     async def test_no_model_tool_output_on_wire_or_in_audio(self):
         self.setup_service(max_turns=1)
-        for payload in ({"function_call": {"name": CANARY}}, {"tool_calls": [{"name": CANARY}]},
-                        {"content": "<tool_call>" + CANARY}, {"content": [{"text": CANARY}]},
-                        {"content": CANARY * 100}):
+        for frame in (
+            event(delta={"function_call": {"name": CANARY}}),
+            event(delta={"tool_calls": [{"name": CANARY}], "content": CANARY}),
+            event(delta={"content": CANARY}, finish_reason="tool_calls"),
+            event(delta={"content": CANARY}, finish_reason="function_call"),
+            event(delta={"content": [{"text": CANARY}]}),
+            event(delta={"content": "<tool_call>" + CANARY}),
+            event(delta={"content": "tool_"}) + event(delta={"content": "call " + CANARY}),
+            event(delta={"content": CANARY * 100}),
+        ):
             self.media = f.Media()
-            self.media.answer["choices"][0]["message"].update(payload)
-            ws = await self.drive(lambda sock: sock.turn(b"packet"))
+            self.media.complete = f.providers.Providers(NS(settings=self.settings, opus=Mock())).complete
+            post = gateway(frame, RuntimeError("read after unsafe event"))
+            with patch.object(f.providers, "_post", post):
+                ws = await self.drive(lambda sock: sock.turn(b"packet"))
+            self.assertEqual(ws.closed, (1000, "turns"))
             self.assertEqual(" ".join(self.media.spoken[:-1]), f.config.FALLBACK)
             self.assertNotIn(CANARY, str(ws.out))
+            post.assert_called_once()
 
     async def test_concurrent_tab_context_and_window(self):
         self.setup_service(max_turns=5)
@@ -88,7 +118,7 @@ class Privacy(f.Case):
         def create():
             item = f.Media()
             item.text = "tab-" + str(len(media))
-            item.answer["choices"][0]["message"]["content"] = "Szia!"
+            item.deltas = ["Szia!"]
             media.append(item)
             return item
         self.service.providers = create
@@ -114,12 +144,20 @@ class Privacy(f.Case):
         pool = NS(settings=self.settings, opus=Mock())
         media = f.providers.Providers(pool)
         messages = [{"role": "system", "content": self.settings.prompt}]
-        post = AsyncMock(return_value={})
-        with patch.object(f.providers, "post_json", post):
-            await media.complete(messages)
-        self.assertEqual(post.await_args.args, ("http://example.invalid/v1/chat/completions",))
-        self.assertEqual(post.await_args.kwargs["json"],
-                         dict(model="test", messages=messages, max_tokens=128, stream=False))
+        wire = (b": keep-alive\r\n\r\n" + event(delta={"role": "assistant"})
+                + event(delta={"content": "Szia, "}) + event(delta={"content": "világ! 🙂"})
+                + event(delta={}, finish_reason="stop")
+                + b'data: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":9}}\n\n'
+                + b"data: [DONE]\n\n")
+        post = gateway(*(wire[i:i + 1] for i in range(len(wire))))
+        usage = []
+        with patch.object(f.providers, "_post", post):
+            self.assertEqual([d async for d in media.complete(messages, usage.append)], ["Szia, ", "világ! 🙂"])
+        self.assertEqual(usage, [51])
+        self.assertEqual(post.call_args.args, ("http://example.invalid/v1/chat/completions",))
+        self.assertEqual(post.call_args.kwargs["json"],
+                         dict(model="test", messages=messages, max_tokens=220, stream=True,
+                              stream_options={"include_usage": True}))
         captured = {}
         @asynccontextmanager
         async def fake_post(url, timeout, headers, data):
@@ -132,6 +170,38 @@ class Privacy(f.Case):
         self.assertIn("&lt;tag&gt;&amp;", captured["body"])
         self.assertIn("hu-HU-NoemiNeural", captured["body"])
         self.assertEqual(captured["headers"]["X-Microsoft-OutputFormat"], "raw-24khz-16bit-mono-pcm")
+
+    async def test_cap_closes_http_before_next_chunk(self):
+        self.setup_service(max_turns=1, reply_chars=60)
+        self.media.complete = f.providers.Providers(NS(settings=self.settings, opus=Mock())).complete
+        closed = asyncio.Event()
+
+        @asynccontextmanager
+        async def post(*args, **kwargs):
+            async def parts(size):
+                yield event(delta={"content": "Szia! " + "x" * 100})
+                raise RuntimeError("read past cap")
+            try:
+                yield NS(iter_chunked=parts)
+            finally:
+                closed.set()
+
+        with patch.object(f.providers, "_post", post):
+            ws = await self.drive(lambda sock: sock.turn(b"packet"))
+        self.assertTrue(closed.is_set())
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertEqual(self.media.spoken, ["Szia!", f.config.GOODBYE])
+
+    async def test_gateway_without_usage_and_total_event_limit(self):
+        media = f.providers.Providers(NS(settings=self.settings, opus=Mock()))
+        usage = []
+        post = gateway(event(delta={"content": "Szia!"}), b"data: [DONE]")
+        with patch.object(f.providers, "_post", post):
+            self.assertEqual([d async for d in media.complete([], usage.append)], ["Szia!"])
+        self.assertEqual(usage, [])
+        oversized = gateway(*([b":" + b"x" * 4094 + b"\n"] * 16), b"x")
+        with patch.object(f.providers, "_post", oversized), self.assertRaises(ValueError):
+            await anext(media.complete([], usage.append))
 
     async def test_push_stream_only_and_late_callback(self):
         sdk, rec, stream = Mock(), Mock(), Mock()

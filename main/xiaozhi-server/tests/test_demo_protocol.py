@@ -4,9 +4,10 @@ import asyncio
 import sqlite3
 import uuid
 from contextlib import closing
-from unittest.mock import AsyncMock, patch
+from datetime import datetime, timezone
+from unittest.mock import patch
 
-from tests.ai_robot_paths import load_module
+from tests.ai_robot_paths import load_module, patch_path
 
 f = load_module("demo_fakes", "a1_fakes")
 GOODBYE = f.config.GOODBYE
@@ -48,6 +49,143 @@ class Protocol(f.Case):
             self.assertEqual(self.media.encoded, [2880] * 3)
             self.assertTrue(self.media.closed and self.media.recognition.closed)
         self.assertEqual(self.totals(), (120, 3 * (15 + len(GOODBYE)), 144, 3))
+
+    async def test_emotion_and_audio_precede_completion(self):
+        self.setup_service(max_turns=1)
+        ws = f.Socket(self.service)
+        emotion, audio = asyncio.Event(), asyncio.Event()
+        self.media.deltas = [" ", "🤔", emotion, " **Szi", "a!** 😊 ", audio, "Hogy vagy? 🚀"]
+        send = ws.send
+
+        async def observe(raw):
+            await send(raw)
+            msg = ws.out[-1]
+            if isinstance(msg, dict) and msg["type"] == "llm":
+                self.assertEqual((msg["text"], msg["emotion"]), ("🤔", "thinking"))
+                emotion.set()
+            if isinstance(raw, bytes) and not audio.is_set():
+                self.assertFalse(self.media.stream_closed)
+                audio.set()
+
+        ws.send = observe
+        await self.drive(lambda sock: sock.turn(b"packet"), ws)
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertTrue(emotion.is_set() and audio.is_set() and self.media.stream_closed)
+        self.assertEqual(self.media.spoken, ["Szia!", "Hogy vagy?", GOODBYE])
+        self.assertEqual(self.totals()[2:], (48, 1))
+
+    async def test_cap_discards_partial_tail_closes_stream_and_keeps_spoken_history(self):
+        self.setup_service(max_turns=2, reply_chars=60)
+        ws = f.Socket(self.service)
+        self.media.deltas = ["Szia! ", "x" * 54, RuntimeError("read past cap")]
+        ws.push(ws.hello)
+
+        def advance(sock, msg):
+            if msg["type"] == "mcp" and msg["payload"]["id"] == 2:
+                sock.turn(b"packet")
+            if msg.get("state") == "stop" and len(self.media.messages) == 1:
+                self.assertTrue(self.media.stream_closed)
+                self.media.deltas = ["Viszlát!"]
+                sock.turn(b"packet")
+
+        ws.on_send = advance
+        await asyncio.wait_for(f.session.DemoSession(self.service).run(ws), 1)
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertEqual(self.media.spoken, ["Szia!", "Viszlát!", GOODBYE])
+        self.assertEqual(self.media.messages[1][-2], {"role": "assistant", "content": "Szia!"})
+        self.assertEqual(self.totals()[2:], (self.ledger.turn.llm_tokens + 48, 2))
+
+    async def test_long_sentence_break_and_late_tool_call(self):
+        self.setup_service(max_turns=1)
+        ws = f.Socket(self.service)
+        played = asyncio.Event()
+        prefix = "alma " * 20 + "körte,"
+        self.media.deltas = [prefix + " szilva barack eper", played, f.providers.UnsafeCompletion()]
+        send = ws.send
+
+        async def observe(raw):
+            await send(raw)
+            if isinstance(raw, bytes):
+                played.set()
+
+        ws.send = observe
+        await self.drive(lambda sock: sock.turn(b"packet"), ws)
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertEqual(self.media.spoken, [prefix, GOODBYE])
+        self.assertEqual(self.totals()[2:], (self.ledger.turn.llm_tokens, 1))
+
+    async def test_unsafe_delta_before_audio_discards_pending_speech(self):
+        self.setup_service(max_turns=1)
+        synthesizing = asyncio.Event()
+        cancelled = asyncio.Event()
+        self.media.deltas = ["Szia!", synthesizing, f.providers.UnsafeCompletion()]
+
+        async def synthesize(text):
+            if text == "Szia!":
+                synthesizing.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+            yield bytes(2880)
+
+        self.media.synthesize = synthesize
+        ws = await self.drive(lambda sock: sock.turn(b"packet"))
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertTrue(cancelled.is_set())
+        captions = [msg["text"] for msg in ws.out if isinstance(msg, dict) and msg.get("state") == "sentence_start"]
+        self.assertEqual(" ".join(captions[:-1]), f.config.FALLBACK)
+        self.assertEqual(self.totals()[1], len("Szia!") + sum(map(len, captions)))
+
+    async def test_independent_stream_and_first_audio_deadlines(self):
+        self.setup_service(max_turns=1)
+        for deltas, limit in (([" "], 8), (["Szia"], 20), (["Szia!"], 5)):
+            self.media = f.Media()
+            self.media.deltas = [*deltas, asyncio.Event()]
+            if limit == 5:
+                async def stalled(text):
+                    yield await asyncio.Future()
+                self.media.synthesize = stalled
+            ws = f.Socket(self.service)
+            ws.push(ws.hello)
+            ws.on_send = lambda sock, msg: sock.turn(b"packet") if (
+                msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
+            loop = asyncio.get_running_loop()
+            with patch.object(loop, "time", self.clock), patch.object(loop, "slow_callback_duration", float("inf")):
+                task = asyncio.create_task(f.session.DemoSession(self.service).run(ws))
+                try:
+                    for delay in (0, limit - 0.1, 0.2):
+                        self.clock.advance(delay)
+                        for _ in range(100):
+                            await asyncio.sleep(0)
+                        self.assertEqual(task.done(), delay == 0.2)
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            self.assertEqual(ws.closed, (1011, "unavailable"))
+            self.assertTrue(self.media.stream_closed)
+        self.assertEqual(self.totals()[2:], (3 * self.ledger.turn.llm_tokens, 3))
+
+    async def test_playback_allows_exactly_thirty_seconds_of_opus(self):
+        self.setup_service(max_turns=1)
+        self.assertEqual(f.config.PLAYBACK_LIMIT_S, 30)
+
+        async def advance(seconds):
+            self.clock.advance(seconds)
+
+        for frames, expected in ((500, (1000, "turns")), (501, (1011, "unavailable"))):
+            self.media = f.Media()
+            self.media.deltas = ["Szia!"]
+
+            async def audio(text):
+                for _ in range(1 if text == GOODBYE else frames):
+                    yield bytes(2880)
+
+            self.media.synthesize = audio
+            with patch.object(f.session.asyncio, "sleep", advance):
+                ws = await self.drive(lambda sock: sock.turn(b"packet"))
+            self.assertEqual(ws.closed, expected)
+            self.assertEqual(ws.out.count(b"opus"), 500 + (expected[0] == 1000))
 
     async def test_bad_hello_replay_and_preauth_cap(self):
         ws = f.Socket(self.service)
@@ -97,14 +235,14 @@ class Protocol(f.Case):
         for frame, expected in ((CALL, (4403, "forbidden")), (b"packet", (4400, "protocol")),
                                 (ConnectionError(), None)):
             ws = f.Socket(self.service)
-            async def block(messages):
+            async def block(messages, report_usage):
                 ws.push(frame)
-                await asyncio.Future()
+                yield await asyncio.Future()
             self.media.complete = block
             await self.drive(lambda sock: sock.turn(b"packet"), ws)
             self.assertEqual(ws.closed, expected)
         self.assertFalse(self.media.spoken)
-        self.assertEqual(self.totals(), (180, 0, 3 * 3456, 3))
+        self.assertEqual(self.totals(), (180, 0, 3 * self.ledger.turn.llm_tokens, 3))
 
     async def test_empty_recognition_counts_as_turn(self):
         self.setup_service(max_turns=1)
@@ -119,7 +257,7 @@ class Protocol(f.Case):
 
     async def test_missing_usage_and_budget_goodbye(self):
         self.setup_service(daily={"llm_turns": 1})
-        del self.media.answer["usage"]
+        self.media.tokens = None
         ws = f.Socket(self.service)
         ws.push(ws.hello)
         def advance(sock, msg):
@@ -130,7 +268,7 @@ class Protocol(f.Case):
         await asyncio.wait_for(f.session.DemoSession(self.service).run(ws), 1)
         self.assertEqual(ws.closed, (1000, "budget"))
         self.assertEqual(self.media.spoken[-1], GOODBYE)
-        self.assertEqual(self.totals()[2:], (3456, 1))
+        self.assertEqual(self.totals()[2:], (self.ledger.turn.llm_tokens, 1))
 
     async def test_jitter_limit(self):
         ws = await self.drive(lambda sock: sock.turn(*([b"packet"] * 5)))
@@ -193,9 +331,9 @@ class Protocol(f.Case):
 
     async def test_shutdown_cancels_pending_hello_and_inflight_completion(self):
         started = asyncio.Event()
-        async def stalled(messages):
+        async def stalled(messages, report_usage):
             started.set()
-            await asyncio.Future()
+            yield await asyncio.Future()
         self.media.complete = stalled
         active, unverified = f.Socket(self.service), f.Socket(self.service)
         active.push(active.hello)
@@ -209,24 +347,58 @@ class Protocol(f.Case):
         self.assertFalse(self.service.sockets or self.service.pending or self.service.active)
         self.assertFalse(self.service.unverified or self.ledger.held or self.media.spoken)
         self.assertTrue(self.media.closed and self.media.recognition.closed)
-        self.assertEqual(self.totals(), (60, 0, 3456, 1))
+        self.assertEqual(self.totals(), (60, 0, self.ledger.turn.llm_tokens, 1))
+
+    async def test_public_prompt_and_per_turn_budapest_context(self):
+        self.assertTrue(self.settings.available)
+        prompt = patch_path("demo_prompt").read_text(encoding="utf-8").strip()
+        self.assertEqual(self.settings.prompt, prompt)
+        self.assertLess(len(prompt.encode()), self.settings.input_bytes)
+        wall = self.service.wall = f.Clock()
+        wall.now = datetime(2026, 3, 29, 0, 59, tzinfo=timezone.utc).timestamp()
+        session = f.session.DemoSession(self.service)
+        session.ws = f.Socket(self.service)
+        mint = session.ws.mint
+        lease = session.lease = self.service.claim(mint["device_id"], mint["client_id"], mint["websocket"]["token"])
+        self.addCleanup(self.service.release, lease)
+        session.media = self.media
+        self.media.deltas = ["🙂 Szia!"]
+        for time in ("01:59", "03:00"):
+            await session._reply(self.service.begin_turn(lease), f.Recognition(self.media))
+            self.service.end_turn(lease)
+            expected = (f"{prompt}\n\n<context>\n- Current time: {time}\n"
+                        "- Today: 2026-03-29 (vasárnap)\n- Location: Hungary\n</context>")
+            messages = self.media.messages[-1]
+            self.assertEqual(messages[0], {"role": "system", "content": expected})
+            self.assertNotIn("<context>", str(messages[1:]))
+            self.assertLessEqual(sum(len(m["content"].encode()) for m in messages), self.settings.input_bytes)
+            wall.advance(60)
+        self.assertEqual(list(session.dialogue), [(self.media.text, "Szia!")] * 2)
 
     async def test_input_budget_keeps_system_and_complete_pairs(self):
         session = f.session.DemoSession(self.service)
-        session.dialogue.extend([("a" * 1000, "b" * 1000), ("Szia!", "Szia!")])
-        messages = session._messages("x" * 1000)
+        system = session._messages("x")[0]["content"]
+        self.assertTrue(system.startswith(self.settings.prompt + "\n\n<context>"))
+        self.assertIn("2026-01-01 (csütörtök)", system)
+        room = self.settings.input_bytes - len(system.encode())
+        self.assertGreater(room, 100)
+        session.dialogue.extend([("a" * 100, "b" * 100), ("Szia!", "Szia!")])
+        messages = session._messages("x" * (room - 10))
         self.assertEqual([msg["role"] for msg in messages], ["system", "user", "assistant", "user"])
-        self.assertEqual(messages[0]["content"], self.settings.prompt)
+        self.assertEqual(messages[0]["content"], system)
+        self.assertEqual(session._messages("x" * room)[0]["content"], system)
+        with self.assertRaises(f.admission.Denied):
+            session._messages("x" * (room - 1) + "ű")
         self.media.text = "x" * self.settings.input_bytes
         ws = await self.drive(lambda sock: sock.turn(b"packet"))
         self.assertEqual(ws.closed[0], 4400)
         self.assertFalse(self.media.messages or self.media.spoken)
 
     async def test_provider_failure_and_failed_goodbye(self):
-        self.media.complete = AsyncMock(side_effect=RuntimeError("private"))
+        self.media.deltas = [RuntimeError("private")]
         ws = await self.drive(lambda sock: sock.turn(b"packet"))
         self.assertEqual(ws.closed, (1011, "unavailable"))
-        self.assertEqual(self.totals(), (60, 0, 3456, 1))
+        self.assertEqual(self.totals(), (60, 0, self.ledger.turn.llm_tokens, 1))
         self.setup_service(max_turns=1)
         async def broken(text):
             raise RuntimeError

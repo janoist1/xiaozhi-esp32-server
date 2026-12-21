@@ -157,9 +157,10 @@ async def run(args):
             if count == args.cap:
                 await mint(client, args, full=True)
                 print("Capacity check passed")
+            # Allow for STT, a late first sentence, 30 seconds of playback and network overhead.
             replies = await asyncio.wait_for(asyncio.gather(*(
                 talk(i, ws, sid, pcm, args.frame_ms) for i, (ws, sid) in enumerate(sessions, 1)
-            )), len(pcm) / 32000 + 45)
+            )), len(pcm) / 32000 + 60)
             first = sessions[0][0]
             await send(first, "mcp", payload={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                              "params": {"name": "home_control", "arguments": {}}})

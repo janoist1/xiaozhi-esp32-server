@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 GOODBYE = "Köszönöm a beszélgetést! Szia!"
 FALLBACK = "Itt csak beszélgetni tudok. Kérsz egy találós kérdést?"
 ROOT = Path(__file__).resolve().parents[2]
+COMPLETION_LIMIT_S = 20
+PLAYBACK_LIMIT_S = 30
 
 
 @dataclass(frozen=True)
@@ -18,7 +20,7 @@ class DailyLimits:
     timezone: str = "Europe/Budapest"
     stt_seconds: int = 900
     tts_chars: int = 16000
-    llm_tokens: int = 150000
+    llm_tokens: int = 1500000
     llm_turns: int = 120
 
 
@@ -62,9 +64,9 @@ class _Options:
     mint_window_s: int = 600
     trusted_proxy_cidrs: tuple = ()
     turnstile: Turnstile = Turnstile()
-    input_bytes: int = 3072
-    output_tokens: int = 128
-    reply_chars: int = 220
+    input_bytes: int = 9216
+    output_tokens: int = 220
+    reply_chars: int = 360
     daily: DailyLimits = DailyLimits()
     llm: str = None
     model_name: str = None

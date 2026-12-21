@@ -16,7 +16,7 @@ class Budget(f.Case):
     def test_last_turn_race_refund_duplicate_and_crash(self):
         self.setup_service(daily={"llm_turns": 1})
         ledger = self.ledger
-        self.assertEqual(ledger.turn, Units(15000, 220, 3456, 1))
+        self.assertEqual(ledger.turn, Units(15000, 360, 9692, 1))
         def reserve(_):
             try:
                 return ledger.reserve(ledger.turn)[0]
@@ -32,24 +32,29 @@ class Budget(f.Case):
         ledger.settle(winner)
         ledger.settle(winner)
         hold, = restarted.reserve(ledger.turn)
-        hold.used = Units(llm_turns=1, llm_tokens=4000)
+        hold.used = Units(llm_turns=1, llm_tokens=10000)
         restarted.settle(hold)
         with self.assertRaises(BudgetError):
             restarted.reserve(Units(stt_ms=1))
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("SELECT * FROM usage").fetchone()[1:], (80, 0, 4000, 1, 1))
+            self.assertEqual(db.execute("SELECT * FROM usage").fetchone()[1:], (80, 0, 10000, 1, 1))
             self.assertTrue(all(row[2] == "INTEGER" for row in db.execute("PRAGMA table_info(usage)")))
 
     def test_overrun_denies_admission_before_settlement(self):
         hold, = self.ledger.reserve(self.ledger.turn)
         hold.used = Units(llm_turns=1)
-        self.ledger.report_tokens(hold, 4000)
+        self.ledger.report_tokens(hold, 10000)
         with self.assertRaises(f.admission.Denied) as denied:
             self.service.mint()
         self.assertEqual(denied.exception.reason, "budget")
         self.ledger.settle(hold)
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("SELECT llm_tokens,blocked FROM usage").fetchone(), (4000, 1))
+            self.assertEqual(db.execute("SELECT llm_tokens,blocked FROM usage").fetchone(), (10000, 1))
+
+    def test_token_reservation_tracks_overrides(self):
+        self.assertEqual(self.settings.daily.llm_tokens, 1500000)
+        self.setup_service(input_bytes=12000, output_tokens=300)
+        self.assertEqual(self.ledger.turn.llm_tokens, 12000 + 256 + 300)
 
     def test_midnight_and_dst(self):
         self.setup_service(daily={"llm_turns": 1})
@@ -87,7 +92,7 @@ class Budget(f.Case):
         self.assertEqual((denied.exception.reason, denied.exception.retry), ("unavailable", 60))
 
     def test_mint_requires_goodbye_and_turn(self):
-        self.setup_service(daily={"tts_chars": 219 + len(f.config.GOODBYE)})
+        self.setup_service(daily={"tts_chars": self.settings.reply_chars - 1 + len(f.config.GOODBYE)})
         with self.assertRaises(f.admission.Denied) as denied:
             self.service.mint()
         self.assertEqual(denied.exception.reason, "budget")

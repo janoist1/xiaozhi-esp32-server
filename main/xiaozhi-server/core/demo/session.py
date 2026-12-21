@@ -5,12 +5,17 @@ import json
 import re
 from collections import deque
 from contextlib import aclosing, suppress
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from core.demo import IDENTITY, WS_PATH, headers_of, parse_object, private_logs
 from core.demo.admission import Denied
 from core.demo.budget import BudgetError
-from core.demo.config import FALLBACK, GOODBYE
-from core.demo.providers import Overloaded, completion
+from core.demo.config import COMPLETION_LIMIT_S, FALLBACK, GOODBYE, PLAYBACK_LIMIT_S
+from core.demo.providers import Overloaded, UnsafeCompletion
+
+DOWNLINK_MS = 60
+WEEKDAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
 
 EMOTIONS = {
     "😂": "funny", "😭": "crying", "😠": "angry", "😔": "sad", "😍": "loving",
@@ -114,11 +119,51 @@ async def _cancel(*tasks):
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
+_TRIM = r"*_~\u200d\ufe0f\u2600-\u27bf\U0001f000-\U0001faff"
+_BOUNDARY = re.compile(rf"(?<=[.!?…])[{_TRIM}]*(?:\s+|$)")
+_DECORATION = re.compile(rf"^[\s{_TRIM}]+|[\s{_TRIM}]+$")
+_TOOL_MARKUP = re.compile(r'[<>{}\[\]\x60]|tools?/call|tool_calls?|function_call|\x00', re.I)
+
+
+def _split(text, capped=False):
+    """Return one complete sentence or a natural break in a long one."""
+    match = _BOUNDARY.search(text)
+    end = match.end() if match else 0
+    if not capped and (match.start() if match else len(text)) >= 120:
+        comma = text.rfind(",", 75, 120)
+        cut = comma + 1 if comma >= 0 else text.rfind(" ", 1, 121)
+        if cut > 0:
+            end = cut
+    return text[:end], text[end:].lstrip()
+
+
+class _Speech:
+    """One reader and one synthesizer. Total queued text is bounded by reply_chars."""
+
+    def __init__(self, *fixed):
+        self.pending = asyncio.Queue()
+        self.ready = asyncio.Event()
+        self.fallback_released = asyncio.Event()
+        self.spoken = []
+        self.blocked = False
+        for sentence in fixed:
+            self.add(sentence)
+        if fixed:
+            self.add(None)
+
+    def add(self, sentence):
+        self.pending.put_nowait(sentence)
+        self.ready.set()
+        if sentence is None:
+            self.fallback_released.set()
+
+
 class DemoSession:
     def __init__(self, service):
         self.service = service
         self.settings = service.settings
         self.clock = service.clock
+        self.wall = service.wall
         self.lease = self.media = None
         self.dialogue = deque(maxlen=3)
         self.controls = deque()
@@ -351,8 +396,13 @@ class DemoSession:
             await self._send("llm", text="", emotion="dont_understand")
 
     def _messages(self, text):
+        now = datetime.fromtimestamp(self.wall(), ZoneInfo("Europe/Budapest"))
+        system = (f"{self.settings.prompt}\n\n<context>\n"
+                  f"- Current time: {now:%H:%M}\n"
+                  f"- Today: {now:%Y-%m-%d} ({WEEKDAYS[now.weekday()]})\n"
+                  "- Location: Hungary\n</context>")
         while True:
-            messages = [{"role": "system", "content": self.settings.prompt}]
+            messages = [{"role": "system", "content": system}]
             for question, answer in self.dialogue:
                 messages.extend([{"role": "user", "content": question},
                                  {"role": "assistant", "content": answer}])
@@ -375,25 +425,91 @@ class DemoSession:
             await self._send("tts", state="start")
             self.speaking = True
             hold.used = hold.used._replace(llm_turns=1, llm_tokens=hold.limit.llm_tokens)
-            result = await asyncio.wait_for(self.media.complete(messages), 12)
-            answer, tokens = completion(result, self.settings.reply_chars)
-            if tokens is not None:
-                self.service.budget.report_tokens(hold, tokens)
-            emoji = answer[0] if answer[0] in EMOTIONS else "🙂"
-            answer = answer.removeprefix(emoji).strip() or FALLBACK
-            await self._send("llm", text=emoji, emotion=EMOTIONS[emoji])
-            sentences = re.split(r"(?<=[.!?…])\s+", answer)
-            await asyncio.wait_for(self._play(hold, sentences), 20)
-            self.dialogue.append((text, answer))
+            speech = _Speech()
+            reader = asyncio.create_task(self._read_reply(hold, messages, speech))
+            player = asyncio.create_task(self._play_reply(hold, speech))
+            try:
+                await asyncio.gather(reader, player)
+            except UnsafeCompletion:
+                # The reader closed before any audio. Discard any queued PCM.
+                await _cancel(player)
+                speech = _Speech(*re.split(r"(?<=[.!?…])\s+", FALLBACK))
+                await self._play_reply(hold, speech)
+            finally:
+                await _cancel(reader, player)
+            self.dialogue.append((text, " ".join(speech.spoken)))
         except asyncio.TimeoutError:
             raise RuntimeError from None
 
-    async def _produce(self, hold, sentences, queue):
+    async def _read_reply(self, hold, messages, speech):
+        def report_usage(tokens):
+            self.service.budget.report_tokens(hold, tokens)
+
+        start = self.clock()
+        remaining = self.settings.reply_chars
+        pending = ""
+        emotion_sent = False
+        try:
+            async with aclosing(self.media.complete(messages, report_usage)) as stream:
+                while remaining:
+                    deadline = start + (COMPLETION_LIMIT_S if emotion_sent else 8)
+                    try:
+                        delta = await asyncio.wait_for(anext(stream), deadline - self.clock())
+                    except StopAsyncIteration:
+                        break
+                    if not isinstance(delta, str):
+                        raise UnsafeCompletion
+                    delta = delta[:remaining]
+                    remaining -= len(delta)
+                    pending += delta
+                    if not emotion_sent and pending.strip():
+                        first = pending.lstrip()[0]
+                        emoji = first if first in EMOTIONS else "🙂"
+                        await self._send("llm", text=emoji, emotion=EMOTIONS[emoji])
+                        emotion_sent = True
+                    if _TOOL_MARKUP.search(pending):
+                        raise UnsafeCompletion
+                    while pending:
+                        part, pending = _split(pending, capped=not remaining)
+                        if not part:
+                            break
+                        sentence = _DECORATION.sub("", part)
+                        if sentence:
+                            speech.add(sentence)
+            # At the cap discard an unfinished tail and close the HTTP stream
+            # immediately, even when the gateway hasn't sent its usage event.
+            tail = _DECORATION.sub("", pending)
+            if remaining and tail:
+                speech.add(tail)
+            if not speech.ready.is_set():
+                raise UnsafeCompletion
+        except UnsafeCompletion:
+            speech.blocked = True
+            if not emotion_sent:
+                await self._send("llm", text="🙂", emotion="happy")
+            if not speech.spoken:
+                raise
+        speech.add(None)
+
+    async def _play_reply(self, hold, speech):
+        await speech.ready.wait()
+        await asyncio.wait_for(self._play(hold, speech), PLAYBACK_LIMIT_S)
+
+    async def _produce(self, hold, speech, queue):
         # A single producer starts the next synthesis while the previous
         # sentence drains. It can get at most one second ahead of playback.
         try:
-            for sentence in sentences:
-                hold.used = hold.used._replace(tts_chars=hold.used.tts_chars + len(sentence))
+            while sentence := await speech.pending.get():
+                # Until the first audio is sent or generation ends, a tool
+                # delta could still require a separately billed fallback.
+                chars = hold.used.tts_chars + len(sentence)
+                if chars + len(FALLBACK) > hold.limit.tts_chars:
+                    await speech.fallback_released.wait()
+                if speech.blocked:
+                    break
+                if chars > hold.limit.tts_chars:
+                    raise RuntimeError
+                hold.used = hold.used._replace(tts_chars=chars)
                 caption = sentence
                 buffer = bytearray()
                 async with aclosing(self.media.synthesize(sentence)) as stream:
@@ -411,26 +527,32 @@ class DemoSession:
         except Exception:
             await queue.put(False)
 
-    async def _play(self, hold, sentences, goodbye=False):
+    async def _play(self, hold, speech, goodbye=False):
         queue = asyncio.Queue(16)
-        producer = asyncio.create_task(self._produce(hold, sentences, queue))
+        producer = asyncio.create_task(self._produce(hold, speech, queue))
         try:
             start = None
             count = 0
             while True:
-                item = await asyncio.wait_for(queue.get(), 5)
+                # The next sentence may still be arriving from the gateway.
+                item = await asyncio.wait_for(queue.get(), 5 if count == 0 else None)
                 if item is None:
                     break
-                if not item or count >= 333:
+                if not item or count >= PLAYBACK_LIMIT_S * 1000 // DOWNLINK_MS:
                     raise RuntimeError
                 caption, pcm = item
                 if start is None:
                     start = self.clock()
                 if count >= 2:
-                    await asyncio.sleep(max(0, start + (count - 1) * 0.06 - self.clock()))
+                    await asyncio.sleep(max(0, start + (count - 1) * DOWNLINK_MS / 1000 - self.clock()))
+                if caption and speech.blocked:
+                    break
                 if caption and not goodbye:
                     await self._send("tts", state="sentence_start", text=caption)
                 await self.ws.send(self.media.encode(pcm))
+                if caption:
+                    speech.spoken.append(caption)
+                    speech.fallback_released.set()
                 count += 1
         finally:
             await _cancel(producer)
@@ -444,6 +566,6 @@ class DemoSession:
         with suppress(Exception):
             # Keep the stop notification inside the outer grace deadline even
             # when synthesis never yields audio.
-            await asyncio.wait_for(self._play(self.lease.goodbye, [GOODBYE], goodbye=True),
+            await asyncio.wait_for(self._play(self.lease.goodbye, _Speech(GOODBYE), goodbye=True),
                                    self.settings.goodbye_grace_s - 0.1)
         await self._send("tts", state="stop")
