@@ -37,7 +37,7 @@ from core.ota.http import OtaHttp, PREFIX
 from core.ota.release import BOARD, MAX_BUNDLE, verify_bundle
 from core.ota.store import (
     BOOTSTRAP_TTL, BOOTSTRAP_VERSION, BOOT_VERSION_TTL, DEDUPE_LIMIT, DEDUPE_TTL,
-    HISTORY_LIMIT, IMAGE_GRACE, OtaStore,
+    HISTORY_LIMIT, IMAGE_GRACE, OtaDeadline, OtaStore,
 )
 from core.ota.workers import MAX_PENDING
 
@@ -558,7 +558,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     try:
         with patch.object(enabled._verified, "submit", wraps=enabled._verified.submit) as submit:
             response = await asyncio.wait_for(verified_post(payload), 1)
-            jobs = [call.args[0] for call in submit.call_args_list]
+            jobs = [call.args[2] for call in submit.call_args_list]  # (_start_before, cutoff, func, ...)
             assert environment.store.legacy_post in jobs
             assert environment.store.next_observation not in jobs
             assert all(call.kwargs.get("essential") for call in submit.call_args_list)
@@ -2086,3 +2086,86 @@ def test_older_releases_require_board_reverification(environment, monkeypatch):
         assert migrated.assignment(DEVICE) is None
     finally:
         migrated.workers.close()
+
+
+def _device_row(store, device=DEVICE):
+    with store._db() as db:
+        row = db.execute("SELECT board, running, slot, observation FROM device WHERE id = ?", (device,)).fetchone()
+    return dict(row) if row else None
+
+
+def _arm_bootstrap(environment):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1")
+    store.bootstrap(DEVICE, sha)
+    return store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1")["url"]
+
+
+def test_boot_deadline_bounds_the_store_lock(environment):
+    store = environment.store
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with store._lock:
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert held.wait(5)
+        started = time.monotonic()
+        with pytest.raises(OtaDeadline):
+            store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1", deadline=started + 0.1)
+        assert time.monotonic() - started < 1.0
+        with pytest.raises(OtaDeadline):
+            store.assignment(DEVICE, deadline=time.monotonic() + 0.05)
+    finally:
+        release.set()
+        holder.join(5)
+    assert _device_row(store) is None
+
+
+def test_expired_boot_deadline_takes_no_lock_and_writes_nothing(environment):
+    store = environment.store
+    with pytest.raises(OtaDeadline):
+        store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1", deadline=time.monotonic() - 1)
+    assert _device_row(store) is None
+    assert store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1", deadline=time.monotonic() + 5) is None
+    assert _device_row(store)["running"] == "2.6.0-r35b"
+
+
+def test_stale_boot_call_never_commits_or_deletes_a_newer_arm(environment, monkeypatch):
+    store = environment.store
+    url = _arm_bootstrap(environment)
+    before = _device_row(store)
+    observe = store._observe
+
+    def slow_observe(*args, **kwargs):
+        result = observe(*args, **kwargs)
+        time.sleep(0.2)  # The handler gives up while this worker still holds the transaction.
+        return result
+
+    monkeypatch.setattr(store, "_observe", slow_observe)
+    # A different running version would normally record the boot and delete the arm.
+    with pytest.raises(OtaDeadline):
+        store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0", deadline=time.monotonic() + 0.05)
+    monkeypatch.setattr(store, "_observe", observe)
+    assert _device_row(store) == before
+    arm = store.view()["devices"][DEVICE]["bootstrap"]
+    assert arm is not None and arm["downloads"] == 0
+    # The next boot gets the same, still valid offer.
+    firmware = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1", deadline=time.monotonic() + 5)
+    assert firmware["url"] == url and firmware["force"] == 1
+
+
+def test_discarded_offer_keeps_the_arm_and_token(environment):
+    store = environment.store
+    url = _arm_bootstrap(environment)
+    # The worker finished, but the handler had already answered without the offer.
+    assert store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1")["url"] == url
+    arm = store.view()["devices"][DEVICE]["bootstrap"]
+    assert arm is not None and arm["downloads"] == 0
+    assert store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1")["url"] == url
