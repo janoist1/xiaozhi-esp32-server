@@ -138,12 +138,14 @@ class UnifiedToolHandler:
         self.tool_manager.refresh_tools()
         self.logger.info("函数描述列表已刷新")
 
-    def has_tool(self, tool_name: str) -> bool:
+    def has_tool(self, tool_name: str, *, advertised_tools=frozenset()) -> bool:
         """检查是否有指定工具"""
+        if tool_name == "board_show" and tool_name not in advertised_tools:
+            return False
         return self.tool_manager.has_tool(tool_name)
 
     async def handle_llm_function_call(
-        self, conn, function_call_data: Dict[str, Any], speaker=None
+        self, conn, function_call_data: Dict[str, Any], speaker=None, *, advertised_tools=frozenset()
     ) -> Optional[ActionResponse]:
         """处理LLM函数调用。speaker: 本轮说话人快照。"""
         try:
@@ -151,10 +153,14 @@ class UnifiedToolHandler:
             scope = getattr(self.conn, "scope", None)
             if scope and not scope.current():
                 return ActionResponse(action=Action.NOTFOUND)
+            calls = function_call_data.get("function_calls", [function_call_data])
+            # Viewer presence can change after the provider request was sent.
+            if "board_show" not in advertised_tools and any(
+                    isinstance(call, dict) and call.get("name") == "board_show" for call in calls):
+                return ActionResponse(action=Action.NOTFOUND, response="工具 board_show 不存在")
             if isolated(self.conn):
-                calls = function_call_data.get("function_calls", [function_call_data])
                 if not all(isinstance(call, dict) and "function_calls" not in call
-                           and self.has_tool(call.get("name")) for call in calls):
+                           and self.has_tool(call.get("name"), advertised_tools=advertised_tools) for call in calls):
                     return ActionResponse(action=Action.NOTFOUND)
             if "function_calls" in function_call_data:
                 responses = []

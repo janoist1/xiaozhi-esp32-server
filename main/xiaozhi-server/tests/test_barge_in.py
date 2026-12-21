@@ -238,6 +238,12 @@ def board_turn(turn):
     '<tool_call>{"name":"board_show","arguments":{"ops":"private-data"}}',
     '<tool_call>{"name":"board_show","arguments":{"ops":"private-data"}}extra</tool_call>',
     '<tool_call>{"name":"move","arguments":{"value":' + '[' * 9 + '"private-data"' + ']' * 9 + '}}</tool_call>',
+    '<tool_call>{"name":"move","arguments":{},"extra":true}</tool_call>',
+    '<tool_call>{"function":{"name":"move","arguments":{},"extra":true}}</tool_call>',
+    '<tool_call>{"name":"move","arguments":{},"extra":' + '[' * 9 + '0' + ']' * 9 + '}</tool_call>',
+    # Seven arrays fit under the old arguments-only limit, but exceed eight with the envelope.
+    '<tool_call>{"name":"move","arguments":{"value":' + '[' * 7 + '0' + ']' * 7 + '}}</tool_call>',
+    '<tool_call>{"name":"move","arguments":"{\\"value\\":' + '[' * 7 + '0' + ']' * 7 + '}"}</tool_call>',
 ])
 def test_malformed_text_call_is_only_a_spoken_error(board_turn, raw):
     module, conn = board_turn
@@ -303,6 +309,64 @@ def test_no_viewer_abort_keeps_spoken_json(turn):
     conn.tts.store_tts_text.assert_called_once_with("parent", "".join(chunks))
 
 
+@pytest.mark.parametrize("fixture", ["turn", "board_turn"])
+@pytest.mark.parametrize("during", ["timing", "emotion"])
+def test_abort_processing_chunk_closes_without_advancing(request, fixture, during):
+    module, conn = request.getfixturevalue(fixture)
+    closed = Mock()
+
+    def abort(*args, **kwargs):
+        conn.client_abort = True
+
+    if during == "timing":
+        module.turn_timing.mark.side_effect = abort
+    else:
+        conn.features["emoji"] = True
+        module.asyncio = SimpleNamespace(run_coroutine_threadsafe=abort)
+
+    def stream():
+        try:
+            yield "unsaid", None
+            pytest.fail("requested another provider chunk after abort")
+        finally:
+            closed()
+
+    conn.llm.response_with_functions.return_value = stream()
+    asyncio.run(chat(conn))
+    closed.assert_called_once()
+    assert segments(conn) == [("first", None)]
+    assert history(conn) == ["user"]
+
+
+@pytest.mark.parametrize("fixture", ["turn", "board_turn"])
+def test_first_text_with_native_call_sends_emotion(request, fixture):
+    from core.utils import textUtils
+    module, conn = request.getfixturevalue(fixture)
+    module.textUtils = textUtils
+    conn.features["emoji"] = True
+    conn.websocket = SimpleNamespace(send=AsyncMock())
+    conn.llm.response_with_functions.return_value = iter([("  ", None), ("🤔", [tool()]), ("🙂", None)])
+    asyncio.run(chat(conn))
+    conn.websocket.send.assert_awaited_once()
+    assert json.loads(conn.websocket.send.await_args.args[0]) == {
+        "type": "llm", "text": "🤔", "emotion": "thinking", "session_id": conn.session_id,
+    }
+
+
+def test_no_viewer_deep_legacy_call_dispatches(turn):
+    module, conn = turn
+    args = {"value": json.loads("[" * 16 + "0" + "]" * 16)}
+    body = json.dumps({"name": "move", "arguments": args})
+    raw = "<tool_call>" + body
+    module.extract_json_from_string.return_value = body
+    conn.llm.response_with_functions.return_value = iter([(raw, None)])
+    asyncio.run(chat(conn))
+    module.extract_json_from_string.assert_called_once_with(raw)
+    invoke = conn.func_handler.handle_llm_function_call
+    invoke.assert_awaited_once()
+    assert json.loads(invoke.await_args.args[1]["arguments"]) == args
+
+
 @pytest.mark.parametrize("valid", [False, True])
 def test_no_viewer_start_of_response_fallback(turn, valid):
     module, conn = turn
@@ -315,9 +379,10 @@ def test_no_viewer_start_of_response_fallback(turn, valid):
     if valid:
         conn.func_handler.handle_llm_function_call.assert_awaited_once()
     else:
-        assert segments(conn) == [("first", None), ("middle", conn.config["system_error_response"]), ("last", None)]
-        assert history(conn) == ["user"]
-        assert "private-data" not in str(conn.logger.mock_calls)
+        # The legacy fallback retains malformed non-board text without speaking it.
+        assert segments(conn) == [("first", None), ("last", None)]
+        assert history(conn) == ["user", "assistant"]
+        assert conn.dialogue.put.call_args.args[0].content == body
 
 
 @pytest.mark.parametrize("reply", [

@@ -218,6 +218,102 @@ def test_idle_socket_revoked_on_reload(registry):
     asyncio.run(check())
 
 
+def test_reload_fences_returning_assignment_before_watcher_runs(registry):
+    async def check():
+        scope = registry.resolve_robot("a")
+        token = await links.token("a", scopes=registry, scope=scope)
+        other = await links.token("b", scopes=registry, scope=registry.resolve_robot("b"))
+        board = hub.board("a", assignment(scope))
+        viewer = board.subscribe()
+        board.publish(1, FRAMES[0]["ops"])
+        app = web.Application()
+        routes.register(app, registry)
+        app.freeze()
+        blocked, release = asyncio.Event(), asyncio.Event()
+
+        async def pause(resolve):
+            blocked.set()
+            await release.wait()
+
+        def reload():
+            original = registry.config["_households"]
+            registry.config["_households"] = dict(original, devices={"b": original["devices"]["b"]})
+            assert registry.resolve_robot("a") is None
+            registry.config["_households"] = original
+            assert registry.resolve_robot("a") == scope
+
+        with patch.object(links, "reconcile", pause):
+            await app.startup()
+            try:
+                await asyncio.wait_for(blocked.wait(), 1)
+                await asyncio.to_thread(reload)
+                assert await links.resolve(token, registry) is None
+                assert viewer.closed.is_set() and not board.log and not board.scene.items
+                assert await Links(links.path).resolve(token, registry) is None
+                assert await links.token("a", scopes=registry, scope=scope) != token
+                assert await links.resolve(other, registry) == ("b", assignment(registry.resolve_robot("b")))
+            finally:
+                release.set()
+                await app.cleanup()
+    asyncio.run(check())
+
+
+def test_page_and_upgrade_share_initial_lookup_cap(isolated):
+    async def check():
+        app = web.Application()
+        routes.register(app)
+        client = Client(app)
+        release, full = asyncio.Event(), asyncio.Event()
+
+        async def stall(*args):
+            if resolve.await_count == routes.LOOKUP_LIMIT:
+                full.set()
+            await release.wait()
+
+        paths = ("/board/token", "/board/token/live")
+        with patch.object(links, "resolve", side_effect=stall) as resolve:
+            tasks = [asyncio.create_task(client.get(paths[i % 2])) for i in range(routes.LOOKUP_LIMIT)]
+            try:
+                await asyncio.wait_for(full.wait(), 1)
+                for path in paths:
+                    assert (await client.get(path)).status == 503
+                assert resolve.await_count == routes.LOOKUP_LIMIT
+                assert not routes.slots
+            finally:
+                release.set()
+                await asyncio.gather(*tasks)
+            assert not routes.pending_lookups
+            assert (await client.get(paths[0])).status == 404
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("suffix", ["", "/live"])
+def test_initial_lookup_deadline_and_off_loop_scope_io(registry, suffix):
+    async def check():
+        scope = registry.resolve_robot("a")
+        token = await links.token("a", scopes=registry, scope=scope)
+        app = web.Application()
+        routes.register(app, registry)
+        main = threading.get_ident()
+        release = threading.Event()
+
+        def slow_scope(device):
+            assert threading.get_ident() != main
+            assert release.wait(2)
+            return scope
+
+        with patch.object(registry, "resolve_robot", side_effect=slow_scope) as resolve, \
+                patch.object(routes, "DEADLINE", .05):
+            try:
+                response = await asyncio.wait_for(Client(app).get("/board/" + token + suffix), 1)
+                assert response.status == 503
+                resolve.assert_called_once_with("a")
+                assert not routes.slots
+            finally:
+                release.set()
+    asyncio.run(check())
+
+
 def test_serialized_off_loop_persistence_and_rotation(isolated):
     from core.utils.history_store import atomic_json
 

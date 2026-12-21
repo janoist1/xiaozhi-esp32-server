@@ -22,9 +22,11 @@ STATIC = Path(__file__).parent / "static"
 SCOPES = web.AppKey("board_scopes", object)
 PER_BOARD = 3
 GLOBAL_LIMIT = 32
+LOOKUP_LIMIT = 16
 DEADLINE = 5
 HEARTBEAT = 15
 slots = Counter()
+pending_lookups = set()
 
 
 def headers(request):
@@ -195,8 +197,26 @@ async def live(request, device, binding):
             del slots[device]
 
 
+def lookup_finished(task):
+    pending_lookups.discard(task)
+    if not task.cancelled():
+        task.exception()  # Cleanup can fail after the request deadline.
+
+
 async def handle(request):
-    target = await links.resolve(request.match_info["token"], request.app[SCOPES])
+    if len(pending_lookups) >= LOOKUP_LIMIT:
+        return web.Response(status=503, headers=headers(request))
+    lookup = asyncio.create_task(links.resolve(request.match_info["token"], request.app[SCOPES]))
+    pending_lookups.add(lookup)
+    lookup.add_done_callback(lookup_finished)
+    try:
+        target = await asyncio.wait_for(asyncio.shield(lookup), DEADLINE)
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+        # A cancelled writer can still hold the lock. Count it until cleanup finishes.
+        lookup.cancel()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        return web.Response(status=503, headers=headers(request))
     if target is None:
         return web.Response(status=404, headers=headers(request))
     if request.path.endswith("/live"):
@@ -215,7 +235,12 @@ async def watch_assignments(app):
     scopes = app[SCOPES]
     loop = asyncio.get_running_loop()
     changes = asyncio.Queue()
-    scopes.on_allowlist_reload = lambda resolve: loop.call_soon_threadsafe(changes.put_nowait, resolve)
+
+    def on_reload(resolve):
+        links.fence(resolve)
+        loop.call_soon_threadsafe(changes.put_nowait, scopes.resolve_robot)
+
+    scopes.on_allowlist_reload = on_reload
 
     async def watch():
         resolve = scopes.resolve_robot

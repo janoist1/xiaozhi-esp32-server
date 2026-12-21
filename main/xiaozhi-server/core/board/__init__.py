@@ -237,3 +237,26 @@ def with_instruction(messages):
         if message.get("role") == "system" and isinstance(message.get("content"), str):
             message["content"] += "\n" + INSTRUCTION
             break
+
+
+def without_board_calls(messages):
+    """Omit board exchanges from this request. Dialogue shares nested call lists."""
+    filtered = []
+    omitted = set()
+    for message in messages:
+        if message.get("role") == "assistant" and message.get("tool_calls"):
+            calls = []
+            for call in message["tool_calls"]:
+                if call.get("function", {}).get("name") == "board_show":
+                    omitted.add(call.get("id"))
+                else:
+                    calls.append(call)
+            if not calls:
+                continue
+            if len(calls) != len(message["tool_calls"]):
+                message = dict(message, tool_calls=calls)
+        elif message.get("role") == "tool" and message.get("tool_call_id") in omitted:
+            omitted.discard(message.get("tool_call_id"))
+            continue
+        filtered.append(message)
+    return filtered

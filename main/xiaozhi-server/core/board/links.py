@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import tempfile
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,6 +30,7 @@ class Links:
         self._tokens = None
         self._generations = {}
         self._pending_revocations = set()
+        self._fences = deque()
         self._broken = False
         self._lock = asyncio.Lock()
 
@@ -138,11 +140,29 @@ class Links:
             self._pending_revocations.clear()
             self._broken = False
 
+    def fence(self, resolve):
+        # Reload callbacks can run on worker threads. A deque append is atomic.
+        # Retain every snapshot, including removals followed by immediate returns.
+        self._fences.append(resolve)
+
+    async def _apply_fences(self):
+        # Only the holder of _lock can consume a fence. Keep it through cancellation.
+        while self._fences:
+            await self._reconcile(self._fences[0])
+            self._fences.popleft()
+
+    async def _binding(self, scopes, device):
+        binding = await asyncio.to_thread(current_binding, scopes, device)
+        # A reload may have raced (or been triggered by) the lookup. No bearer
+        # can be returned until all observed changes have invalidated stale rows.
+        await self._apply_fences()
+        return binding
+
     async def token(self, device, rotate=False, *, scopes=None, scope=None):
         device = normalize(device)
         async with self._lock:
             rows = await self._load()
-            binding = current_binding(scopes, device)
+            binding = await self._binding(scopes, device)
             old = rows.get(device)
             changed = old and tuple(old["binding"]) != binding
             hub.retire(device, binding)
@@ -158,7 +178,7 @@ class Links:
                 row = dict(token=secrets.token_urlsafe(24), binding=list(binding),
                            generation=self._generations[device])
                 await self._save({**rows, device: row})
-                if current_binding(scopes, device) != binding:
+                if await self._binding(scopes, device) != binding or device not in self._tokens:
                     self._revoke(device)
                     await self._save(self._tokens)
                     raise ValueError("Stale robot assignment")
@@ -174,7 +194,9 @@ class Links:
                     found = device
             if found is None:
                 return None
-            binding = current_binding(scopes, found)
+            binding = await self._binding(scopes, found)
+            if found not in rows:
+                return None
             hub.retire(found, binding)
             if tuple(rows[found]["binding"]) != binding:
                 self._revoke(found)
@@ -185,24 +207,29 @@ class Links:
     async def reconcile(self, resolve):
         """Remove retired assignments even when an open tab never reconnects."""
         async with self._lock:
-            rows = await self._load()
-            boards = hub.boards.copy()
-            devices = rows.keys() | boards.keys()
-            if not devices:
-                return
+            await self._load()
+            await self._reconcile(resolve)
+            await self._apply_fences()
 
-            def bindings():
-                return {d: assignment(scope) if (scope := resolve(d)) else None for d in devices}
+    async def _reconcile(self, resolve):
+        rows = self._tokens
+        boards = hub.boards.copy()
+        devices = rows.keys() | boards.keys()
+        if not devices:
+            return
 
-            current = await asyncio.to_thread(bindings)
-            for device, board in boards.items():
-                if hub.boards.get(device) is board:
-                    hub.retire(device, current[device])
-            stale = [d for d, row in rows.items() if tuple(row["binding"]) != current[d]]
-            for device in stale:
-                self._revoke(device)
-            if stale:
-                await self._save(rows)
+        def bindings():
+            return {d: assignment(scope) if (scope := resolve(d)) else None for d in devices}
+
+        current = await asyncio.to_thread(bindings)
+        for device, board in boards.items():
+            if hub.boards.get(device) is board:
+                hub.retire(device, current[device])
+        stale = [d for d, row in rows.items() if tuple(row["binding"]) != current[d]]
+        for device in stale:
+            self._revoke(device)
+        if stale:
+            await self._save(rows)
 
 
 links = Links()

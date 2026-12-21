@@ -73,15 +73,13 @@ def test_stalled_socket_and_tool_results(tool):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("speech, envelope", [
-    ("Egy szelet a négyből.", None), ("", None), ("   ", None), ("🙂", None),
-    ("Look here. ", "tag"), ("Look here. ", "nested"), ("Look here. ", "string"),
-])
-def test_real_chat_dispatch(tool, speech, envelope):
+@pytest.fixture
+def robot(tool):
     plugin, handler = tool
     module, conn = make_connection()
     module.board, module.Action, module.Message = board, plugin.Action, SimpleNamespace
     conn.tts.store_tts_text = Mock()
+    conn.tts.tts_one_sentence = Mock()
     conn.device_id = "robot"
     conn.features = {"emoji": False}
     conn.system_introduced_speakers = set()
@@ -94,6 +92,78 @@ def test_real_chat_dispatch(tool, speech, envelope):
         {"role":"system", "content":"static"}, {"role":"system", "content":"dynamic"}]
     b = board.hub.board(conn.device_id)
     b.reset(conn.session_id)
+    return module, conn, b
+
+
+@pytest.mark.parametrize("functions", [True, False])
+def test_no_board_history_preserves_stored_dialogue(robot, functions):
+    with patch.dict(sys.modules, {"core.utils.voiceprint_provider": Mock()}):
+        from core.utils.dialogue import Dialogue, Message
+    module, conn, _ = robot
+    module.Message = Message
+    conn.dialogue = Dialogue()
+    if not functions:
+        conn.intent_type = "nointent"
+    respond = conn.llm.response_with_functions if functions else conn.llm.response
+    respond.return_value = iter([("OK", None) if functions else "OK"])
+    move = {"id": "m", "function": {"name": "move", "arguments": "{}"}}
+    for i in ("1", "2"):
+        calls = [{"id": i, "function": {"name": "board_show", "arguments": "{}"}}]
+        if i == "2":
+            calls.append(move)
+        conn.dialogue.put(Message(role="assistant", tool_calls=calls))
+        conn.dialogue.put(Message(role="tool", tool_call_id=i, content="queued"))
+    conn.dialogue.put(Message(role="tool", tool_call_id="m", content="done"))
+    before = json.dumps(conn.dialogue.get_llm_dialogue())
+    conn.chat("Go")
+    assert respond.call_args.args[1] == [
+        {"role": "assistant", "tool_calls": [move]},
+        {"role": "tool", "tool_call_id": "m", "content": "done"},
+        {"role": "user", "content": "Go"},
+    ]
+    assert json.dumps(conn.dialogue.get_llm_dialogue()[:-2]) == before
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_unadvertised_board_call_is_unknown_even_if_viewer_joins(robot, native):
+    module, conn, b = robot
+    module.redact = lambda value: value
+    args = {"ops": FRAMES[0]["ops"]}
+
+    def stream():
+        b.subscribe()
+        if native:
+            yield None, [SimpleNamespace(id="abc", index=0, function=SimpleNamespace(
+                name="board_show", arguments=json.dumps(args)))]
+        else:
+            body = json.dumps({"name": "board_show", "arguments": args})
+            module.extract_json_from_string.return_value = body
+            yield "<tool_call>" + body, None
+
+    async def check():
+        conn.loop = asyncio.get_running_loop()
+        conn.llm.response_with_functions.return_value = stream()
+        with patch.object(conn.func_handler.tool_manager, "execute_tool") as execute:
+            await asyncio.to_thread(conn.chat, "Show me")
+            execute.assert_not_called()
+        conn.llm.response_with_functions.assert_called_once()
+        assert all(f["function"]["name"] != "board_show"
+                   for f in conn.llm.response_with_functions.call_args.kwargs["functions"])
+        assert b.seq == 0
+        assert "board_show" in conn.tts.tts_one_sentence.call_args.kwargs["content_detail"]
+        for observer in (conn.logger, module.turn_record, module.enqueue_tool_report, conn.dialogue):
+            assert "pizza4" not in str(observer.mock_calls)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("speech, envelope", [
+    ("Egy szelet a négyből.", None), ("", None), ("   ", None), ("🙂", None),
+    ("Look here. ", "tag"), ("Look here. ", "nested"), ("Look here. ", "string"),
+])
+def test_real_chat_dispatch(tool, robot, speech, envelope):
+    plugin, _ = tool
+    module, conn, b = robot
     viewer = b.subscribe()
     call = SimpleNamespace(id="abc", index=0, function=SimpleNamespace(
         name="board_show", arguments=json.dumps({"ops":FRAMES[0]["ops"]})))
@@ -139,7 +209,8 @@ def test_real_chat_dispatch(tool, speech, envelope):
         call_id = module.turn_record.tool_start.call_args.args[2]["id"]
         for args in (call.function.arguments, '{"ops":[],"ops":[{"op":"clear"}]}'):
             result = await conn.func_handler.handle_llm_function_call(
-                conn, {"id":call_id, "name":"board_show", "arguments":args})
+                conn, {"id":call_id, "name":"board_show", "arguments":args},
+                advertised_tools={"board_show"})
             assert ("invalid" if args.startswith('{"ops":[]') else "queued") in result.result
             assert b.seq == 1
 
