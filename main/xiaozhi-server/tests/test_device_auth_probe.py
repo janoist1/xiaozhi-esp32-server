@@ -84,3 +84,13 @@ class TestProbe(unittest.IsolatedAsyncioTestCase):
             path.write_bytes(devauth_probe.b64url(KEY) + b"=\n")
             with self.assertRaises(ValueError):
                 devauth_probe.read_key(path)
+
+
+class CleartextGuard(unittest.TestCase):
+    def test_refuses_cleartext_to_non_loopback_hosts(self):
+        guard = devauth_probe.cleartext_off_host
+        for url in ("http://127.0.0.1:8003", "ws://[::1]:8000/xiaozhi/v1/", "http://localhost:8003",
+                    "https://mikrobi.example/", "wss://mikrobi.example/xiaozhi/v1/"):
+            self.assertFalse(guard(url), url)
+        for url in ("http://192.168.1.10:8003", "ws://mikrobi.example/xiaozhi/v1/", "http://10.0.0.1"):
+            self.assertTrue(guard(url), url)

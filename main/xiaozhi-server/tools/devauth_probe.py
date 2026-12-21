@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import stat
+import ipaddress
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -126,6 +127,20 @@ async def probe(args, key):
     return 1
 
 
+def cleartext_off_host(url):
+    """True for http/ws URLs that leave the host: proofs would cross the network unencrypted."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "ws"):
+        return False
+    host = (parts.hostname or "").strip("[]")
+    if host == "localhost":
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return True
+
+
 def main(argv=None):
     parser = ProbeParser(description=__doc__)
     parser.add_argument("--base", required=True, help="HTTP(S) origin for OTA")
@@ -142,6 +157,8 @@ def main(argv=None):
             raise ValueError
     except ValueError:
         parser.error("invalid URL or identity")
+    if any(cleartext_off_host(url) for url in (args.base, args.ws_url)):
+        parser.error("refusing cleartext http/ws to a non-loopback host; use https/wss or a loopback address")
 
     try:
         key = read_key(args.key_file)
