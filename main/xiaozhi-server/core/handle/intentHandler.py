@@ -58,7 +58,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     if await checkWakeupWords(conn, filtered_text, speaker=speaker):
         return True
 
-    # Let chat() own playback for riddle moves, before any intent model or cache.
+    # Let chat() own local jokes and riddles, before any intent model or cache.
     if conn.intent_type == "function_call" or humor.current_move(conn, text).action != "ordinary":
         return False
     # 使用LLM进行意图分析
@@ -130,9 +130,6 @@ async def process_intent_result(
                 return False
             if function_name == "continue_chat":
                 return False
-            is_humor = function_name in humor.HUMOR_TOOLS
-            if is_humor and function_name not in humor.turn_tools(conn, original_text):
-                return False
             conn.active_riddle = conn.last_humor = None
 
             if function_name == "result_for_context":
@@ -187,14 +184,8 @@ async def process_intent_result(
                 "arguments": function_args,
             }
 
-            playback_id = conn.sentence_id if is_humor else None
-            if is_humor:
-                conn.client_abort = False
             await send_stt_message(conn, original_text)
-            if not is_humor:
-                conn.client_abort = False
-            elif conn._humor_stale(playback_id):
-                return True
+            conn.client_abort = False
 
             # 准备工具调用参数
             tool_input = {}
@@ -212,16 +203,8 @@ async def process_intent_result(
             turn_record.begin(conn, sid, original_text, speaker=speaker)
             call = turn_record.tool_start(conn, sid, function_call_data, tool_input)
 
-            def speak_result(text):
-                if is_humor:
-                    conn._publish_humor(sid, text, riddle=function_name == "get_riddle", first=True, last=True)
-                else:
-                    speak_txt(conn, text)
-
             # 使用executor执行函数调用和结果处理
             def process_function_call():
-                if is_humor and conn._humor_stale(sid):
-                    return
                 conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, original_text, speaker)))
                 
                 # 工具调用超时时间
@@ -242,9 +225,6 @@ async def process_intent_result(
 
                 # 上报工具调用结果
                 if result:
-                    commit = getattr(result, "commit", None)
-                    if is_humor and commit and not conn._commit_humor(sid, commit):
-                        return
                     # ai-robot: associate result with the originating turn
                     turn_record.tool_end(conn, sid, call, result.result or result.response,
                                          result.action in (Action.NOTFOUND, Action.ERROR))
@@ -254,31 +234,29 @@ async def process_intent_result(
                     if result.action == Action.RESPONSE:  # 直接回复前端
                         text = result.response
                         if text is not None:
-                            speak_result(text)
+                            speak_txt(conn, text)
                     elif result.action == Action.REQLLM:  # 调用函数后再请求llm生成回复
                         text = voiceid.output(conn, result.result)
                         conn.dialogue.put(Message(role="tool", content=text))
-                        fallback = humor.spoken_fallback(function_name, result)
-                        options = {"raise_on_error": True} if fallback else {}
                         # 使用异步调用避免阻塞事件循环，影响其他设备的音频播放
                         try:
                             llm_result = asyncio.run_coroutine_threadsafe(
-                                conn.intent.replyResult(text, original_text, **options),
+                                conn.intent.replyResult(text, original_text),
                                 conn.loop,
                             ).result()
                         except Exception as e:
                             conn.logger.bind(tag=TAG).error(f"LLM生成回复失败: {e}")
-                            llm_result = None
-                        if llm_result is None or (fallback and not llm_result.strip()):
-                            llm_result = fallback or text
-                        speak_result(llm_result)
+                            llm_result = text
+                        if llm_result is None:
+                            llm_result = text
+                        speak_txt(conn, llm_result)
                     elif (
                         result.action == Action.NOTFOUND
                         or result.action == Action.ERROR
                     ):
                         text = result.response if result.response else result.result
                         if text is not None:
-                            speak_result(text)
+                            speak_txt(conn, text)
                     elif function_name != "play_music":
                         # For backward compatibility with original code
                         # 获取当前最新的文本索引
@@ -286,7 +264,7 @@ async def process_intent_result(
                         if text is None:
                             text = result.result
                         if text is not None:
-                            speak_result(text)
+                            speak_txt(conn, text)
 
             # 将函数执行放在线程池中
             conn.executor.submit(process_function_call)

@@ -31,7 +31,7 @@ def spoken(conn, text):
     turn["texts"].append(text.strip())
 
 
-def _spoken_texts(conn, sid):
+def spoken_texts(conn, sid):
     turn = getattr(conn, "_spoken_turn", None)
     return list(turn["texts"]) if turn and turn["sid"] == sid else []
 
@@ -77,7 +77,7 @@ def truncate(conn, sid):
     assigned = [[] for _ in replies]
     positions = [0] * len(replies)
     current = 0
-    for text in _spoken_texts(conn, sid):
+    for text in spoken_texts(conn, sid):
         needle = _compact(text)
         if not needle:
             continue
