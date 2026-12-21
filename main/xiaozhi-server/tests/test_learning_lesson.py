@@ -3,14 +3,14 @@ import json
 import threading
 import time
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
 from core import voiceid
 from core.learning import lesson
 from core.learning.store import LearningStore
-from core.utils import story_mode
+from core.utils import humor, story_mode
 from core.voiceid.decide import VoiceDecision
 from plugins_func.functions.family_core import FamilyStore
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -29,14 +29,14 @@ def conn(tmp_path):
     services = NS(config={}, learning=LearningStore(tmp_path / "learning.json"), memories=memories, scope=None,
                   family=FamilyStore(tmp_path / "family.json"))
     return NS(config={"voiceprint_local": {"enabled": True}}, services=services, device_id="a", voice_household=HOME,
-              dialogue=NS(dialogue=[]), lesson=None)
+              dialogue=NS(dialogue=[]), lesson=None, _turn_cancelled=lambda sid: False)
 
 
 def say(conn, text, speaker=None, reply="Jó."):
     sid, message = object(), NS(role="user", content=text)
-    conn._turn_cancelled = lambda sid: False
-    lesson.on_user_turn(conn, text, speaker, sid)
-    lesson.asked(conn, sid, message)
+    turn = lesson.on_user_turn(conn, text, speaker, sid)
+    if turn and lesson.commit(conn, turn, sid, message):
+        lesson.save_notes(conn, turn)
     conn.dialogue.dialogue += [message, NS(role="assistant", content=reply)]
     return conn.lesson
 
@@ -45,7 +45,8 @@ def say(conn, text, speaker=None, reply="Jó."):
     "Tanuljunk!", "Robi, tanuljunk matekot!", "Szeretnék angolt tanulni.", "Gyakoroljuk a szorzótáblát!", "Kvízezzünk!",
     "Csinálj egy kvízt az állatokról!", "Kérdezz ki történelemből!", "Segíts a matek háziban!", "Segíts a leckében!",
     "Taníts meg számolni!", "Segíts a matekban, nem értem!", "Nem tudom a verset, kérdezz ki!", "Kikérdezel?",
-    "Tanuljunk matekot, de ne legyen nehéz!", "Segítenél a házimban?", '{"speaker": "Bence", "content": "Tanuljunk!"}',
+    "Tanuljunk matekot, de ne legyen nehéz!", "Segítenél a házimban?", "Gyakorolnál velem?",
+    "Szeretnék matekozni.", "Tanulnál velem angolul?", '{"speaker": "Bence", "content": "Tanuljunk!"}',
 ])
 def test_starts(text):
     assert lesson.starts(lesson._text(text))
@@ -55,7 +56,7 @@ def test_starts(text):
     "Mesélj egy mesét!", "Ne tanuljunk!", "Nem akarok tanulni.", "Ma az iskolában tanultunk a vulkánokról.",
     "Holnap tanulni fogunk az iskolában.", "Segíts, természetesen!", "Mikor jön a hetes busz?", "Mennyi kettő meg kettő?",
     "Fordítsd angolra: „Tanuljunk együtt!”", "Fordítsd angolra, tanuljunk együtt!", "Mit jelent az, hogy „kérdezz ki”?",
-    "Azt írta: \"Gyakoroljunk holnap!\"",
+    "„Tanuljunk együtt!”", "Hogyan mondják angolul, hogy tanuljunk együtt?", "Azt írta: \"Gyakoroljunk holnap!\"",
     "Segíts lefordítani ezt angolra!", "Segíts egy magyar nevet találni!", "Taníts meg egy viccre!", "Hogy mondják ezt angolul?",
     "Segíts felkapcsolni a lámpát!", "", "{", "Azt tanuljuk, hogy a pingvin madár.", "A cicák hogy tanulják meg a nevüket?",
     "Képzeld, anya kikérdezett tegnap!", "Segíts megtalálni a házinyulamat!", "Anya angolt akar tanulni.",
@@ -172,7 +173,7 @@ def test_end_writes_notes_for_next_time(conn):
 
 def test_close_keeps_the_last_answer_and_notes_once(conn):
     say(conn, "Tanuljunk matekot!")
-    lesson.on_user_turn(conn, "Nyolc.")  # Closed before the message reached the dialogue.
+    lesson.commit(conn, lesson.on_user_turn(conn, "Nyolc."), None, NS(role="user", content="Nyolc."))  # Closed before the message reached the dialogue.
     lesson.finish(conn)
     lesson.finish(conn)
     prompt, = notes_prompt(conn)
@@ -231,7 +232,8 @@ def test_newer_turn_wins_over_a_slow_lookup(conn):
         return children(household)
 
     conn.services.learning.children = slow
-    lesson.on_user_turn(conn, "Tanuljunk!", None, "old")
+    turn = lesson.on_user_turn(conn, "Tanuljunk!", None, "old")
+    assert turn.current and not lesson.commit(conn, turn, "old", None)
     assert conn.lesson is None
 
 
@@ -368,8 +370,6 @@ def test_chat_sends_the_lesson_in_the_dynamic_tail_only(tool, robot, conn, viewe
 
 
 def test_a_lesson_request_is_not_a_riddle_guess():
-    from core.utils import humor
-
     assert humor._short_guess("Kikérdezel?")  # The shared classifier (also used by the demo) stays as it was.
     services = NS(learning=object())
     assert lesson.claims(NS(services=services, config={}), "Kikérdezel?")
@@ -400,7 +400,8 @@ def prompted(conn):
 @pytest.mark.parametrize("text", ["Kapcsold fel a lámpát!", "Robi, halkítsd le magad!", "Hány óra van?", "Mondj egy viccet!",
                                   "Milyen idő lesz holnap?", "Kapcsolnád fel a lámpát?", "Mi lesz a mai időjárás?",
                                   "Fel tudnád kapcsolni a villanyt?", "Beállítanád a fűtést húsz fokra?", "Halkítanál egy kicsit?",
-                                  "Lesz eső holnap?", "Mikor jön a hetes busz?"])
+                                  "Lesz eső holnap?", "Fel tudnád húzni a redőnyt?", "Milyen az idő odakint?", "Vedd lejjebb a hangot!",
+                                  "Vedd lejjebb a fűtést!", "Lejátszanál egy dalt?", "Engedd le a rolettát!", "Mikor jön a hetes busz?"])
 def test_commands_go_without_the_lesson(conn, text):
     say(conn, "Tanuljunk!")
     say(conn, text)
@@ -411,7 +412,8 @@ def test_commands_go_without_the_lesson(conn, text):
 
 @pytest.mark.parametrize("text", ["Nyolc.", "Az áramkörben lámpa van.", "Mondd el még egyszer!", "A nagymutató a tizenkettőn van.",
                                   "Az időjárás!", "Állítsd sorba a számokat!", "Elég nehéz ez.", "Elég volt két szelet.",
-                                  "Hány fok van egy derékszögben?"])
+                                  "Hány fok van egy derékszögben?",
+                                  "Elég nehéz ez. Még egyszer!", "Ha felkapcsoljuk a lámpát, folyik az áram.", "Vedd el a felét!"])
 def test_answers_get_the_lesson(conn, text):
     say(conn, "Tanuljunk!")
     say(conn, text)
@@ -482,7 +484,7 @@ def test_any_learning_section_is_safe(conn, value, on):
     assert bool(say(conn, "Tanuljunk!")) == on
 
 
-@pytest.mark.parametrize("event", ["newer", "closed"])
+@pytest.mark.parametrize("event", ["newer", "closed", "woken"])
 def test_superseded_turn_publishes_nothing(tool, robot, conn, event):  # noqa: F811
     module, real, _ = robot
     real.services, real.voice_household = conn.services, HOME
@@ -491,8 +493,10 @@ def test_superseded_turn_publishes_nothing(tool, robot, conn, event):  # noqa: F
     def slow(household):
         if event == "newer":
             real.sentence_id = "newer"
-        else:
+        elif event == "closed":
             real._humor_closed = True
+        else:
+            humor.retire(real)
         return children(household)
 
     conn.services.learning.children = slow
@@ -529,3 +533,41 @@ def test_only_lesson_turns_publish_under_the_turn_lock(tool, robot, conn, text, 
 
     asyncio.run(check())
     assert held[0] is locked
+
+
+def test_enough_with_a_question_is_no_stop(conn):
+    say(conn, "Tanuljunk!")
+    assert say(conn, "Elég nehéz ez. Milyen idő lesz holnap?") and not conn.lesson.ending
+
+
+def test_stop_wins_over_a_running_story(conn):
+    say(conn, "Tanuljunk!")
+    conn.story_active = True
+    assert say(conn, "Nem szeretnék tovább tanulni.").ending and prompted(conn)
+
+
+def test_a_command_after_a_story_does_not_refresh_the_lesson(conn):
+    say(conn, "Tanuljunk!").last = before = time.monotonic() - 300
+    conn.story_active = True  # Kept by "még".
+    assert say(conn, "Kapcsold fel még a lámpát!").last == before
+
+
+def test_abort_before_the_first_output_leaves_no_lesson(tool, robot, conn):  # noqa: F811
+    module, real, _ = robot
+    real.services, real.voice_household = conn.services, HOME
+    real.dialogue.put.reset_mock()
+    hook = lesson.on_user_turn
+
+    def aborted(*args):
+        turn = hook(*args)
+        real.client_abort = True
+        return turn
+
+    async def check():
+        real.loop = asyncio.get_running_loop()
+        with patch.object(lesson, "on_user_turn", aborted):
+            assert await asyncio.to_thread(real.chat, "Tanuljunk!") is True
+
+    asyncio.run(check())
+    real.dialogue.put.assert_not_called()
+    assert getattr(real, "lesson", None) is None

@@ -134,9 +134,14 @@ class LearningStore:
             return {"households": {}}
         expired = False
         for home in data["households"].values():
-            kept = [r for r in home["progress"] if _valid_row(r)] if home.get("progress") else []
-            expired |= len(kept) != len(home.get("progress") or ())
+            if not isinstance(home, dict):
+                continue  # A damaged household fails alone.
+            rows = home.get("progress")
+            kept = [r for r in rows if _valid_row(r)][-MAX_PROGRESS:] if isinstance(rows, list) else []
+            expired |= bool(rows) and kept != rows
             home["progress"] = kept
+            if not isinstance(home.get("children"), list):
+                home["children"] = []
         if expired:
             try:
                 atomic_json(self.path, data)
@@ -163,7 +168,7 @@ class LearningStore:
 
     def children(self, household):
         with self.lock:
-            return _valid_children(self._load()["households"].get(household, {}).get("children", []))
+            return _valid_children(self._load()["households"].get(household, {}).get("children", []))[:MAX_CHILDREN]
 
     def child(self, household, name):
         return self._find(self.children(household), name)

@@ -176,13 +176,6 @@ def _bounded(rows):
     return tuple(rows)
 
 
-def asked(conn, sid, message):
-    """The user message of this turn is in the dialogue. Called under the turn lock."""
-    lesson = getattr(conn, "lesson", None)
-    if lesson and sid is not None and lesson.sid == sid:
-        lesson.question = message
-
-
 def claims(conn, text):
     """A lesson request during a riddle ("Kikérdezel?") is no wrong guess. Only for robots with learning mode."""
     return (getattr(turn_record.bound(conn), "learning", None) is not None
@@ -210,14 +203,15 @@ def _next(conn, services, old, text, speaker, sid):
         ended = None
     if old and leaves(text):  # Before story and command routing, which do not know about lessons.
         return None, replace(old, log=_collect(conn, old))
-    story = getattr(conn, "story_active", False)
-    if story and asks_quiz(text):  # "Kérdezz ki a meséből!"
+    story, command = getattr(conn, "story_active", False), aside(text)
+    # "Kérdezz ki a meséből!" "Nem szeretnék tovább tanulni." ("tovább" alone goes on with a story)
+    if story and (asks_quiz(text) or (old and stops(text))):
         conn.story_active = story = False
-    if story or (aside(text) and not starts(text)):  # Not a teaching turn. Commands do not keep a lesson alive.
+    if story or (command and not starts(text)):  # Not a teaching turn. Commands do not keep a lesson alive.
         if not old:
             return None, ended
         return replace(old, log=_collect(conn, old), teaching=False, question=None, sid=sid,
-                       last=time.monotonic() if story else old.last), ended
+                       last=time.monotonic() if story and not command else old.last), ended
     if old and not stops(text) and _other_child(conn, services, old, text, speaker):
         current = _begin(conn, services, text, speaker)
         if old.child or current is None:
@@ -254,32 +248,52 @@ def _next(conn, services, old, text, speaker, sid):
     return current, ended
 
 
+@dataclass(frozen=True)
+class Turn:
+    """What a user turn does to the lesson. Nothing on the connection changes before commit()."""
+    old: Lesson | None
+    current: Lesson | None
+    ended: Lesson | None
+
+
 def on_user_turn(conn, text, speaker=None, sid=None):
     """Called once per ordinary user turn, after story_mode and before its message enters the dialogue.
-    True: this turn starts or meets a lesson, so files may have been read and its owner must be checked again."""
+    None: no lesson is involved. Otherwise files may have been read, so commit() checks who owns the turn now."""
     try:
         services = turn_record.bound(conn)
         if getattr(services, "learning", None) is None or _options(conn).get("enabled", True) is False:
-            return False
+            return None
         old, text = getattr(conn, "lesson", None), _text(text)
         if old is None and not starts(text):
-            return False
+            return None
         try:
-            current, ended = _next(conn, services, old, text, speaker, sid)
+            return Turn(old, *_next(conn, services, old, text, speaker, sid))
         except Exception as exc:
             log.warning("Learning mode skipped (%s)", type(exc).__name__)
-            current, ended = None, None  # Teaching is optional. An unreadable store must never cost the child a reply.
-        with getattr(conn, "_turn_lock", None) or nullcontext():
-            # The socket closed, the turn was aborted or a newer turn took over while the files were read.
-            if (getattr(conn, "_humor_closed", False) or getattr(conn, "lesson", None) is not old
-                    or (sid is not None and conn._turn_cancelled(sid))):
-                return True
-            conn.lesson = current
-        if ended:
-            _start_notes(services, ended)
+            return Turn(old, None, None)  # Teaching is optional. An unreadable store must never cost the child a reply.
     except Exception as exc:
         log.warning("Learning mode skipped (%s)", type(exc).__name__)
+    return None
+
+
+def commit(conn, turn, sid, message):
+    """Under the turn lock, together with the first output of the turn. False: the turn is no longer ours."""
+    if (getattr(conn, "_humor_closed", False) or getattr(conn, "_humor_cancelled", False)  # closed; aborted or woken
+            or conn._turn_cancelled(sid) or getattr(conn, "lesson", None) is not turn.old):
+        return False
+    conn.lesson = turn.current
+    if turn.current:
+        turn.current.question = message
     return True
+
+
+def save_notes(conn, turn):
+    """After a commit, outside the lock."""
+    if turn.ended:
+        try:
+            _start_notes(turn_record.bound(conn), turn.ended)
+        except Exception as exc:
+            log.warning("Practice notes failed (%s)", type(exc).__name__)
 
 
 def _data(value):
