@@ -89,9 +89,10 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         modules = {
             "aiohttp": SimpleNamespace(web=SimpleNamespace(Response=response)),
             "core": SimpleNamespace(households=self.households),
+            "core.api.robot_privacy": Mock(),
             "core.auth": SimpleNamespace(AuthManager=lambda **_: self.auth),
             "core.device_auth": SimpleNamespace(
-                mode=lambda _: "off",
+                mode=lambda _: "off", valid_ids=Mock(),
                 device_auth=Mock(check=Mock(return_value=SimpleNamespace(status=None)), legacy_failure=Mock(return_value=0)),
             ),
             "plugins_func.functions.departures_core": core,
@@ -112,7 +113,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_plain_text_and_stale_header(self):
         response = await self.get((("stop", "Deák tér"), ("route", "15")))
-        self.lookup.assert_awaited_once_with(self.config, "robot", stop="Deák tér", route="15")
+        self.lookup.assert_awaited_once_with(self.config, "robot", stop="Deák tér", route="15", scope=None)
         self.assertEqual((response.status, response.text, response.content_type), (200, "15: 4' 11'", "text/plain"))
         self.assertEqual(response.headers["X-Departures-Stale"], "0")
         self.lookup.return_value = (True, self.lookup.return_value[1])
@@ -128,6 +129,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.get(headers={})).status, 401)
         self.assertEqual((await self.get(headers={**self.headers, "Device-Id": "wrong"})).status, 401)
         self.assertEqual((await self.get(headers={**self.headers, "Client-Id": "wrong"})).status, 401)
+        self.households.is_known.assert_not_called()
         self.lookup.assert_not_awaited()
 
     async def test_unknown_device_or_unconfigured_allowlist(self):

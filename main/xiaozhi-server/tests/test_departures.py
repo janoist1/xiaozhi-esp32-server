@@ -6,10 +6,11 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import DEFAULT, AsyncMock, Mock, patch
 
 from tests.ai_robot_paths import load_module, patch_path
 
@@ -259,6 +260,33 @@ class PluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((action, response), ("req", None))
         self.assertNotIn("fake-secret", text + str(self.logger.mock_calls))
         return text
+
+    async def test_scoped_board_lookups_run_off_loop(self):
+        workers = []
+
+        def record_worker(*args):
+            workers.append(threading.get_ident())
+            return DEFAULT
+
+        self.households.device_info.return_value = (
+            {"grants": ["get_departures"]}, "test", {"homestop_token_env": "display"}, {}
+        )
+        self.households.device_info.side_effect = record_worker
+        self.plugin._tokens.read.side_effect = record_worker
+        with patch("core.device_scope.store_path", side_effect=record_worker, return_value="scoped/file"):
+            result = await self.plugin._load_board({"_scope_root": "scoped"}, "robot")
+        self.assertEqual(result, core.NO_TOKEN)
+        self.assertEqual(len(workers), 3)
+        self.assertNotIn(threading.get_ident(), workers)
+
+    async def test_revoked_during_token_read_blocks_tool_and_display(self):
+        scope = self.conn.scope = Mock()
+        scope.current.side_effect = lambda: not self.plugin._tokens.read.called
+        self.assertEqual(await self.call(), core.UNAVAILABLE)
+        self.plugin._tokens.read.reset_mock()
+        self.assertIsNone(await self.plugin.get_scheduled_departures(self.conn.common_config, "robot", scope=scope))
+        self.assertEqual(scope.current.call_count, 2)
+        self.client.get.assert_not_awaited()
 
     async def test_dispatch_request_and_cache(self):
         self.register.assert_called_once_with("get_departures", self.plugin.DESC, "ctl")

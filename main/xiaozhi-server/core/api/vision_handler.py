@@ -101,7 +101,7 @@ class VisionHandler(BaseHandler):
                 raise ValueError("设备ID与token不匹配")
             # 解析multipart/form-data请求
             if self.scopes:
-                scope = self.scopes.resolve_robot(device_id)
+                scope = await asyncio.to_thread(self.scopes.resolve_robot, device_id)
                 if not scope or not scope.policy.allows("vision", "explain"):
                     response = web.Response(status=403)
                     return response
@@ -140,7 +140,7 @@ class VisionHandler(BaseHandler):
             image_base64 = base64.b64encode(image_data).decode("utf-8")
 
             # 如果开启了智控台，则从智控台获取模型配置
-            if self.scopes and not scope.current():
+            if self.scopes and not await asyncio.to_thread(scope.current):
                 response = web.Response(status=403)
                 return response
             current_config = copy.deepcopy(self.config)

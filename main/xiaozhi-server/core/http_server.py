@@ -5,6 +5,7 @@ from core.api.departures_line_handler import DeparturesLineHandler  # ai-robot
 from core.board import routes as board_routes
 from core.api.demo_handler import AccessLogger as DemoAccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
+from core.api.robot_privacy import PRIVATE_ROBOT
 from core.api.vision_handler import VisionHandler
 from core.demo import MINT_PATH, reserved_identity
 from core.device_auth import mode
@@ -13,7 +14,6 @@ from core.ota import PREFIX as OTA_PREFIX, create_ota
 
 TAG = __name__
 OTA_ROUTES = web.AppKey("ota_routes", bool)
-PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
 SIGNED_FIRMWARE = web.AppKey("signed_firmware", bool)
 
 
@@ -66,10 +66,20 @@ class SimpleHttpServer:
     async def _robot_privacy(self, request, handler):
         if request.path == MINT_PATH or self.ota is not None and request.path.startswith(OTA_PREFIX + "/"):
             return await handler(request)
-        if not reserved_identity(request):
-            device = request.headers.get("device-id") or request.query.get("device-id")
-            if not device or not await asyncio.to_thread(self.scopes.private_device, device):
+        boot_or_board = ((request.method == "POST" and request.path == "/xiaozhi/ota/")
+                         or request.path == "/xiaozhi/departures/line")
+        # These handlers resolve privacy with eligibility after authentication.
+        # In particular, never queue a boot behind the default executor.
+        if not (boot_or_board and mode(self.config) != "off"):
+            if not self.scopes:
                 return await handler(request)
+            if not reserved_identity(request):
+                device = request.headers.get("device-id") or request.query.get("device-id")
+                if not device:
+                    return await handler(request)
+                scope, private = await asyncio.to_thread(self.scopes.resolve_ota, device)
+                if scope and not private:
+                    return await handler(request)
         request[PRIVATE_ROBOT] = True  # The access logger runs after middleware returns.
         token = private_logs.set(True)
         try:
@@ -85,7 +95,7 @@ class SimpleHttpServer:
             port = int(server_config.get("http_port", 8003))
 
             if port:
-                app = web.Application(middlewares=[self._robot_privacy] if self.scopes else [])
+                app = web.Application(middlewares=[self._robot_privacy])
                 app[SIGNED_FIRMWARE] = mode(self.config) != "off"
                 board_routes.register(app, self.scopes)
                 if self.demo is not None:
