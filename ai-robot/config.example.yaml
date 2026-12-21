@@ -321,3 +321,9 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   cluster_min_turns: 5
 #   cluster_distance: 0.45
 #   cluster_samples: 10
+
+# Learning mode ("Tanuljunk!"). On by default. A lesson ends on request, after this much silence or when the robot
+# goes to sleep. Child profiles and practice notes: data/learning.json. See docs/LEARNING.md.
+learning:
+  enabled: true
+  idle_minutes: 10

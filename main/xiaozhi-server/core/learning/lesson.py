@@ -216,6 +216,8 @@ def instruction(lesson, board=False):
         "- One small step per reply: two or three short sentences with an everyday example, then exactly one question. The child "
         "cannot interrupt you, so never lecture.",
         "- Work out the right answer yourself before you ask. Keep to facts you are sure of; if you are not sure, say so.",
+        "- Compare the reply with the right answer to the question you asked last. A related but different answer is not right: "
+        "say what it does answer, then return to the question. Never give away the answer in the reply that asks.",
         "- First say clearly whether the answer was right and why. If not, never scold: give an easier step or a hint. After the "
         "second miss tell the answer, explain it, and go on with a similar one.",
         "- The answer comes from speech recognition. If it makes no sense, ask back; never count it as a mistake.",
