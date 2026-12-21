@@ -10,6 +10,7 @@ from pathlib import Path
 from queue import Queue
 from urllib.parse import urlsplit
 import secrets
+import sqlite3
 import struct
 import sys
 import tarfile
@@ -1041,6 +1042,120 @@ def test_bootstrap_index_tracks_committed_arms_across_restarts(environment):
     expired = token()
     environment.clock.now += BOOTSTRAP_TTL
     assert not store.bootstrap_candidate(expired)
+
+
+def test_bootstrap_index_retries_failed_snapshot_without_losing_the_existing_arm(environment, monkeypatch):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    digest = store._digest(token)
+    read_index = store._read_bootstrap_index
+    attempts = 0
+
+    def fail_once(db):
+        nonlocal attempts
+        assert db.in_transaction
+        snapshot = read_index(db)
+        attempts += 1
+        if attempts == 1:
+            assert digest not in snapshot  # The replacement is visible only to this transaction.
+            assert store.bootstrap_candidate(token)
+            raise sqlite3.OperationalError("index read failed")
+        assert digest in snapshot
+        return snapshot
+
+    monkeypatch.setattr(store, "_read_bootstrap_index", fail_once)
+    with pytest.raises(sqlite3.OperationalError, match="index read failed"):
+        store.bootstrap(DEVICE, sha)
+    assert store.bootstrap_candidate(token)
+    assert store.bootstrap_valid(token)
+    assert attempts == 2
+    assert store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"] == url
+
+
+def test_bootstrap_index_keeps_previous_snapshot_on_commit_failure(environment, monkeypatch):
+    from core.ota import store as ota_store
+
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+
+    class FailedCommit(ota_store._StoreDB):
+        def __exit__(self, exc_type, exc_value, traceback):
+            if exc_type is None and self.bootstrap_changed:
+                assert store.bootstrap_candidate(token)
+                self.rollback()
+                raise sqlite3.OperationalError("commit failed")
+            return super().__exit__(exc_type, exc_value, traceback)
+
+    with monkeypatch.context() as patch_db:
+        patch_db.setattr(ota_store, "_StoreDB", FailedCommit)
+        with pytest.raises(sqlite3.OperationalError, match="commit failed"):
+            store.bootstrap(DEVICE, None)
+    assert store.bootstrap_candidate(token)
+    assert store.bootstrap_valid(token)
+
+
+def test_bootstrap_index_retries_rolled_back_key_revocation(environment, monkeypatch):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    key = environment.public / "release-1.pem"
+    parked = key.rename(environment.public.with_name("parked-release-1.pem"))
+    read_index = store._read_bootstrap_index
+    attempts = 0
+
+    def fail_replay_once(db):
+        nonlocal attempts
+        assert db.in_transaction
+        assert db.execute("SELECT revoked_at FROM signing_key WHERE id = 'release-1'").fetchone()[0] is not None
+        assert read_index(db) == {}
+        attempts += 1
+        if attempts == 1:
+            assert store.bootstrap_candidate(token)
+            raise sqlite3.OperationalError("revocation index read failed")
+        return {}
+
+    monkeypatch.setattr(store, "_read_bootstrap_index", fail_replay_once)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="revocation index read failed"):
+            store.policy(DEVICE, True, "stable", sha)
+    finally:
+        parked.rename(key)
+    assert store.bootstrap_candidate(token)
+    assert not store.bootstrap_valid(token)
+    assert not store.bootstrap_candidate(token)
+    assert attempts == 2
+    assert store.view()["signing_keys"] == [{"id": "release-1", "revoked": True}]
+
+
+def test_bootstrap_index_keeps_persisted_arms_when_clock_moves_forward_and_back(environment):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    environment.clock.now += BOOTSTRAP_TTL
+    store.bootstrap(OTHER, None)  # Refresh the snapshot while the clock is ahead.
+    assert not store.bootstrap_candidate(token)
+    assert not store.bootstrap_valid(token)
+    environment.clock.now -= BOOTSTRAP_TTL
+    assert store.bootstrap_valid(token)
+    assert store.bootstrap_candidate(token)
 
 
 @pytest.mark.asyncio
