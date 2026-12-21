@@ -6,6 +6,7 @@ import random
 import re
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -47,7 +48,7 @@ _THANKS = re.compile(r"\b(?:koszonom|koszi)\b")
 _POLITE = re.compile(r"\b(?:kerlek|legyszi|mikrobi|robi|nekem)\b")
 _AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
 OFFER_YES = frozenset({"igen", "kerek", "jo", "persze"})
-HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?tippet)?")
+HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?(?:kis )?(?:tippet|segitseget))?")
 OFFER_NO = frozenset({"nem", "nem kerek", "ne aruld el"})
 _GIVE_UP = re.compile(
     r"feladom|nem tudom|mi a megfejtes|mi a valasz|"
@@ -94,23 +95,30 @@ _TOPIC = re.compile(
 _GUESS_FILLERS = frozenset(fold(word) for word in (
     "a az egy ez ezek én te ő is hát na ja ó jaj igen jó oké persze naná akkor már most csak biztos biztosan "
     "szerintem talán tuti tudom megvan könnyű egyszerű vagy vagyok lesz lehet hogy gondolok gondolom "
-    "tippelek tippem válasz válaszom megfejtés megoldás robi mikrobi"
+    "azt mondtam tippelek tippem válasz válaszom megfejtés megoldás robi mikrobi"
 ).split())
 _QUESTION = frozenset(fold(word) for word in turn_end.QUESTION_WORDS)
 # The child is still thinking: "Várj, gondolkodom" or a bare "Jó".
 _WAIT = frozenset(fold(word) for word in "várj várjál jó nem oké igen persze gondolkodom gondolkozom".split())
-_WAIT_FILLERS = _WAIT | {"na", "hat", "hm", "meg", "egy", "kicsit", "csak", "pillanat", "mar", "most", "koszonom", "koszi"}
+_WAIT_FILLERS = _WAIT | {"na", "hat", "hm", "meg", "egy", "kicsit", "csak", "pillanat", "mar", "most",
+                         "koszonom", "koszi"}
 _KEEP_GOING = frozenset({"ne aruld el", "ne mondd meg", "nem adom fel"})
 _UNSURE = re.compile(r"\b(?:nem tudom|fogalmam sincs|(?:hogy )?mi (?:is )?(?:az|ez|lehet)(?: ez| az)?)\b")
 _ANSWER_TALK = re.compile(r"\b(?:szerintem|tippem|valasz\w*|megfejtes\w*)\b")
 _RIDDLE_TALK = re.compile(r"\b(?:talalos|rejtveny|fejtoro)\w*")
 _DECLINES = re.compile(r"\b(?:nem (?:kerek|kerunk|akarok|akarom|kell)|unom|unalmas\w*)\b")
 # Command vocabulary that is also ordinary in a guess or in thinking aloud.
-_WEAK_COMMAND_WORDS = _WAIT | {"a", "be", "el", "hang", "jon", "lesz", "meg", "mi", "mikrobi", "robi", "koszonom", "koszi"}
+_WEAK_COMMAND_WORDS = _WAIT | {"a", "be", "el", "hang", "jon", "lesz", "meg", "mi", "mikrobi", "robi",
+                               "koszonom", "koszi"}
 # "Piros katica" or "pöttyös katica" still names the answer.
-_ADJECTIVE = re.compile(r"kis|pici|apro|nagy|kicsi|szep|feher|fekete|sarga|kek|zold|barna|szurke|\w{3,}(?:os|es)")
+_ADJECTIVE = re.compile(
+    r"kis|pici|picike|kicsi|kicsike|apro|nagy|hosszu|rovid|gyors|lassu|puha|meleg|hideg|oreg|fiatal|"
+    r"szep|gyonyoru|cuki|vidam|boldog|feher|fekete|sarga|kek|zold|barna|szurke|lila|rozsaszin|\w{3,}(?:os|es)")
 _NEW_RIDDLE = re.compile(r"\b(?:mond(?:j|asz|anal)|mesel(?:j|sz|nel)|masik|uj)\b")
 _FEELING = re.compile(r"\b(?:faj|fazom|felek|ehes|szomjas|almos|faradt|szomoru|beteg|pisil\w*|kakil\w*)\b")
+# "Szeretem a fagyit" or "Foci az iskolában" is small talk, unlike "Nem értem".
+_STATEMENT = re.compile(
+    r"\b(?!(?:meg)?ert|hallottam|mondtam|gondol)\w{2,}(?:tam|tem|unk|juk|[ae]tok|etek|[oe]gok|egek|ik|b[ae]n)\b")
 _YOU_VERBS = ("d", "sz", "ik", "ni", "tok", "tek")
 _MAX_REPLY_WORDS = 6
 _SMALL_TALK = frozenset({"papa", "szia", "szio", "hello", "micsoda"})
@@ -159,9 +167,13 @@ def request_words(text):
 
 
 def offer_reply(words):
-    """Reduce "Nem, köszönöm" to a plain reply, but keep "Nem tudom, köszönöm" from giving up."""
-    plain = " ".join(_THANKS.sub("", words).split())
-    return plain if plain in OFFER_YES | OFFER_NO or HINT_REPLY.fullmatch(plain) else words
+    """Reduce "Nem, köszönöm" to a plain reply to an offer."""
+    return " ".join(_THANKS.sub("", words).split())
+
+
+def wants_hint(words):
+    """Accept a hint offer. "Nem tudom" asks for help here and never gives up."""
+    return words in OFFER_YES or bool(_UNSURE.fullmatch(words))
 
 
 def _requested_tool(words, previous=None):
@@ -261,24 +273,35 @@ def correct_guess(item, guess):
     return any(words == _guess_words(v) for v in (item["answer"], *item["accept"]))
 
 
+def _spoken(text):
+    return re.findall(r"\w+", unicodedata.normalize("NFC", text).lower())
+
+
 def _is_answer(word, answer):
-    """Allow the endings a guess takes, as in "katicát" or "katicára gondolok"."""
-    return word == answer or (len(answer) >= 4 and word.startswith(answer)
-                              and word[len(answer):] in ("t", "ot", "at", "et", "ra", "re"))
+    """Allow the endings a guess takes, as in "katicát" or "katicára gondolok".
+
+    Accents tell "tevét" from "tévét". A transcript without any accents still counts.
+    """
+    forms = {answer}
+    if len(answer) >= 4:
+        stem = answer[:-1] + {"a": "á", "e": "é"}.get(answer[-1], answer[-1])
+        forms |= {stem + ending for ending in ("t", "ot", "at", "et", "öt", "ra", "re")}
+    return word in forms or (word.isascii() and word in map(fold, forms))
 
 
 def names_answer(item, text):
     """Find an answer inside a natural reply such as "Könnyű, katica!" or "Te egy katica vagy!"."""
-    said = fold(text).split()
+    said = _spoken(text)
     # Prefer "fehér gólya" to "gólya", which would leave "fehér" unexplained.
-    answers = [_guess_words(v).split() for v in (item["answer"], *item["accept"])]
+    answers = [_spoken(v)[-len(_guess_words(v).split()):] for v in (item["answer"], *item["accept"]) if _guess_words(v)]
     for answer in sorted(answers, key=len, reverse=True):
-        if (_QUESTION | _GUESS_FILLERS).issuperset(answer):
+        if (_QUESTION | _GUESS_FILLERS).issuperset(map(fold, answer)):
             continue  # The note "mi" is also the question "what".
-        for start in range(len(said) - len(answer) + 1 if answer else 0):
+        for start in range(len(said) - len(answer) + 1):
             end = start + len(answer)
-            if said[start:end - 1] == answer[:-1] and _is_answer(said[end - 1], answer[-1]):
-                return said[:start], said[end:]
+            if (all(word == part or word == fold(part) for word, part in zip(said[start:end - 1], answer))
+                    and _is_answer(said[end - 1], answer[-1])):
+                return [*map(fold, said[:start])], [*map(fold, said[end:])]
     return None
 
 
@@ -286,7 +309,8 @@ def _answers(item, text):
     """Accept an answer surrounded by filler, never a negated answer, a choice or a list."""
     if correct_guess(item, text):
         return True
-    if _QUOTES.search(text) or text.rstrip().endswith(("…", "...")):
+    # A question such as "Te egy katica vagy?" may be about the robot.
+    if _QUOTES.search(text) or "?" in text or text.rstrip().endswith(("…", "...")):
         return False
     # Punctuation separates "Könnyű, katica!" from the list "Teknős, katica".
     named = set()
@@ -296,8 +320,8 @@ def _answers(item, text):
         while found and before and _ADJECTIVE.fullmatch(before[-1]):
             before = before[:-1]
         # A trailing "vagy" can mean "you are". Elsewhere it offers a choice.
-        # "Te katica vagy?" asks the robot, and a bare "Katica vagy" is unfinished.
-        copula = after[-1:] == ["vagy"] and ("egy" in before or ("te" in before and "?" not in text))
+        # A bare "Katica vagy" is unfinished.
+        copula = after[-1:] == ["vagy"] and ("egy" in before or "te" in before)
         if "vagy" in before or "vagy" in after[:-1] or (after[-1:] == ["vagy"] and not copula):
             return False
         if not _GUESS_FILLERS.issuperset([*before, *after]):
@@ -356,10 +380,15 @@ def _leaves_game(item, text):
             or (not near and len(said) == 1 and len(rest) > 4
                 and rest.endswith(("lj", "rj", "junk", "zz", "dd", "sd", "zd")))):
         return True
-    if near or riddle_talk:
+    if riddle_talk:
         return False
     if _is_question(text, rest):
         return True
+    if not _GUESS_CUE.search(words) and not _UNSURE.search(words) and len(words.split()) > 1:
+        if _STATEMENT.search(rest) or ("vagyok" in said and "egy" not in said):
+            return True
+    if near:
+        return False
     return not named and len(said) > _MAX_REPLY_WORDS and not (_ANSWER_TALK.search(words) or _UNSURE.search(words))
 
 
@@ -440,7 +469,7 @@ def route_riddle(game, transcript):
         game = replace(game, asked_hint=False)
         if reply := HINT_REPLY.fullmatch(words):
             words = reply[1]
-        if words in OFFER_YES:
+        if wants_hint(words):
             words = "segits"
         elif words in OFFER_NO:
             return RiddleMove("continue", "Rendben, tippelj tovább!",
@@ -461,6 +490,11 @@ def route_riddle(game, transcript):
     if (_REPEAT.fullmatch(words) or _repeats_clue(item["question"], text)
             or (again and _repeats_clue(item["question"], words[again.end():]))):
         return RiddleMove("repeat", item["question"], game)
+    for hint in item["hints"][:game.hints_given]:
+        # "Miért habzik a víz?" asks about the hint instead of repeating it.
+        asks = _QUESTION.intersection(fold(text).split()) - set(fold(hint).split())
+        if not asks and _repeats_clue(hint, text):
+            return RiddleMove("repeat", hint, game)
     # A standalone stop wins even over an alias such as "csend" in r0159.
     if _waits(words):
         return RiddleMove("wait", "Rendben, gondolkodj csak!", replace(game, no_reveal_turns=no_reveal))

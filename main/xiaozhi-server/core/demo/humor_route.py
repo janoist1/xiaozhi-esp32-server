@@ -59,7 +59,7 @@ class HumorRoute:
                 if self.game:  # "Nem tudom" right after a refusal is not giving up.
                     self.game = replace(self.game, no_reveal_turns=2)
                 return "🙂", "Rendben, tippelj tovább!" if self.game else "Rendben!"
-            if words in humor.OFFER_YES:
+            if words in humor.OFFER_YES or (offer == "hint" and humor.wants_hint(words)):
                 if offer in humor.HUMOR_TOOLS:
                     return self._start(offer)
                 text = "Segíts!"

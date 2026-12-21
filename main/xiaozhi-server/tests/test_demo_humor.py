@@ -85,7 +85,8 @@ class Routing(unittest.TestCase):
                 self.assertIsNone(route.reply("Másikat!"))
 
     def test_short_answers_to_hint_offers(self):
-        answers = ("Jó!", "Igen.", "Kérek!", "Persze", "Igen, kérek", "Igen, kérek egy tippet")
+        answers = ("Jó!", "Igen.", "Kérek!", "Persze", "Igen, kérek", "Igen, kérek egy tippet",
+                   "Igen, kérek egy kis tippet", "Nem tudom")
         for misses, answer in enumerate(answers, 1):
             with self.subTest(answer=answer), patch.object(humor, "_catalog", return_value=[RIDDLE]):
                 route = HumorRoute(360)
@@ -101,7 +102,8 @@ class Routing(unittest.TestCase):
                 self.assertEqual(route.game.hints_given, 1)
 
     def test_declining_a_hint_leaves_the_guess_open(self):
-        for answer in ("Nem kérek.", "Nem, köszönöm", "Nem kérek tippet", "Nem kérek egy tippet."):
+        for answer in ("Nem kérek.", "Nem, köszönöm", "Nem kérek tippet", "Nem kérek egy tippet.",
+                       "Nem kérek egy kis tippet"):
             with self.subTest(answer=answer), patch.object(humor, "_catalog", return_value=[RIDDLE]):
                 route = HumorRoute(360)
                 route.reply("Rejtvényt!")

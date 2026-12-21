@@ -88,16 +88,18 @@ class CatalogTests(unittest.TestCase):
         game = humor.Riddle(ladybug, 0)
         for text, action in {
             "Könnyű Katica.": "correct", "Te egy katica vagy!": "correct", "Katicára gondolok": "correct",
-            "A katica az?": "correct", "Piros katica": "correct", "Hát persze, a katicabogár": "correct",
+            "Azt mondtam, katica!": "correct", "Vidám katica": "correct",
+            "Katica?": "correct", "Te egy katica vagy?": "unclear", "A katica az?": "unclear", "Piros katica": "correct", "Hát persze, a katicabogár": "correct",
             "Nem, hanem a találós kérdésedre Nem a Katica a választ.": "repeat",
             "Nem emlékszel a találós kérdésre?": "repeat",
             "nem a katica": "unclear", "Nem katica": "unclear", "katica vagy pók": "unclear",
             "pók, katica": "unclear", "Katika": "unclear", "Katika?": "unclear", "Kati ca": "unclear",
             "Nem tudom, mi az": "unclear", "Az egy pók?": "unclear", "Nem értem": "unclear",
-            "Láttam egy katicát a kertben": "unclear", "pók": "wrong", "Egy pók?": "wrong",
+            "Láttam egy katicát a kertben": "ordinary", "Boldog vagyok": "ordinary",
+            "Foci az iskolában": "ordinary", "Van katicád?": "ordinary", "Szeretem a fagyit": "ordinary", "pók": "wrong", "Egy pók?": "wrong",
             "A kis piros pöttyös katica": "correct", "Egy pici katica": "correct", "Teknős, katica.": "unclear",
             "Katica vagy…": "unclear", "Katica vagy": "unclear",
-            "Te katica vagy?": "unclear", "Katica, katicabogár": "unclear", "Katica! Katica!": "correct",
+            "Te katica vagy?": "ordinary", "Te egy katica vagy?!": "unclear", "Katica, katicabogár": "unclear", "Katica! Katica!": "correct",
             "Nem tudom, köszönöm": "unclear", "Köszönöm": "ordinary", "Ugorj!": "ordinary",
             "Fáj a hasam.": "ordinary", "Éhes vagyok": "ordinary", "Hát nem tudom, egy kicsit még gondolkodnom kell": "unclear",
             "Hogy hívnak?": "ordinary", "Rajzolj!": "ordinary", "Beszéljünk másról!": "ordinary",
@@ -121,8 +123,33 @@ class CatalogTests(unittest.TestCase):
                                   ("unclear", "repeat"), answer)
                 live = humor.Riddle(item, 0)
                 self.assertNotEqual(humor.route_riddle(live, f"Nem {answer}").action, "correct", answer)
-                if item["id"] != "r0246":  # The note "mi" is also the question "what".
+                # The note "mi" is also the question "what". Question answers only match exactly.
+                if item["id"] != "r0246" and not answer.endswith("?"):
                     self.assertEqual(humor.route_riddle(live, f"Könnyű, {answer}!").action, "correct", answer)
+
+    def test_accents_tell_an_inflected_answer_from_another_word(self):
+        camel = next(item for item in humor._catalog("riddles") if item["answer"] in ("teve", "a teve"))
+        game = humor.Riddle(camel, 0)
+        for text in ("Tevét!", "tevet", "Tevére gondolok"):
+            self.assertEqual(humor.route_riddle(game, text).action, "correct", text)
+        for text in ("Tévét", "Könnyű, tévét", "Tévére gondolok"):
+            self.assertNotEqual(humor.route_riddle(game, text).action, "correct", text)
+
+    def test_repeating_a_given_hint_stays_local(self):
+        for item in humor._catalog("riddles"):
+            for given, hint in enumerate(item["hints"], 1):
+                move = humor.route_riddle(humor.Riddle(item, 0, hints_given=given), hint)
+                self.assertEqual(move.action, "repeat", (item["id"], hint))
+                self.assertIn(move.text, (item["question"], *item["hints"]))
+                asked = humor.route_riddle(humor.Riddle(item, 0, hints_given=given), f"Miért {hint}?")
+                self.assertNotEqual(asked.text, hint)
+
+    def test_a_request_for_the_answer_is_not_a_guess(self):
+        """Without accents, "kérek" (please) looks like "kerek" (round)."""
+        for item in humor._catalog("riddles"):
+            for answer in (item["answer"], *item["accept"]):
+                move = humor.route_riddle(humor.Riddle(item, 0), f"Kérek {answer}!")
+                self.assertNotEqual(move.action, "correct", answer)
 
     def test_repeated_unclear_replies_offer_a_hint(self):
         def play(*texts, game=None):
@@ -136,9 +163,10 @@ class CatalogTests(unittest.TestCase):
         for texts in (("Pazsi tó", "Pazsi tó"), ("Nem tudom, mi az",)):
             offer = play(*texts)
             self.assertTrue(offer.text.endswith("Kérsz egy tippet?"))
-            for yes in ("Igen", "Jó", "Igen, kérek egy tippet"):
+            for yes in ("Igen", "Jó", "Igen, kérek egy tippet", "Igen, kérek egy kis tippet",
+                        "Nem tudom", "Nem tudom, köszönöm"):
                 self.assertEqual(play(yes, game=offer.game).text, RIDDLES[0]["hints"][0])
-            for no in ("Nem kérek", "Nem, köszönöm"):
+            for no in ("Nem kérek", "Nem, köszönöm", "Nem kérek egy kis tippet"):
                 self.assertEqual(play(no, game=offer.game).action, "continue")
             self.assertNotEqual(play("Nem tudom, köszönöm", game=offer.game).action, "reveal")
             self.assertEqual(play("Nem", "Várj", "Várj", "Várj", "Nem tudom", game=offer.game).action, "confirm")
