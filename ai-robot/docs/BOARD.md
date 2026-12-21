@@ -24,6 +24,11 @@ Scene and replay data stay in memory. Tool logs, reports and saved turn history 
 - Isolated robots discard the entire tool batch when it contains an unsolicited `board_show`, including otherwise valid calls.
 - Malformed legacy `board_show` bodies can reach logs and assistant history without redaction when JSON parsing fails.
 - The synthetic `queued: on the board.` status line survives the history filter after the last viewer leaves.
+- Generation races (review round 6): a reload on a worker thread can advance the assignment generation between the final
+  check in `core/board/routes.py` and `send_str()`, so one stale frame can still reach a revoked viewer; the reload cleanup
+  in `core/board/links.py` is deferred to the event loop instead of finishing before the callback returns; and a publish
+  already in flight in `core/board/__init__.py` is not rechecked after a generation bump. Likely fix: do the generation
+  check and the send under one per-board lock, and run the reload cleanup on the loop before the callback returns.
 - If both the generation write and the fallback removal from `board.json` fail, the server blocks the device in memory and retries persistence. A restart before a successful retry can make the old link valid again if the original assignment returns. The allowlist has no independent, durable assignment epoch. Keep public access disabled until storage is working and the affected links have been rotated.
 
 ## Voice and wire contract
