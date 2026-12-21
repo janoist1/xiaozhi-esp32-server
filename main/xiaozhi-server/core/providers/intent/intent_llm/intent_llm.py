@@ -170,7 +170,7 @@ class IntentProvider(IntentProviderBase):
         if cached_intent is not None:
             cache_time = time.time() - total_start_time
             logger.bind(tag=TAG).debug(
-                f"使用缓存的意图: {cache_key} -> {cached_intent}, 耗时: {cache_time:.4f}秒"
+                f"Intent cache hit for {cache_key} in {cache_time:.4f}s"
             )
             return cached_intent
 
@@ -260,6 +260,9 @@ class IntentProvider(IntentProviderBase):
             if "function_call" in intent_data:
                 function_data = intent_data["function_call"]
                 function_name = function_data.get("name")
+                if function_name == "board_show":
+                    # Board calls belong to live function calling, never the intent cache.
+                    return '{"function_call": {"name": "continue_chat"}}'
                 function_args = function_data.get("arguments", {})
 
                 # 记录识别到的function call
@@ -298,7 +301,7 @@ class IntentProvider(IntentProviderBase):
             # 后处理时间
             postprocess_time = time.time() - postprocess_start_time
             logger.bind(tag=TAG).error(
-                f"无法解析意图JSON: {intent}, 后处理耗时: {postprocess_time:.4f}秒"
+                f"Invalid intent JSON after {postprocess_time:.4f}s"
             )
             # 如果解析失败，默认返回继续聊天意图
             return '{"function_call": {"name": "continue_chat"}}'

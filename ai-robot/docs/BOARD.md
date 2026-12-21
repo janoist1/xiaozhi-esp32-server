@@ -1,0 +1,54 @@
+# Mikrobi board (household prototype)
+
+The private admin panel's **Tábla** tab shows the selected robot's link. Anyone with the link can view its board. Keep it private. Rotating the link disconnects current viewers and invalidates the previous URL.
+
+Set the public HTTPS address of the HTTP listener (normally port 8003 behind the tunnel) in `data/.config.yaml`. Without a valid HTTPS address the tab shows a setup hint and the server cannot create or rotate links.
+
+```yaml
+board:
+  public_base_url: https://robot.example.org
+selected_module:
+  Intent: function_call
+```
+
+- Public GET `/board/{token}`, assets `/board/static/board.js` and `/board/static/board.css`, WebSocket `/board/{token}/live`. Keep token paths out of proxy logs.
+- Private GET `/api/boards` returns device, name, URL and an SVG QR code per row. With no valid public address, `url` and `qr` are null and `hint` gives the configuration instruction. Without Segno, `qr` is null. POST `/api/boards/rotate` accepts `{"device":"aa:bb:cc:dd:ee:ff"}` with the usual JSON and `X-Robi-Admin: 1` headers.
+
+Both admin endpoints use the selected `scope`. Tokens in `data/admin/board.json` are bound to a device, scope, household, profile and assignment generation. Keep `data/admin/board.generations.json` alongside it. The server persists generation changes first so restoring an older token file cannot undo revocation. Links without generations expire on upgrade. If the link store is unreadable, all links are disabled. Open **Tábla** and create new links. Removing or reassigning a device invalidates its link, disconnects viewers and clears the scene and replay log. The server checks the allowlist on reload, periodically for idle tabs and on public page and WebSocket requests.
+
+Scene and replay data stay in memory. Tool logs, reports and saved turn history retain only operation counts, known operation types and outcomes alongside normal call metadata. Spoken explanations and user messages follow the usual conversation history settings.
+
+## Known prototype follow-ups
+
+- A timed-out `asyncio.to_thread` lookup can release its slot while the worker is still running. The privacy middleware in `core/http_server.py` can also start a scope lookup before board admission.
+- Isolated robots discard the entire tool batch when it contains an unsolicited `board_show`, including otherwise valid calls.
+- Malformed legacy `board_show` bodies can reach logs and assistant history without redaction when JSON parsing fails.
+- The synthetic `queued: on the board.` status line survives the history filter after the last viewer leaves.
+- Generation races (review round 6): a reload on a worker thread can advance the assignment generation between the final
+  check in `core/board/routes.py` and `send_str()`, so one stale frame can still reach a revoked viewer; the reload cleanup
+  in `core/board/links.py` is deferred to the event loop instead of finishing before the callback returns; and a publish
+  already in flight in `core/board/__init__.py` is not rechecked after a generation bump. Likely fix: do the generation
+  check and the send under one per-board lock, and run the reload cleanup on the loop before the callback returns.
+- If both the generation write and the fallback removal from `board.json` fail, the server blocks the device in memory and retries persistence. A restart before a successful retry can make the old link valid again if the original assignment returns. The allowlist has no independent, durable assignment epoch. Keep public access disabled until storage is working and the affected links have been rotated.
+
+## Voice and wire contract
+
+An isolated robot needs an explicit `board_show` entry in its device's `grants` list in `households.yaml`. With function calling enabled, the server includes the tool and the dynamic prompt instruction only when the robot has permission and a viewer is connected.
+
+`board_show({"ops":[{"op":"clear"},{"op":"text","id":"title","text":"Törtek"}]})` accepts only operations. The authenticated robot connection starts a board session and supplies the device and turn. The tool queues a validated batch without waiting for paint. A spoken preamble yields RECORD. A silent call, unavailable viewer, invalid batch or busy board yields REQLLM.
+
+Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only viewer messages are `{"v":1,"resume":0}` (or the last applied sequence) and `{"v":1,"ack":1}` after paint. Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
+
+A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. Page loads and WebSocket upgrades share a limit of 16 pending initial link checks. Excess requests and checks that exceed five seconds receive HTTP 503. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Each link also allows ten resumes per rolling minute across reconnects. Excess resumes close the socket with code 4008. Upgrades, sends, pings, pongs and explicit closes each have a five-second deadline.
+
+Supported operations are clear, text, markdown, math, shape, svg, diagram, image, quiz and highlight. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. The raster manifest is empty, so image requests currently fail validation.
+
+## Standalone demo
+
+From the repository root, with the server dependencies available, run
+
+```sh
+cd main/xiaozhi-server && python3 tools/board_demo.py --port 8013
+```
+
+The script binds only to 127.0.0.1 and prints an ephemeral URL. The first viewer starts the fixture and four more steps spaced 1.5 seconds apart. Restart the script for a fresh walkthrough.

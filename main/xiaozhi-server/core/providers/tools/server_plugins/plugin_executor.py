@@ -65,7 +65,7 @@ class ServerPluginExecutor(ToolExecutor):
         except Exception as e:
             return ActionResponse(
                 action=Action.ERROR,
-                response=str(e),
+                response="A tábla nem érhető el." if tool_name == "board_show" else str(e),
             )
 
     def _expand_plugin_names(self, config_functions):
@@ -124,7 +124,10 @@ class ServerPluginExecutor(ToolExecutor):
         config_functions = self._expand_plugin_names(config_functions)
 
         # 合并所有需要的函数
-        all_required_functions = list(set(necessary_functions + config_functions))
+        # Adding a set element can reorder unrelated tools and change the cached prompt.
+        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n != "board_show"]))
+        if getattr(self.conn, "intent_type", self.config["selected_module"]["Intent"]) == "function_call":
+            all_required_functions.append("board_show")
 
         for func_name in all_required_functions:
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):

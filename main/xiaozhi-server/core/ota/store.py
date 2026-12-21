@@ -141,7 +141,10 @@ class OtaStore:
         self.images.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._inflight = {}
+        self._bootstrap_accounting_pending = {}
         self._bootstrap_index = {}
+        self._bootstrap_index_needs_refresh = False
+        self._pending_key_revocations = set()
         with self._db() as db:
             db.executescript(SCHEMA)
             # Migrate the original observed-board schema without changing existing assignments.
@@ -219,33 +222,49 @@ class OtaStore:
         db.execute("DELETE FROM event_id WHERE received <= ?", (self.clock() - DEDUPE_TTL,))
 
     @contextmanager
-    def _db(self):
-        with self._lock, closing(sqlite3.connect(self.root / "ota.sqlite3", factory=_StoreDB)) as db:
+    def _db(self, *, timeout=5.0):
+        with self._lock, closing(sqlite3.connect(self.root / "ota.sqlite3", factory=_StoreDB, timeout=timeout)) as db:
             db.row_factory = sqlite3.Row
             db.revocations = set()
             db.key_directory_checked = False
-            db.bootstrap_changed = False
+            self._persist_key_revocations(db)
             try:
-                with db:
-                    db.execute("BEGIN IMMEDIATE")
+                with self._transaction(db):
                     yield db
             except BaseException:
                 # A rejected mutation must not roll back a revocation discovered during validation.
-                if db.revocations:
-                    db.bootstrap_changed = False
-                    with db:
-                        for key_id in db.revocations:
-                            self._mark_key_revoked(db, key_id, self.clock())
-                    self._refresh_bootstrap_index(db)
+                self._pending_key_revocations.update(db.revocations)
+                self._persist_key_revocations(db)
                 raise
-            else:
-                self._refresh_bootstrap_index(db)
 
-    def _refresh_bootstrap_index(self, db):
-        if db.bootstrap_changed:
-            # Publish a whole committed snapshot. HTTP readers never wait for the store lock.
-            self._bootstrap_index = dict(db.execute("SELECT digest, until FROM bootstrap WHERE until > ?",
-                                                    (self.clock(),)))
+    @contextmanager
+    def _transaction(self, db):
+        db.bootstrap_changed = False
+        snapshot = None
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            yield
+            if db.bootstrap_changed or self._bootstrap_index_needs_refresh:
+                self._bootstrap_index_needs_refresh = True
+                snapshot = self._read_bootstrap_index(db)
+        if snapshot is not None:
+            # Publish only after commit. HTTP readers never wait for the store lock.
+            self._bootstrap_index = snapshot
+            self._bootstrap_index_needs_refresh = False
+            if self._bootstrap_accounting_pending:
+                for digest in self._bootstrap_accounting_pending.keys() - snapshot.keys():
+                    del self._bootstrap_accounting_pending[digest]
+
+    @staticmethod
+    def _read_bootstrap_index(db):
+        return dict(db.execute("SELECT digest, until FROM bootstrap"))
+
+    def _persist_key_revocations(self, db):
+        if self._pending_key_revocations:
+            with self._transaction(db):
+                for key_id in self._pending_key_revocations:
+                    self._mark_key_revoked(db, key_id, self.clock())
+            self._pending_key_revocations.clear()
 
     def known(self, device):
         if not device:
@@ -628,6 +647,8 @@ class OtaStore:
                 and self._legacy_upgrade(row["running"], version_tuple(BOOTSTRAP_VERSION)))
 
     def _lookup_bootstrap(self, db, digest):
+        if digest in self._bootstrap_accounting_pending:
+            return None
         arm = db.execute("SELECT * FROM bootstrap WHERE digest = ? AND until > ?",
                          (digest, self.clock())).fetchone()
         if (not arm or not self.known(arm["device"])
@@ -641,8 +662,13 @@ class OtaStore:
     def bootstrap_valid(self, token):
         if not BOOTSTRAP_TOKEN.fullmatch(token):
             return False
+        digest = self._digest(token)
+        try:
+            self._commit_bootstrap_accounting(digest)
+        except sqlite3.Error:
+            return False
         with self._db() as db:
-            return self._lookup_bootstrap(db, self._digest(token)) is not None
+            return self._lookup_bootstrap(db, digest) is not None
 
     def bootstrap_candidate(self, token):
         """Fast rejection after the HTTP token shape check. A hit still requires database validation."""
@@ -653,23 +679,45 @@ class OtaStore:
         if not BOOTSTRAP_TOKEN.fullmatch(token):
             return None
         digest = self._digest(token)
-        with self._db() as db:
-            reservation = self._lookup_bootstrap(db, digest)
+        with self._lock:
+            with self._db() as db:
+                reservation = self._lookup_bootstrap(db, digest)
             if reservation:
                 self._inflight[digest] = self._inflight.get(digest, 0) + 1
             return reservation
 
     def finish_bootstrap(self, digest, success):
-        with self._db() as db:
+        with self._lock:
+            if success:
+                pending = self._bootstrap_accounting_pending
+                pending[digest] = pending.get(digest, 0) + 1
             if self._inflight[digest] == 1:
                 del self._inflight[digest]
             else:
                 self._inflight[digest] -= 1
-            if success:
-                db.execute("UPDATE bootstrap SET downloads = downloads + 1 WHERE digest = ?", (digest,))
-                deleted = db.execute("DELETE FROM bootstrap WHERE digest = ? AND downloads >= ?",
-                                     (digest, BOOTSTRAP_DOWNLOADS))
-                db.bootstrap_changed |= bool(deleted.rowcount)
+        if not success:
+            return True
+        for delay in (0, 0.01, 0.02):
+            if delay:
+                time.sleep(delay)
+            try:
+                self._commit_bootstrap_accounting(digest)
+            except sqlite3.Error:
+                continue
+            return True
+        return False
+
+    def _commit_bootstrap_accounting(self, digest):
+        with self._lock:
+            pending = self._bootstrap_accounting_pending.get(digest)
+            if not pending:
+                return
+            with self._db(timeout=0.1) as db:
+                updated = db.execute("UPDATE bootstrap SET downloads = downloads + ? WHERE digest = ?",
+                                     (pending, digest))
+                db.execute("DELETE FROM bootstrap WHERE digest = ? AND downloads >= ?", (digest, BOOTSTRAP_DOWNLOADS))
+                db.bootstrap_changed |= bool(updated.rowcount)
+            self._bootstrap_accounting_pending.pop(digest, None)
 
     def bootstrap(self, device, sha):
         with self._db() as db:

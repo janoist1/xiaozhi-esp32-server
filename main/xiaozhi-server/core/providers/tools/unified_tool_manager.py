@@ -1,6 +1,7 @@
 """统一工具管理器"""
 
 from typing import Dict, List, Optional, Any
+from core import board
 from core.agent_policy import allowed, isolated
 from config.logger import setup_logging
 from plugins_func.register import Action, ActionResponse
@@ -116,14 +117,17 @@ class ToolManager:
                 )
 
             # 执行工具
-            self.logger.info(f"执行工具: {tool_name}，参数: {arguments}")
+            logged = board.summary(arguments) if tool_name == "board_show" else arguments
+            self.logger.info(f"Executing tool {tool_name} with {logged}")
             result = await executor.execute(self.conn, tool_name, arguments, speaker=speaker)
-            self.logger.debug(f"工具执行结果: {result}")
+            logged = board.outcome(result.result) if tool_name == "board_show" else result
+            self.logger.debug(f"Tool result: {logged}")
             return result
 
         except Exception as e:
-            self.logger.error(f"执行工具 {tool_name} 时出错: {e}")
-            return ActionResponse(action=Action.ERROR, response=str(e))
+            error = "A tábla nem érhető el." if tool_name == "board_show" else str(e)
+            self.logger.error(f"Tool {tool_name} failed: {error}")
+            return ActionResponse(action=Action.ERROR, response=error)
 
     def get_supported_tool_names(self) -> List[str]:
         """获取所有支持的工具名称"""

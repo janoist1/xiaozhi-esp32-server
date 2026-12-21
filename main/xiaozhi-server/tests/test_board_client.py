@@ -1,0 +1,111 @@
+"""Exercise the local renderer and reconnect logic in Node with a minimal DOM."""
+import json
+import shutil
+import subprocess
+
+import pytest
+
+from core.board.routes import STATIC
+from core.board.validation import ASSETS
+from tools.board_demo import EXTRA, FRAMES
+
+
+def test_client():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    source = (STATIC / "board.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in source
+    script = r"""
+const assert = require("node:assert/strict");
+const {frames, extra, assets} = JSON.parse(process.argv[1]);
+const nodes = {}, timers = [], paints = [], sockets = [];
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.attrs = {};
+    this.classList = {
+      add: cls => this.className = (this.className || "") + " " + cls,
+      remove: () => {}
+    };
+  }
+  setAttribute(key, value) { this.attrs[key] = value; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  querySelectorAll(selector) {
+    return this.children.flatMap(n => n instanceof Element ?
+      [...((n.attrs.class || n.className || "").split(" ").includes(selector.slice(1)) ? [n] : []),
+       ...n.querySelectorAll(selector)] : []);
+  }
+}
+const document = {
+  getElementById: id => nodes[id] ??= new Element("div"),
+  createElement: tag => new Element(tag),
+  createElementNS: (ns, tag) => new Element(tag)
+};
+const location = {href:"https://example.org/board/key", pathname:"/board/key", protocol:"https:"};
+class WebSocket {
+  static OPEN = 1;
+  constructor(url) {
+    assert.equal(url.href, "wss://example.org/board/key/live");
+    sockets.push(this);
+    this.readyState = 1;
+    this.sent = [];
+  }
+  send(data) { this.sent.push(JSON.parse(data)); }
+  frame(f) { this.onmessage({data:JSON.stringify(f)}); }
+}
+const requestAnimationFrame = fn => paints.push(fn);
+const setTimeout = (fn, delay) => timers.push({fn,delay});
+const clearTimeout = () => {};
+""" + source + r"""
+const first = sockets[0];
+first.onopen();
+first.frame(frames[0]);
+first.frame(frames[0]);
+assert.deepEqual(first.sent, [{v:1,resume:0}]);
+assert.equal(paints.length, 1);
+paints.shift()();
+paints.shift()();
+assert.deepEqual(first.sent.at(-1), {v:1,ack:1});
+first.frame(frames[2]);
+assert.deepEqual(first.sent.at(-1), {v:1,resume:1});
+frames.slice(1).forEach(f => first.frame(f));
+assert.equal(nodes.title.textContent, "Törtek – 3. osztály");
+assert.equal(nodes.drawing.querySelectorAll(".piece").length, 4);
+assert.equal(nodes.drawing.querySelectorAll(".piece")[0].className.trim(), "selected");
+assert.equal(nodes.quizzes.querySelectorAll(".choice").length, 3);
+assert.equal(nodes.copy.children[0].children[1].tag, "strong");
+first.onclose({});
+assert.equal(timers[0].delay, 30000);
+assert(timers[1].delay >= 500 && timers[1].delay <= 8000);
+timers[1].fn();
+sockets[1].onopen();
+assert.deepEqual(sockets[1].sent, [{v:1,resume:4}]);
+sockets[1].frame({v:1,session:"new",seq:1,turn:1,ops:[{op:"clear"}]});
+assert.equal(nodes.title.textContent, "Várjuk Mikrobit…");
+assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
+sockets[1].frame(frames[0]);
+assert.equal(nodes.drawing.children.length, 0);
+extra.forEach((ops, i) => {
+  render(ops);
+  if (!i) assert.equal(nodes.copy.querySelectorAll(".fraction").length, 3);
+  if (i===1) assert.equal(nodes.drawing.querySelectorAll(".shapes")[0].children.length, 2);
+  if (i===2) assert.equal(nodes.drawing.querySelectorAll(".diagram").length, 1);
+});
+for (const [asset, count] of Object.entries(assets)) {
+  render([{op:"clear"}, {op:"svg", asset, id:"x", alt:"a"}, {op:"highlight", target:"x", part:1}]);
+  render([{op:"highlight", target:"x", part:count}]);
+  const parts = nodes.drawing.querySelectorAll(".piece");
+  assert.equal(parts.length, count);
+  assert.equal(parts.at(-1).className.trim(), "selected");
+  assert.equal(parts[0].className.trim(), "muted");
+}
+sockets[1].onclose({});
+timers[2].fn();
+assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
+"""
+    result = subprocess.run([node, "-e", script, json.dumps(dict(frames=FRAMES, extra=EXTRA, assets=ASSETS["svg"]))],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr

@@ -73,8 +73,12 @@ def test_unsupported_clients(guard):
 
 
 def make_connection():
-    import core
+    # Load the real policy, board hub and voice state before stubbing providers.
+    import core.agent_policy
+    import core.board
+    import core.device_scope
     import core.utils
+    import core.voiceid
 
     stubs = {name: Mock() for name in (
         "websockets", "opuslib_next", "numpy", "config.logger", "config.config_loader",
@@ -95,6 +99,8 @@ def make_connection():
         filler = load_patch("thinking_filler")
         filler.threading = SimpleNamespace(Lock=filler.threading.Lock, Timer=Mock())
         with patch.object(core, "thinking_filler", filler, create=True), \
+                patch.object(core.utils, "textUtils", Mock(), create=True), \
+                patch.object(core.utils, "turn_record", Mock(), create=True), \
                 patch.object(core.utils, "turn_timing", Mock(), create=True):
             module = load_patch("connection")
 
@@ -108,6 +114,7 @@ def make_connection():
     conn.client_abort = False
     conn.intent_type = "nointent"
     conn.dialogue = Mock()
+    conn.dialogue.get_llm_dialogue_with_memory.return_value = []
     conn.memory = None
     conn.llm = Mock()
     return module, conn

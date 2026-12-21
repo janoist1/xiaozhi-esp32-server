@@ -10,6 +10,7 @@ from pathlib import Path
 from queue import Queue
 from urllib.parse import urlsplit
 import secrets
+import sqlite3
 import struct
 import sys
 import tarfile
@@ -353,6 +354,83 @@ async def test_bootstrap_lifecycle(environment, monkeypatch):
     assert store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0") is None
     assert store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", path, remote="198.51.100.2")).status == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["transient snapshot", "persistent commit"])
+async def test_bootstrap_completion_retries_and_blocks_a_fourth_download(environment, monkeypatch, fault):
+    from core.ota import store as ota_store
+
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    path = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    token = path.rsplit("/", 1)[-1].removesuffix(".bin")
+    app, handler = public_app(environment)
+    for _ in range(2):
+        assert (await request(app, "GET", path)).status == 200
+
+    attempts = []
+    if fault == "transient snapshot":
+        read_index = store._read_bootstrap_index
+
+        def fail_once(db):
+            attempts.append(threading.current_thread().name)
+            if len(attempts) == 1:
+                raise sqlite3.OperationalError("snapshot failed")
+            return read_index(db)
+
+        monkeypatch.setattr(store, "_read_bootstrap_index", fail_once)
+    else:
+        fail_commit = True
+
+        class FailedCommit(ota_store._StoreDB):
+            def __exit__(self, exc_type, exc_value, traceback):
+                if exc_type is None and self.bootstrap_changed:
+                    attempts.append(threading.current_thread().name)
+                    if fail_commit:
+                        self.rollback()
+                        raise sqlite3.OperationalError("commit failed")
+                return super().__exit__(exc_type, exc_value, traceback)
+
+        monkeypatch.setattr(ota_store, "_StoreDB", FailedCommit)
+
+    response = await request(app, "GET", path)
+    assert response.status == 200 and b"".join(response.test_chunks) == files["app.bin"]
+    assert handler._transfers == 0 and not store._inflight
+    assert all(name.startswith("ota-bootstrap") for name in attempts)
+    if fault == "transient snapshot":
+        assert len(attempts) == 2
+    else:
+        assert len(attempts) == 3
+        assert store.view()["devices"][DEVICE]["bootstrap"]["downloads"] == 2
+        assert store.bootstrap_candidate(token)
+        assert store.reserve_bootstrap(token) is None
+        assert (await request(app, "GET", path)).status == 404
+        assert len(attempts) == 4
+        fail_commit = False
+
+    # A later preflight can commit the pending count and retires the exhausted arm.
+    assert (await request(app, "GET", path)).status == 404
+    assert not store.bootstrap_candidate(token)
+    assert store.view()["devices"][DEVICE]["bootstrap"] is None
+    await handler._close(app)
+
+
+def test_bootstrap_reservation_checks_persisted_download_count(environment):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    with store._db() as db:
+        db.execute("UPDATE bootstrap SET downloads = 3 WHERE device = ?", (DEVICE,))
+    assert store.bootstrap_candidate(token)
+    assert store.reserve_bootstrap(token) is None
 
 
 def multipart(blob):
@@ -1041,6 +1119,120 @@ def test_bootstrap_index_tracks_committed_arms_across_restarts(environment):
     expired = token()
     environment.clock.now += BOOTSTRAP_TTL
     assert not store.bootstrap_candidate(expired)
+
+
+def test_bootstrap_index_retries_failed_snapshot_without_losing_the_existing_arm(environment, monkeypatch):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    digest = store._digest(token)
+    read_index = store._read_bootstrap_index
+    attempts = 0
+
+    def fail_once(db):
+        nonlocal attempts
+        assert db.in_transaction
+        snapshot = read_index(db)
+        attempts += 1
+        if attempts == 1:
+            assert digest not in snapshot  # The replacement is visible only to this transaction.
+            assert store.bootstrap_candidate(token)
+            raise sqlite3.OperationalError("index read failed")
+        assert digest in snapshot
+        return snapshot
+
+    monkeypatch.setattr(store, "_read_bootstrap_index", fail_once)
+    with pytest.raises(sqlite3.OperationalError, match="index read failed"):
+        store.bootstrap(DEVICE, sha)
+    assert store.bootstrap_candidate(token)
+    assert store.bootstrap_valid(token)
+    assert attempts == 2
+    assert store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"] == url
+
+
+def test_bootstrap_index_keeps_previous_snapshot_on_commit_failure(environment, monkeypatch):
+    from core.ota import store as ota_store
+
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+
+    class FailedCommit(ota_store._StoreDB):
+        def __exit__(self, exc_type, exc_value, traceback):
+            if exc_type is None and self.bootstrap_changed:
+                assert store.bootstrap_candidate(token)
+                self.rollback()
+                raise sqlite3.OperationalError("commit failed")
+            return super().__exit__(exc_type, exc_value, traceback)
+
+    with monkeypatch.context() as patch_db:
+        patch_db.setattr(ota_store, "_StoreDB", FailedCommit)
+        with pytest.raises(sqlite3.OperationalError, match="commit failed"):
+            store.bootstrap(DEVICE, None)
+    assert store.bootstrap_candidate(token)
+    assert store.bootstrap_valid(token)
+
+
+def test_bootstrap_index_retries_rolled_back_key_revocation(environment, monkeypatch):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    key = environment.public / "release-1.pem"
+    parked = key.rename(environment.public.with_name("parked-release-1.pem"))
+    read_index = store._read_bootstrap_index
+    attempts = 0
+
+    def fail_replay_once(db):
+        nonlocal attempts
+        assert db.in_transaction
+        assert db.execute("SELECT revoked_at FROM signing_key WHERE id = 'release-1'").fetchone()[0] is not None
+        assert read_index(db) == {}
+        attempts += 1
+        if attempts == 1:
+            assert store.bootstrap_candidate(token)
+            raise sqlite3.OperationalError("revocation index read failed")
+        return {}
+
+    monkeypatch.setattr(store, "_read_bootstrap_index", fail_replay_once)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="revocation index read failed"):
+            store.policy(DEVICE, True, "stable", sha)
+    finally:
+        parked.rename(key)
+    assert store.bootstrap_candidate(token)
+    assert not store.bootstrap_valid(token)
+    assert not store.bootstrap_candidate(token)
+    assert attempts == 2
+    assert store.view()["signing_keys"] == [{"id": "release-1", "revoked": True}]
+
+
+def test_bootstrap_index_keeps_persisted_arms_when_clock_moves_forward_and_back(environment):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    environment.clock.now += BOOTSTRAP_TTL
+    store.bootstrap(OTHER, None)  # Refresh the snapshot while the clock is ahead.
+    assert not store.bootstrap_candidate(token)
+    assert not store.bootstrap_valid(token)
+    environment.clock.now -= BOOTSTRAP_TTL
+    assert store.bootstrap_valid(token)
+    assert store.bootstrap_candidate(token)
 
 
 @pytest.mark.asyncio
