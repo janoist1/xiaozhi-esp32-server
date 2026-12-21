@@ -5537,28 +5537,6 @@
    "quality": 7
   },
   {
-   "id": "r0242",
-   "question": "A postán ezt teszem a levéllel. Egy nehéz találós kérdésnél meg ezt mondom, ha már sehogy sem jut eszembe a megoldás. Mi ez az egy szó?",
-   "answer": "feladom",
-   "accept": [
-    "felad"
-   ],
-   "hints": [
-    "A postán útnak indítok valamit.",
-    "A rejtvénynél ezzel jelzem, hogy jöhet a megfejtés."
-   ],
-   "explanation": "A postán feladom a levelet, a nehéz rejtvénynél meg egyszerűen feladom.",
-   "category": "wordplay",
-   "min_age": 10,
-   "difficulty": 3,
-   "topics": [
-    "jelentés",
-    "levél",
-    "játék"
-   ],
-   "quality": 9
-  },
-  {
    "id": "r0243",
    "question": "A terítőn körbefutok. Ha nyitva az ablak, még fel is kaphatom az egész terítőt. Mi vagyok?",
    "answer": "a szél",

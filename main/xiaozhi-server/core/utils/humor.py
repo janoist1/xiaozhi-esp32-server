@@ -28,10 +28,27 @@ CATEGORIES = {
 _SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answer")}
 _lock = threading.Lock()
 _MAX_DEVICES = 128
-_JOKE = re.compile(r"\b(?:vicc(?:et|ek(?:et)?|elj|el|eset)?|nevettess|poent)\b")
-_RIDDLE = re.compile(r"\b(?:talalos(?:t|kerdes\w*)?|rejtveny(?:t|eket)?|fejtoro(?:t|ket)?)\b")
-_AGAIN = re.compile(r"(?:(?:kerlek|mondj|kerek|legyszi) )*(?:meg egyet|(?:egy )?masikat)"
-                    r"(?: (?:kerlek|legyszi|kerek))?")
+_REQUEST = re.compile(
+    r"(?:(?:mondj|meselj|kerek|szeretnek|adj fel|tegyel fel|jatsszunk|"
+    r"(?:tudsz|tudnal)(?: mondani| meselni)?) )?"
+    r"(?:meg )?(?:egy )?(?:(?:jo|rovid|konnyu|nehez|\w+os|\w+es) )?"
+    r"(?:(?P<joke>viccet|vicceket|poent|valami vicceset)|talalost|talalos ?kerdest|rejtvenyt|fejtorot)"
+    r"(?: kerek)?"
+)
+_POLITE = re.compile(r"\b(?:kerlek|legyszi|mikrobi|robi|nekem)\b")
+_AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
+_GIVE_UP = re.compile(
+    r"feladom|nem tudom|mi a megfejtes|"
+    r"(?:(?:feladom|nem tudom) )?(?:mondd meg|aruld el)(?: a (?:megfejtest|valaszt))?"
+)
+_HINT = re.compile(
+    r"(?:sugj|segits)(?: egy kicsit)?|segitseg|(?:kerek|adj) (?:egy )?(?:kis )?(?:tippet|segitseget)"
+)
+_UNRELATED = re.compile(
+    r"\b(?:mennyi|mennyibe|hany|mikor|hol|hova|honnan|miert|hogyan|milyen|melyik|mit|"
+    r"mi (?:az?|van|lesz)|meselj|mondj|kapcsold|mutasd|jatssz le|indits|allits|folytasd|nem kerek)\b"
+)
+_GUESS_PREFIX = re.compile(r"^(?:(?:a|az|egy|ez|szerintem|talan|biztos|hat|tippem|valasz|megfejtes)(?: |$))+")
 
 
 @dataclass(frozen=True)
@@ -39,93 +56,92 @@ class Riddle:
     item: dict = field(repr=False)
     started: float
     hints_given: int = 0
-    wrong_after_hints: int = 0
+    misses: int = 0
 
     @property
     def expired(self):
         return time.monotonic() >= self.started + 15 * 60
 
 
-def turn_tools(conn, text):
-    """Resolve follow-ups before the next reply replaces the activity marker."""
-    game = getattr(conn, "active_riddle", None)
-    if game and game.expired:
-        conn.active_riddle = game = None
+def _transcript(text):
     if isinstance(text, str) and text.lstrip().startswith("{"):
         try:
             text = json.loads(text).get("content", "")
-        except ValueError:
-            pass
-    words = fold(text) if isinstance(text, str) else ""
-    names = set()
-    if _JOKE.search(words):
-        names.add("tell_joke")
-    if _RIDDLE.search(words):
-        names.add("get_riddle")
-    again = _AGAIN.fullmatch(words)
-    if getattr(conn, "story_active", False) and (again or words == "folytasd"):
-        return set()
+        except (ValueError, RecursionError):
+            return ""
+    return text if isinstance(text, str) else ""
+
+
+def _request_words(text):
+    return " ".join(_POLITE.sub("", fold(text)).split())
+
+
+def _requested_tool(words):
+    """Match requests, including short accusative requests, never a topic mention."""
+    if re.search(r"\b(?:ne|nem|se|sem|soha)\b", words):
+        return None
+    if words in ("nevettess meg", "viccelj"):
+        return "tell_joke"
+    match = _REQUEST.fullmatch(words)
+    if match:
+        return "tell_joke" if match["joke"] else "get_riddle"
+    return None
+
+
+def turn_tools(conn, text):
+    words = _request_words(_transcript(text))
+    request = _requested_tool(words)
+    if request:
+        return {request}
     previous = getattr(conn, "last_humor", None)
-    if previous and again:
-        names.add(previous)
-    if game:
-        names.add("riddle_answer")
-    return names
+    game = getattr(conn, "active_riddle", None)
+    if (previous and _AGAIN.fullmatch(words) and not getattr(conn, "story_active", False)
+            and not (game and game.expired)):
+        return {previous}
+    return set()
 
 
 def filter_tools(functions, names):
-    """Keep the registered schemas intact and mention only tools offered this turn."""
-    visible = []
-    offered = set()
+    """Keep the original order of all other schemas, including external tools."""
+    visible, offered = [], []
     for schema in functions:
         name = schema.get("function", {}).get("name")
-        if name in HUMOR_TOOLS:
-            if name not in names:
-                continue
-            offered.add(name)
-        visible.append(schema)
+        if name not in HUMOR_TOOLS:
+            visible.append(schema)
+        elif name in names:
+            offered.append(schema)
     if not offered:
         return visible, None
-    rule = "Jokes/riddles: never invent them."
-    starters = offered - {"riddle_answer"}
-    if starters:
-        rule += " Call " + " or ".join(sorted(starters)) + " immediately."
-    if "riddle_answer" in offered:
-        rule += " Call riddle_answer only for guesses, hint requests or giving up. Never solve it yourself."
-    return visible, rule
+    starters = " or ".join(schema["function"]["name"] for schema in offered)
+    return visible + offered, f"Jokes/riddles: never invent them. Call {starters} immediately."
+
+
+def spoken_fallback(name, result):
+    if name in HUMOR_TOOLS and getattr(result, "spoken_fallback", False) is True:
+        return result.response
+    return None
 
 
 def listener_age(conn, speaker):
-    """Only a recognized speaker in this household can raise the household minimum."""
+    """Only a sure local Voice ID match with an admin-set age can raise the cap."""
+    if not isinstance(speaker, voiceid.VoiceTurn) or speaker.decision.level != "sure":
+        return 4
     config = getattr(conn, "common_config", None) or getattr(conn, "config", {})
     try:
-        if hasattr(conn, "voice_household"):
-            home = conn.voice_household
-        elif getattr(conn, "scope", None):
-            home = conn.scope.household
-        elif households.enabled(config):
-            info = households.device_info(config, conn.device_id)
-            home = info[1] if info else None
-        else:
-            home = "default"
-        if not home:
+        scope = getattr(conn, "scope", None)
+        home = scope.household if scope else voiceid.household(conn, config)
+        if not home or speaker.row.get("household") != home or getattr(conn, "voice_household", home) != home:
             return 4
         store = getattr(getattr(conn, "services", None), "family", None) or family_core.configured_store(config)
-        ages = {family_core._key(member["name"]): age for member in store.members(home)
-                if type(age := family_core.current_age(member)) is int and 0 <= age <= 120}
+        for member in store.members(home):
+            if (member.get("age_verified") is True
+                    and family_core._key(member["name"]) == family_core._key(speaker.decision.name)):
+                age = family_core.current_age(member)
+                if type(age) is int and 0 <= age <= 120:
+                    return age
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         log.warning("Cannot resolve listener age (%s)", type(exc).__name__)
-        return 4
-    youngest = min(ages.values(), default=4)
-    if isinstance(speaker, voiceid.VoiceTurn):
-        if speaker.row.get("household") != home:
-            return youngest
-        if speaker.decision.level == "sure":
-            return ages.get(family_core._key(speaker.decision.name), youngest)
-        speaker = speaker.upstream
-    if getattr(speaker, "speaker_id", None):
-        return ages.get(family_core._key(speaker.name), youngest)
-    return youngest
+    return 4
 
 
 def _text(value):
@@ -189,13 +205,13 @@ def _pool(items, category, age, topic, difficulty):
 
 
 def _guess_words(text):
-    filler = {"a", "az", "egy", "szerintem", "talan", "biztos", "hat", "tippem", "valasz", "megfejtes"}
-    return " ".join(word for word in fold(text).split() if word not in filler)
+    words = _GUESS_PREFIX.sub("", fold(text))
+    return re.sub(r" (?:lehet|szerintem)$", "", words)
 
 
 def _one_edit(a, b):
     # One insertion, deletion or substitution. Short words need an exact match.
-    if len(b) < 4 or abs(len(a) - len(b)) > 1:
+    if min(len(a), len(b)) < 4 or abs(len(a) - len(b)) > 1:
         return False
     if len(a) > len(b):
         a, b = b, a
@@ -207,36 +223,65 @@ def _one_edit(a, b):
 
 def correct_guess(item, guess):
     words = _guess_words(guess)
-    for variant in (item["answer"], *item["accept"]):
-        answer = _guess_words(variant)
-        if answer and (f" {answer} " in f" {words} " or _one_edit(words, answer)):
-            return True
-    return False
+    if not words or ("," in guess and sum(bool(_guess_words(part)) for part in guess.split(",")) > 1):
+        return False
+    answers = [_guess_words(v) for v in (item["answer"], *item["accept"])]
+    # Two curated solutions themselves contain "nem" or "és". Only accept those verbatim.
+    if words in answers:
+        return True
+    if re.search(r"\b(?:nem|ne|sem|se|vagy|es)\b", words):
+        return False
+    return any(_one_edit(words, answer) for answer in answers)
 
 
-def judge(game, action, guess):
-    """Return only the authorized instruction, spoken fallback and next state."""
+@dataclass(frozen=True)
+class RiddleMove:
+    action: str
+    text: str = ""
+    game: Riddle | None = None
+
+
+def route_riddle(game, transcript):
+    """Decide one move from a live game and the listener's words. No I/O or state changes."""
+    if game is None:
+        return RiddleMove("ordinary")
+    text = _transcript(transcript)
+    words = _request_words(text)
     item = game.item
-    if action == "hint":
-        if game.hints_given == len(item["hints"]):
-            return ("No hints left. Offer giving up. Do not reveal.",
-                    "Több segítségem nincs. Feladod?", game)
-        hint = item["hints"][game.hints_given]
-        return f"Give only this hint: {hint}", hint, replace(game, hints_given=game.hints_given + 1)
-    if action == "guess" and isinstance(guess, str) and fold(guess):
-        if correct_guess(item, guess):
-            explanation = item["explanation"]
-            return f"Correct. Praise briefly and say: {explanation}", f"Ügyes vagy! {explanation}", None
-        if game.hints_given < len(item["hints"]):
-            return ("Wrong. Encourage, offer a hint. Do not reveal.",
-                    "Most nem találtad el. Segítsek?", game)
-        game = replace(game, wrong_after_hints=game.wrong_after_hints + 1)
-    if action == "give_up" or game.wrong_after_hints:
-        answer = item["answer"]
-        end = "" if answer.endswith((".", "!", "?")) else "."
-        reveal = f'A megfejtés: {answer}{end} {item["explanation"]}'
-        return f"Reveal and explain: {reveal}", reveal, None
-    return "Ask for a guess. Do not reveal.", "Mire gondolsz?", game
+    hints = item["hints"]
+    variant = game.misses + game.hints_given + len(item["answer"])
+    if _HINT.fullmatch(words):
+        if game.hints_given == len(hints):
+            return RiddleMove("no_hints", "Több tippem nincs. Feladod?", game)
+        return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
+
+    if not _GIVE_UP.fullmatch(words):
+        request = _requested_tool(words)
+        if request or _AGAIN.fullmatch(words):
+            return RiddleMove(request or "get_riddle")
+        if correct_guess(item, text):
+            praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
+            return RiddleMove("correct", f'{praise[variant % len(praise)]} {item["explanation"]}')
+        # A long list of alternatives is still a missed guess.
+        long_sentence = len(_guess_words(text).split()) > 5 and not (
+            words.startswith("vagy ") or text.count(",") >= 2
+        )
+        if _UNRELATED.search(words) or long_sentence:
+            return RiddleMove("ordinary")
+        if not words:
+            return RiddleMove("retry", "Mire gondolsz?", game)
+        if game.hints_given < len(hints):
+            retry = ("Jó próbálkozás! Segítsek?", "Próbáld újra! Kérsz egy tippet?", "Még nem az. Súgjak?")
+            return RiddleMove("wrong", retry[variant % len(retry)], replace(game, misses=game.misses + 1))
+
+    answer = item["answer"]
+    end = "" if answer.endswith((".", "!", "?")) else "."
+    return RiddleMove("reveal", f'A megfejtés: {answer}{end} {item["explanation"]}')
+
+
+def current_move(conn, text):
+    game = getattr(conn, "active_riddle", None)
+    return route_riddle(game if game and not game.expired else None, text)
 
 
 def _identity(conn):
@@ -337,8 +382,7 @@ def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, sp
     def commit():
         conn.last_humor = "tell_joke" if kind == "jokes" else "get_riddle"
         conn.story_active = False
-        if kind == "riddles":
-            conn.active_riddle = Riddle(item, time.monotonic())
+        conn.active_riddle = Riddle(item, time.monotonic()) if kind == "riddles" else None
         with _lock:
             lap.record(pool, item["id"])
             _remember(path, device, kind, item["id"], min(150, len(items) * 3 // 5))

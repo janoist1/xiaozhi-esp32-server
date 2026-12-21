@@ -1,8 +1,8 @@
 """Physical robot capabilities. Never infer permission from a sanitized tool alias."""
 from dataclasses import dataclass
 
-HUMOR_TOOLS = ("tell_joke", "get_riddle", "riddle_answer")
-LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", *HUMOR_TOOLS)
+LOCAL_TOOLS = ("handle_exit_intent", "story_tempo")
+HUMOR_TOOLS = ("tell_joke", "get_riddle")
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,9 @@ class AgentPolicy:
         source = getattr(source, "value", source)
         if source in ("http", "detect") and raw_name == "departures":
             return "get_departures" in self.grants
-        return source == "server_plugin" and (raw_name in LOCAL_TOOLS or raw_name in self.grants)
+        return source == "server_plugin" and (
+            raw_name in LOCAL_TOOLS or raw_name in HUMOR_TOOLS or raw_name in self.grants
+        )
 
 
 def allowed(conn, source, raw_name):

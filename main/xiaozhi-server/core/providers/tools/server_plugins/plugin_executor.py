@@ -4,7 +4,7 @@ import asyncio
 import functools
 from copy import deepcopy
 from contextvars import copy_context
-from core.agent_policy import LOCAL_TOOLS, allowed
+from core.agent_policy import HUMOR_TOOLS, allowed
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -45,7 +45,7 @@ class ServerPluginExecutor(ToolExecutor):
                 if tool_name in ("family_memory", "voice_profile"):
                     from core.voiceid import VoiceTurn
                     arguments = dict(arguments, _voice=speaker if isinstance(speaker, VoiceTurn) else None)
-                elif tool_name in ("tell_joke", "get_riddle"):
+                elif tool_name in HUMOR_TOOLS:
                     arguments = dict(arguments, _speaker=speaker)
                 call = functools.partial(func_item.func, conn, **arguments)
             else:  # WAIT 等不传conn（含 type 未指定的插件）
@@ -110,7 +110,7 @@ class ServerPluginExecutor(ToolExecutor):
         tools = {}
 
         # 获取必要的函数
-        necessary_functions = [*LOCAL_TOOLS, "get_lunar"]
+        necessary_functions = ["handle_exit_intent", "get_lunar", "story_tempo"]
         tts_voice_enabled = self._tts_voice_enabled(self.conn)
         if tts_voice_enabled:
             necessary_functions.append("tts_voice")  # ai-robot: per-device voice by voice (multi.py)
@@ -125,9 +125,11 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 合并所有需要的函数
         # Adding a set element can reorder unrelated tools and change the cached prompt.
-        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n != "board_show"]))
+        ordinary = [n for n in config_functions if n != "board_show" and n not in HUMOR_TOOLS]
+        all_required_functions = list(set(necessary_functions + ordinary))
         if getattr(self.conn, "intent_type", self.config["selected_module"]["Intent"]) == "function_call":
             all_required_functions.append("board_show")
+        all_required_functions.extend(HUMOR_TOOLS)
 
         for func_name in all_required_functions:
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):

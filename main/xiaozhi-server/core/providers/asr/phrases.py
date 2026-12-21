@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from functools import lru_cache
 from itertools import chain, islice
 
+from core.agent_policy import HUMOR_TOOLS
+
 DEFAULT_PHRASE_LIMIT = 300
 
 _ACCENT = re.compile(r"[áéíóöőúüű]", re.IGNORECASE)
@@ -127,7 +129,8 @@ def extract_tool_phrases(functions):
         if not isinstance(entry, Mapping):
             continue
         function = entry.get("function", entry)
-        if isinstance(function, Mapping):
+        # A transcript has not yet opted into any per-turn humor tools.
+        if isinstance(function, Mapping) and function.get("name") not in HUMOR_TOOLS:
             yield from _hungarian_quotes(function.get("description"))
             yield from _schema_phrases(function.get("parameters"))
 

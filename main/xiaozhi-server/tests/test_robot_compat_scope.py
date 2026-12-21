@@ -240,7 +240,7 @@ class RobotCompatibility(Fixture):
         asyncio.run(check())
 
     def test_local_tools_only_and_no_discovery_or_denied_display(self):
-        names = ("handle_exit_intent", "story_tempo", "tell_joke", "get_riddle", "riddle_answer",
+        names = ("handle_exit_intent", "story_tempo", "tell_joke", "get_riddle",
                  "get_lunar", "family_memory")
         functions = {n: NS(description={"function": {"name": n, "description": "original",
                                                       "parameters": {"properties": {}}}},
@@ -279,7 +279,7 @@ class RobotCompatibility(Fixture):
         asyncio.run(tools._initialize())
         forbidden.assert_not_called()
         schemas = tools.get_functions()
-        self.assertEqual({s["function"]["name"] for s in schemas}, set(names[:5]))
+        self.assertEqual({s["function"]["name"] for s in schemas}, set(names[:4]))
         self.assertNotIn("legacy schema", str(schemas))
         self.assertFalse(b.policy.allows("device_mcp", "story_tempo"))
         for call in ({"name": "family_memory"}, {"name": "story.tempo"},
