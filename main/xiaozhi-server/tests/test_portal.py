@@ -239,7 +239,7 @@ def seed(service, name, amount):
     home = scope.household
     service.member("PUT", dict(household=home, name=name + "ka", facts=["private-data"]))
     service.learning.save_child(home, dict(name=name, grade=2))
-    service.learning.add_progress(home, name, [dict(topic=name, subject="magyar", status="practice")])
+    service.learning.add_progress(home, name, [dict(topic="rímek", subject="magyar", status="practice")])
     note = dict(id=name, date=DAY, text=name, importance=2, created="private-data")
     atomic_json(service.memories.path, {"households": {home: {"notes": [note], "digested_days": []}}})
     for level in ("sure", "probable", "unknown", "too_short", "unavailable"):
