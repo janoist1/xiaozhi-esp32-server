@@ -139,10 +139,25 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(humor.route_riddle(asked, text).action, "reveal", text)
             self.assertEqual(humor.route_riddle(asked, "Fű!").action, "correct")
 
+    def test_uncertainty_after_declining_to_give_up(self):
+        game = humor.Riddle(RIDDLES[0], 0, hints_given=2)
+        asked = humor.route_riddle(game, "Súgj!").game
+        declined = humor.route_riddle(asked, "Nem").game
+        self.assertFalse(declined.asked_give_up)
+        for text in ("Feladom!", "Nem tudom, áruld el!"):
+            self.assertEqual(humor.route_riddle(declined, text).action, "reveal")
+        for _ in range(2):
+            move = humor.route_riddle(declined, "Nem tudom.")
+            self.assertEqual(move.action, "confirm")
+            self.assertNotIn(game.item["answer"], move.text)
+            declined = move.game
+        self.assertEqual(humor.route_riddle(declined, "Nem tudom").action, "reveal")
+
     def test_commands_take_precedence_over_fuzzy_clue_repeats(self):
         berry = next(item for item in humor._catalog("riddles") if item["id"] == "r0065")
         game = humor.Riddle(berry, 0)
         for text in ("Rajzolj piros szívet és zöld sapkát!", "Kérlek, mutasd a piros szív zöld sapkáját!",
+                     "Cseréld a piros szívet és a zöld sapkát!", "Torold a piros szivet es a zold sapkat",
                      "Hagyd abba, piros szív vagyok, apró sárga pöttyökkel!", "Lassabban, piros szív, zöld sapkát!",
                      "Hangosabban, piros szív vagyok, apró sárga pöttyökkel!"):
             self.assertEqual(humor.route_riddle(game, text).action, "ordinary", text)
@@ -630,6 +645,7 @@ class HumorTests(unittest.TestCase):
 
     def test_control_turns_match_chat_without_a_game(self):
         for text in ("Mesét kérek!", "Lassabban!", "Játssz zenét!", "Állj!", "Aludj!", "Halkabban!",
+                     "Ez unalmas.", "Az unalmas.", "Ezek unalmasak.", "Ez?",
                      "Holnapi időjárás!", "Mai dátum", "Pontos idő", "Budapesti hőmérséklet", "Vonat indulás",
                      "Időjárás Budapesten", "Heti előrejelzés", "Éjszakai hangerő",
                      "Mennyi az idő?", "Kapcsold fel a lámpát!", "Mesélj!", "Miért kérdezted ezt?",
@@ -654,16 +670,18 @@ class HumorTests(unittest.TestCase):
                 self.assertEqual(playing.story_active, normal.story_active)
                 self.assertEqual(playing.dialogue.get_llm_dialogue(), normal.dialogue.get_llm_dialogue())
 
-    def test_ordinary_abort_order_matches_d6827ef4(self):
+    def test_ordinary_abort_order(self):
         text = "Mennyi az idő?"
-        # d6827ef4 chat() checks cancellation at entry (1406), then only after
-        # the tool snapshot and memory lookup (1489). Routing precedes that entry.
-        base = {
+        # Like d6827ef4, an abort during story handling is only seen after the
+        # tool snapshot; publication order matches base.
+        full = ["story", ("user", text), ("parent", "first"), "timing", "filler", "tools"]
+        effects_by_abort = {
             "entry": [],
-            "story": ["story", ("user", text), ("parent", "first"), "timing", "filler", "tools"],
+            "story": full,
+            "tools": full,
         }
         route = humor.current_move
-        for abort_at, expected in base.items():
+        for abort_at, expected in effects_by_abort.items():
             with self.subTest(abort_at=abort_at):
                 conn = self.chat_connection()
                 effects = []
@@ -678,9 +696,15 @@ class HumorTests(unittest.TestCase):
                     if abort_at == "story":
                         owner.client_abort = True
 
+                def tools():
+                    effects.append("tools")
+                    if abort_at == "tools":
+                        conn.client_abort = True
+                    return []
+
                 conn.dialogue.put = lambda m: effects.append((m.role, m.content))
                 conn.tts.tts_text_queue.put = lambda m: effects.append((m.sentence_id, m.sentence_type))
-                conn.func_handler.get_functions.side_effect = lambda: effects.append("tools") or []
+                conn.func_handler.get_functions.side_effect = tools
                 modules = conn.chat.__globals__
                 with (patch.object(humor, "current_move", routing),
                       patch.object(humor.story_mode, "on_user_turn", story),
@@ -688,7 +712,7 @@ class HumorTests(unittest.TestCase):
                       patch.object(modules["thinking_filler"], "arm", lambda *_: effects.append("filler"))):
                     conn.chat(text, current_sentence_id="parent")
                 self.assertEqual(effects, expected)
-                self.assertEqual(getattr(conn, "turn_count", 0), int(abort_at == "story"))
+                self.assertEqual(getattr(conn, "turn_count", 0), int(abort_at != "entry"))
                 conn.llm.response_with_functions.assert_not_called()
 
     def test_sleep_bypasses_chat_and_clears_the_game(self):
@@ -955,6 +979,31 @@ class HumorTests(unittest.TestCase):
         for notify in (False, True):
             with self.subTest(notify=notify):
                 asyncio.run(play(notify))
+
+    def test_previous_stop_tone_cannot_start_a_new_riddle(self):
+        async def play(delay):
+            conn = self.chat_connection()
+            audio = self.audio_sender(conn)
+            conn.config.update(enable_stop_tts_notify=True, tts_audio_send_delay=delay)
+
+            async def load_tone(*_):
+                conn.chat("Találós kérdést!")
+                return [b"tone", b"tail"]
+
+            with patch.object(audio, "audio_to_conn_data", load_tone):
+                await audio.send_tts_message(conn, "stop")
+            self.assertEqual([call.args[0] for call in conn.websocket.send.await_args_list], [b"tone", b"tail"])
+            self.assertIsNone(conn.active_riddle)
+            self.assertIsNotNone(conn._pending_riddle)
+            await audio.sendAudioMessage(conn, audio.SentenceType.MIDDLE, b"question", None, conn.sentence_id)
+            await asyncio.wait_for(conn.audio_rate_controller.queue_empty_event.wait(), 1)
+            conn.websocket.send.assert_awaited_with(b"question")
+            self.assertIsNotNone(conn.active_riddle)
+            self.assertIsNone(conn._pending_riddle)
+
+        for delay in (0, 5):
+            with self.subTest(delay=delay):
+                asyncio.run(play(delay))
 
     def test_abort_preserves_a_riddle_only_after_its_first_sent_packet(self):
         from core.utils import spoken_history

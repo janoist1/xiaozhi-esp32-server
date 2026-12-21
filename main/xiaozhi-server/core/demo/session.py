@@ -500,9 +500,8 @@ class DemoSession:
                 await self._play_reply(hold, speech)
             else:
                 speech = await self._stream_reply(hold, messages)
-            # The last activity survives a solve or reveal for "one more".
-            # Keep the entire riddle, including that final exchange, off the gateway.
-            if speech.spoken and (not routed or self.humor.last != "get_riddle"):
+            # Keep the entire riddle, including a fallback, solve or reveal, off the gateway.
+            if speech.spoken and (not routed or not self.humor.is_riddle_reply):
                 self.dialogue.append((text, " ".join(speech.spoken)))
             if speech.sleep:
                 return "sleep"

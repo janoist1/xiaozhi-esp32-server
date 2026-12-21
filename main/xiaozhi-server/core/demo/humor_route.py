@@ -17,6 +17,11 @@ class HumorRoute:
         self.recent = {"jokes": [], "riddles": []}
         self.last = self.game = self.pending = None
 
+    @property
+    def is_riddle_reply(self):
+        # An unmatched riddle offers a joke but leaves no game to repeat.
+        return self.last == "get_riddle" or self.pending == "tell_joke"
+
     def _fits(self, item):
         if "setup" in item:
             return len(item["setup"]) + 1 + len(item["punchline"]) <= self.limit

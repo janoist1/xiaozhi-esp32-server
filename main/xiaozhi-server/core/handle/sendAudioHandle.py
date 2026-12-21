@@ -2,7 +2,7 @@ import json
 import time
 import asyncio
 import opuslib_next
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
@@ -19,6 +19,11 @@ from core.utils.audioRateController import AudioRateController
 TAG = __name__
 AUDIO_FRAME_DURATION = 60  # 音频帧时长（毫秒），与 Opus 编码 60ms/帧对齐
 PRE_BUFFER_COUNT = 2  # 首段发送时不入队的帧数，避免流控延迟拉高首帧到达时间
+
+
+class _StopToneFrame(NamedTuple):
+    # Keep the source attached through both prebuffering and queued playback.
+    data: bytes
 
 
 def playback_active(conn):
@@ -307,6 +312,9 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
     """
     packet_index = flow_control.get("packet_count", 0)
     sequence = flow_control.get("sequence", 0)
+    is_tone = isinstance(opus_packet, _StopToneFrame)
+    if is_tone:
+        opus_packet = opus_packet.data
 
     if conn.conn_from_mqtt_gateway:
         # 计算时间戳（基于播放位置）
@@ -321,7 +329,8 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
     # 更新流控状态
     flow_control["packet_count"] = packet_index + 1
     flow_control["sequence"] = sequence + 1
-    if packet_index == 0 and opus_packet and getattr(conn, "_pending_riddle", None):
+    # A previous stop tone can occupy packet zero while the question is pending.
+    if not is_tone and opus_packet and getattr(conn, "_pending_riddle", None):
         conn._finish_riddle_start(flow_control["sentence_id"], heard=True)
 
 
@@ -354,7 +363,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
                 "stop_tts_notify_voice", "config/assets/tts_notify.mp3"
             )
             audios = await audio_to_conn_data(conn, stop_tts_notify_voice)
-            await sendAudio(conn, audios)
+            await sendAudio(conn, [_StopToneFrame(frame) for frame in audios])
         # 等待所有音频包发送完成
         playback = getattr(conn, "_playback_token", None) if consent.enabled(conn) else None
         await _wait_for_audio_completion(conn)

@@ -88,7 +88,7 @@ _TOPIC = re.compile(
     r"idojaras|ido(?:pont|t|ben)?\b|ora\b|perc\b|datum|naptar|"
     r"homerseklet|elorejelzes|csapadek|menetrend|busz|villamos|metro|lampa|villany|kamera)"
 )
-_IMPERATIVE_ENDINGS = ("j", "zz", "ss", "ts", "jal", "jel", "sd", "zd", "dd")
+_IMPERATIVE_ENDINGS = ("j", "zz", "ss", "ts", "jal", "jel", "sd", "zd", "dd", "ld", "rd", "gd")
 _VERB_ENDINGS = (
     *_IMPERATIVE_ENDINGS, "d", "sz", "unk", "ni", "nek", "nal", "nel",
     "nam", "nem", "anak", "enek", "atok", "etek", "ik", "ok", "ek", "om", "em", "jon", "jen", "juk",
@@ -103,6 +103,7 @@ class Riddle:
     misses: int = 0
     last_move: float | None = None
     asked_give_up: bool = False
+    no_reveal_turns: int = 0
 
     @property
     def expired(self):
@@ -229,14 +230,17 @@ def correct_guess(item, guess):
 def _short_guess(text):
     # During a live riddle a lone noun like "Lámpa!" or "Anna" is ambiguous.
     # Count it as a guess, invite a retry and stop guessing after a minute of inactivity.
+    # Exact answers already matched. Count "ez" and "az" in uncued comments like "Ez unalmas".
+    folded = fold(text)
+    if not _GUESS_CUE.search(folded) and not re.fullmatch(r"(?:(?:a|egy|hat) )*\w+", folded):
+        return False
     guess = _guess_words(text)
     words = guess.split()
     if not 1 <= len(words) <= 3 or "," in text or _NON_GUESS_WORDS.intersection(words):
         return False
     if story_mode.is_story_control(text) or _CONTROL.search(guess):
         return False
-    # Exact answers and aliases have already matched. An article alone is no guess cue.
-    if len(words) > 1 and (not _GUESS_CUE.search(fold(text)) or _TOPIC.search(guess)):
+    if len(words) > 1 and _TOPIC.search(guess):
         return False
     return not any(is_exit_phrase(word) or word.endswith(_VERB_ENDINGS) for word in words)
 
@@ -283,13 +287,15 @@ def route_riddle(game, transcript):
     text = _transcript(transcript)
     words = request_words(text)
     item = game.item
-    if game.asked_give_up:
-        # A bare "Igen" after "Feladod?" still requires explicit surrender.
-        # Keep asking so a later "Nem tudom" still means uncertainty.
-        if words == "nem tudom" or words in OFFER_YES:
-            return RiddleMove("confirm", "Ha feladod, mondd, hogy feladom.", game)
-        if words in OFFER_NO:
-            return RiddleMove("continue", "Rendben, tippelj tovább!", replace(game, asked_give_up=False))
+    # After declining, "Nem tudom" still means uncertainty for two more turns.
+    require_explicit = game.asked_give_up or game.no_reveal_turns > 0
+    if game.no_reveal_turns:
+        game = replace(game, no_reveal_turns=game.no_reveal_turns - 1)
+    if (require_explicit and words == "nem tudom") or (game.asked_give_up and words in OFFER_YES):
+        return RiddleMove("confirm", "Ha feladod, mondd, hogy feladom.", game)
+    if game.asked_give_up and words in OFFER_NO:
+        return RiddleMove("continue", "Rendben, tippelj tovább!",
+                          replace(game, asked_give_up=False, no_reveal_turns=2))
     # Two repeat commands are also quick ASR phrases. Keep them in the game.
     if _REPEAT.fullmatch(words) or _repeats_clue(item["question"], text):
         return RiddleMove("repeat", item["question"], game)
