@@ -149,6 +149,18 @@ def flush():
             _flush_locked()
 
 
+def daily_characters(device_id):
+    """Only recorded totals for this device, including unflushed segments."""
+    device = normalize(device_id)
+    totals = {}
+    with _lock:
+        for day, devices in _metrics_data().items():
+            counts = [r["chars"] for r in devices.get(device, {}).values() if "chars" in r]
+            if counts:
+                totals[day] = sum(counts)
+    return totals
+
+
 def summary(days=31, prices=None):
     """Totals per engine and per device x engine over the last `days` days, with a cost estimate (USD)."""
     prices = prices or {}

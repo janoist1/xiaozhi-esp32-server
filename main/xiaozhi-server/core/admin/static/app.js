@@ -141,8 +141,35 @@ async function boards(view) {
   }
 }
 
+async function portal(view) {
+  const result = el("div", "stack");
+  const create = button("Belépési link készítése", async () => {
+    const current = generation;
+    const {url, qr} = await api("portal/link", "POST", {});
+    if (current !== generation) return;
+    result.replaceChildren(Object.assign(el("a", "board-link", url), {href: url, target: "_blank", rel: "noreferrer"}));
+    if (qr) {
+      const src = URL.createObjectURL(new Blob([qr], {type: "image/svg+xml"}));
+      previewUrls.add(src);
+      result.append(Object.assign(el("img", "board-qr"), {src, alt: "Belépés a családi oldalra"}));
+    }
+  }, "primary");
+  const revoke = button("Kijelentkezés mindenhol", () => {
+    if (confirm("Mindenkit kijelentkeztetsz a családi oldalról? A belépési linkek is lejárnak."))
+      return change("portal/logout-all", "POST", {});
+  }, "danger");
+  view.append(card(title("Családi oldal"), small("A linkkel egyszer lehet belépni, 10 percen belül. " +
+    "Aki belép, láthatja a család beszélgetéseit és emlékeit. Csak a családdal oszd meg!"),
+    row(create, revoke), result));
+}
+
 async function overview(view) {
   const info = await api("overview");
+  if (info.portal_enabled && !tabs.some(([, render]) => render === portal)) {
+    const index = tabs.length;
+    tabs.push(["Portál", portal]);
+    nav.append(button("Portál", () => { active = index; return refresh(); }));
+  }
   if (info.ota_enabled && !tabs.some(([, render]) => render === firmware)) {
     const index = tabs.length;
     tabs.push(["Frissítések", firmware]);

@@ -202,6 +202,11 @@ class ScopeRegistry:
         self.pinned = False
         self._blocked = False
         self.on_allowlist_reload = None
+        self.portal = None
+        if isinstance(config.get("portal"), dict) and config["portal"].get("enabled") is True:
+            from core.portal import Sessions, origin
+            if origin(config):
+                self.portal = Sessions(self)
         self._last_allowlist = None
         self._allowlist()
 
@@ -215,10 +220,15 @@ class ScopeRegistry:
                     self._bootstrap(data)
         if data is not self._last_allowlist and data != self._last_allowlist:
             self._last_allowlist = data
+            # Keep the observed snapshot even if a second edit restores the old assignment.
+            def resolve(device):
+                return self._resolve(data, device)
+
+            if self.portal:
+                self.portal.changes.append(resolve)
             notify = self.on_allowlist_reload
             if notify:
-                # Keep the observed snapshot even if a second edit restores the old assignment.
-                notify(lambda device: self._resolve(data, device))
+                notify(resolve)
         return data
 
     def _bootstrap(self, data):

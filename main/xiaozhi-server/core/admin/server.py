@@ -118,6 +118,23 @@ def create_app(services, scopes=None, *, ota=None):
 
     app = web.Application(middlewares=[protect])
     preview_slot = asyncio.Semaphore(1)
+    portal = getattr(scopes, "portal", None)
+    if portal:
+        from core.portal import origin
+
+        async def portal_link(request):
+            scope = request[SERVICE].scope
+            token = await asyncio.to_thread(portal.issue, scope)
+            url = f"{origin(scopes.config)}/portal/login#{token}"
+            return web.json_response(dict(url=url, qr=await asyncio.to_thread(qr_svg, url)))
+
+        async def portal_logout(request):
+            await asyncio.to_thread(portal.logout_all, request[SERVICE].scope)
+            return web.json_response({"ok": True})
+
+        app.router.add_post("/api/portal/link", portal_link)
+        app.router.add_post("/api/portal/logout-all", portal_logout)
+
     if ota is not None:
         from core.admin.ota import register as register_ota
 
@@ -148,6 +165,8 @@ def create_app(services, scopes=None, *, ota=None):
 
     def overview(services, _):
         result = services.overview()
+        if portal and services.scope:
+            result["portal_enabled"] = True
         if ota is not None:
             result["ota_enabled"] = True
         return result

@@ -239,6 +239,11 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # board:
 #   public_base_url: https://robot.example.org
 
+# Family portal (docs/PORTAL.md). Requires a current robot assignment.
+# portal:
+#   enabled: true
+#   public_base_url: https://robot.example.org  # Optional if board.public_base_url is set
+
 # Server-side tools. Enable with `Intent: function_call` above. home_control (Home Assistant: lights, thermostat,
 # temperatures) is offered only to devices whose household has a home_assistant block in households.yaml, e.g.
 #   households:
