@@ -6,6 +6,8 @@ _MAP = {
     "device_scope": "core/device_scope.py",
     "logger": "config/logger.py",
     "isolated_prompt": "prompts/isolated-robot-hu.txt",
+    "modules_initialize": "core/utils/modules_initialize.py",
+    "intent_llm": "core/providers/intent/intent_llm/intent_llm.py",
     "memory_local": "core/providers/memory/mem_local_short/mem_local_short.py",
     "tool_manager": "core/providers/tools/unified_tool_manager.py",
     "tool_handler": "core/providers/tools/unified_tool_handler.py",

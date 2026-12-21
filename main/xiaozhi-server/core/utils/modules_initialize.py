@@ -15,6 +15,7 @@ def initialize_modules(
     init_tts=False,
     init_memory=False,
     init_intent=False,
+    announce_session=True,
 ) -> Dict[str, Any]:
     """
     初始化所有模块组件
@@ -59,6 +60,7 @@ def initialize_modules(
             intent_type,
             config["Intent"][select_intent_module],
         )
+    if init_intent and announce_session:
         logger.bind(tag=TAG).info(f"初始化组件: intent成功 {select_intent_module}")
 
     # 初始化Memory模块
@@ -74,6 +76,7 @@ def initialize_modules(
             config["Memory"][select_memory_module],
             config.get("summaryMemory", None),
         )
+    if init_memory and announce_session:
         logger.bind(tag=TAG).info(f"初始化组件: memory成功 {select_memory_module}")
 
     # 初始化VAD模块

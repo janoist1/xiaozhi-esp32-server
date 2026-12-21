@@ -116,7 +116,7 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     else:
         return False
 
-    if not enable_wakeup_words_response_cache:
+    if not enable_wakeup_words_response_cache or (isolated(conn) and conn.services is None):
         return False
 
     _, filtered_text = remove_punctuation_and_length(text)

@@ -4,6 +4,7 @@ from typing import List, Dict, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from ..base import IntentProviderBase
+from core.agent_policy import isolated
 from plugins_func.functions.play_music import initialize_music_handler
 from plugins_func.functions.hass_init import _devices_text, _hass_plugin_config
 from config.logger import setup_logging
@@ -156,7 +157,8 @@ class IntentProvider(IntentProviderBase):
         logger.bind(tag=TAG).debug(f"使用意图识别模型: {model_info}")
 
         # 计算缓存键
-        cache_key = hashlib.md5((conn.session_id + text).encode()).hexdigest()
+        owner = conn.session_id if isolated(conn) else conn.device_id
+        cache_key = hashlib.md5((owner + text).encode()).hexdigest()
 
         # 检查缓存
         cached_intent = self.cache_manager.get(self.CacheType.INTENT, cache_key)

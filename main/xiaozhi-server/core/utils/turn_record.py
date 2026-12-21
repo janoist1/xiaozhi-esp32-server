@@ -53,6 +53,9 @@ def begin(conn, sid, user, wake=False, speaker=None):
                               latency={})
     if hasattr(conn, "voice_household"):
         conn._history_turn["household"] = conn.voice_household or "unknown"
+    elif getattr(conn, "scope", None):
+        # The legacy store survives a household change while this turn is pending.
+        conn._history_turn["household"] = conn.scope.household
     from core.voiceid import VoiceTurn
     if isinstance(speaker, VoiceTurn):
         conn._history_turn.update(speaker.history())

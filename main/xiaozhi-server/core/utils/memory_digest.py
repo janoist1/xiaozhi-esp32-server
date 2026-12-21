@@ -117,7 +117,7 @@ class MemoryDigest:
         self.lock = threading.RLock()
         self.job = threading.Lock()
 
-    def _provider(self):
+    def _refresh_scope(self):
         # Called under the digest job lock. Only refresh the same store owner.
         if self.scope and not self.scope.legacy and not self.scope.current():
             from core.device_scope import project_config
@@ -127,6 +127,8 @@ class MemoryDigest:
                 raise ValueError("Inactive robot")
             self.config = project_config(registry.config, fresh)
             self.scope, self.llm = fresh, None
+
+    def _provider(self):
         if self.llm is None:
             from core.utils import llm
             from core.utils.llm_guard import harden_llm_client
@@ -205,10 +207,21 @@ class MemoryDigest:
             turns = [r for r in self.history.read(day) if r["household"] == household]
             if not turns:
                 raise ValueError("No turns")
-            family = safe_text(family_core.render(self.family.members(household)))
-            prompt = f"Nap: {day}\nCsaládi adatlap:\n{family[:6000]}\nBeszélgetések [kérdés, válasz, eszközök]:\n"
-            raw = self._provider().response_no_stream(SYSTEM, prompt + _transcript(turns, 12000 - len(prompt)))
-            items = _parse(raw)
+            # Refresh any revoked grants before reading the family store.
+            self._refresh_scope()
+            family = ""
+            prompt = f"Nap: {day}\n"
+            if not self.scope or self.scope.policy.allows("server_plugin", "family_memory"):
+                family = safe_text(family_core.render(self.family.members(household)))
+                prompt += f"Családi adatlap:\n{family[:6000]}\n"
+            else:
+                # A previous grant may have let the assistant read back family records.
+                turns = [t for t in turns if not any(c["name"] == "family_memory" for c in t.get("tools", []))]
+            items = []
+            if turns:
+                prompt += "Beszélgetések [kérdés, válasz, eszközök]:\n"
+                raw = self._provider().response_no_stream(SYSTEM, prompt + _transcript(turns, 12000 - len(prompt)))
+                items = _parse(raw)
             if not isinstance(items, list):
                 raise ValueError("Invalid digest")
             notes = _valid_notes(items[:8])

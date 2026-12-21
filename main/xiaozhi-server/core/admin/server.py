@@ -36,11 +36,16 @@ def selected_service(request, legacy, scopes):
         return legacy
     scope = scopes.scopes().get(key)
     if scope is None:
+        if key == "legacy":
+            # The panel can still manage local history during an allowlist outage.
+            return legacy or scopes.services_for(None)
         raise web.HTTPNotFound()
     # The history UI uses empty optional filters for all rows in the selected store.
     filters = {k: v for k, v in query.items() if v or request.path != "/api/history"}
     for fields in (filters, request.get(BODY, {})):
-        if fields.get("household", scope.household) != scope.household or fields.get("scope", key) != key:
+        if fields.get("scope", key) != key:
+            raise web.HTTPBadRequest()
+        if not scope.legacy and fields.get("household", scope.household) != scope.household:
             raise web.HTTPBadRequest()
         for name in ("device", "device_id"):
             value = fields.get(name, scope.device_id)
@@ -244,14 +249,14 @@ async def serve(config, scopes=None):
                 for scope in scopes.scopes().values():
                     try:
                         svc = scopes.services_for(scope)
-                    except (OSError, ValueError, KeyError):
+                    except Exception:
                         if scope.legacy:
                             raise
                         log.warning("An isolated robot store is unavailable")
                         continue
                     if scope.legacy:
                         services = svc
-            else:
+            if services is None:
                 services = scopes.services_for(None)
         else:
             services = Services(config, SERVER_VERSION)

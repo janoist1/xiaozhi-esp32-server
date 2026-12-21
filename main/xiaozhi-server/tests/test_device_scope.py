@@ -105,19 +105,24 @@ class DeviceScopes(Fixture):
 
     def test_ambiguous_bootstrap_corrupt_pin_and_conflicting_normalization(self):
         self.add_devices()
-        unpinned = ScopeRegistry(self.config, data_root="empty")
+        with self.assertLogs(scope_module.log, "ERROR"):
+            unpinned = ScopeRegistry(self.config, data_root="empty")
         self.assertIsNone(unpinned.resolve_robot(B))
         self.assertFalse(Path("empty/admin/legacy-owner.json").exists())
         marker = Path("data/admin/legacy-owner.json")
         marker.write_text("{", encoding="utf-8")
-        self.assertIsNone(ScopeRegistry(self.config).resolve_robot(B))
+        with self.assertLogs(scope_module.log, "ERROR"), patch.object(scope_module.time, "time_ns", return_value=1234):
+            self.assertIsNone(ScopeRegistry(self.config).resolve_robot(B))
+        self.assertFalse(marker.exists())
         self.data["devices"] = {A: {}}
         self.save()
-        broken = ScopeRegistry(self.config)
+        with self.assertLogs(scope_module.log, "ERROR"):
+            broken = ScopeRegistry(self.config)
         self.assertTrue(broken.resolve_robot(A).legacy)
         self.add_devices()
         self.assertIsNone(broken.resolve_robot(B))
-        self.assertEqual(marker.read_text(), "{")
+        self.assertEqual(marker.with_name(marker.name + ".corrupt-1234").read_text(), "{")
+        self.assertFalse(marker.exists())
         self.data["devices"][A.upper().replace(":", "-")] = {"household": "away"}
         self.save()
         self.assertIsNone(broken.resolve_robot(A))
@@ -325,20 +330,17 @@ class DeviceScopes(Fixture):
             self.save()
             fresh = self.registry.resolve_robot(B)
             self.assertEqual(fresh.key, b.key)
-            self.assertFalse(b.current())
+            self.assertTrue(b.current())  # A module override is not a change of identity.
             self.assertEqual(project_config(self.config, fresh)["selected_module"]["LLM"], "other")
             with self.assertRaises(ValueError):
                 proxy.response_no_stream("system", "another")
             backend.response_no_stream.assert_called_once()
 
-    def test_admin_ingress(self):
+    def _admin_requests(self, legacy, registry):
         from aiohttp import web
         from aiohttp.test_utils import make_mocked_request
         server = load_module("admin_server", "a2_ingress")
-        b, _ = self.add_devices()
-        self.socket(self.owner, "one")
-        self.socket(self.owner, "two")
-        app = server.create_app(self.registry.services_for(self.owner), self.registry)
+        app = server.create_app(legacy, registry)
         app.freeze()
 
         async def request(path, body=None, guard=True, remote="127.0.0.1"):
@@ -352,6 +354,14 @@ class DeviceScopes(Fixture):
                 return await app._handle(req)
             except web.HTTPException as exc:
                 return exc
+
+        return request
+
+    def test_admin_ingress(self):
+        b, _ = self.add_devices()
+        self.socket(self.owner, "one")
+        self.socket(self.owner, "two")
+        request = self._admin_requests(self.registry.services_for(self.owner), self.registry)
 
         async def check():
             self.assertEqual((await request("scopes", remote="192.0.2.1")).status, 403)
@@ -372,3 +382,193 @@ class DeviceScopes(Fixture):
             self.assertNotIn("away", settings)
             self.assertNotIn("old-hint", settings)
         asyncio.run(check())
+
+    def test_owner_follows_device_across_list_household_and_profile_changes(self):
+        path = Path("known.txt")
+        path.write_text(A.upper().replace(":", "-") + "\n")
+        config = {**self.config, "server": {"auth": {"known_devices_file": str(path)}}}
+        plain = ScopeRegistry(config, "plain")
+        self.assertTrue(plain.resolve_robot(A).legacy)
+        marker = Path("plain/admin/legacy-owner.json")
+        # Existing A2 markers remain valid without rewriting their initial labels.
+        old = json.dumps(dict(device_id=A, household="default", profile="default"))
+        marker.write_text(old)
+        registry = ScopeRegistry(self.config, "plain")
+        first = registry.resolve_robot(A)
+        self.assertTrue(first.legacy)
+        self.data["households"]["home"]["profile"] = "other"
+        self.save()
+        moved = registry.resolve_robot(A)
+        self.assertFalse(first.current())
+        self.assertTrue(moved.legacy)
+        self.assertEqual(moved.profile, "other")
+        self.data["devices"][A]["household"] = "away"
+        self.save()
+        owner = registry.resolve_robot(A)
+        self.assertTrue(owner.legacy)
+        self.assertEqual(owner.root, plain.data)
+        self.assertEqual(owner.household, "away")
+        self.assertTrue(owner.policy.allows("device_mcp", "camera"))
+        projected = project_config(self.config, owner)
+        self.assertEqual(projected["prompt"], "original")
+        self.assertEqual(projected["Intent"], self.config["Intent"])
+        self.assertEqual(households.private_config(projected, A)["selected_module"]["LLM"], "other")
+        self.assertEqual(marker.read_text(), old)
+
+    def test_quarantine_with_previous_devices_survives_restart_until_offline_repin(self):
+        b, _ = self.add_devices()
+        b.root.mkdir(parents=True)
+        self.data["devices"] = {B: {"household": "home"}}
+        self.save()
+        marker = Path("data/admin/legacy-owner.json")
+        marker.write_text("{")
+        with self.assertLogs(scope_module.log, "ERROR") as errors:
+            blocked = ScopeRegistry(self.config)
+            self.assertIsNone(blocked.resolve_robot(B))
+            self.assertIsNone(ScopeRegistry(self.config).resolve_robot(B))
+        self.assertIn("offline", " ".join(errors.output))
+        self.assertFalse(marker.exists())
+        self.assertEqual(next(marker.parent.glob("legacy-owner.json.corrupt-*")).read_text(), "{")
+        self.data["devices"][A] = {"household": "home"}
+        self.save()
+        self.assertFalse(blocked.scopes())
+        scope_module._pin(marker, A)
+        recovered = ScopeRegistry(self.config)
+        self.assertTrue(recovered.resolve_robot(A).legacy)
+        self.assertFalse(recovered.resolve_robot(B).legacy)
+
+    def test_unreadable_marker_and_failed_first_write(self):
+        marker = Path("data/admin/legacy-owner.json")
+        with self.assertLogs(scope_module.log, "ERROR"), patch.object(
+                scope_module, "_read_owner", side_effect=PermissionError()):
+            registry = ScopeRegistry(self.config)
+        self.assertTrue(registry.resolve_robot(A).legacy)
+        self.assertFalse(registry.pinned)
+        self.assertFalse(marker.exists())
+        self.assertTrue(any(marker.parent.glob("legacy-owner.json.corrupt-*")))
+        with self.assertLogs(scope_module.log, "ERROR"), patch.object(
+                scope_module, "_pin", side_effect=PermissionError()):
+            read_only = ScopeRegistry(self.config, "read-only")
+        self.assertTrue(read_only.resolve_robot(A).legacy)
+        self.add_devices()
+        self.assertIsNone(registry.resolve_robot(B))
+        self.assertIsNone(read_only.resolve_robot(B))
+
+    def test_hot_load_pin_and_admin_access_before_and_after(self):
+        self.path.unlink()
+        marker = Path("data/admin/legacy-owner.json")
+        marker.unlink()
+        registry = ScopeRegistry(self.config)
+        self.addCleanup(registry.close)
+        self.assertIsNone(registry.resolve_robot(A))
+        legacy = registry.services_for(None)
+        request = self._admin_requests(legacy, registry)
+
+        async def check():
+            for route in ("history", "settings", "log", "overview?scope=legacy"):
+                self.assertEqual((await request(route)).status, 200)
+            self.assertFalse(marker.exists())
+            self.save()
+            # Even an unrelated first caller cannot nominate itself.
+            self.assertIsNone(registry.resolve_robot(B))
+            self.assertEqual(json.loads(marker.read_text())["device_id"], A)
+            owner = registry.resolve_robot(A)
+            self.assertTrue(owner.legacy)
+            self.assertIs(registry.services_for(owner), legacy)
+            self.assertEqual(legacy.devices.config["_households"]["devices"][A]["household"], "home")
+            self.assertEqual((await request("settings")).status, 200)
+            self.assertEqual(json.loads((await request("scopes")).text)[0]["device"], A)
+            self.path.unlink()
+            self.assertIsNone(registry.resolve_robot(A))
+            self.assertEqual((await request("history")).status, 200)
+        asyncio.run(check())
+
+    def test_legacy_admin_historical_household_and_new_scope_guard(self):
+        b, _ = self.add_devices()
+        legacy = self.registry.services_for(self.owner)
+        legacy.family.remember("default", "Robin")
+        legacy.history.append(dict(ts="2020-05-01", device_id=A, household="default", user="earlier"))
+        legacy.history.pending.join()
+        request = self._admin_requests(legacy, self.registry)
+
+        async def check():
+            query = "history?from=2020-05-01&household=default"
+            self.assertEqual(json.loads((await request(query)).text)[0]["user"], "earlier")
+            body = {"household": "default", "name": "Robin", "original": "Robin", "relation": "friend"}
+            self.assertEqual((await request("family", body)).status, 200)
+            data = json.loads((await request("family?scope=legacy")).text)
+            self.assertEqual(data["default"][0]["relation"], "friend")
+            self.assertEqual((await request("family?scope=" + b.key, body)).status, 400)
+            self.assertEqual((await request(query + "&scope=" + b.key)).status, 400)
+        asyncio.run(check())
+
+    def test_name_edit_keeps_live_grants_and_revocation_invalidates(self):
+        from core.agent_policy import allowed
+        b, _ = self.add_devices()
+        first, second = self.socket(self.owner, "first"), self.socket(b, "second")
+        self.data["devices"][A]["name"] = "Renamed"
+        self.data["devices"][B]["name"] = "Guest"
+        self.save()
+        for conn in (first, second):
+            self.assertTrue(conn.scope.current())
+            self.assertTrue(allowed(conn, "server_plugin", "story_tempo"))
+        self.data["devices"][B]["grants"] = ["family_memory"]
+        self.save()
+        self.assertFalse(b.current())
+        self.assertFalse(allowed(second, "server_plugin", "story_tempo"))
+        self.assertTrue(first.scope.current())
+
+    def test_digest_family_requires_current_grant(self):
+        self.add_devices()
+        self.data["devices"][B]["grants"] = ["family_memory"]
+        self.save()
+        b = self.registry.resolve_robot(B)
+        digest = self.registry.services_for(b).memories
+        digest.enabled = True
+        digest.family.remember("home", "Robin")
+        history = Mock()
+        history.read.return_value = [
+            dict(household="home", user="hello", assistant="hi"),
+            dict(household="home", user="family", assistant="Robin", tools=[{"name": "family_memory"}]),
+        ]
+        backend = Mock()
+        backend.response_no_stream.return_value = "[]"
+        with patch.object(digest, "history", history), patch.object(digest, "_provider", return_value=backend):
+            digest.digest("home", "2020-05-01")
+            self.assertIn("Robin", backend.response_no_stream.call_args.args[1].split("Beszélgetések")[0])
+            del self.data["devices"][B]["grants"]
+            self.save()
+            with patch.object(digest.family, "members", side_effect=AssertionError("family read")):
+                digest.digest("home", "2020-05-02")
+            prompt = backend.response_no_stream.call_args.args[1]
+            self.assertNotIn("Robin", prompt)
+            self.assertNotIn("Családi adatlap", prompt)
+            self.assertIn("hello", prompt)
+            history.read.return_value = history.read.return_value[1:]
+            digest.digest("home", "2020-05-03")
+            self.assertEqual(backend.response_no_stream.call_count, 2)
+            self.assertIn("2020-05-03", digest.list()["home"]["digested_days"])
+
+    def test_conflicting_owner_fields_cannot_assign_a_replacement(self):
+        marker = Path("data/admin/legacy-owner.json")
+        marker.write_text('{"device_id":"' + A + '","device_id":"' + B + '"}')
+        Path("data/devices/existing").mkdir(parents=True)
+        self.data["devices"] = {B: {"household": "home"}}
+        self.save()
+        with self.assertLogs(scope_module.log, "ERROR"):
+            registry = ScopeRegistry(self.config)
+        self.assertIsNone(registry.resolve_robot(B))
+        self.assertFalse(marker.exists())
+
+    def test_legacy_history_keeps_the_household_at_turn_start(self):
+        from core.utils import turn_record
+        old = self.socket(self.owner, "old")
+        with patch.object(turn_record, "local_ts", return_value="2020-05-01T10:00:00+02:00"):
+            turn_record.begin(old, "one", "before")
+        self.data["devices"][A]["household"] = "away"
+        self.save()
+        fresh = self.socket(self.registry.resolve_robot(A), "new")
+        self.assertIs(old.services, fresh.services)
+        self.assertFalse(old.scope.current())
+        turn_record.finish(old)
+        self.assertEqual(fresh.services.history.read("2020-05-01")[0]["household"], "home")

@@ -58,9 +58,11 @@ class WebSocketServer:
             "ASR" in self.config["selected_module"],
             "LLM" in self.config["selected_module"],
             False,
-            False,  # Mutable memory and intent are constructed per socket.
-            False,
+            "Memory" in self.config["selected_module"],
+            "Intent" in self.config["selected_module"],
         )
+        # Transfer these startup instances to one legacy socket only.
+        self._startup_providers = modules.get("memory"), modules.get("intent")
         self._vad = modules["vad"] if "vad" in modules else None
         self._asr = modules["asr"] if "asr" in modules else None
         self._llm = modules["llm"] if "llm" in modules else None
@@ -144,13 +146,17 @@ class WebSocketServer:
 
     async def _serve_robot(self, websocket, scope, config):
         legacy = not scope or scope.legacy
+        memory = intent = None
+        if legacy:
+            memory, intent = self._startup_providers
+            self._startup_providers = None, None
         handler = ConnectionHandler(
             config,
             self._vad,
             self._asr if legacy else None,
             self._llm if legacy else None,
-            None,
-            None,
+            memory,
+            intent,
             self if legacy else None,
             scope=scope,
         )
@@ -217,9 +223,10 @@ class WebSocketServer:
                     update_asr,
                     "LLM" in new_config["selected_module"],
                     False,
-                    False,
-                    False,
+                    "Memory" in new_config["selected_module"],
+                    "Intent" in new_config["selected_module"],
                 )
+                self._startup_providers = modules.get("memory"), modules.get("intent")
 
                 # 更新组件实例
                 if "vad" in modules:
@@ -240,7 +247,7 @@ class WebSocketServer:
         if known_devices.enabled(self.config):
             device_id = dict(websocket.request.headers).get("device-id", None)
             if not known_devices.is_known(self.config, device_id):
-                self.logger.bind(tag=TAG).warning("WS: unknown device, refused")
+                self.logger.bind(tag=TAG).warning(f"WS: unknown device {device_id}, refused")
                 raise AuthenticationError("Unknown device")
         if self.auth_enable:
             headers = dict(websocket.request.headers)

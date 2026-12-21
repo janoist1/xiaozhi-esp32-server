@@ -1,5 +1,6 @@
 """Legacy wire, provider, prompt and store contracts without a live server."""
 import asyncio
+import hashlib
 import json
 import sys
 import threading
@@ -18,7 +19,7 @@ def stubs(*names):
 
 
 class RobotCompatibility(Fixture):
-    def test_wire_identity_and_fixed_clock_ota(self):
+    def _transport(self):
         imports = stubs("config.logger", "config.config_loader", "core.utils.llm_guard",
                         "core.utils.modules_initialize", "core.connection", "websockets")
         imports["core.utils.util"] = NS(get_local_ip=lambda: "127.0.0.1", get_vision_url=Mock(),
@@ -26,6 +27,11 @@ class RobotCompatibility(Fixture):
         with patch.dict(sys.modules, imports):
             ota = load_module("ota_handler", "a2_ota")
             ws = load_module("websocket_server", "a2_ws")
+        ws.initialize_modules = Mock(return_value={})
+        return ota, ws
+
+    def test_wire_identity_and_fixed_clock_ota(self):
+        ota, ws = self._transport()
         wire = A.upper().replace(":", "-")
         headers = {"device-id": wire, "client-id": "test-client"}
         request = NS(headers=headers, method="POST", remote="127.0.0.1", text=AsyncMock(return_value="{}"))
@@ -40,7 +46,6 @@ class RobotCompatibility(Fixture):
             self.add_devices()
             self.assertTrue(asyncio.run(handler.handle_post(request)).body == response.body)
             socket = NS(request=NS(headers={**headers, "authorization": "Bearer " + token}))
-            ws.initialize_modules = Mock(return_value={})
             server = ws.WebSocketServer(self.config, self.registry)
             asyncio.run(server._handle_auth(socket))
             socket.request.headers["device-id"] = A
@@ -108,10 +113,10 @@ class RobotCompatibility(Fixture):
         self.assertEqual(yaml.safe_load(Path(new.memory_path).read_text()), {B: "second"})
         self.assertFalse(self.registry.resolve_robot(B).path(".memory.yaml").exists())
 
-    def test_session_providers_and_detached_save(self):
+    def _connection(self):
         imports = stubs("config.logger", "config.config_loader", "config.manage_api_client",
                         "plugins_func.loadplugins", "plugins_func.register", "websockets", "opuslib_next",
-                        "core.thinking_filler", "core.utils.llm_guard", "core.utils.util",
+                        "numpy", "core.thinking_filler", "core.utils.llm_guard", "core.utils.util",
                         "core.utils.modules_initialize", "core.utils.dialogue", "core.utils.prompt_manager",
                         "core.utils.voiceprint_provider", "core.handle.reportHandle", "core.handle.textHandle",
                         "core.handle.sendAudioHandle", "core.providers.tts.default",
@@ -119,6 +124,10 @@ class RobotCompatibility(Fixture):
         with patch.dict(sys.modules, imports):
             module = load_module("connection", "a2_connection")
         module.Dialogue = Mock
+        return module
+
+    def test_session_providers_and_detached_save(self):
+        module = self._connection()
         module.initialize_modules = lambda *a: dict(llm=Mock(), intent=Mock(), memory=Mock())
         b, _ = self.add_devices()
 
@@ -204,3 +213,122 @@ class RobotCompatibility(Fixture):
         self.assertEqual(tools.get_functions(), [])
         asyncio.run(tools.tool_manager.execute_tool("story_tempo", {}))
         functions["story_tempo"].func.assert_not_called()
+
+    def test_bad_history_settings_do_not_block_ota_or_socket(self):
+        ota, ws = self._transport()
+        connection = self._connection()
+        self.config["history"]["max_days"] = None
+        headers = {"device-id": A, "client-id": "test-client"}
+        request = NS(headers=headers, method="POST", remote="127.0.0.1", text=AsyncMock(return_value="{}"))
+        handler = ota.OTAHandler(self.config, self.registry)
+        standalone = ota.OTAHandler(self.config)
+        with patch("time.time", return_value=1800000000), self.assertLogs("core.device_scope", "WARNING"):
+            expected = asyncio.run(standalone.handle_post(request))
+            response = asyncio.run(handler.handle_post(request))
+            self.assertTrue(response.body == expected.body)
+            self.assertIn("websocket", json.loads(response.body))
+            headers["authorization"] = "Bearer " + handler.auth.generate_token("test-client", A)
+            socket = NS(request=NS(headers=headers), closed=True)
+            server = ws.WebSocketServer(self.config, self.registry)
+            accepted = []
+
+            async def accept(conn, socket):
+                accepted.append(conn)
+                self.addCleanup(conn.executor.shutdown)
+
+            with patch.object(ws, "ConnectionHandler", connection.ConnectionHandler), patch.object(
+                    connection.ConnectionHandler, "handle_connection", accept):
+                asyncio.run(server._handle_connection(socket))
+            self.assertEqual(len(accepted), 1)
+            self.assertIsNone(accepted[0].services)
+            self.assertTrue(accepted[0].scope.legacy)
+
+    def test_legacy_phrase_learning_across_reconnects(self):
+        from tests.test_azure_stream_turns import load_stream
+        stream = load_stream()
+        with patch.dict(sys.modules, {"config.logger": None}):
+            learning = load_module("phrase_learning", "a2_reconnect_learning")
+        stream.phrase_learning = learning
+        learning.configure(path=str(Path.cwd() / "data/phrases.json"))
+        b, _ = self.add_devices()
+
+        def turn(scope, text, now):
+            conn = NS(device_id=scope.device_id, scope=scope, _phrase_turns={}, dialogue=NS(dialogue=[]))
+            with patch.object(learning.time, "time", return_value=now):
+                stream._record_phrase_learning(conn, text, text)
+
+        for scope in (self.owner, b):
+            turn(scope, "Mesélj a kamionról!", 100)
+            turn(scope, "Nem kamion, hanem Kamilla!", 220)
+        self.assertIn("Kamilla", learning.learned_phrases(A, scope=self.owner, now=220))
+        self.assertEqual(learning.learned_phrases(B, scope=b, now=220), [])
+        learning.reset_for_tests()
+        learning.configure(path=str(Path.cwd() / "data/expired.json"))
+        turn(self.owner, "Mesélj a kamionról!", 100)
+        turn(self.owner, "Nem kamion, hanem Kamilla!", 221)
+        self.assertEqual(learning.learned_phrases(A, now=221), [])
+
+    def test_intent_cache_legacy_device_key_and_isolated_session_key(self):
+        imports = stubs("config.logger", "core.utils.util", "plugins_func.functions.hass_init",
+                        "plugins_func.functions.play_music")
+        imports["core.providers.intent.base"] = NS(IntentProviderBase=object)
+        with patch.dict(sys.modules, imports):
+            module = load_module("intent_llm", "core.providers.intent.intent_llm.a2_intent")
+        provider = module.IntentProvider.__new__(module.IntentProvider)
+        provider.llm, provider.CacheType, provider.cache_manager = Mock(), Mock(), Mock()
+        provider.cache_manager.get.return_value = "hit"
+        b, _ = self.add_devices()
+        for scope, session, expected in ((self.owner, "one", A), (self.owner, "two", A), (b, "three", "three")):
+            conn = NS(scope=scope, device_id=scope.device_id, session_id=session, func_handler=Mock())
+            self.assertEqual(asyncio.run(provider.detect_intent(conn, [], "hello")), "hit")
+            key = hashlib.md5((expected + "hello").encode()).hexdigest()
+            provider.cache_manager.get.assert_called_with(provider.CacheType.INTENT, key)
+
+    def test_legacy_refusal_logs_and_private_ota(self):
+        from core.device_scope import private_logs
+        ota, ws = self._transport()
+        handler = ota.OTAHandler(self.config, self.registry)
+        handler.logger = Mock()
+        calls = handler.logger.bind.return_value
+        contexts = []
+        calls.info.side_effect = lambda *a: contexts.append(private_logs.get())
+        calls.warning.side_effect = lambda *a: contexts.append(private_logs.get())
+        headers = {"device-id": B, "client-id": "test-client"}
+        request = NS(headers=headers, method="POST", remote="127.0.0.1", text=AsyncMock(return_value="{}"))
+        self.assertEqual(asyncio.run(handler.handle_post(request)).status, 403)
+        calls.warning.assert_called_with(f"OTA: unknown device {B}, refused")
+        self.assertFalse(any(contexts))
+        server = ws.WebSocketServer(self.config, self.registry)
+        server.logger = Mock()
+        with self.assertRaises(ws.AuthenticationError):
+            asyncio.run(server._handle_auth(NS(request=NS(headers=headers))))
+        server.logger.bind.return_value.warning.assert_called_with(f"WS: unknown device {B}, refused")
+        self.add_devices()
+        for device, private in ((B, True), (A, False)):
+            headers["device-id"] = device
+            contexts.clear()
+            self.assertEqual(asyncio.run(handler.handle_post(request)).status, 200)
+            self.assertEqual(set(contexts), {private})
+            self.assertFalse(private_logs.get())
+
+    def test_startup_announces_providers_and_hands_them_to_one_legacy_socket(self):
+        _, ws = self._transport()
+        providers = Mock()
+        with patch.dict(sys.modules, {"config.logger": NS(setup_logging=Mock), "core.utils": providers}):
+            modules = load_module("modules_initialize", "a2_startup")
+        ws.initialize_modules = modules.initialize_modules
+        server = ws.WebSocketServer(self.config, self.registry)
+        logs = server.logger.bind.return_value.info.call_args_list
+        self.assertTrue(any("short" in str(call) for call in logs))
+        self.assertTrue(any("function_call" in str(call) for call in logs))
+        b, _ = self.add_devices()
+        socket = NS(closed=True)
+        handler = Mock(return_value=NS(handle_connection=AsyncMock()))
+        with patch.object(ws, "ConnectionHandler", handler), patch.object(ws, "turn_record", Mock()):
+            for scope in (b, self.owner, self.owner):
+                asyncio.run(server._serve_robot(socket, scope, project_config(self.config, scope)))
+        first, second, third = [call.args[4:6] for call in handler.call_args_list]
+        self.assertEqual(first, (None, None))
+        self.assertEqual(second, (providers.memory.create_instance.return_value,
+                                  providers.intent.create_instance.return_value))
+        self.assertEqual(third, (None, None))

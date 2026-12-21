@@ -5,9 +5,12 @@ are accepted. Back up admin/legacy-owner.json together with the legacy files.
 """
 import hashlib
 import json
+import logging
 import os
+import stat
 import tempfile
 import threading
+import time
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -17,6 +20,7 @@ from types import MappingProxyType
 from core import households
 from core.agent_policy import AgentPolicy, LOCAL_TOOLS
 
+log = logging.getLogger(__name__)
 private_logs = ContextVar("private_robot_logs", default=False)
 
 PROMPT = Path(__file__).resolve().parents[1] / "prompts/isolated-robot-hu.txt"
@@ -92,23 +96,47 @@ def _isolated_setup(dev, hh):
     return dict(device, grants=grants), home
 
 
-def _pin(data_root, candidate):
-    """Publish a complete file without replacing an earlier selection, even on a race."""
-    path = checked_path(data_root, "admin/legacy-owner.json")
-    if not path.exists() and candidate:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8") as tmp:
-            json.dump(dict(zip(("device_id", "household", "profile"), candidate)), tmp)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            try:
-                os.link(tmp.name, path)
-            except FileExistsError:
-                pass
-    owner = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(owner, dict) or set(owner) != {"device_id", "household", "profile"}:
+def _read_owner(path):
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("Invalid owner marker file")
+
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Conflicting owner marker fields")
+        return fields
+
+    owner = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    # Older markers include the initial household and profile as metadata.
+    if not isinstance(owner, dict) or set(owner) not in ({"device_id"}, {"device_id", "household", "profile"}):
         raise ValueError("Invalid owner marker")
-    return _identity(owner["device_id"], owner["household"], owner["profile"])
+    device = owner["device_id"]
+    if not isinstance(device, str) or not device or households.normalize(device) != device:
+        raise ValueError("Invalid owner ID")
+    return device
+
+
+def _pin(path, device):
+    """Publish a complete file without replacing a concurrent selection."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf-8") as tmp:
+        json.dump({"device_id": device}, tmp)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        try:
+            os.link(tmp.name, path)
+        except FileExistsError:
+            return _read_owner(path)
+    return device
+
+
+def _has_devices(root):
+    try:
+        return any(checked_path(root, "devices").iterdir())
+    except FileNotFoundError:
+        return False
+    except (OSError, RuntimeError, ValueError):
+        return True  # Cannot prove this was a single-robot installation.
 
 
 @dataclass(frozen=True)
@@ -132,7 +160,7 @@ class RobotScope:
     def current(self):
         """Recheck grants and ownership without retargeting any existing worker."""
         fresh = self._registry.resolve_robot(self.device_id)
-        return bool(fresh and fresh.key == self.key and fresh._setup == self._setup)
+        return fresh == self and fresh.policy == self.policy
 
     def path(self, relative):
         return checked_path(self.root, relative)
@@ -145,25 +173,56 @@ class ScopeRegistry:
         self.tmp = Path(tmp_root).resolve()
         self.version = version
         self._services = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.owner = None
         self.pinned = False
-        data = households._data(config)
-        if data is None:
-            return  # Unconfigured installations keep the original unscoped mode.
-        candidate = None
+        self._blocked = False
+        self._allowlist()
+
+    def _allowlist(self):
+        data = households._data(self.config)
+        if data is not None and not self.owner and not self._blocked:
+            with self._lock:
+                if not self.owner and not self._blocked:
+                    self._bootstrap(data)
+        return data
+
+    def _bootstrap(self, data):
+        # Only the trusted list can nominate an owner, including after a late mount.
+        devices = data["devices"]
+        candidate = next(iter(devices)) if len(devices) == 1 else None
         try:
-            if len(data["devices"]) == 1:
-                candidate = _entry(data, next(iter(data["devices"])))[0]
-            self.owner = _pin(self.data, candidate)
-            self.pinned = True
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
-            # A single configured robot can still run on a read-only or broken
-            # installation. Never promote another device on a later reload.
+            path = checked_path(self.data, "admin") / "legacy-owner.json"
+            try:
+                self.owner = _read_owner(path)
+                self.pinned = True
+                return
+            except FileNotFoundError:
+                # A quarantined marker is not a fresh install, even after restart.
+                if not path.parent.exists() or not any(
+                        p.name.startswith(path.name + ".corrupt-") for p in path.parent.iterdir()):
+                    if candidate:
+                        self.owner = _pin(path, candidate)
+                        self.pinned = True
+                    elif devices:
+                        self._blocked = True
+                        log.error("Multiple devices without a legacy owner. Select the owner offline.")
+                    return
+            except (OSError, ValueError):
+                path.rename(path.with_name(f"{path.name}.corrupt-{time.time_ns()}"))
+            log.error("Legacy owner marker quarantined. Restore or re-pin the owner offline.")
+        except (OSError, ValueError, RuntimeError) as exc:
+            log.error("Cannot establish legacy owner (%s). Check the marker and re-pin offline.", type(exc).__name__)
+
+        # Never persist an inferred replacement for a broken marker. If other
+        # stores exist an apparent sole candidate could be a different robot.
+        if _has_devices(self.data) or len(devices) > 1:
+            self._blocked = True
+        else:
             self.owner = candidate
 
     def resolve_robot(self, device_id):
-        return self._resolve(households._data(self.config), households.normalize(device_id))
+        return self._resolve(self._allowlist(), households.normalize(device_id))
 
     def _resolve(self, data, device):
         if data is None:
@@ -174,7 +233,7 @@ class ScopeRegistry:
         try:
             identity, dev, hh, modules = _entry(data, device)
             _, home, profile = identity
-            legacy = identity == self.owner
+            legacy = device == self.owner
             if not legacy:
                 if not self.pinned or self.config.get("read_config_from_api"):
                     return None
@@ -208,7 +267,7 @@ class ScopeRegistry:
             return None
 
     def scopes(self):
-        data = households._data(self.config) or {}
+        data = self._allowlist() or {}
         return {s.key: s for device in data.get("devices", {}) if (s := self._resolve(data, device))}
 
     def services_for(self, scope):
@@ -224,11 +283,11 @@ class ScopeRegistry:
                 svc.start()
                 self._services[key] = svc
             svc = self._services[key]
-            if scope and scope._setup and scope._setup != svc.scope._setup:
-                # The identity owns the stores. A change to grants, names or
-                # limits invalidates old sockets, but must not fork the stores.
+            if scope and scope._setup and (not svc.scope or scope._setup != svc.scope._setup):
+                # Refresh admin metadata without replacing any store or socket snapshot.
                 svc.config = project_config(self.config, scope)
                 svc.scope = scope
+                svc.devices.config = svc.history.config = svc.config
             return svc
 
     def close(self):
@@ -237,7 +296,12 @@ class ScopeRegistry:
 
 
 def services_for(scope):
-    return scope._registry.services_for(scope)
+    """Observation is optional on the robot path. Never substitute another store."""
+    try:
+        return scope._registry.services_for(scope)
+    except Exception as exc:
+        log.warning("Robot admin services unavailable (%s)", type(exc).__name__)
+        return None
 
 
 def project_config(config, scope):

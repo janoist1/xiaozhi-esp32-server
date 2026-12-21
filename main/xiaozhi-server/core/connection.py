@@ -1000,6 +1000,7 @@ class ConnectionHandler:
                 False, False, isolated(self), False,
                 self.memory is None and "Memory" in selected,
                 self.intent is None and "Intent" in selected,
+                False,  # Startup already announced the legacy intent and memory providers.
             )
             self.memory = modules.get("memory", self.memory)
             self.intent = modules.get("intent", self.intent)

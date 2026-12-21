@@ -191,7 +191,8 @@ def _record_phrase_learning(conn, text, raw_text):
         logger.debug(f"phrase learning last_bot_reply failed ({type(exc).__name__})")
         bot_reply = None
     try:
-        options = {"scope": conn.scope, "turns": conn._phrase_turns} if getattr(conn, "scope", None) else {}
+        scope = getattr(conn, "scope", None)
+        options = {"scope": scope, "turns": conn._phrase_turns} if scope and not scope.legacy else {}
         events = phrase_learning.record_turn(_device_id(conn), text, raw_text=raw_text, bot_reply=bot_reply, **options)
         if events:
             logger.info(f"phrase learning events: {events}")

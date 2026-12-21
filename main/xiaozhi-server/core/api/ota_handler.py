@@ -160,7 +160,7 @@ class OTAHandler(BaseHandler):
         if self.scopes:
             from core.device_scope import private_logs
             scope = self.scopes.resolve_robot(request.headers.get("device-id", ""))
-            token = private_logs.set(not scope or not scope.legacy)
+            token = private_logs.set(bool(scope and not scope.legacy))
         try:
             return await self._robot_post(request, scope)
         finally:
@@ -246,7 +246,8 @@ class OTAHandler(BaseHandler):
                 device_version = "0.0.0"
 
             # ai-robot: only keep the allowlisted model/version, never the OTA body.
-            services = self.scopes.services_for(scope) if scope else turn_record.services
+            from core.device_scope import services_for
+            services = services_for(scope) if scope else turn_record.services
             if services:
                 services.devices.ota(device_id, device_version, device_model, request.remote)
 

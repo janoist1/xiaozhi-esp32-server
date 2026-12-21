@@ -28,20 +28,51 @@ It ignores forwarded addresses for authorization. Relative links work under the
 
 Start the server with only the original robot in the configured allowlist. Check that
 `data/admin/legacy-owner.json` exists before adding another entry. Back it up with the
-stores. The marker contains `device_id`, `household` and `profile`. The ID is trimmed,
-lowercased and colon-separated. A plain text list uses `default` for both labels.
-The pinned tuple keeps the original files, overrides and keys.
+stores. Only the normalized device ID selects the owner. Normalization trims the
+ID, lowercases it and replaces hyphens with colons. Older markers may also contain
+household and profile labels. Changing those settings or moving from a text list to
+YAML keeps the owner's files, prompt and tools. Removing the owner from the allowlist
+does not transfer ownership. If the file is temporarily unavailable, admin access to
+the legacy stores remains available and the server retries admission on reload.
 
-With an unreadable marker or a failed first write, a sole candidate can keep running
-for this process. Additional scopes stay off. If several devices are already present
-without a usable marker, stop the server and restore or select the owner offline.
-Removing the owner from the list does not transfer ownership. Restore the marker
-before starting a restored installation, especially if only a different robot is listed.
+Isolation assumes authenticated device identity. A scope separates storage and tool
+permissions for an admitted ID. It cannot detect a client impersonating that device.
+Without a configured allowlist, all connections retain the original shared behaviour.
 
-Each other tuple starts empty under `data/devices/<key>/` and uses `tmp/devices/<key>/`
+A missing marker and a single configured device normally trigger automatic pinning.
+Restore the original marker before starting a restored installation, especially if
+only a replacement robot is listed. An unreadable or corrupt marker is retained as
+`legacy-owner.json.corrupt-<timestamp>` when renaming is possible. Keep that evidence
+until recovery. It prevents automatic pinning on restart. If there are no entries
+under `data/devices/`, a sole robot can run in legacy mode without a durable pin.
+Otherwise the server refuses scope assignments until the owner is restored offline.
+
+For manual recovery stop the server, confirm the original ID from a trusted record,
+and restore the marker from backup. If no backup exists, use this offline command
+from `main/xiaozhi-server` with the original ID in place of the example. It creates a
+missing marker only. If a damaged file could not be renamed, preserve it offline and
+resolve the filesystem permissions first. Restart after confirming the owner.
+
+```sh
+python3 - '02:00:00:00:00:01' <<'PY'
+import sys
+from pathlib import Path
+from core.device_scope import _pin, checked_path
+from core.households import normalize
+
+owner = normalize(sys.argv[1])
+marker = checked_path(Path("data").resolve(), "admin/legacy-owner.json")
+if not owner or marker.exists() or _pin(marker, owner) != owner:
+    raise SystemExit("Owner marker was not created. Check the owner and existing marker.")
+PY
+```
+
+Each additional tuple starts empty under `data/devices/<key>/` and uses `tmp/devices/<key>/`
 for scratch. The key is the full lowercase SHA-256 of the UTF-8 compact JSON array
 `[device_id,household,profile]`. Renaming a household or profile selects a different
-store. Changed assignments invalidate live connections. Usage limits apply independently
+store only for additional robots. Identity or grant changes invalidate active sessions.
+Display-name edits do not interrupt a session. The legacy admin retains access to
+historical households, including `default`. Usage limits apply independently
 to each new store. Streaming recognition reserves each started second before sending
 audio and charges a REST retry separately.
 
