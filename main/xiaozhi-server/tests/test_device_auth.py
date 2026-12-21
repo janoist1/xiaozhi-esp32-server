@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, AsyncMock, Mock, patch
@@ -326,11 +327,17 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
 
+    def write_allowlist(self, path, text):
+        # Never rely on the filesystem's time resolution to invalidate the cache.
+        path.write_text(text)
+        self.stamp = getattr(self, "stamp", 1_700_000_000) + 10
+        os.utime(path, (self.stamp, self.stamp))
+
     def boot_scopes(self):
         from core.device_scope import ScopeRegistry
 
         path = Path(self.auth_config["known_devices_file"])
-        path.write_text(DEVICE + "\n")
+        self.write_allowlist(path, DEVICE + "\n")
         scopes = ScopeRegistry(self.config, self.root / "data", self.root / "tmp")
         self.addCleanup(scopes.close)
         self.ota_handler.scopes = self.departures_handler.scopes = scopes
@@ -344,13 +351,13 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             with patch.object(self.ota.known_devices, "_data", side_effect=AssertionError("challenge I/O")) as read:
                 challenge = await self.ota_challenge()
                 read.assert_not_called()
-            path.write_text(DEVICE + "\n")
+            self.write_allowlist(path, DEVICE + "\n")
             with patch.object(self.ota_handler, "_observe"):
                 response, body = await self.retry(challenge)
             self.assertEqual(response.status, 200)
             self.assertIn("websocket", body)
             challenge = await self.ota_challenge()
-            path.write_text("")
+            self.write_allowlist(path, "")
             response, body = await self.retry(challenge)
             self.assertEqual(response.status, 401)
             self.assertEqual(set(body), {"success", "error", "device_auth"})
@@ -459,12 +466,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         path, scopes = self.boot_scopes()
         households = self.ota.known_devices
         load = households._data
-        stamps = itertools.count(1_700_000_000, 10)
-
-        def write(text):
-            path.write_text(text)
-            stamp = next(stamps)
-            os.utime(path, (stamp, stamp))  # Never rely on the filesystem's time resolution.
+        write = partial(self.write_allowlist, path)
 
         def fail_then_recover():
             path.unlink()
@@ -512,7 +514,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
 
         def revoked_after(device, data):
             result = resolve(device, data)
-            path.write_text("")
+            self.write_allowlist(path, "")
             return result
 
         challenge = await self.ota_challenge()
@@ -556,7 +558,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         resolve = scopes.resolve_ota_snapshot
         load = self.ota.known_devices._load_txt
         # Force a cache miss. The first file error is swallowed by households._data.
-        path.write_text(DEVICE + "\n# updated\n")
+        self.write_allowlist(path, DEVICE + "\n# updated\n")
         with patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 1.0), \
                 patch.object(scopes, "resolve_ota_snapshot", wraps=resolve,
                              side_effect=[OSError(), DEFAULT]) as lookup, \
@@ -589,32 +591,57 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
     async def test_verified_eligibility_coalesces_normalized_device_at_capacity(self):
         handler = self.ota_handler
         first, second = await self.ota_challenge(), await self.ota_challenge()
-        loop = asyncio.get_running_loop()
-        started = asyncio.Event()
         release = threading.Event()
+        blocked = [handler._eligibility_workers.submit(release.wait, 5) for _ in range(2)]
         lookup = handler._read_verified_eligibility
-
-        def blocked(device):
-            loop.call_soon_threadsafe(started.set)
-            release.wait(5)
-            return lookup(device)
-
         with patch.object(self.ota, "MAX_VERIFIED_PENDING", 1), \
-                patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 1.0), \
-                patch.object(handler, "_read_verified_eligibility", side_effect=blocked) as read:
+                patch.object(handler, "_read_verified_eligibility", side_effect=lookup) as read:
             a = asyncio.create_task(self.retry(first))
+            b = asyncio.create_task(self.retry(second, device_id=self.headers["Device-Id"]))
             try:
-                await asyncio.wait_for(started.wait(), 1)
-                b = asyncio.create_task(self.retry(second, device_id=self.headers["Device-Id"]))
-                await asyncio.sleep(0)
-                self.assertFalse(b.done())
+                while handler._eligibility_workers._pending < 3:
+                    await asyncio.sleep(0)
+                for _ in range(10):  # Both boots now wait for the same queued read.
+                    await asyncio.sleep(0)
+                self.assertFalse(a.done() or b.done())
             finally:
                 release.set()
-            results = await asyncio.gather(a, b)
+            results = await asyncio.gather(a, b, *blocked)
             read.assert_called_once()
-        self.assertEqual([res.status for res, _ in results], [200, 200])
+        self.assertEqual([res.status for res, _ in results[:2]], [200, 200])
         self.assertFalse(handler._eligibility_jobs)
         self.assertFalse(self.service._limiter._failures)
+
+    async def test_joined_boot_cannot_inherit_an_approval_older_than_itself(self):
+        path, scopes = self.boot_scopes()
+        handler = self.ota_handler
+        first, second = await self.ota_challenge(), await self.ota_challenge()
+        loop = asyncio.get_running_loop()
+        approved, release = asyncio.Event(), threading.Event()
+        lookup = handler._read_verified_eligibility
+
+        def paused(device):
+            result = lookup(device)
+            loop.call_soon_threadsafe(approved.set)
+            release.wait(5)
+            return result
+
+        with patch.object(handler, "_read_verified_eligibility", side_effect=paused) as read:
+            older = asyncio.create_task(self.retry(first))
+            await asyncio.wait_for(approved.wait(), 1)
+            older.cancel()  # The robot dropped its first request. The shared read goes on.
+            with self.assertRaises(asyncio.CancelledError):
+                await older
+            self.write_allowlist(path, "")
+            newer = asyncio.create_task(self.retry(second))
+            try:
+                for _ in range(10):
+                    await asyncio.sleep(0)
+                read.assert_called_once()
+            finally:
+                release.set()
+            self.assert_uncharged_challenge(await asyncio.wait_for(newer, 2), second)
+        self.assertEqual(read.call_count, 2)
 
     async def test_v1_order_follows_proofs_even_when_an_older_body_arrives_last(self):
         handler = self.ota_handler
@@ -740,7 +767,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         async def read_body():
             self.assertFalse(threads)
             self.assertIn((DEVICE, nonce), self.service._challenges._keys)
-            path.write_text("")
+            self.write_allowlist(path, "")
             return "{}"
 
         req = SimpleNamespace(headers=headers, method="POST", remote=self.peer, text=read_body)
@@ -768,7 +795,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             path.unlink()
             self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
             self.lookup.assert_not_awaited()
-            path.write_text(DEVICE + "\n")
+            self.write_allowlist(path, DEVICE + "\n")
             self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS, "fresh"))).status, 200)
             self.assertEqual(self.lookup.await_args.kwargs["scope"].device_id, DEVICE)
         self.assertEqual(len(threads), 2)
@@ -1162,6 +1189,21 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         with patch.object(handler, "_signed_download_url", return_value="unexpected"):
             _, body = await self.retry(await self.ota_challenge(), **{"Device-Version": "1"})
         self.assertEqual(body["firmware"], {"version": "1", "url": ""})
+
+    def test_short_error_hides_identifiers_and_credentials(self):
+        short = self.ota._short_error
+        for text, expected in (
+                ("disk I/O error", "disk I/O error"),
+                ("database is locked", "database is locked"),
+                ("bad row a1-b2-c3-d4-e5-f6", "bad row <device>"),
+                ("bad row A1B2C3D4E5F6", "bad row <device>"),
+                (f"no {DEVICE.upper()}", "no <device>"),
+                ("sent Bearer abc.def", "sent Bearer ***"),
+                ("at https://host/xiaozhi/ota/bootstrap/secret.bin", "at <value>"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(short(RuntimeError(text), DEVICE), expected)
+        self.assertLessEqual(len(short(RuntimeError("word " * 100))), 120)
 
     async def test_order_failure_still_records_boot_and_logs_visibly(self):
         handler = self.ota_handler

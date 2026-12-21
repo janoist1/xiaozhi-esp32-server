@@ -36,16 +36,17 @@ DOWNLOAD_PATH = "/xiaozhi/ota/download/"
 DOWNLOAD_TTL = 15 * 60
 VERIFIED_ELIGIBILITY_BUDGET = 5.0
 VERIFIED_BOOT_BUDGET = 6.5
-# The store refuses to commit this long before the response cutoff, so an
-# answered boot can never change OTA state afterwards.
+# The store refuses to start a commit this long before the response cutoff. Only
+# a commit already under way can still finish after the robot has been answered.
 STORE_COMMIT_MARGIN = 0.1
 MAX_VERIFIED_PENDING = 32
 
 
-@dataclass(frozen=True)
+@dataclass
 class _EligibilityJob:
-    task: asyncio.Task
     deadline: float
+    task: asyncio.Task = None
+    read_at: float = 0.0  # monotonic() just before the read that decided
 
 
 async def _wait_until(job, deadline):
@@ -87,13 +88,17 @@ def _start_before(cutoff, func, *args, **kwargs):
     return func(*args, **kwargs)
 
 
+_MAC = re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{2}(?:[:._-]?[0-9a-f]{2}){5}(?![0-9a-f])")
+_LONG_VALUE = re.compile(r"[\w+/=.~%:-]{20,}")
+
+
 def _short_error(exc, *device_ids):
-    """A bounded, one-line exception message without device ids."""
+    """A bounded, one-line message without device ids, credentials, URLs or paths."""
     text = " ".join(str(exc).split())
-    for value in device_ids:
-        if value:
-            text = re.sub(re.escape(value), "<device>", text, flags=re.IGNORECASE)
-    return text[:120]
+    for value in filter(None, device_ids):
+        text = re.sub(re.escape(value), "<device>", text, flags=re.IGNORECASE)
+    text = _MAC.sub("<device>", redact(text))
+    return _LONG_VALUE.sub("<value>", text)[:120]
 
 
 class _VerifiedBusy(Exception):
@@ -411,16 +416,20 @@ class OTAHandler(BaseHandler):
     def _offer_timeout(self):
         self._boot_warning("Verified OTA firmware lookup timed out, offer omitted")
 
-    async def _lookup_eligibility(self, device, deadline):
+    async def _lookup_eligibility(self, device, job):
+        def read():
+            job.read_at = monotonic()
+            return self._read_verified_eligibility(device)
+
         loop = asyncio.get_running_loop()
+        deadline = job.deadline
         delay = 0.1
         try:
             while loop.time() < deadline:
                 try:
                     # At most one job per device: _eligibility_jobs bounds this pool.
                     return await asyncio.shield(self._eligibility_workers.submit(
-                        _start_before, _monotonic_cutoff(deadline), self._read_verified_eligibility, device,
-                        essential=True))
+                        _start_before, _monotonic_cutoff(deadline), read, essential=True))
                 except Exception:
                     if loop.time() + delay >= deadline:
                         break
@@ -433,20 +442,26 @@ class OTAHandler(BaseHandler):
     async def _verified_eligibility(self, device, boot_deadline):
         # Admission and removal run on the listener loop. A timed-out or disconnected
         # waiter must leave the slot occupied until the shared worker actually finishes.
-        now = asyncio.get_running_loop().time()
-        if now >= boot_deadline:
-            return self._eligibility_failure("timed out")
-        job = self._eligibility_jobs.get(device)
-        if job is None:
-            if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
-                return self._eligibility_failure("limit reached")
-            deadline = now + VERIFIED_ELIGIBILITY_BUDGET
-            job = _EligibilityJob(asyncio.create_task(self._lookup_eligibility(device, deadline)), deadline)
-            self._eligibility_jobs[device] = job
-        try:
-            return await _wait_until(job.task, min(job.deadline, boot_deadline))
-        except asyncio.TimeoutError:
-            return self._eligibility_failure("timed out")
+        loop = asyncio.get_running_loop()
+        asked = monotonic()
+        while loop.time() < boot_deadline:
+            job = self._eligibility_jobs.get(device)
+            if job is None:
+                if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
+                    return self._eligibility_failure("limit reached")
+                job = _EligibilityJob(loop.time() + VERIFIED_ELIGIBILITY_BUDGET)
+                job.task = asyncio.create_task(self._lookup_eligibility(device, job))
+                self._eligibility_jobs[device] = job
+            try:
+                result = await _wait_until(job.task, min(job.deadline, boot_deadline))
+            except asyncio.TimeoutError:
+                break
+            # A joined lookup may have read the list before this boot arrived. Its
+            # approval could predate a revocation, so ask again. The next lookup
+            # starts after our arrival, which ends the loop.
+            if not result[0] or job.read_at >= asked:
+                return result
+        return self._eligibility_failure("timed out")
 
     @staticmethod
     def _refusal(decision):
