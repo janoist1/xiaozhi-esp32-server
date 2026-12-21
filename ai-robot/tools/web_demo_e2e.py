@@ -160,15 +160,6 @@ async def run(args):
     check(count > 0, "Expected at least one session")
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar(),
                                      timeout=aiohttp.ClientTimeout(total=10)) as client:
-        tickets = await asyncio.gather(*(mint(client, args) for _ in range(count)))
-        for key in ("device_id", "client_id"):
-            check(len({ticket[key] for ticket in tickets}) == count, "Duplicate minted identity")
-        for ticket in tickets:
-            limits = ticket["limits"]
-            check(args.mode == "manual" or limits["auto_vad"], "Auto mode is disabled")
-            check(len(clips) <= limits["max_turns"], "Too many WAVs for a single session")
-            check(all(len(pcm) / 32000 + args.frame_ms / 1000 < limits["utterance_s"] for pcm in clips),
-                  "Use a clip shorter than the utterance limit")
         async with AsyncExitStack() as stack:
             async def open_socket(ticket):
                 url = ticket["websocket"]["url"]
@@ -178,7 +169,20 @@ async def run(args):
                 sid = await asyncio.wait_for(handshake(ws, ticket, args.frame_ms), 6)
                 return ws, sid
 
-            sessions = await asyncio.gather(*(open_socket(ticket) for ticket in tickets))
+            # A source may hold only one unclaimed ticket. Claim each before
+            # minting again, then exercise all sessions concurrently.
+            tickets, sessions = [], []
+            for _ in range(count):
+                ticket = await mint(client, args)
+                limits = ticket["limits"]
+                check(args.mode == "manual" or limits["auto_vad"], "Auto mode is disabled")
+                check(len(clips) <= limits["max_turns"], "Too many WAVs for a single session")
+                check(all(len(pcm) / 32000 + args.frame_ms / 1000 < limits["utterance_s"] for pcm in clips),
+                      "Use a clip shorter than the utterance limit")
+                tickets.append(ticket)
+                sessions.append(await open_socket(ticket))
+            for key in ("device_id", "client_id"):
+                check(len({ticket[key] for ticket in tickets}) == count, "Duplicate minted identity")
             check(len({sid for _, sid in sessions}) == count, "Duplicate session")
             if count == args.cap:
                 await mint(client, args, full=True)

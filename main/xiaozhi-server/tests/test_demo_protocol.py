@@ -24,7 +24,7 @@ class Protocol(f.Case):
         self.setup_service(max_turns=1)
         for ms in (20, 40, 60):
             self.media = f.Media()
-            ws = await self.drive(lambda sock: sock.turn(b"packet"), f.Socket(self.service, ms))
+            ws = await self.drive(lambda sock: sock.turn(b"packet"), await self.socket(ms))
             sid = ws.sid
             self.assertEqual(uuid.UUID(sid).version, 4)
             self.assertEqual(ws.out[:3], [
@@ -52,7 +52,7 @@ class Protocol(f.Case):
 
     async def test_emotion_and_audio_precede_completion(self):
         self.setup_service(max_turns=1)
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         emotion, audio = asyncio.Event(), asyncio.Event()
         self.media.deltas = [" ", "🤔", emotion, " **Szi", "a!** 😊 ", audio, "Hogy vagy? 🚀"]
         send = ws.send
@@ -76,7 +76,7 @@ class Protocol(f.Case):
 
     async def test_cap_discards_partial_tail_closes_stream_and_keeps_spoken_history(self):
         self.setup_service(max_turns=2, reply_chars=60)
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         self.media.deltas = ["Szia! ", "x" * 54, RuntimeError("read past cap")]
         ws.push(ws.hello)
 
@@ -97,7 +97,7 @@ class Protocol(f.Case):
 
     async def test_long_sentence_break_and_late_tool_call(self):
         self.setup_service(max_turns=1)
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         played = asyncio.Event()
         prefix = "alma " * 20 + "körte,"
         self.media.deltas = [prefix + " szilva barack eper", played, f.providers.UnsafeCompletion()]
@@ -146,7 +146,7 @@ class Protocol(f.Case):
                 async def stalled(text):
                     yield await asyncio.Future()
                 self.media.synthesize = stalled
-            ws = f.Socket(self.service)
+            ws = await self.socket()
             ws.push(ws.hello)
             ws.on_send = lambda sock, msg: sock.turn(b"packet") if (
                 msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
@@ -158,7 +158,10 @@ class Protocol(f.Case):
                         self.clock.advance(delay)
                         for _ in range(100):
                             await asyncio.sleep(0)
-                        self.assertEqual(task.done(), delay == 0.2)
+                        if delay == 0.2:
+                            await task
+                        else:
+                            self.assertFalse(task.done())
                 finally:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
@@ -188,7 +191,7 @@ class Protocol(f.Case):
             self.assertEqual(ws.out.count(b"opus"), 500 + (expected[0] == 1000))
 
     async def test_bad_hello_replay_and_preauth_cap(self):
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         for frame in (b"packet", " " * 4097, '{"type":"hello","type":"hello"}',
                       dict(ws.hello, version=True), dict(ws.hello, features={"mcp": True}),
                       dict(ws.hello, auth={**ws.hello["auth"], "extra": 1}),
@@ -198,15 +201,43 @@ class Protocol(f.Case):
             self.assertEqual(ws.closed[0], 4400)
         self.service.providers.assert_not_called()
         self.assertEqual(len(self.service.pending), 1)
-        self.service.unverified = 6
-        await f.session.DemoSession(self.service).run(ws)
-        self.assertEqual(ws.closed[0], 4429)
-        self.service.unverified = 0
         await self.drive(lambda sock: sock.push(ConnectionError()), ws)
-        replay = await self.drive(lambda sock: None, f.Socket(self.service, mint=ws.mint))
+        replay = await self.drive(lambda sock: None, await self.socket(mint=ws.mint))
         self.assertEqual(replay.closed[0], 4401)
         self.assertFalse(replay.out)
         self.service.providers.assert_called_once()
+
+    async def test_saturated_hello_pool_reserves_space_for_a_mint_source(self):
+        self.setup_service(max_sessions=1, max_pending_hellos=2, trusted_proxies=["192.0.2.10"])
+        holder = await self.socket(peer="198.51.100.1")
+        holder.remote_address = ("192.0.2.10", 1234)
+        holder.request.headers["CF-Connecting-IP"] = "198.51.100.1"
+        waiting = []
+        try:
+            for i in range(2):
+                stalled = await self.socket(mint=holder.mint, peer=f"192.0.2.{i+1}")
+                waiting.append(asyncio.create_task(f.session.DemoSession(self.service).run(stalled)))
+            await asyncio.sleep(0)
+            self.assertEqual(self.service.unverified, 2)
+            unrelated = await self.socket(mint=holder.mint, peer="192.0.2.5")
+            unrelated.request.headers["CF-Connecting-IP"] = "198.51.100.1"
+            await f.session.DemoSession(self.service).run(unrelated)
+            self.assertEqual(unrelated.closed, (4429, "overload"))
+            same_ip = await self.socket(mint=holder.mint, peer="198.51.100.1")
+            waiting.append(asyncio.create_task(f.session.DemoSession(self.service).run(same_ip)))
+            await asyncio.sleep(0)
+            self.assertEqual(self.service.unverified, 3)
+            holder.push(holder.hello, ConnectionError())
+            await f.session.DemoSession(self.service).run(holder)
+            await waiting[-1]
+            self.assertEqual(same_ip.closed, (4429, "overload"))
+            self.assertTrue(holder.started.is_set())
+            self.assertEqual(self.service.unverified, 2)
+            self.assertFalse(self.service.reserved_hellos or self.service.pending or self.service.active)
+        finally:
+            await self.service.shutdown()
+            await asyncio.gather(*waiting, return_exceptions=True)
+        self.assertEqual(self.service.unverified, 0)
 
     async def test_forbidden_and_wrong_states(self):
         for frame in (CALL, {"type": "mcp", "payload": [CALL]},
@@ -225,7 +256,7 @@ class Protocol(f.Case):
         self.assertFalse(self.media.messages or self.media.samples or self.media.spoken)
 
     async def test_forged_catalog_before_ready(self):
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         ws.mcp[1] = {"type": "mcp", "payload": {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{}]}}}
         await self.drive(lambda sock: None, ws)
         self.assertEqual(ws.closed[0], 4403)
@@ -234,7 +265,7 @@ class Protocol(f.Case):
     async def test_no_barge_in_or_speech_after_disconnect(self):
         for frame, expected in ((CALL, (4403, "forbidden")), (b"packet", (4400, "protocol")),
                                 (ConnectionError(), None)):
-            ws = f.Socket(self.service)
+            ws = await self.socket()
             async def block(messages, report_usage):
                 ws.push(frame)
                 yield await asyncio.Future()
@@ -258,7 +289,7 @@ class Protocol(f.Case):
     async def test_missing_usage_and_budget_goodbye(self):
         self.setup_service(daily={"llm_turns": 1})
         self.media.tokens = None
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         ws.push(ws.hello)
         def advance(sock, msg):
             if (msg["type"] == "mcp" and msg["payload"]["id"] == 2
@@ -308,7 +339,7 @@ class Protocol(f.Case):
         self.setup_service(max_turns=1)
         for ms in (20, 40, 60):
             self.media = f.Media()
-            ws = f.Socket(self.service, ms)
+            ws = await self.socket(ms)
             frames = 3000 // ms
             silence = (450 + ms - 1) // ms
             def listen(sock):
@@ -327,7 +358,7 @@ class Protocol(f.Case):
         self.assertEqual(self.totals(), (54 * 60, 0, 0, 0))
 
     async def test_auto_continues_after_empty_and_tts_then_sleeps_on_goodbye(self):
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         original = ws.recv
 
         async def paced():
@@ -372,7 +403,7 @@ class Protocol(f.Case):
         self.assertEqual(len(self.media.messages), 1)
 
     async def test_auto_silence_sleeps_without_completion_or_farewell(self):
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         original = ws.recv
 
         async def paced():
@@ -408,7 +439,7 @@ class Protocol(f.Case):
             self.media = f.Media()
             self.media.deltas = deltas
             self.media.text = "Most mennem kell."
-            ws = f.Socket(self.service)
+            ws = await self.socket()
             session = f.session.DemoSession(self.service)
             ws.push(ws.hello)
             ws.on_send = lambda s, msg: s.turn(b"packet") if (
@@ -431,7 +462,7 @@ class Protocol(f.Case):
         self.setup_service(max_turns=1, utterance_s=1)
         for mode in ("auto", "manual"):
             self.media = f.Media()
-            ws = f.Socket(self.service)
+            ws = await self.socket()
             ws.push(ws.hello)
             original = ws.recv
             async def paced():
@@ -454,7 +485,7 @@ class Protocol(f.Case):
             self.assertEqual(len(self.media.samples), 16)
 
     async def jump(self, seconds, *, handshake=True, listen=None):
-        ws = f.Socket(self.service)
+        ws = await self.socket()
         if handshake:
             ws.push(ws.hello)
             if listen:
@@ -468,15 +499,11 @@ class Protocol(f.Case):
             self.clock.advance(seconds + 0.01)
             for _ in range(80):
                 await asyncio.sleep(0)
-        if not task.done():
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            self.fail("socket did not respect deadline")
-        await task
+        await asyncio.wait_for(task, 1)
         return ws
 
     async def test_deadlines_without_frames(self):
-        self.assertEqual((await self.jump(5, handshake=False)).closed[0], 4400)
+        self.assertEqual((await self.jump(2, handshake=False)).closed[0], 4400)
         self.assertEqual((await self.jump(2, listen="manual")).closed[0], 4400)
         self.assertEqual((await self.jump(46)).closed, (1000, "idle"))
         self.setup_service(session_s=4)
@@ -507,7 +534,7 @@ class Protocol(f.Case):
             started.set()
             yield await asyncio.Future()
         self.media.complete = stalled
-        active, unverified = f.Socket(self.service), f.Socket(self.service)
+        active, unverified = await self.socket(), await self.socket()
         active.push(active.hello)
         active.on_send = lambda sock, msg: sock.turn(b"packet") if (
             msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
@@ -529,15 +556,15 @@ class Protocol(f.Case):
         wall = self.service.wall = f.Clock()
         wall.now = datetime(2026, 3, 29, 0, 59, tzinfo=timezone.utc).timestamp()
         session = f.session.DemoSession(self.service)
-        session.ws = f.Socket(self.service)
+        session.ws = await self.socket()
         mint = session.ws.mint
         lease = session.lease = self.service.claim(mint["device_id"], mint["client_id"], mint["websocket"]["token"])
-        self.addCleanup(self.service.release, lease)
+        self.addAsyncCleanup(self.service.release, lease)
         session.media = self.media
         self.media.deltas = ["🙂 Szia!"]
         for time in ("01:59", "03:00"):
-            await session._reply(self.service.begin_turn(lease), f.Recognition(self.media))
-            self.service.end_turn(lease)
+            await session._reply(await self.service.begin_turn(lease), f.Recognition(self.media))
+            await self.service.end_turn(lease)
             expected = (f"{prompt}\n\n<context>\n- Current time: {time}\n"
                         "- Today: 2026-03-29 (vasárnap)\n- Location: Hungary\n</context>")
             messages = self.media.messages[-1]

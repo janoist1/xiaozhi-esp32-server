@@ -67,8 +67,8 @@ class Compatibility(f.Case):
         for state in ("off", "enabled", "full"):
             self.server.demo = None if state == "off" else self.service
             if state == "full":
-                for _ in range(3):
-                    self.service.mint()
+                for i in range(3):
+                    await self.service.mint(bytes([i]))
             with patch.object(self.ota, "time", self.clock_module()), patch.object(auth, "time", self.clock_module()):
                 result = await self.handler.handle_post(req)
                 body = json.loads(result.text)
@@ -90,6 +90,22 @@ class Compatibility(f.Case):
     def clock_module(self):
         return NS(time=self.clock)
 
+    async def test_ticket_shape_is_reserved_only_as_a_credential(self):
+        self.server.demo = None
+        shape = "d1_" + "a" * 43
+        for client in ("d1_legacy", shape, shape + "x"):
+            headers = {**self.headers, "client-id": client}
+            req = NS(headers=headers, text=AsyncMock(return_value="{}"), method="POST")
+            token = json.loads((await self.handler.handle_post(req)).text)["websocket"]["token"]
+            req.headers["authorization"] = "Bearer " + token
+            await self.server._handle_auth(NS(request=req))
+        for value in (shape[:-1], shape + "x", shape + ".signed", "d1_" + "." * 43, "D1_" + "b" * 43):
+            self.assertFalse(f.common.reserved_identity(NS(headers={"Authorization": "Bearer " + value})))
+        for key in ("Authorization", "Proxy-Authorization"):
+            self.assertTrue(f.common.reserved_identity(NS(headers={key: "Bearer " + shape})))
+        self.assertTrue(f.common.reserved_query("/?authorization=" + shape))
+        self.assertFalse(f.common.reserved_query("/?client-id=" + shape))
+
     async def test_exemptions_and_mixed_identity_rejected_before_bypasses(self):
         self.known.enabled.return_value = False
         self.server.allowed_devices = self.handler.allowed_devices = {"Fake-ROBOT"}
@@ -98,7 +114,7 @@ class Compatibility(f.Case):
         board = self.departures.DeparturesLineHandler(self.config)
         board.auth = Mock()
         self.handler.auth = Mock()
-        ticket = self.service.mint()["websocket"]["token"]
+        ticket = (await self.service.mint(b"fixture"))["websocket"]["token"]
         for enabled in (False, True):
             self.server.auth_enable = self.handler.auth_enable = enabled
             normal = NS(headers=self.headers, text=AsyncMock(return_value="{}"), method="POST")
@@ -126,7 +142,7 @@ class Compatibility(f.Case):
     async def test_demo_cannot_fall_through(self):
         self.server.demo = self.service
         for path in (f.common.WS_PATH, "/xiaozhi/v1/?demo=0", "/?%64emo=1&device-id=robot"):
-            ws = f.Socket(self.service)
+            ws = await self.socket()
             ws.request.path = path
             ws.push("bad")
             await self.server._handle_connection(ws)

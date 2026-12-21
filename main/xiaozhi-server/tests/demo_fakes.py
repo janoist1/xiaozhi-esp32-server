@@ -13,7 +13,7 @@ from tests.ai_robot_paths import load_module
 
 
 def response(data=None, *, status=200, headers=None, **kwargs):
-    return NS(data=data, status=status, headers=headers or {}, **kwargs)
+    return NS(data=data, status=status, headers=headers or {}, force_close=Mock(), **kwargs)
 
 
 web = NS(json_response=response, Response=response, AccessLogger=object, middleware=lambda fn: fn)
@@ -22,6 +22,7 @@ config = load_module("demo_config", "core.demo.config")
 budget = load_module("demo_budget", "core.demo.budget")
 admission = load_module("demo_admission", "core.demo.admission")
 turns = load_module("demo_turns", "core.demo.turns")
+worker = load_module("demo_speech_worker", "core.demo.speech_worker")
 providers = load_module("demo_providers", "core.demo.providers")
 session = load_module("demo_session", "core.demo.session")
 with patch.dict(sys.modules, {"aiohttp": NS(web=web)}):
@@ -30,7 +31,7 @@ with patch.dict(sys.modules, {"aiohttp": NS(web=web)}):
 
 def profile(**options):
     return {
-        "demo": options, "server": {"auth": {"enabled": True, "known_devices_file": "unused"}},
+        "demo": {"enabled": True, **options}, "server": {"auth": {"enabled": True, "known_devices_file": "unused"}},
         "selected_module": {"ASR": "asr", "TTS": "tts", "LLM": "chat"},
         "ASR": {"asr": {"type": "azure_stream", "api_key": "fake", "region": "test"}},
         "TTS": {"tts": {"type": "azure", "api_key": "fake", "region": "test"}},
@@ -59,12 +60,13 @@ def hello(mint, ms):
 
 
 class Socket:
-    def __init__(self, service, ms=60, mint=None):
+    def __init__(self, service, ms, mint, peer):
+        self.remote_address = (peer, 4567)
         self.request = NS(path=common.WS_PATH, headers={
             "origin": service.settings.origin, "upgrade": "websocket", "connection": "Upgrade"})
         self.protocol = NS(fail=Mock())
         self.recv_messages = NS()
-        self.mint = mint or service.mint()
+        self.mint = mint
         self.hello = hello(self.mint, ms)
         self.inbox = asyncio.Queue()
         self.out = []
@@ -137,7 +139,7 @@ class Recognition:
     async def finish(self):
         return self.media.text
 
-    def close(self):
+    async def close(self):
         self.closed = True
 
 
@@ -175,7 +177,7 @@ class Media:
                 else:
                     yield delta
             if self.tokens is not None:
-                report_usage(self.tokens)
+                await report_usage(self.tokens)
         finally:
             self.stream_closed = True
 
@@ -202,8 +204,13 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.service = admission.DemoAdmission(self.settings, self.ledger, clock=self.clock,
                                                wall=self.clock, providers=Mock(side_effect=lambda: self.media))
 
+    async def socket(self, ms=60, mint=None, peer=None):
+        peer = peer or f"192.0.2.{len(self.service.pending) + 1}"
+        mint = mint or await self.service.mint(self.service.source_key(peer, {}))
+        return Socket(self.service, ms, mint, peer)
+
     async def drive(self, script, ws=None):
-        ws = ws or Socket(self.service)
+        ws = ws or await self.socket()
         ws.push(ws.hello)
         def run_script(sock, msg):
             if msg["type"] == "mcp" and msg["payload"]["id"] == 2:

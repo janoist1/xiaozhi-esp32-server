@@ -23,8 +23,8 @@ Server paths below start at `main/xiaozhi-server/` unless marked repo root. Line
    needs `'wasm-unsafe-eval'` in its own CSP only. No custom libopus build in this release.
 5. **Latency:** the demo LLM reply (bounded, non-streaming is fine) is split into sentences and synthesized sentence by
    sentence; send `sentence_start` + audio for sentence 1 while sentence 2 synthesizes.
-6. **Default `demo.enabled: true`** in code. The server deploy that contains A1 is therefore the go-live of the mint
-   endpoint and happens only with the user's explicit OK (coordinator deploys).
+6. **Default `demo.enabled: false`**. Deploying the server leaves the demo off when the section or key is absent.
+   Go-live requires an explicit `demo.enabled: true` and restart after approval. Check existing overrides before deployment.
 7. **Language rule:** everything in git is English (code, comments, commits, docs). User-facing text (page copy, UI
    labels, demo prompt and Mikrobi's speech) is Hungarian.
 
@@ -103,22 +103,26 @@ In this table `U` = `core/utils/`, `H` = `core/handle/`, `P` = `core/providers/`
 - `core/demo/config.py:DemoSettings.from_config` projects only Azure region and credential from selected speech entries or existing environment fallback, plus gateway `base_url`, `model_name` and authentication. Use Hungarian and the selected public TTS voice, prosody and timbre settings. Never project `private_voice`. Independent clients, no cookies, retries, redirects, shared conversation keys or inherited options. Fail closed for demo alone on missing providers, bad storage/config, disabled allowlist or bearer auth, or enabled `server.vision_test_client`.
 - `core/demo/session.py:DemoSession.run` accepts only the section 4 sequence. States are `HELLO → MCP → READY → LISTENING → PROCESSING → SPEAKING → READY` or terminal `CLOSING`. Reject duplicate JSON keys, unknown types and out-of-state transitions before side effects. It has no reference to `ConnectionHandler`, common config, device registry, manager, files or tool executors.
 - `core/demo/providers.py` exposes `recognize`, `complete` and `synthesize`. Use a fresh Azure SDK push stream per turn without phrase hints, learning, disk logging or REST retry. Send a single stateless `POST /chat/completions` relative to the gateway API root with `stream: true`, `stream_options.include_usage: true` and `max_tokens` set to `output_tokens`. No tools, functions, retrieval, remote thread, speaker or previous-response ID. Limit the entire SSE response to 64 KiB.
-- Send the emotion on the first non-whitespace character. Start speech as soon as the first sentence is ready. Split long sentences at a comma or space near 120 characters. At `reply_chars`, close the stream and discard the unfinished tail. On tool or function output, tool markup or non-text content, close the stream and use the fixed fallback if speech has not started. Otherwise end the turn. Escape text for Azure SSML and stream raw mono PCM in memory. Use session-owned `opuslib_next` codecs and bypass recording and reporting.
+- Send the emotion on the first non-whitespace character. Start speech as soon as the first sentence is ready. Split long sentences at a comma or space near 120 characters. At `reply_chars` or `finish_reason="length"`, close the stream, retain finished sentences and discard the unfinished tail. On tool or function output, tool markup or non-text content, close the stream and use the fixed fallback if speech has not started. Otherwise end the turn. Escape text for Azure SSML and stream raw mono PCM in memory. Use session-owned `opuslib_next` codecs and bypass recording and reporting.
 - Use only the public persona in `prompts/demo-hu.txt`. On each turn append a fresh `<context>` block with Europe/Budapest time, date, Hungarian weekday and the fixed location Hungary. Count the block in `input_bytes`. Store only the last three complete exchanges of user text and spoken answers in tab-local RAM, dropping oldest pairs to fit the input cap. Treat all STT as user text, including JSON-looking speech.
 
 ### Configuration
 
-Code defaults in `DemoSettings`, documented as an optional block in repo-root `ai-robot/config.example.yaml`. **Enabled by default** on the described deployment. No Home Assistant settings change. Treat zero or invalid positive limits as unavailable, never unlimited.
+Code defaults in `DemoSettings`, documented as an optional block in repo-root `ai-robot/config.example.yaml`. **Disabled by default**. Only a boolean `true` enables the demo. No Home Assistant settings change. Treat zero or invalid positive limits as unavailable, never unlimited.
 
 ```yaml
 demo:
-  enabled: true
+  enabled: false
   origin: https://mikrobi.istvan.io
-  llm: null  # Defaults to selected_module.LLM
+  llm: null  # Selected profile, named entry under LLM, or dedicated mapping below
+  azure: null  # Selected speech settings unless overridden
   model_name: null  # Optional model override on that gateway
   max_sessions: 3
-  ticket_s: 30
-  hello_s: 5
+  ticket_s: 10
+  hello_s: 2
+  max_pending_hellos: 6
+  max_mints: 6
+  body_timeout_s: 3
   session_s: 240
   idle_s: 45  # Socket inactivity
   listen_idle_s: 10  # Silence after auto listen start
@@ -128,7 +132,7 @@ demo:
   auto_vad: true
   mint_per_ip: 20
   mint_window_s: 600
-  trusted_proxy_cidrs: []
+  trusted_proxies: []
   turnstile:
     enabled: false
     site_key: null
@@ -146,9 +150,33 @@ demo:
 
 `enabled:false` returns 404 for mint and rejects demo upgrades. On disable or shutdown cancel active demos and release leases. No new tasks when disabled. Reserve the demo namespace even then. All tunable demo limits live here. Protocol sizes below are fixed validation bounds.
 
+### Deployment checks
+
+- The base server requirements and the add-on image pin `azure-cognitiveservices-speech==1.53.2`. Rebuild the base image for requirements changes. Even with robot REST ASR, the demo needs the SDK. An enabled demo that cannot load it logs one startup error, starts no sweeper and returns 503. Check the target architecture and native libraries before enabling.
+- Replace the old `trusted_proxy_cidrs` setting with `demo.trusted_proxies`. Configure it with the actual immediate TCP peers for **both** HTTP and WebSocket ingress. For a verified loopback-only cloudflared connection, use `["127.0.0.1"]` or the observed IPv6 loopback address. In Docker, verify whether the server sees the tunnel container or bridge gateway, then use that IP or the narrowest dedicated proxy CIDR. Every host in a trusted network can supply the header. Leave the list empty if the proxy does not overwrite client-supplied values. In that case all visitors behind one proxy share its source limits.
+- Apply upgrade rate limits at the edge. Origin validation is a browser check. A source-IP reservation improves availability during hello floods but cannot authenticate a visitor before the first frame. NAT and network changes between mint and upgrade can affect priority.
+- The demo inherits **shared** Azure and gateway quotas unless configured separately. Prefer dedicated resources with provider-side concurrency, generation and spend limits. The local token debit is an estimate when a stream ends before usage arrives. It cannot guarantee a bill or protect robot capacity upstream.
+
+For dedicated providers, replace the `llm` and `azure` entries inside `demo` with these mappings. A named `llm` entry remains supported. The Azure override covers both speech directions while the public voice settings still come from the selected TTS entry.
+
+```yaml
+  llm:
+    base_url_env: DEMO_LLM_BASE_URL
+    api_key_env: DEMO_LLM_API_KEY
+    model_name: <DEMO_MODEL>
+  azure:
+    api_key_env: DEMO_AZURE_SPEECH_KEY
+    region_env: DEMO_AZURE_SPEECH_REGION
+    # Optional full endpoints in place of regional routing
+    # asr_endpoint_env: DEMO_AZURE_ASR_ENDPOINT  # wss://
+    # tts_endpoint_env: DEMO_AZURE_TTS_ENDPOINT  # https://
+```
+
+Fields ending in `_env` name environment variables. Alternatively supply the corresponding field without `_env` in private configuration. Use only one form per field. Missing or invalid explicit overrides leave the demo unavailable. Never commit or log credentials or endpoint values.
+
 ### Mint and admission
 
-`core/api/demo_handler.py:DemoHandler.handle_post` accepts `POST /xiaozhi/demo/session`, `Content-Type: application/json`, exact `Origin` equal to the configured HTTPS origin. No cookies needed. Reject cross-site Fetch Metadata, duplicate keys, identity headers, query fields, extra JSON keys, compressed bodies and bodies over 4 KiB. Read with a bounded stream. No CORS headers or preflight support. Return UTF-8 JSON with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every outcome.
+`core/api/demo_handler.py:DemoHandler.handle_post` accepts `POST /xiaozhi/demo/session`, `Content-Type: application/json`, exact `Origin` equal to the configured HTTPS origin. No cookies needed. Reject cross-site Fetch Metadata, duplicate keys, identity headers, query fields, extra JSON keys, compressed bodies and bodies over 4 KiB. Limit the whole body read to 3 s. Admit at most six concurrent requests across body read, verification and mint. No CORS headers or preflight support. Return UTF-8 JSON with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every outcome.
 
 Normal request and 201 response follow. Angle-bracket values denote runtime substitutions. Numeric durations are seconds.
 
@@ -163,7 +191,7 @@ Normal request and 201 response follow. Angle-bracket values denote runtime subs
   "client_id": "<demo-client-id>",
   "websocket": {"url": "wss://mikrobi.istvan.io/xiaozhi/v1/?demo=1", "token": "<one-use-ticket>"},
   "expires_at": "<UTC RFC3339 ticket deadline>",
-  "expires_in": 30,
+  "expires_in": 10,
   "limits": {"session_s": 240, "idle_s": 45, "listen_idle_s": 10, "utterance_s": 15, "max_turns": 12, "auto_vad": true}
 }
 ```
@@ -177,28 +205,29 @@ Normal request and 201 response follow. Angle-bracket values denote runtime subs
 | 400 / 413 / 415 / 405 | `error` with `invalid_request` / `too_large` / `media_type` / `method` | No reservation |
 | 403 | `error` with `origin`, `challenge_required` or `challenge_failed` | Only `challenge_required` also supplies public `site_key` |
 | 404 | `error` with `disabled` | Hide start action |
-| 429 | `busy` with `rate_limited` | Retry at oldest attempt + window |
-| 503 | `busy` with `full`, `budget` or `unavailable` | Retry in 15 s, at next local midnight, or in 60 s respectively |
+| 408 | `error` with `timeout` | Body deadline expired |
+| 429 | `busy` with `rate_limited` | Wait for the rolling window or the outstanding ticket to expire |
+| 503 | `busy` with `full`, `budget` or `unavailable` | Retry in 1 s for request saturation or 15 s for full capacity, at local midnight for budget, or in 60 s for unavailable |
 
 All busy replies include integer `retry_after_s` and matching `Retry-After`, rounded up to at least 1. No queue, automatic retries, internal counts or provider errors. Build the WSS URL from the configured origin only.
 
-1. `DemoAdmission.check_rate` keeps a RAM-only rolling deque per process-salted digest of canonical IP. Use one valid [CF-Connecting-IP](https://developers.cloudflare.com/fundamentals/reference/http-headers/) or the socket peer. Empty `trusted_proxy_cidrs` assumes exclusive tunnel access. On shared listeners populate it and trust the header only from a listed tunnel peer. Ignore X-Forwarded-For. Expire empty buckets, refuse new ones beyond 4,096. Count each POST including challenges before verification.
+1. `DemoAdmission.check_rate` keeps a RAM-only rolling deque per process-salted digest of canonical IP. Use a single valid [CF-Connecting-IP](https://developers.cloudflare.com/fundamentals/reference/http-headers/) only from a peer in `trusted_proxies`. Otherwise use the TCP peer. Ignore X-Forwarded-For. Expire empty buckets, refuse new ones beyond 4,096. Count admitted POSTs including challenges before verification.
 2. With Turnstile on, `{"turnstile_token":"<widget-response>"}` replaces `{}`. Before allocating a slot, POST to [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) with the configured environment secret and response. Require success, expected hostname and action `mikrobi_demo`. Bound to 3 s and six concurrent checks. Reject invalid or reused responses. Missing configuration or verifier outage fails closed. Never log inputs. Recheck capacity and budget atomically after verification.
-3. `core/demo/admission.py:DemoAdmission.mint` generates independent `demo-` + 32 lowercase random hex digits and `demo-client-` + 32 random hex digits, and an opaque `d1_` + unpadded base64url of 32 random bytes. Use the OS CSPRNG. Regenerate on collision. Only this registry can resolve a `demo` profile. Reject reserved device prefixes in robot configuration and never consult a robot household for demo identity. Store only ticket digest → exact IDs, fixed demo profile, expiry, slot and budget reservation in RAM. Pending + active + closing ≤ `max_sessions`. No file registration, token refresh, IP identity, or client choice of IDs. Mint only on wake, including after a reload.
+3. `core/demo/admission.py:DemoAdmission.mint` generates independent `demo-` + 32 lowercase random hex digits and `demo-client-` + 32 random hex digits, and an opaque `d1_` + unpadded base64url of 32 random bytes. Use the OS CSPRNG. Regenerate on collision. Only this registry can resolve a `demo` profile. Reject reserved device prefixes in robot configuration and never consult a robot household for demo identity. Keep one unclaimed ticket per source for at most 10 s by default. Store the ticket digest, source digest, IDs, expiry and budget reservation in RAM. Clear the lease source digest on claim. Pending + active + closing ≤ `max_sessions`. No file registration, token refresh, IP identity, or client choice of IDs. Mint only on wake, including after a reload.
 4. **Existing behavior** at `core/websocket_server.py:93–123` copies `device-id`, `client-id` and `authorization` from the query only if the device header is absent. `_handle_auth` expects `Bearer ` plus the token when enabled. `AuthManager` signs the exact client, device and timestamp with HMAC-SHA256, checks age on connect only and defaults to 30 days. The `allowed_devices` exemption applies only without the file allowlist. Preserve this robot path.
-5. **Demo wire choice** uses a fixed `?demo=1` selector and the credential in the first `hello` over WSS, avoiding bearer URLs in access logs per [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html). The selector grants nothing. A frame must never select or upgrade a profile. `WebSocketServer._http_response` checks exact path, query and origin. Reject mixed identity headers, duplicates and the MQTT flag. Reject malformed or disabled demo upgrades before fallback. `_handle_connection` branches before header copying, logging, robot auth, construction and robot `finally`. Cap unverified demo sockets at twice `max_sessions` (six). Require a single ≤4 KiB text hello within 5 s and allocate no provider before verification. Enforce transport bounds using per-demo connection limits, leaving robot limits unchanged.
-6. `DemoAdmission.claim` under the mint lock validates the ticket digest, both IDs, unused status and monotonic deadline. Consume and transition pending → active once, create a separate UUID session and start its clock. Reject mismatches with WS 4401, invalid protocol 4400, denied capability 4403, overload 4429. No fallback to robot handling. Reserve `demo-`, its normalized `demo:` equivalent, the client prefix and the exact ticket format (no dot, unlike signed robot tokens) in robot OTA, WS, vision and departures **before** any skip/test-client path. Reject mixed markers irrespective of header/query precedence. On robot-only paths return OTA 403, departures/vision 401 and WS auth failure for demo credentials. Never call `AuthManager.generate_token` or vision `AuthToken.generate_token` for a demo.
+5. **Demo wire choice** uses a fixed `?demo=1` selector and the credential in the first `hello` over WSS, avoiding bearer URLs in access logs per [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html). The selector grants nothing. A frame must never select or upgrade a profile. `WebSocketServer._http_response` checks exact path, query and origin. Reject mixed identity headers, duplicates and the MQTT flag. Reject malformed or disabled demo upgrades before fallback. `_handle_connection` branches before header copying, logging, robot auth, construction and robot `finally`. Allow six general hello waits independently of session capacity. When full, reserve one extra wait per source with an unexpired ticket, bounded by `max_sessions`. A new connection from that source can replace a stalled priority wait until a hello arrives. Require a single ≤4 KiB text hello within 2 s and allocate no provider before verification. Enforce transport bounds using per-demo connection limits, leaving robot limits unchanged.
+6. `DemoAdmission.claim` runs without yielding on the event loop and validates the ticket digest, both IDs, unused status and monotonic deadline. Consume and transition pending → active once, create a separate UUID session and start its clock. Reject mismatches with WS 4401, invalid protocol 4400, denied capability 4403, overload 4429. No fallback to robot handling. Reserve `demo-` and `demo:` on identity fields. Match only `d1_` followed by exactly 43 URL-safe base64 characters in authorization fields on robot OTA, WS, vision and departures **before** any skip/test-client path. Reject mixed markers irrespective of header/query precedence. On robot-only paths return OTA 403, departures/vision 401 and WS auth failure for demo credentials. Never call `AuthManager.generate_token` or vision `AuthToken.generate_token` for a demo.
 
 ### Limits, accounting and cleanup
 
-- `core/demo/budget.py:DailyBudget.reserve/settle` uses a single writer thread and SQLite transactions in `data/demo/usage.sqlite3`. One row per Budapest calendar day, integer totals only. Under the demo admission lock, test **spent + held + requested ≤ limit in every dimension**, debit worst case durably before returning success, then refund unused units once. No provider or network calls under the lock. A crash retains outstanding debits, never resets spend. Keep today and yesterday. Attribute each reservation to its local start day, settle against that row across midnight, re-reserve unused first turns on day change. Use timezone-aware next midnight, including DST. Storage errors stop new demo spending.
+- `core/demo/budget.py:DailyBudget.reserve/settle` runs off the event loop through `asyncio.to_thread` with one serialized writer and SQLite transactions in `data/demo/usage.sqlite3`. One row per Budapest calendar day, integer totals only. Under the demo admission lock, test **spent + held + requested ≤ limit in every dimension**, debit worst case durably before returning success, then refund unused units once. No provider or network calls under the lock. A crash retains outstanding debits, never resets spend. Keep today and yesterday. Attribute each reservation to its local start day, settle against that row across midnight, re-reserve unused first turns on day change. Use timezone-aware next midnight, including DST. Storage errors stop new demo spending.
 - Mint reserves the first turn and one fixed goodbye. Each subsequent accepted `listen/start` reserves another turn. Per turn reserve `utterance_s × 1000` STT ms, `reply_chars` TTS characters, one completion and `input_bytes + 256 + output_tokens` token units (9,692 by default, including system, context, history and framing). Reserve the goodbye text separately by length. Reject oversized input after trimming history, never truncate the system prompt. Count accepted starts including silence against the 12-turn limit. Charge actual decoded samples sent to STT, including silence, at the negotiated frame duration. Count Unicode characters submitted for synthesis including fixed replies. Count every submitted completion, even if canceled. Settle from gateway prompt + completion usage when available. Refund all unsent operations, including expired tickets. After dispatch, missing usage, timeout or uncertain delivery retains that operation's full debit. No automatic provider retries.
 - The budget caps service units. Token reservations are conservative estimates unless the gateway guarantees a bound. They cannot guarantee an invoice amount. Require bounded completions and verify framing assumptions on the chosen gateway. Record reported overages in full and suspend further admissions that day on a bound violation. The independent turn ceiling remains enforceable without token reporting. If settled spend leaves less than a full turn plus goodbye at mint, return `busy/budget`. If a later reservation fails, end with the reserved goodbye. If only temporary holds block mint, use `full` and retry in 15 s.
 - Use independent monotonic timers. The socket idle limit is 45 s waiting for a start or further input. Manual mode still requires a packet or stop within 2 s. Auto mode also has a 10 s no-speech deadline. Seal on the earlier of `floor(utterance_s × 1000 / frame_duration)` frames or 15 s elapsed. Decode exactly `16 × frame_duration` mono samples per packet.
-- Bound audio to real time plus four packets of jitter. Only the first auto start may additionally send up to 3 s of buffered wake audio. Allow ten queued packets plus room for this initial buffer in the recognizer. Limit each packet to 1,275 bytes, each control to 4 KiB and controls to ten per second. Reject invalid or out-of-state input and overload. Serialize stop behind accepted frames.
-- One active turn per socket. Allow 3 s for STT finalization, 8 s for the first text token and 20 s for the entire completion. Require the first audio within 5 s of the first sentence. Cap playback at 30 s per turn (`PLAYBACK_LIMIT_S`). Use async I/O and a separate bounded demo executor. With cap N allow N recognizers, completions and syntheses each. Keep worker permits until work actually returns. On saturation shed demo work. Verify shared provider headroom before promotion. Local admission cannot reserve external provider capacity for the robot.
+- Bound audio to real time plus four packets of jitter. Only the first auto start may additionally send up to 3 s of buffered wake audio. Bound the recognition pipe buffer with room for ten packets, initial wake audio and one second of SDK startup. Limit each packet to 1,275 bytes, each control to 4 KiB and controls to ten per second. Reject invalid or out-of-state input and overload. Serialize stop behind accepted frames.
+- One active turn per socket. Allow 3 s for STT finalization, 8 s for the first text token and 20 s for the entire completion. Require the first audio within 5 s of the first sentence. Cap playback at 30 s per turn (`PLAYBACK_LIMIT_S`). Use async I/O and one isolated `core.demo.speech_worker` process per turn, capped at `max_sessions`. Pass credentials, audio and results through anonymous pipes. On timeout or disconnect kill and reap the worker even if a native SDK call hangs. Release its permit on task completion. On saturation shed demo work. Verify shared provider headroom before promotion. Local admission cannot reserve external provider capacity for the robot.
 - At 240 s stop input and cancel unfinished generation. End idle sessions and sessions after the twelfth reply the same way. Drain or end the current TTS sequence, then send the fixed goodbye in section 4 with at most 5 s total grace. No LLM. If synthesis fails, send the fixed caption and close. A deliberate Stop or transport loss releases immediately without new speech.
-- `DemoAdmission.sweep` prunes unclaimed tickets and rate entries every second and before admission. Rejected hello releases only its pre-auth slot. `DemoSession.close` is idempotent on disconnect, failure and shutdown. Invalidate callbacks, cancel and await owned tasks, stop SDK streams, close transports/codecs, drop PCM, dialogue and token references, settle once and release the lease in `finally`.
+- `DemoAdmission.sweep` prunes unclaimed tickets and rate entries every second. Mint also expires stale tickets. Rejected hello releases only its pre-auth slot. `DemoSession.close` is idempotent on disconnect, failure and shutdown. Invalidate callbacks, cancel and await owned tasks, stop SDK streams, close transports/codecs, drop PCM, dialogue and token references, settle once and release the lease in `finally`.
 - Keep `mint/denied/started/ended` counts by fixed outcome and daily spend only. Suppress demo aiohttp access logs, WS frame/handshake logs, SDK tracing, HTTP client payload logs and exception bodies **before** the stdlib bridge, including rejected requests. No IDs, addresses, headers, close text, transcripts, prompts, audio, traces, analytics or per-session files. Keep legacy logs in place. Route new robot diagnostics by scope, suppress unscoped payloads in worker threads. Require stateless gateway calls without shared conversation, tools, request-body logging or retained recordings. Confirm external processing/retention separately before publication.
 - Scale by replacing the `mint/claim/reserve/settle/release` backend with atomic shared leases and counters before running multiple processes. Use expiring owner leases and unique settlement IDs. HTTP and WS may land on different replicas. Keep media and dialogue on the accepting socket only. Raising the configured cap must follow Pi and provider load checks.
 
@@ -350,7 +379,7 @@ The offline `test_demo_e2e.py` pairs the client with in-memory demo sockets for 
 **End-to-end plan** for repo-root `ai-robot/tools/web_demo_e2e.py`. Use `aiohttp`, `websockets`, `wave` and `opuslib_next` against an isolated test server with fake providers, generated test auth, synthetic allowlisted hardware and disposable stores. No production MACs or child recordings.
 
 1. Capture the baseline from the unmodified revision with deterministic time and provider fixtures. Repeat on the candidate. Compare response shapes and values, verify tokens in memory, normalize only nondeterministic IDs and times. Never emit credentials.
-2. Mint three sessions with `asyncio.gather` and the configured Origin. Assert distinct device/client/session IDs, a fourth `503 busy/full` and a successful concurrent robot OTA + bearer WS, normal tool list and one complete robot turn.
+2. Mint and claim each of three sessions in order with the configured Origin, then run them concurrently. Assert distinct device/client/session IDs, a fourth `503 busy/full` and a successful concurrent robot OTA + bearer WS, normal tool list and one complete robot turn.
 3. On each socket send the exact handshake, encode a distinct non-personal 16 kHz mono S16 WAV in paced packets and stream silence until server stop in auto mode. Decode 1,440-sample replies, verify matching captions/emotions and no cross-tab markers. Force a private model call, assert safe substitution and zero invocations. Send a forged MCP `tools/call` for `home_control` on one connection and expect 4403. The others must continue.
 4. Test replay, immediate replacement, idle, four-minute timeout with goodbye, abrupt loss and exhausted budget. Snapshot stores against a robot-only control run, inspect anonymous totals, zero active slots and success of another robot turn. Repeat with optional staging speech providers only after privacy checks. Report pass/fail and aggregate timings only.
 
@@ -364,13 +393,13 @@ File list relative to the server directory, using the prefixes in section 2. Bra
 
 | Work | Files |
 |---|---|
-| Add policy, admission and media | `core/{device_scope,agent_policy}.py`, `core/demo/{__init__,config,admission,budget,turns,session,providers}.py`, `core/api/demo_handler.py`, `prompts/{demo-hu,isolated-robot-hu}.txt` |
+| Add policy, admission and media | `core/{device_scope,agent_policy}.py`, `core/demo/{__init__,config,admission,budget,turns,session,providers,speech_worker}.py`, `core/api/demo_handler.py`, `prompts/{demo-hu,isolated-robot-hu}.txt` |
 | Wire listeners, reject cross-use, pin scope | `app.py`, `core/{http_server,websocket_server,households,connection,thinking_filler}.py`, `core/api/{ota_handler,vision_handler,departures_line_handler}.py`, `config/logger.py` |
 | Bind observers and physical stores | `A/{server,services,audio,diagnostics,voices}.py`, `A/static/{index.html,app.js}`, `U/{turn_record,history_store,memory_digest,device_status,output_counter,story_mode,phrase_learning,prompt_manager,wakeup_word,barge_in_record}.py`, `V/{__init__,enrollment,service}.py`, `P/memory/mem_local_short/mem_local_short.py` |
 | Pin provider state, prevent inherited hints and gate tools | `P/asr/{azure_stream,phrases}.py`, `P/intent/intent_llm/intent_llm.py`, `P/tts/azure.py`, `H/{helloHandle,intentHandler,receiveAudioHandle,sendAudioHandle}.py`, `H/textHandler/{listenMessageHandler,iotMessageHandler,mcpMessageHandler}.py`, `T/{unified_tool_handler,unified_tool_manager}.py`, `T/server_plugins/plugin_executor.py`, `T/device_mcp/{mcp_client,mcp_handler}.py`, `F/{family_memory,voice_profile,home_control,home_control_core,get_departures,departures_core}.py` |
 | Tests and docs | `tests/ai_robot_paths.py`, the six test files in section 6, repo-root `ai-robot/{config.example.yaml,ADMIN_PANEL.md,tools/web_demo_e2e.py}` |
 
-**Done when** the six suites, existing ai-robot regressions and concurrent E2E pass. With no demo overrides, three tabs converse while the legacy robot completes the same OTA, WS, private tool and recording flows. Demonstrate two isolated real scopes, restart persistence, bounded queues, cleanup and disabled/full/budget behavior. No firmware, allowlist, tunnel, add-on or live data migration.
+**Done when** the six suites, existing ai-robot regressions and concurrent E2E pass. With explicit demo opt-in, three tabs converse while the legacy robot completes the same OTA, WS, private tool and recording flows. Demonstrate two isolated real scopes, restart persistence, bounded queues, cleanup and disabled/full/budget behavior. No firmware, allowlist, tunnel, add-on or live data migration.
 
 ### B — Static website and audio client
 
@@ -400,7 +429,7 @@ Run the offline tests from `main/xiaozhi-server`. They use synthetic inputs, fak
 python -m unittest tests.test_demo_admission tests.test_demo_budget tests.test_demo_protocol tests.test_demo_privacy tests.test_demo_e2e tests.test_robot_compat
 ```
 
-For the separate client check, use an isolated staging server with a three-slot cap, Turnstile off and fake providers. Install `aiohttp`, `websockets` 14.2 and `opuslib_next` with libopus in the client environment. From the repository root, supply a short, synthetic 16 kHz mono signed 16-bit PCM WAV. The example uses a placeholder host.
+For the separate client check, use an isolated staging server with `demo.enabled: true`, a three-slot cap, Turnstile off and fake providers. Install `aiohttp`, `websockets` 14.2 and `opuslib_next` with libopus in the client environment. From the repository root, supply a short, synthetic 16 kHz mono signed 16-bit PCM WAV. The example uses a placeholder host.
 
 ```sh
 python ai-robot/tools/web_demo_e2e.py https://demo.example.invalid synthetic.wav --frame-ms 20

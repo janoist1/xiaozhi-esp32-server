@@ -1,12 +1,14 @@
 """Public protocol boundaries shared by the two listeners. No provider imports."""
 
 import json
+import re
 from contextvars import ContextVar
 from urllib.parse import parse_qsl
 
 MINT_PATH = "/xiaozhi/demo/session"
 WS_PATH = "/xiaozhi/v1/?demo=1"
 IDENTITY = {"device-id", "client-id", "authorization", "proxy-authorization"}
+TICKET = re.compile(r"d1_[A-Za-z0-9_-]{43}")
 private_logs = ContextVar("demo_private_logs", default=False)
 
 
@@ -36,17 +38,17 @@ def demo_selector(path):
     return bool(query) and any(k.lower() == "demo" for k, _ in parse_qsl(query, keep_blank_values=True))
 
 
-def _reserved(value):
-    value = value.strip().lower()
-    if value.startswith("bearer "):
-        value = value[7:].lstrip()
-    # Signed robot credentials contain dots and can randomly begin with d1_.
-    return value.startswith(("demo-", "demo:")) or (value.startswith("d1_") and "." not in value)
-
-
 def _marked(pairs):
-    return any(key.lower().replace("_", "-") in IDENTITY and _reserved(value)
-               for key, value in pairs)
+    for key, value in pairs:
+        key = key.lower().replace("_", "-")
+        if key in ("device-id", "client-id"):
+            if value.strip().lower().startswith(("demo-", "demo:")):
+                return True
+        elif key in ("authorization", "proxy-authorization"):
+            token = re.sub(r"^bearer\s+", "", value.strip(), flags=re.I)
+            if TICKET.fullmatch(token):
+                return True
+    return False
 
 
 def reserved_query(path):

@@ -1,18 +1,13 @@
 """Public speech streams, codecs and stateless, bounded HTTP requests."""
 
 import asyncio
-import queue
-import threading
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+import json
+import sys
+from contextlib import asynccontextmanager, suppress
 from xml.sax.saxutils import escape
 
-from core.demo import parse_object, private_logs
+from core.demo import parse_object
 from core.demo.config import COMPLETION_LIMIT_S, PLAYBACK_LIMIT_S, ROOT
-from core.demo.turns import TurnEnd
-
-FINAL_WAIT_S = 0.4
 
 
 class Overloaded(Exception):
@@ -53,6 +48,14 @@ class UnsafeCompletion(Exception):
     """Stop the public stream without passing provider payloads to speech."""
 
 
+class CompletionLength(Exception):
+    """The gateway reached its output limit. Keep only finished sentences."""
+
+
+class SpeechUnavailable(Exception):
+    """The selected runtime cannot load the Speech SDK."""
+
+
 async def _data_lines(content):
     # Split bytes first. Both UTF-8 characters and CRLF can span HTTP chunks.
     line = bytearray()
@@ -89,212 +92,128 @@ def _delta(event):
         raise UnsafeCompletion
     delta = choice.get("delta", {})
     if (not isinstance(delta, dict) or choice.get("index", 0) != 0
-            or choice.get("finish_reason") not in (None, "stop")
+            or choice.get("finish_reason") not in (None, "stop", "length")
             or delta.get("role", "assistant") != "assistant"
             or any(obj.get(key) is not None for obj in (event, choice, delta)
                    for key in ("tool_calls", "function_call", "tool_call_id", "function"))
             or not isinstance(delta.get("content", ""), str)):
         raise UnsafeCompletion
-    return delta.get("content", "")
-
-
-class _Detector:
-    """One local Silero state per utterance. No model downloads."""
-
-    def __init__(self):
-        import numpy as np
-        import onnxruntime as ort
-
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = options.inter_op_num_threads = 1
-        options.log_severity_level = 4
-        self.model = ort.InferenceSession(str(ROOT / "models/snakers4_silero-vad/src/silero_vad/data/silero_vad.onnx"),
-                                          sess_options=options, providers=["CPUExecutionProvider"])
-        self.np = np
-        self.state = np.zeros((2, 1, 128), dtype=np.float32)
-        self.context = np.zeros((1, 64), dtype=np.float32)
-        self.buffer = bytearray()
-        self.window = deque(maxlen=5)
-        self.active = False
-
-    def voice(self, pcm):
-        # core/providers/vad/silero.py: hysteresis and three of five 32 ms windows.
-        np = self.np
-        self.buffer.extend(pcm)
-        while len(self.buffer) >= 1024:
-            chunk = np.frombuffer(self.buffer[:1024], dtype="<i2").astype(np.float32) / 32768
-            del self.buffer[:1024]
-            audio = np.concatenate((self.context, chunk.reshape(1, -1)), axis=1)
-            out, self.state = self.model.run(None, {"input": audio, "state": self.state,
-                                                    "sr": np.array(16000, dtype=np.int64)})
-            self.context = audio[:, -64:]
-            probability = out.item()
-            if probability >= 0.5:
-                self.active = True
-            elif probability <= 0.2:
-                self.active = False
-            self.window.append(self.active)
-        return sum(self.window) >= 3
+    return delta.get("content", ""), choice.get("finish_reason")
 
 
 class _Recognition:
-    """One SDK owner on a bounded worker. SDK callbacks never access a socket."""
+    """One killable SDK process per turn. The event loop only handles bounded pipes."""
 
     def __init__(self, pool, auto, prebuffer):
         self.pool = pool
-        self.loop = asyncio.get_running_loop()
-        self.frames = queue.Queue(maxsize=10 + prebuffer)
-        self.sealed = threading.Event()
-        self.aborted = threading.Event()
-        self.stopped = threading.Event()
-        self.auto_stop = asyncio.Event() if auto else None
-        self.heard = threading.Event()
-        self.future = pool.workers.submit(self._run)
-        self.future.add_done_callback(lambda _: pool.permits.release())
+        self.auto = auto
+        self.heard = asyncio.Event()
+        self.auto_stop = asyncio.Event()
+        self.process = None
+        self.sealed = self.aborted = False
+        self.buffer = bytearray()
+        # Include the authorized wake burst and up to one second for SDK startup.
+        self.limit = (prebuffer + 10) * 1922 + 32100
+        self.task = asyncio.create_task(self._run())
+        pool.turns.add(self)
+        self.task.add_done_callback(lambda _: pool.turns.discard(self))
 
     def write(self, pcm):
-        if self.future.done():
+        if self.task.done() or self.sealed or self.aborted:
             raise RuntimeError
-        try:
-            self.frames.put_nowait(pcm)
-        except queue.Full:
-            raise Overloaded from None
+        frame = len(pcm).to_bytes(2, "big") + pcm
+        if self.process is None:
+            if len(self.buffer) + len(frame) > self.limit:
+                raise Overloaded
+            self.buffer.extend(frame)
+        else:
+            pipe = self.process.stdin
+            if pipe.transport.get_write_buffer_size() + len(frame) > self.limit:
+                raise Overloaded
+            pipe.write(frame)
 
     async def finish(self):
-        self.sealed.set()
-        result = await asyncio.wrap_future(self.future)
+        self.sealed = True
+        if self.process:
+            self.process.stdin.close()
+        result = await asyncio.shield(self.task)
         if result is None:
             raise RuntimeError
         return result
 
-    def close(self):
-        self.aborted.set()
-        self.stopped.set()
-        self.sealed.set()
+    def abort(self):
+        self.aborted = True
+        if self.process and self.process.returncode is None:
+            with suppress(ProcessLookupError):
+                self.process.kill()
 
-    def _run(self):
-        marker = private_logs.set(True)
+    async def close(self):
+        self.abort()
         try:
-            return self._stream()
+            await asyncio.wait_for(asyncio.shield(self.task), 1)
+        except asyncio.TimeoutError:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+
+    async def _run(self):
+        try:
+            if self.aborted:
+                return None
+            proc = self.process = await asyncio.create_subprocess_exec(
+                sys.executable, "-B", "-m", "core.demo.speech_worker", cwd=ROOT,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL, limit=65536)
+            if self.aborted:
+                return None
+            s = self.pool.settings
+            config = [s.asr_key, s.asr_region, self.auto, s.asr_endpoint]
+            proc.stdin.write(json.dumps(config).encode("ascii") + b"\n")
+            proc.stdin.write(bytes(self.buffer))
+            self.buffer.clear()
+            if self.sealed:
+                proc.stdin.close()
+            while line := await proc.stdout.readline():
+                event, text = json.loads(line)
+                if event == "heard":
+                    self.heard.set()
+                elif event == "stop":
+                    self.auto_stop.set()
+                elif event == "result" and self.sealed and isinstance(text, str):
+                    # Most workers exit immediately. Bound native library cleanup too.
+                    with suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(proc.wait(), 0.1)
+                    return text
+                else:
+                    raise RuntimeError
         except Exception:
             return None
         finally:
-            self.close()
-            private_logs.reset(marker)
-
-    def _stream(self):
-        sdk, settings = self.pool.sdk, self.pool.settings
-        detector = _Detector() if self.auto_stop else None
-        timing = TurnEnd() if detector else None
-        cfg = sdk.SpeechConfig(subscription=settings.asr_key, region=settings.asr_region)
-        cfg.speech_recognition_language = "hu-HU"
-        if timing:
-            cfg.set_property(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, "600")
-        fmt = sdk.audio.AudioStreamFormat(samples_per_second=16000, bits_per_sample=16, channels=1)
-        stream = sdk.audio.PushAudioInputStream(fmt)
-        lock = threading.Lock()
-        parts, partial, finishing = [], "", False
-
-        def update(event, final):
-            nonlocal partial
-            with lock:
-                if self.stopped.is_set():
-                    return
-                result = event.result
-                text = (result.text or "").strip()
-                if final:
-                    if result.reason == sdk.ResultReason.RecognizedSpeech and text:
-                        parts.append(text)
-                    else:
-                        text = ""
-                    partial = ""
-                    if finishing and timing:
-                        self.stopped.set()
-                else:
-                    partial = text
-                if timing and text:
-                    self.heard.set()
-                    # Azure offsets and durations are in 100 ns ticks.
-                    covered = ((result.offset or 0) + (result.duration or 0)) // 10000
-                    timing.update(" ".join(parts + [partial]).strip(), covered)
-
-        def canceled(event):
-            if event.reason == sdk.CancellationReason.EndOfStream:
-                self.stopped.set()
-            else:
-                self.close()
-
-        rec = None
-        try:
-            rec = sdk.SpeechRecognizer(cfg, audio_config=sdk.audio.AudioConfig(stream=stream))
-            if timing:
-                rec.recognizing.connect(lambda e: update(e, False))
-            rec.recognized.connect(lambda e: update(e, True))
-            rec.canceled.connect(canceled)
-            rec.session_stopped.connect(lambda _: self.stopped.set())
-            start = rec.start_continuous_recognition_async()
-            while not self.aborted.is_set():
-                try:
-                    frame = self.frames.get(timeout=0.02)
-                except queue.Empty:
-                    if self.sealed.is_set() and self.frames.empty():
-                        break
-                    continue
-                if detector:
-                    voice = detector.voice(frame)
-                    if voice:
-                        self.heard.set()
-                    with lock:
-                        ended = timing.advance(len(frame) // 32, voice)
-                    if ended:
-                        self.loop.call_soon_threadsafe(self.auto_stop.set)
-                        detector = None
-                stream.write(frame)
-            with lock:
-                finishing = True
-                wait_final = not parts or bool(partial)
-            stream.close()
-            stream = None
-            start.get()
-            # Like azure_stream.py:_finish, keep the latest partial if the
-            # final never arrives. Manual turns still wait for end of stream.
-            if timing:
-                if wait_final:
-                    self.stopped.wait(FINAL_WAIT_S)
-            elif not self.stopped.wait(3):
-                raise RuntimeError
-            with lock:
-                self.stopped.set()
-                if self.aborted.is_set():
-                    raise RuntimeError
-                return " ".join(parts + [partial]).strip()
-        finally:
-            if stream is not None:
-                stream.close()
-            with lock:
-                self.stopped.set()
-                parts.clear()
-                partial = ""
-            if rec is not None:
-                rec.stop_continuous_recognition_async().get()
+            self.buffer.clear()
+            if self.process and self.process.returncode is None:
+                self.abort()
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self.process.wait(), 0.5)
 
 
 class ProviderPool:
-    """Only blocking SDK work needs threads. HTTP operations stay on the event loop."""
+    """Bound the number of simultaneous recognition processes."""
 
     def __init__(self, settings):
-        import azure.cognitiveservices.speech as sdk
+        try:
+            import azure.cognitiveservices.speech as sdk
+        except Exception:
+            raise SpeechUnavailable from None
         import opuslib_next as opus
 
-        self.sdk, self.opus, self.settings = sdk, opus, settings
-        self.workers = ThreadPoolExecutor(max_workers=settings.max_sessions, thread_name_prefix="demo")
-        self.permits = threading.BoundedSemaphore(settings.max_sessions)
+        self.opus, self.settings = opus, settings
+        self.turns = set()
 
     def __call__(self):
         return Providers(self)
 
     def close(self):
-        self.workers.shutdown(wait=False, cancel_futures=True)
+        for turn in self.turns:
+            turn.abort()
 
 
 class Providers:
@@ -310,13 +229,9 @@ class Providers:
         return self.encoder.encode(pcm, 1440)
 
     def recognize(self, auto, prebuffer=0):
-        if not self.pool.permits.acquire(blocking=False):
+        if len(self.pool.turns) >= self.settings.max_sessions:
             raise Overloaded
-        try:
-            return _Recognition(self.pool, auto, prebuffer)
-        except Exception:
-            self.pool.permits.release()
-            raise
+        return _Recognition(self.pool, auto, prebuffer)
 
     async def complete(self, messages, report_usage=None):
         """Yield only text. A gateway may omit the final usage-only event."""
@@ -333,10 +248,12 @@ class Providers:
                 event = parse_object(data.decode())
                 tokens = _usage(event.get("usage"))
                 if tokens is not None and report_usage is not None:
-                    report_usage(tokens)
-                text = _delta(event)
+                    await report_usage(tokens)
+                text, finish = _delta(event)
                 if text:
                     yield text
+                if finish == "length":
+                    raise CompletionLength
 
     async def synthesize(self, text):
         s = self.settings
@@ -356,7 +273,7 @@ class Providers:
                 fx = None
         headers = {"Ocp-Apim-Subscription-Key": s.tts_key, "Content-Type": "application/ssml+xml",
                    "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm", "User-Agent": "MikrobiWeb"}
-        url = f"https://{s.tts_region}.tts.speech.microsoft.com/cognitiveservices/v1"
+        url = s.tts_endpoint or f"https://{s.tts_region}.tts.speech.microsoft.com/cognitiveservices/v1"
         async with _post(url, PLAYBACK_LIMIT_S, headers=headers, data=ssml.encode()) as stream:
             async for chunk in stream.iter_chunked(2880):
                 yield fx.process(chunk) if fx else chunk

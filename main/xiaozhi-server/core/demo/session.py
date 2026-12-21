@@ -12,10 +12,11 @@ from core.demo import IDENTITY, WS_PATH, headers_of, parse_object, private_logs
 from core.demo.admission import Denied
 from core.demo.budget import BudgetError
 from core.demo.config import COMPLETION_LIMIT_S, FALLBACK, GOODBYE, PLAYBACK_LIMIT_S, WAKE_BUFFER_MS
-from core.demo.providers import Overloaded, UnsafeCompletion
+from core.demo.providers import CompletionLength, Overloaded, UnsafeCompletion
 from core.demo.turns import wants_sleep
 
 DOWNLINK_MS = 60
+RECOGNITION_TIMEOUT_S = 3
 SLEEP_MARKER = "[[ALVÁS]]"
 SLEEP_GOODBYE = "Rendben, pihenek. Szólj, ha kellek!"
 WEEKDAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
@@ -179,19 +180,15 @@ class DemoSession:
     async def run(self, ws):
         self.ws = ws
         service = self.service
-        if service.unverified >= 2 * self.settings.max_sessions:
-            service.counts["denied", "overload"] += 1
-            await ws.close(4429, "overload")
-            return
         task = asyncio.current_task()
         service.sockets.add(task)
         code, reason = 1011, "unavailable"
         try:
-            service.unverified += 1
+            reserved = service.begin_hello(ws)
             try:
-                await self._hello()
+                await self._hello(reserved)
             finally:
-                service.unverified -= 1
+                service.end_hello(reserved)
             self.deadline = self.lease.started + self.settings.session_s
             try:
                 reason = await asyncio.wait_for(self._conversation(), self.settings.session_s)
@@ -229,7 +226,7 @@ class DemoSession:
                     await self.ws.close(code, reason)
         finally:
             if self.lease:
-                self.service.release(self.lease, reason)
+                await self.service.release(self.lease, reason)
                 self.lease = None
             else:
                 self.service.counts["denied", reason] += 1
@@ -267,8 +264,23 @@ class DemoSession:
         except asyncio.TimeoutError:
             raise _invalid() from None
 
-    async def _hello(self):
-        msg = await self._before(self.clock() + self.settings.hello_s)
+    async def _hello(self, reserved):
+        if reserved is None:
+            msg = await self._before(self.clock() + self.settings.hello_s)
+        else:
+            _, displaced = reserved
+            incoming = asyncio.create_task(self._receive())
+            try:
+                done, _ = await asyncio.wait({incoming, displaced}, timeout=self.settings.hello_s,
+                                             return_when=asyncio.FIRST_COMPLETED)
+                if incoming not in done:
+                    if displaced in done:
+                        raise Denied(4429, "overload")
+                    raise _invalid()
+                msg = incoming.result()
+            finally:
+                if not incoming.done():
+                    await _cancel(incoming)
         if not isinstance(msg, dict):
             raise _invalid()
         auth = msg.pop("auth", None)
@@ -316,13 +328,13 @@ class DemoSession:
                         "mode": "auto" if auto else "manual"} or auto and not self.settings.auto_vad):
                 raise _invalid()
             try:
-                hold = self.service.begin_turn(self.lease)
+                hold = await self.service.begin_turn(self.lease)
             except BudgetError:
                 return "budget"
             self.turns += 1
             self.inflight = 0
             reason = await self._listen(hold, auto)
-            self.service.end_turn(self.lease)
+            await self.service.end_turn(self.lease)
             if reason:
                 return reason
             if self.turns >= self.settings.max_turns:
@@ -412,9 +424,11 @@ class DemoSession:
                     end = now
             return await self._process(hold, recognizer)
         finally:
-            if recognizer:
-                recognizer.close()
-            await _cancel(incoming, *([vad] if vad else []))
+            try:
+                if recognizer:
+                    await recognizer.close()
+            finally:
+                await _cancel(incoming, *([vad] if vad else []))
 
     async def _process(self, hold, recognizer):
         # Keep watching the wire during slow calls and playback. No buffered
@@ -458,7 +472,8 @@ class DemoSession:
         if not recognizer:
             return
         try:
-            text = (await asyncio.wait_for(recognizer.finish(), 3)).replace(SLEEP_MARKER, "").strip()
+            result = await asyncio.wait_for(recognizer.finish(), RECOGNITION_TIMEOUT_S)
+            text = result.replace(SLEEP_MARKER, "").strip()
             if not text:
                 return
             exit_requested = wants_sleep(text, bool(self.dialogue))
@@ -483,21 +498,23 @@ class DemoSession:
                 await self._play_reply(hold, speech)
             finally:
                 await _cancel(reader, player)
-            self.dialogue.append((text, " ".join(speech.spoken)))
+            if speech.spoken:
+                self.dialogue.append((text, " ".join(speech.spoken)))
             if speech.sleep:
                 return "sleep"
         except asyncio.TimeoutError:
             raise RuntimeError from None
 
     async def _read_reply(self, hold, messages, speech):
-        def report_usage(tokens):
-            self.service.budget.report_tokens(hold, tokens)
+        async def report_usage(tokens):
+            await self.service.report_tokens(hold, tokens)
 
         start = self.clock()
         remaining = self.settings.reply_chars
         pending = ""
         marker = ""
         emotion_sent = False
+        truncated = False
         try:
             async with aclosing(self.media.complete(messages, report_usage)) as stream:
                 while remaining:
@@ -505,6 +522,9 @@ class DemoSession:
                     try:
                         delta = await asyncio.wait_for(anext(stream), deadline - self.clock())
                     except StopAsyncIteration:
+                        break
+                    except CompletionLength:
+                        truncated = True
                         break
                     if not isinstance(delta, str):
                         raise UnsafeCompletion
@@ -533,15 +553,15 @@ class DemoSession:
                             speech.add(sentence)
             # At the cap discard an unfinished tail and close the HTTP stream
             # immediately, even when the gateway hasn't sent its usage event.
-            if marker and marker.rstrip() != SLEEP_MARKER:
+            if marker and marker.rstrip() != SLEEP_MARKER and not truncated:
                 raise UnsafeCompletion
-            speech.sleep = bool(marker)
+            speech.sleep = marker.rstrip() == SLEEP_MARKER
             tail = _DECORATION.sub("", pending)
-            if remaining and tail:
+            if remaining and tail and not truncated:
                 speech.add(tail)
             if speech.sleep and not speech.ready.is_set():
                 speech.add(SLEEP_GOODBYE)
-            if not speech.ready.is_set():
+            if not speech.ready.is_set() and not truncated:
                 raise UnsafeCompletion
         except UnsafeCompletion:
             speech.blocked = True

@@ -7,11 +7,9 @@ import json
 import logging
 import sqlite3
 import sys
-import threading
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing, redirect_stderr
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from tests.ai_robot_paths import load_module
 
@@ -21,7 +19,7 @@ CANARY = "never-forward-this-fixture"
 
 def gateway(*chunks):
     @asynccontextmanager
-    async def post(url, **kwargs):
+    async def post(url, timeout, **kwargs):
         async def parts(size):
             for chunk in chunks:
                 if isinstance(chunk, Exception):
@@ -68,7 +66,7 @@ class Privacy(f.Case):
         with (patch.dict(sys.modules, traps), patch.object(builtins, "__import__", watch),
               patch.object(builtins, "open", watch_file), patch.object(io, "open", watch_file),
               redirect_stderr(stderr), self.assertNoLogs(level=logging.DEBUG)):
-            for name in ("config", "admission", "turns", "providers", "budget", "session"):
+            for name in ("config", "admission", "turns", "speech_worker", "providers", "budget", "session"):
                 load_module("demo_" + name, "a1_privacy_" + name)
             settings = f.config.DemoSettings.from_config(cfg)
             self.assertTrue(settings.available)
@@ -125,7 +123,7 @@ class Privacy(f.Case):
             return item
         self.service.providers = create
         for _ in range(3):
-            ws = f.Socket(self.service)
+            ws = await self.socket()
             sockets.append(ws)
             ws.push(ws.hello)
             def advance(sock, msg):
@@ -154,7 +152,7 @@ class Privacy(f.Case):
         post = gateway(*(wire[i:i + 1] for i in range(len(wire))))
         usage = []
         with patch.object(f.providers, "_post", post):
-            self.assertEqual([d async for d in media.complete(messages, usage.append)], ["Szia, ", "világ! 🙂"])
+            self.assertEqual([d async for d in media.complete(messages, AsyncMock(side_effect=usage.append))], ["Szia, ", "világ! 🙂"])
         self.assertEqual(usage, [51])
         self.assertEqual(post.call_args.args, ("http://example.invalid/v1/chat/completions",))
         self.assertEqual(post.call_args.kwargs["json"],
@@ -194,16 +192,39 @@ class Privacy(f.Case):
         self.assertEqual(ws.closed, (1000, "turns"))
         self.assertEqual(self.media.spoken, ["Szia!", f.config.GOODBYE])
 
+    async def test_dedicated_speech_endpoints_use_only_the_override(self):
+        destination = "wss://speech.example.invalid/stt"
+        tts = "https://speech.example.invalid/tts"
+        azure = dict(api_key="demo-only", region="test", asr_endpoint=destination,
+                     tts_endpoint_env="TEST_TTS_ENDPOINT")
+        with patch.dict("os.environ", {"TEST_TTS_ENDPOINT": tts}):
+            settings = f.config.DemoSettings.from_config(f.profile(azure=azure))
+            self.assertTrue(settings.available)
+            self.assertNotIn("speech.example.invalid", repr(settings))
+            azure["asr_endpoint"] = "ws://speech.example.invalid/stt"
+            self.assertFalse(f.config.DemoSettings.from_config(f.profile(azure=azure)).available)
+        media = f.providers.Providers(NS(settings=settings, opus=Mock()))
+        post = gateway(b"pcm")
+        with patch.object(f.providers, "_post", post):
+            self.assertEqual([part async for part in media.synthesize("Szia!")], [b"pcm"])
+        self.assertEqual(post.call_args.args[0], tts)
+        self.assertEqual(post.call_args.kwargs["headers"]["Ocp-Apim-Subscription-Key"], "demo-only")
+        sdk = Mock()
+        turn = f.worker.SpeechTurn(Mock())
+        sdk.audio.PushAudioInputStream.return_value.close.side_effect = turn.stopped.set
+        turn.run(sdk, settings.asr_key, settings.asr_region, False, [], settings.asr_endpoint)
+        sdk.SpeechConfig.assert_called_once_with(subscription="demo-only", endpoint=destination)
+
     async def test_gateway_without_usage_and_total_event_limit(self):
         media = f.providers.Providers(NS(settings=self.settings, opus=Mock()))
         usage = []
         post = gateway(event(delta={"content": "Szia!"}), b"data: [DONE]")
         with patch.object(f.providers, "_post", post):
-            self.assertEqual([d async for d in media.complete([], usage.append)], ["Szia!"])
+            self.assertEqual([d async for d in media.complete([], AsyncMock(side_effect=usage.append))], ["Szia!"])
         self.assertEqual(usage, [])
         oversized = gateway(*([b":" + b"x" * 4094 + b"\n"] * 16), b"x")
         with patch.object(f.providers, "_post", oversized), self.assertRaises(ValueError):
-            await anext(media.complete([], usage.append))
+            await anext(media.complete([], AsyncMock(side_effect=usage.append)))
 
     async def test_push_stream_only_and_late_callback(self):
         sdk, rec, stream = Mock(), Mock(), Mock()
@@ -214,17 +235,9 @@ class Privacy(f.Case):
                                                                  text="Szia!")))
             rec.session_stopped.connect.call_args.args[0](None)
         stream.close.side_effect = finish
-        with ThreadPoolExecutor(1) as workers:
-            pool = NS(settings=self.settings, sdk=sdk, opus=Mock(), workers=workers,
-                      permits=threading.BoundedSemaphore(1))
-            media = f.providers.Providers(pool)
-            turn = media.recognize(False)
-            turn.write(bytes(640))
-            with self.assertRaises(f.providers.Overloaded):
-                media.recognize(False)
-            self.assertEqual(await asyncio.wait_for(turn.finish(), 1), "Szia!")
-            turn.close()
-            rec.recognized.connect.call_args.args[0](NS(result=NS(text=CANARY)))
+        turn = f.worker.SpeechTurn(Mock())
+        self.assertEqual(turn.run(sdk, "fake", "test", False, [bytes(640)]), "Szia!")
+        rec.recognized.connect.call_args.args[0](NS(result=NS(text=CANARY)))
         sdk.SpeechConfig.assert_called_once_with(subscription="fake", region="test")
         self.assertEqual(sdk.SpeechConfig.return_value.speech_recognition_language, "hu-HU")
         self.assertFalse(sdk.SpeechConfig.return_value.mock_calls or sdk.PhraseListGrammar.mock_calls)
@@ -233,7 +246,7 @@ class Privacy(f.Case):
         rec.stop_continuous_recognition_async.assert_called_once()
 
     async def test_auto_partial_drives_turn_end_and_final_supersedes_it(self):
-        self.assertEqual(f.providers.FINAL_WAIT_S, 0.4)
+        self.assertEqual(f.worker.FINAL_WAIT_S, 0.4)
         for final in (True, False):
             sdk, rec, stream = Mock(), Mock(), Mock()
             sdk.SpeechRecognizer.return_value = rec
@@ -254,26 +267,83 @@ class Privacy(f.Case):
             stream.write.side_effect = write
             stream.close.side_effect = finish
             # Simulate a quiet speaker heard by Azure only. Skip real waits.
-            with (ThreadPoolExecutor(1) as workers,
-                  patch.object(f.providers, "_Detector", return_value=NS(voice=lambda _: False)),
-                  patch.object(f.providers, "FINAL_WAIT_S", 0)):
-                pool = NS(settings=self.settings, sdk=sdk, opus=Mock(), workers=workers,
-                          permits=threading.BoundedSemaphore(1))
-                turn = f.providers.Providers(pool).recognize(True)
-                try:
-                    turn.write(b"\x01\x00" * 960)
-                    for _ in range(8):
-                        turn.write(bytes(1920))
-                    await asyncio.wait_for(turn.auto_stop.wait(), 1)
-                    self.assertTrue(turn.heard.is_set())
-                    self.assertEqual(await asyncio.wait_for(turn.finish(), 1), "Igen!" if final else "Igen")
-                finally:
-                    turn.close()
+            with (patch.object(f.worker, "_Detector", return_value=NS(voice=lambda _: False)),
+                  patch.object(f.worker, "FINAL_WAIT_S", 0)):
+                events = []
+                turn = f.worker.SpeechTurn(events.append)
+                frames = [b"\x01\x00" * 960] + [bytes(1920)] * 8
+                text = turn.run(sdk, "fake", "test", True, frames)
+                self.assertEqual(events, ["heard", "stop"])
+                self.assertEqual(text, "Igen!" if final else "Igen")
             rec.recognizing.connect.call_args.args[0](NS())  # Late callback is inert.
             sdk.SpeechConfig.return_value.set_property.assert_called_once_with(
                 sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, "600")
             self.assertFalse(sdk.PhraseListGrammar.mock_calls)
             self.assertEqual(stream.write.call_count, 9)
+
+    async def test_stalled_speech_worker_is_killed_and_capacity_recovers(self):
+        self.setup_service(max_sessions=1)
+        pool = NS(settings=self.settings, opus=Mock(), turns=set())
+        media = f.providers.Providers(pool)
+        self.media.recognize = media.recognize
+        self.media.deltas = ["Kész!"]
+        stalled, killed = asyncio.Event(), asyncio.Event()
+
+        async def read():
+            stalled.set()
+            await killed.wait()
+            return b""
+
+        pipe = Mock()
+        pipe.transport.get_write_buffer_size.return_value = 0
+        process = NS(stdin=pipe, stdout=NS(readline=read), returncode=None,
+                     kill=Mock(side_effect=killed.set), wait=AsyncMock())
+        ws = await self.socket()
+        loop = asyncio.get_running_loop()
+        with (patch.object(f.providers.asyncio, "create_subprocess_exec", AsyncMock(return_value=process)) as spawn,
+              patch.object(loop, "time", self.clock), patch.object(loop, "slow_callback_duration", float("inf"))):
+            ws.push(ws.hello)
+            ws.on_send = lambda sock, msg: sock.turn(b"packet") if (
+                msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
+            task = asyncio.create_task(f.session.DemoSession(self.service).run(ws))
+            try:
+                await stalled.wait()
+                with self.assertRaises(f.providers.Overloaded):
+                    media.recognize(False)
+                while not pipe.close.called:
+                    await asyncio.sleep(0)
+                self.clock.advance(f.session.RECOGNITION_TIMEOUT_S + 0.1)
+                await task
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            self.assertNotIn(self.settings.asr_key, str(spawn.call_args))
+        self.assertEqual(ws.closed, (1011, "unavailable"))
+        self.assertTrue(killed.is_set())
+        process.wait.assert_awaited_once()
+        self.assertFalse(pool.turns or self.service.active or self.ledger.held)
+        output = [b'["heard",""]\n', b'["stop",""]\n', b'["result","Szia!"]\n']
+        process.stdout = NS(readline=AsyncMock(side_effect=output))
+        with patch.object(f.providers.asyncio, "create_subprocess_exec", AsyncMock(return_value=process)):
+            turn = media.recognize(True)
+            turn.write(bytes(640))
+            self.assertEqual(await turn.finish(), "Szia!")
+            self.assertTrue(turn.heard.is_set() and turn.auto_stop.is_set())
+            await turn.close()
+        self.assertFalse(pool.turns)
+
+    async def test_gateway_length_keeps_sentences_and_drops_incomplete_tail(self):
+        self.setup_service(max_turns=1)
+        for content, expected in (("Igen! Befejezetlen", ["Igen!"]), ("Befejezetlen", [])):
+            self.media = f.Media()
+            self.media.complete = f.providers.Providers(NS(settings=self.settings, opus=Mock())).complete
+            post = gateway(event(delta={"content": "🙂 " + content}),
+                           event(delta={}, finish_reason="length"), RuntimeError("read after terminal"))
+            with patch.object(f.providers, "_post", post):
+                ws = await self.drive(lambda sock: sock.turn(b"packet"))
+            self.assertEqual(ws.closed, (1000, "turns"))
+            self.assertEqual(self.media.spoken, expected + [f.config.GOODBYE])
+            self.assertNotIn("Befejezetlen", str(ws.out))
 
     async def test_log_filters_before_bridge(self):
         with patch.dict(sys.modules, {k: Mock() for k in (

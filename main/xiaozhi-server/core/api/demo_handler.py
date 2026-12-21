@@ -1,5 +1,7 @@
 """Public ticket endpoint. No shared handler defaults, cookies or CORS."""
 
+import asyncio
+
 from aiohttp import web
 
 from core.demo import IDENTITY, MINT_PATH, headers_of, parse_object, private_logs, reserved_query
@@ -12,7 +14,10 @@ def _response(status, body):
         headers["Retry-After"] = str(body["retry_after_s"])
     if status == 405:
         headers["Allow"] = "POST"
-    return web.json_response(body, status=status, headers=headers)
+    response = web.json_response(body, status=status, headers=headers)
+    if status in (408, 413, 503):
+        response.force_close()
+    return response
 
 
 def _error(exc, service):
@@ -42,11 +47,21 @@ class DemoHandler:
     async def handle_post(self, request):
         marker = private_logs.set(True)
         try:
-            self.service.check_enabled()
-            self.service.check_rate(request.remote, request.headers)
-            body = await self._body(request)
-            await self.service.challenge(body)
-            return _response(201, self.service.mint())
+            service = self.service
+            service.check_enabled()
+            if service.minting >= service.settings.max_mints:
+                raise Denied(503, "full", 1)
+            service.minting += 1
+            try:
+                source = service.check_rate(request.remote, request.headers)
+                try:
+                    body = await asyncio.wait_for(self._body(request), service.settings.body_timeout_s)
+                except asyncio.TimeoutError:
+                    raise Denied(408, "timeout") from None
+                await service.challenge(body)
+                return _response(201, await service.mint(source))
+            finally:
+                service.minting -= 1
         except Denied as exc:
             return _error(exc, self.service)
         except Exception:

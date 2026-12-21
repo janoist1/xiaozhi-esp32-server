@@ -1,12 +1,13 @@
 """Public HTTP and upgrade policy, rolling limits and one-use tickets."""
 
+import asyncio
 import io
 import os
-from concurrent.futures import ThreadPoolExecutor
+import sys
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
-from tests.ai_robot_paths import load_module
+from tests.ai_robot_paths import ROOT, load_module
 
 f = load_module("demo_fakes", "a1_fakes")
 Denied = f.admission.Denied
@@ -23,7 +24,6 @@ class Admission(f.Case):
     def test_projection(self):
         make = f.config.DemoSettings.from_config
         cfg = f.profile()
-        del cfg["demo"]
         self.assertTrue(make(cfg).available)
         self.assertEqual((self.settings.mint_per_ip, self.settings.mint_window_s), (20, 600))
         self.assertEqual(self.settings.llm, "chat")
@@ -33,13 +33,13 @@ class Admission(f.Case):
         voiced = make(dict(cfg, TTS={cfg["selected_module"]["TTS"]: tts}))
         self.assertEqual((voiced.voice, voiced.rate, voiced.pitch, voiced.robot_fx),
                          ("en-US-AndrewMultilingualNeural", 8, 22, (("gain", 1.5),)))
-        self.assertEqual(make(dict(cfg, demo={"model_name": "fast"})).model_name, "fast")
+        self.assertEqual(make(dict(cfg, demo={"enabled": True, "model_name": "fast"})).model_name, "fast")
         cfg["LLM"]["public"] = dict(cfg["LLM"]["chat"], model_name="public-only")
-        cfg["demo"] = {"llm": "public"}
+        cfg["demo"] = {"enabled": True, "llm": "public"}
         self.assertEqual(make(cfg).model_name, "public-only")
         for options in ({"llm": "absent"}, {"ticket_s": 0}, {"listen_idle_s": 0}, {"max_turns": True},
                         {"daily": {"stt_seconds": -1}}, {"origin": "http://example.invalid"},
-                        {"trusted_proxy_cidrs": ["invalid"]}, {"enabled": False}):
+                        {"trusted_proxies": ["invalid"]}, {"enabled": False}):
             self.assertFalse(make(f.profile(**options)).available)
         for auth in ({"enabled": True}, {"known_devices_file": "unused", "enabled": False}):
             self.assertFalse(make(dict(cfg, server={"auth": auth})).available)
@@ -52,14 +52,118 @@ class Admission(f.Case):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(make(cfg).available)
 
+    async def test_explicit_opt_in_only(self):
+        missing = f.profile()
+        del missing["demo"]
+        ws = await self.socket()
+        for config in (missing, {**missing, "demo": {}}, f.profile(enabled=False),
+                       f.profile(enabled=1), f.profile(enabled="true")):
+            with patch.object(f.providers, "ProviderPool") as pool, patch.object(f.admission, "DailyBudget") as db:
+                service = f.admission.DemoAdmission.start(config)
+                self.assertFalse(service.settings.enabled or service.sweeper)
+                self.assertEqual((await f.handler.DemoHandler(service).handle_post(request())).status, 404)
+                self.assertEqual(f.session.check_upgrade(ws, ws.request, service), 403)
+                self.assertFalse(service.rates)
+                await service.shutdown()
+                pool.assert_not_called()
+                db.assert_not_called()
+
+    async def test_speech_sdk_missing_is_visible_once(self):
+        self.assertIn("azure-cognitiveservices-speech==1.53.2",
+                      (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines())
+        with (patch.dict(sys.modules, {"azure.cognitiveservices.speech": None}),
+              self.assertLogs("core.demo.admission", "ERROR") as logs):
+            service = f.admission.DemoAdmission.start(f.profile())
+            handler = f.handler.DemoHandler(service)
+            for _ in range(2):
+                response = await handler.handle_post(request())
+                self.assertEqual((response.status, response.data["reason"]), (503, "unavailable"))
+            await service.shutdown()
+        self.assertFalse(service.sweeper)
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("Azure Speech SDK", logs.output[0])
+        self.assertNotIn("fake", logs.output[0])
+
+    def test_dedicated_profiles_and_missing_override_fail_closed(self):
+        cfg = f.profile(azure={"api_key_env": "TEST_SPEECH", "region": "testregion"},
+                        llm={"base_url_env": "TEST_URL", "api_key_env": "TEST_KEY", "model_name": "dedicated"})
+        make = f.config.DemoSettings.from_config
+        with patch.dict(os.environ, {"TEST_SPEECH": "speech-canary", "TEST_URL": "https://example.invalid/v1",
+                                    "TEST_KEY": "llm-canary"}, clear=True):
+            settings = make(cfg)
+            self.assertTrue(settings.available)
+            self.assertEqual((settings.asr_key, settings.tts_key), ("speech-canary", "speech-canary"))
+            self.assertEqual((settings.asr_region, settings.tts_region), ("testregion", "testregion"))
+            self.assertEqual((settings.model_name, settings.base_url, settings.api_key),
+                             ("dedicated", "https://example.invalid/v1", "llm-canary"))
+            self.assertNotIn("canary", repr(settings))
+            del os.environ["TEST_KEY"]
+            self.assertFalse(make(cfg).available)
+            cfg["demo"]["llm"] = "chat"
+            del os.environ["TEST_SPEECH"]
+            self.assertFalse(make(cfg).available)
+        config = f.profile(azure={"api_key": "test-only", "region_env": "TEST_REGION"})
+        with patch.dict(os.environ, {"TEST_REGION": "testregion"}):
+            self.assertEqual(make(config).asr_key, "test-only")
+        config["demo"]["azure"]["api_key_env"] = "TEST_SPEECH"
+        self.assertFalse(make(config).available)
+
+    async def test_pending_limit_uses_peer_until_claim_or_expiry(self):
+        handler = f.handler.DemoHandler(self.service)
+        first = await handler.handle_post(request(**{"CF-Connecting-IP": "192.0.2.3"}))
+        self.assertEqual(first.status, 201)
+        changed = await handler.handle_post(request(**{"CF-Connecting-IP": "192.0.2.4"}))
+        self.assertEqual((changed.status, changed.headers["Retry-After"]), (429, "10"))
+        self.assertEqual(len(self.service.pending), 1)
+        ticket = first.data
+        lease = self.service.claim(ticket["device_id"], ticket["client_id"], ticket["websocket"]["token"])
+        self.assertEqual((await handler.handle_post(request())).status, 201)
+        await self.service.release(lease)
+        self.clock.advance(10)
+        self.assertEqual((await handler.handle_post(request())).status, 201)
+        self.assertEqual(len(self.ledger.held), 2)
+        await self.service.shutdown()
+        self.assertFalse(self.ledger.held)
+
+    async def test_mint_read_deadline_concurrency_and_size(self):
+        self.setup_service(max_mints=1)
+        handler = f.handler.DemoHandler(self.service)
+        slow = request()
+        reading = asyncio.Event()
+        async def stall(_):
+            reading.set()
+            await asyncio.Future()
+        slow.content.read = stall
+        loop = asyncio.get_running_loop()
+        with patch.object(loop, "time", self.clock), patch.object(loop, "slow_callback_duration", float("inf")):
+            task = asyncio.create_task(handler.handle_post(slow))
+            await reading.wait()
+            blocked = request()
+            full = await handler.handle_post(blocked)
+            self.assertEqual((full.status, full.headers["Retry-After"]), (503, "1"))
+            full.force_close.assert_called_once()
+            blocked.content.read.assert_not_called()
+            self.clock.advance(3.1)
+            timeout = await task
+        self.assertEqual((timeout.status, timeout.headers["Cache-Control"]), (408, "no-store"))
+        timeout.force_close.assert_called_once()
+        self.assertEqual(self.service.minting, 0)
+        big = request()
+        big.content_length = 4097
+        self.assertEqual((await handler.handle_post(big)).status, 413)
+        big.content.read.assert_not_called()
+        self.assertEqual((await handler.handle_post(request(b"{}" + b" " * 4094))).status, 201)
+
     async def test_mint_contract_and_full(self):
         handler = f.handler.DemoHandler(self.service)
-        for _ in range(3):
-            result = await handler.handle_post(request())
+        for i in range(3):
+            req = request()
+            req.remote = f"192.0.2.{i+1}"
+            result = await handler.handle_post(req)
             self.assertEqual(result.status, 201)
             data = result.data
-            self.assertEqual(data["expires_in"], 30)
-            self.assertEqual(data["expires_at"], "2026-01-01T00:00:30Z")
+            self.assertEqual(data["expires_in"], 10)
+            self.assertEqual(data["expires_at"], "2026-01-01T00:00:10Z")
             self.assertRegex(data["device_id"], r"^demo-[a-f0-9]{32}$")
             self.assertRegex(data["client_id"], r"^demo-client-[a-f0-9]{32}$")
             self.assertEqual(data["websocket"]["url"], "wss://mikrobi.istvan.io/xiaozhi/v1/?demo=1")
@@ -129,8 +233,8 @@ class Admission(f.Case):
         self.clock.advance(599)
         self.assertEqual((await submit()).status, 201)
 
-    def test_trust_and_canonical_addresses(self):
-        self.setup_service(mint_per_ip=1, trusted_proxy_cidrs=["192.0.2.0/24"])
+    async def test_trust_and_canonical_addresses(self):
+        self.setup_service(mint_per_ip=1, trusted_proxies=["192.0.2.0/24"])
         check = self.service.check_rate
         check("192.0.2.1", {"CF-Connecting-IP": "2001:db8::1"})
         with self.assertRaises(Denied):
@@ -143,32 +247,34 @@ class Admission(f.Case):
             check("198.51.100.1", {"X-Forwarded-For": "192.0.2.4"})
         self.assertTrue(all(isinstance(key, bytes) for key in self.service.rates))
         self.clock.advance(600)
-        self.service.sweep()
+        await self.service.sweep()
         self.assertFalse(self.service.rates)
 
-    def test_concurrent_mint_claim_and_expiry(self):
-        def attempt(fn):
-            try:
-                return fn()
-            except Denied:
-                return None
-        with ThreadPoolExecutor(12) as executor:
-            issued = list(filter(None, executor.map(attempt, [self.service.mint] * 50)))
-            self.assertEqual(len(issued), 3)
-            m = issued[0]
-            args = (m["device_id"], m["client_id"], m["websocket"]["token"])
-            with self.assertRaises(Denied):
-                self.service.claim("mismatch", *args[1:])
-            winners = list(filter(None, executor.map(attempt, [lambda: self.service.claim(*args)] * 12)))
-            self.assertEqual(len(winners), 1)
+    async def test_concurrent_mint_claim_and_expiry(self):
+        results = await asyncio.gather(*(self.service.mint(bytes([i])) for i in range(50)),
+                                       return_exceptions=True)
+        issued = [item for item in results if isinstance(item, dict)]
+        self.assertEqual(len(issued), 3)
+        self.assertEqual(sum(isinstance(item, Denied) for item in results), 47)
+        m = issued[0]
+        args = (m["device_id"], m["client_id"], m["websocket"]["token"])
+        with self.assertRaises(Denied):
+            self.service.claim("mismatch", *args[1:])
+
+        async def claim():
+            return self.service.claim(*args)
+
+        results = await asyncio.gather(*(claim() for _ in range(12)), return_exceptions=True)
+        winners = [item for item in results if isinstance(item, f.admission.Lease)]
+        self.assertEqual(len(winners), 1)
         self.clock.advance(31)
-        self.service.sweep()
+        await self.service.sweep()
         self.assertEqual(len(self.ledger.held), 2)
-        self.service.release(winners[0])
+        await self.service.release(winners[0])
         self.assertFalse(self.ledger.held)
 
-    def test_upgrade_exact_path_and_origin(self):
-        ws = f.Socket(self.service)
+    async def test_upgrade_exact_path_and_origin(self):
+        ws = await self.socket()
         check = f.session.check_upgrade
         req = ws.request
         fail = ws.protocol.fail

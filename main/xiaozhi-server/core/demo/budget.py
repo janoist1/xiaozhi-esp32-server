@@ -92,17 +92,11 @@ class DailyBudget:
             self.held.update(holds)
             return holds
 
-    def report_tokens(self, hold, tokens):
+    def debit_overrun(self, day, extra):
         """Freeze this day immediately on a gateway overrun, even mid-playback."""
         with self.lock:
-            if hold not in self.held:
-                return
-            if tokens > hold.limit.llm_tokens:
-                extra = tokens - hold.limit.llm_tokens
-                self._transaction(lambda db: db.execute(
-                    "UPDATE usage SET llm_tokens=llm_tokens+?,blocked=1 WHERE day=?", (extra, hold.day)))
-                hold.limit = hold.limit._replace(llm_tokens=tokens)
-            hold.used = hold.used._replace(llm_tokens=tokens)
+            self._transaction(lambda db: db.execute(
+                "UPDATE usage SET llm_tokens=llm_tokens+?,blocked=1 WHERE day=?", (extra, day)))
 
     def settle(self, hold):
         """Refund only units known not to have been used. Duplicate releases are inert."""
