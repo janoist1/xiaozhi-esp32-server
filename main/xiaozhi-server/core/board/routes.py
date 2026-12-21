@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import sys
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -63,22 +64,28 @@ def control(data):
 async def send(ws, viewer, board):
     while not viewer.closed.is_set():
         msg = await viewer.queue.get()
+        session = board.session
         if isinstance(msg, int):
             # Read the bounded log directly. Live batches arriving during replay
             # still have just eight slots and a stuck socket can be cancelled.
-            session = board.session
             viewer.discard()
             frames = board.replay(msg)
             # Resume carries no session ID. At equal counters, a duplicate
             # lets the page detect a changed session after a server restart.
             if msg and msg == board.seq:
                 frames = [board.log[-1][2]]
-            for frame in frames:
+        else:
+            frames = (msg,)
+        for frame in frames:
+            async with timeout(DEADLINE):
+                if viewer.generation != board.generation:
+                    viewer.close_code = 4001
+                    viewer.discard()
+                    board.disconnect(viewer)
+                    return
                 if session != board.session or viewer.closed.is_set():
                     break
-                await asyncio.wait_for(ws.send_str(frame), DEADLINE)
-        else:
-            await asyncio.wait_for(ws.send_str(msg), DEADLINE)
+                await ws.send_str(frame)
 
 
 async def receive(ws, viewer, board):
@@ -234,10 +241,11 @@ async def asset(request):
 async def watch_assignments(app):
     scopes = app[SCOPES]
     loop = asyncio.get_running_loop()
+    loop_thread = threading.get_ident()
     changes = asyncio.Queue()
 
     def on_reload(resolve):
-        links.fence(resolve)
+        links.fence(resolve, loop=None if threading.get_ident() == loop_thread else loop)
         loop.call_soon_threadsafe(changes.put_nowait, scopes.resolve_robot)
 
     scopes.on_allowlist_reload = on_reload

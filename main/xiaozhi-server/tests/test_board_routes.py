@@ -218,6 +218,50 @@ def test_idle_socket_revoked_on_reload(registry):
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize("reload", [False, True])
+def test_generation_stops_live_and_replay_before_reconciliation(registry, replay, reload):
+    async def check():
+        board = hub.board("a", assignment(registry.resolve_robot("a")))
+        viewer = board.subscribe()
+        other = hub.board("b", assignment(registry.resolve_robot("b"))).subscribe()
+        for frame in FRAMES[:2]:
+            assert board.publish(frame["turn"], frame["ops"]) == "queued"
+        if replay:
+            viewer.discard()
+            viewer.queue.put_nowait(0)
+        sent = []
+
+        async def send_str(message):
+            sent.append(json.loads(message)["seq"])
+            if reload:
+                data = registry.config["_households"]
+                registry.config["_households"] = dict(data, devices={**data["devices"], "a": {"household": "two"}})
+                registry.resolve_robot("a")
+                assert viewer.closed.is_set() and viewer.queue.empty()
+                assert not board.scene.items and not board.log
+            else:
+                # Exercise the generation guard independently of queue cleanup and close.
+                board.generation += 1
+                assert not viewer.closed.is_set()
+            assert viewer.generation != board.generation
+            assert board.publish(2, FRAMES[0]["ops"]) == "stale"
+
+        app = web.Application()
+        routes.register(app, registry)
+        app.freeze()
+        await app.startup()
+        try:
+            async with links._lock:
+                await asyncio.wait_for(routes.send(SimpleNamespace(send_str=send_str), viewer, board), 1)
+                assert sent == [1]
+                assert viewer.closed.is_set() and viewer.close_code == 4001
+                assert not other.closed.is_set()
+        finally:
+            await app.cleanup()
+    asyncio.run(check())
+
+
 def test_reload_fences_returning_assignment_before_watcher_runs(registry):
     async def check():
         scope = registry.resolve_robot("a")
@@ -247,8 +291,8 @@ def test_reload_fences_returning_assignment_before_watcher_runs(registry):
             try:
                 await asyncio.wait_for(blocked.wait(), 1)
                 await asyncio.to_thread(reload)
-                assert await links.resolve(token, registry) is None
                 assert viewer.closed.is_set() and not board.log and not board.scene.items
+                assert await links.resolve(token, registry) is None
                 assert await Links(links.path).resolve(token, registry) is None
                 assert await links.token("a", scopes=registry, scope=scope) != token
                 assert await links.resolve(other, registry) == ("b", assignment(registry.resolve_robot("b")))

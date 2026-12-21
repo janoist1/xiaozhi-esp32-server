@@ -95,6 +95,46 @@ def robot(tool):
     return module, conn, b
 
 
+@pytest.mark.parametrize("joins", [False, True])
+def test_memory_wait_freezes_ordinary_tools_but_not_viewers(tool, robot, joins):
+    from core.providers.tools.base import ToolDefinition, ToolType
+
+    plugin, _ = tool
+    module, conn, b = robot
+    handler = conn.func_handler
+    ordinary = handler.get_functions()
+    mcp = Mock()
+
+    def catalog(*names):
+        return {name: ToolDefinition(name, {"type": "function", "function": {"name": name}},
+                                     ToolType.SERVER_MCP) for name in names}
+
+    mcp.get_tools.return_value = catalog("second", "first")
+    handler.tool_manager.register_executor(ToolType.SERVER_MCP, mcp)
+    expected = ordinary + [t.description for t in mcp.get_tools.return_value.values()] + [module.DIRECT_ANSWER_TOOL]
+    viewer = None if joins else b.subscribe()
+
+    async def query_memory(query):
+        mcp.get_tools.return_value = catalog("replacement")
+        handler.tool_manager.refresh_tools()
+        if joins:
+            b.subscribe()
+        else:
+            b.disconnect(viewer)
+
+    async def check():
+        conn.loop = asyncio.get_running_loop()
+        conn.memory = SimpleNamespace(query_memory=query_memory)
+        conn.llm.response_with_functions.return_value = iter([("OK", None)])
+        await asyncio.to_thread(conn.chat, "Hello")
+        request = conn.llm.response_with_functions.call_args
+        assert request.kwargs["functions"] == expected + ([plugin.DESC] if joins else [])
+        assert request.args[1][-1]["content"] == "dynamic" + ("\n" + board.INSTRUCTION if joins else "")
+        assert handler.get_functions() == ordinary + [mcp.get_tools.return_value["replacement"].description]
+
+    asyncio.run(check())
+
+
 @pytest.mark.parametrize("functions", [True, False])
 def test_no_board_history_preserves_stored_dialogue(robot, functions):
     with patch.dict(sys.modules, {"core.utils.voiceprint_provider": Mock()}):

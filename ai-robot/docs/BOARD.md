@@ -16,9 +16,15 @@ selected_module:
 
 Both admin endpoints use the selected `scope`. Tokens in `data/admin/board.json` are bound to a device, scope, household, profile and assignment generation. Keep `data/admin/board.generations.json` alongside it. The server persists generation changes first so restoring an older token file cannot undo revocation. Links without generations expire on upgrade. If the link store is unreadable, all links are disabled. Open **Tábla** and create new links. Removing or reassigning a device invalidates its link, disconnects viewers and clears the scene and replay log. The server checks the allowlist on reload, periodically for idle tabs and on public page and WebSocket requests.
 
-**Known prototype limitation.** If both the generation write and the fallback removal from `board.json` fail, the server blocks the device in memory and retries persistence. A restart before a successful retry can make the old link valid again if the original assignment returns. The allowlist has no independent, durable assignment epoch. Keep public access disabled until storage is working and the affected links have been rotated.
-
 Scene and replay data stay in memory. Tool logs, reports and saved turn history retain only operation counts, known operation types and outcomes alongside normal call metadata. Spoken explanations and user messages follow the usual conversation history settings.
+
+## Known prototype follow-ups
+
+- A timed-out `asyncio.to_thread` lookup can release its slot while the worker is still running. The privacy middleware in `core/http_server.py` can also start a scope lookup before board admission.
+- Isolated robots discard the entire tool batch when it contains an unsolicited `board_show`, including otherwise valid calls.
+- Malformed legacy `board_show` bodies can reach logs and assistant history without redaction when JSON parsing fails.
+- The synthetic `queued: on the board.` status line survives the history filter after the last viewer leaves.
+- If both the generation write and the fallback removal from `board.json` fail, the server blocks the device in memory and retries persistence. A restart before a successful retry can make the old link valid again if the original assignment returns. The allowlist has no independent, durable assignment epoch. Keep public access disabled until storage is working and the affected links have been rotated.
 
 ## Voice and wire contract
 

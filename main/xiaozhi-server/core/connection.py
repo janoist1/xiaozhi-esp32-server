@@ -1439,6 +1439,17 @@ class ConnectionHandler:
                 )
             )
 
+        # Snapshot ordinary tools before the memory wait, including direct_answer.
+        functions = None
+        if (
+                self.intent_type == "function_call"
+                and hasattr(self, "func_handler")
+                and not force_final_answer
+        ):
+            functions = list(self.func_handler.get_functions())
+            if depth == 0 and not isolated(self):
+                functions.append(DIRECT_ANSWER_TOOL)
+
         response_message = []
 
         def queue_llm_error():
@@ -1496,16 +1507,16 @@ class ConnectionHandler:
                 self.system_introduced_speakers.add(cs)
                 speaker_for_system = cs
 
-            # Sample viewer presence after memory lookup, for this request only.
-            functions = None
-            if self.intent_type == "function_call" and hasattr(self, "func_handler") and not force_final_answer:
-                functions = list(self.func_handler.get_functions())
-                if depth == 0 and not isolated(self):
-                    functions.append(DIRECT_ANSWER_TOOL)
-            advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             messages = self.dialogue.get_llm_dialogue_with_memory(
                 memory_str, self.config.get("voiceprint", {}), speaker_for_system
             )
+            if functions is not None and board.hub.connected(
+                getattr(self, "device_id", None), getattr(self, "scope", None)
+            ):
+                board_tool = self.func_handler.get_board_function()
+                if board_tool is not None:
+                    functions.append(board_tool)
+            advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             if "board_show" in advertised_tools:
                 board.with_instruction(messages)
             else:

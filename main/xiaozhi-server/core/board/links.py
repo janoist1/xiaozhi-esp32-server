@@ -140,10 +140,24 @@ class Links:
             self._pending_revocations.clear()
             self._broken = False
 
-    def fence(self, resolve):
-        # Reload callbacks can run on worker threads. A deque append is atomic.
+    def fence(self, resolve, *, loop=None):
+        for device, board in hub.boards.copy().items():
+            scope = resolve(device)
+            if scope and board.binding == assignment(scope):
+                continue
+            if loop is None:
+                hub.retire(device, None)
+            else:
+                # Invalidate immediately, but only touch asyncio objects on the loop.
+                board.fence()
+                loop.call_soon_threadsafe(self._retire, device, board)
         # Retain every snapshot, including removals followed by immediate returns.
         self._fences.append(resolve)
+
+    @staticmethod
+    def _retire(device, board):
+        if hub.boards.get(device) is board:
+            hub.retire(device, None)
 
     async def _apply_fences(self):
         # Only the holder of _lock can consume a fence. Keep it through cancellation.

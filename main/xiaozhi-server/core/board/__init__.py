@@ -5,6 +5,7 @@ import secrets
 import time
 from collections import deque
 from contextvars import ContextVar
+from itertools import count
 
 from core.households import normalize
 from .validation import FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
@@ -23,7 +24,8 @@ def assignment(scope):
 
 
 class Viewer:
-    def __init__(self):
+    def __init__(self, generation):
+        self.generation = generation
         self.queue = asyncio.Queue(maxsize=8)
         self.closed = asyncio.Event()
         self.ack = 0
@@ -46,8 +48,12 @@ class Viewer:
 
 
 class Board:
+    _generations = count(1)
+
     def __init__(self, binding=UNSCOPED):
         self.binding = binding
+        self.generation = next(self._generations)
+        self.revoked = False
         self.viewers = set()
         self.resumes = deque()
         self.reset()
@@ -77,7 +83,8 @@ class Board:
         return True
 
     def subscribe(self):
-        viewer = Viewer()
+        viewer = Viewer(self.generation)
+        self.revoked = False
         self.viewers.add(viewer)
         return viewer
 
@@ -85,7 +92,13 @@ class Board:
         self.viewers.discard(viewer)
         viewer.closed.set()
 
+    def fence(self):
+        # A reload worker can invalidate senders before the loop drains their queues.
+        self.generation = next(self._generations)
+        self.revoked = True
+
     def revoke(self):
+        self.fence()
         for viewer in tuple(self.viewers):
             viewer.close_code = 4001  # Drop the old scene immediately.
             viewer.discard()
@@ -96,6 +109,8 @@ class Board:
 
     def publish(self, turn, ops, *, owner=None, call_id=None):
         if self.owner is not None and owner != self.owner:
+            return "stale"
+        if self.revoked or any(v.generation != self.generation for v in self.viewers):
             return "stale"
         if not self.viewers:
             return "no_viewer"
@@ -190,7 +205,7 @@ class Hub:
     def connected(self, device, scope=None):
         # Also queried by the chat worker when assembling the dynamic prompt.
         board = self.boards.get(normalize(device))
-        return bool(board and board.binding == assignment(scope) and board.viewers)
+        return bool(board and board.binding == assignment(scope) and not board.revoked and board.viewers)
 
 
 hub = Hub()
