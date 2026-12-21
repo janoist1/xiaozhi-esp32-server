@@ -103,7 +103,7 @@ class ServerPluginExecutor(ToolExecutor):
         tools = {}
 
         # 获取必要的函数
-        necessary_functions = ["handle_exit_intent", "get_lunar", "story_tempo"]  # ai-robot: story_tempo
+        necessary_functions = ["handle_exit_intent", "get_lunar", "story_tempo", "board_show"]
         tts_voice_enabled = self._tts_voice_enabled(self.conn)
         if tts_voice_enabled:
             necessary_functions.append("tts_voice")  # ai-robot: per-device voice by voice (multi.py)

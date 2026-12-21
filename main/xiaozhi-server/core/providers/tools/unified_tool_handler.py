@@ -3,6 +3,7 @@
 import json
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
+from core import board
 from plugins_func.loadplugins import auto_import_modules
 
 from .base import ToolType
@@ -154,6 +155,21 @@ class UnifiedToolHandler:
             # 处理单函数调用
             function_name = function_call_data["name"]
             arguments = function_call_data.get("arguments", {})
+
+            # Board calls never wait for the robot display socket. Keep the
+            # provider call ID out of the model-controlled arguments.
+            if function_name == "board_show":
+                marker = board.call_id.set(function_call_data.get("id"))
+                try:
+                    if "board_error" in function_call_data:
+                        raise board.Invalid(function_call_data["board_error"])
+                    return await self.tool_manager.execute_tool(
+                        function_name, board.arguments(arguments), speaker=speaker
+                    )
+                except board.Invalid as exc:
+                    return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
+                finally:
+                    board.call_id.reset(marker)
 
             # 如果arguments是字符串，尝试解析为JSON
             if isinstance(arguments, str):

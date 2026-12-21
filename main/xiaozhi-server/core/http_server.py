@@ -2,6 +2,7 @@ import asyncio
 from aiohttp import web
 from config.logger import setup_logging
 from core.api.departures_line_handler import DeparturesLineHandler  # ai-robot
+from core.board import routes as board_routes
 from core.api.demo_handler import AccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
@@ -44,6 +45,7 @@ class SimpleHttpServer:
 
             if port:
                 app = web.Application()
+                board_routes.register(app)
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
 

@@ -10,6 +10,7 @@ from aiohttp import web
 from core.admin import audio, diagnostics, tts, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
+from core.board.links import board_url, links, qr_svg
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -50,7 +51,7 @@ def create_app(services):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; media-src 'self' blob:; base-uri 'none'; object-src 'none'"
+            "default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; base-uri 'none'; object-src 'none'"
         )
         return response
 
@@ -89,6 +90,23 @@ def create_app(services):
         return data
 
     get("settings", settings)
+
+    async def boards(request):
+        devices = (await asyncio.to_thread(services.overview))["devices"]
+        rotate = None
+        if request.method == "POST":
+            rotate = request[BODY].get("device")
+            if rotate not in devices:
+                raise web.HTTPNotFound()
+        rows = []
+        for device, info in devices.items():
+            url = board_url(services.config, request, links.token(device, rotate == device))
+            rows.append(dict(device=device, name=info.get("name"), url=url,
+                             qr=await asyncio.to_thread(qr_svg, url)))
+        return web.json_response(rows)
+
+    app.router.add_get("/api/boards", boards)
+    app.router.add_post("/api/boards/rotate", boards)
 
     async def sound(request):
         if not services.voice:

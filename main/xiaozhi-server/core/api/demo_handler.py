@@ -98,5 +98,5 @@ class DemoHandler:
 
 class AccessLogger(web.AccessLogger):
     def log(self, request, response, time):
-        if request.path != MINT_PATH and not reserved_query(request.raw_path):
+        if not request.path.startswith("/board/") and request.path != MINT_PATH and not reserved_query(request.raw_path):
             super().log(request, response, time)
