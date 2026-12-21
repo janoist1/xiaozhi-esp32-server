@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+from urllib.parse import urlsplit
 import secrets
 import struct
 import sys
@@ -418,21 +419,26 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     payload = {"board": {"type": BOARD}, "application": {"version": "2.6.0-r35b"}, "ota": {"label": "ota_1"}}
     response = await request(app, "POST", "/enabled", headers=legacy_headers, data=payload)
     assert json.loads(response.text)["firmware"] == {"version": "2.6.0-r35b", "url": ""}
-    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
-    assert json.loads(response.text)["firmware"]["url"].endswith(name)
-    assert environment.store.view()["devices"][DEVICE].get("running") is None
     capable = {**legacy_headers, "Device-Auth-Version": "1"}
 
-    async def verified_post(body):
-        challenge_response = await request(app, "POST", "/enabled", headers=capable, data=body)
+    async def verified_post(body, path="/enabled"):
+        challenge_response = await request(app, "POST", path, headers=capable, data=body)
         assert challenge_response.status == 401
         challenge = json.loads(challenge_response.text)["device_auth"]["challenge"]
         timestamp = challenge.split(".")[0]
         signature = device_auth.sign(KEY, "ota", DEVICE, "test-client", timestamp, challenge)
         proof = f"v1 ts={timestamp} nonce={challenge} sig={signature}"
-        response = await request(app, "POST", "/enabled", headers={**capable, "Device-Auth": proof}, data=body)
+        response = await request(app, "POST", path, headers={**capable, "Device-Auth": proof}, data=body)
         assert response.status == 200
         return response
+
+    # With device auth active, legacy firmware is offered only after a verified OTA proof,
+    # as a short-lived signed download URL.
+    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
+    assert json.loads(response.text)["firmware"]["url"] == ""
+    signed_url = json.loads((await verified_post(payload, "/disabled")).text)["firmware"]["url"]
+    assert urlsplit(signed_url).path.endswith(name)
+    assert environment.store.view()["devices"][DEVICE].get("running") is None
 
     await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
@@ -448,7 +454,9 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     await verified_post(forged)
     assert environment.store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", "/enabled/" + name)).status == 404
-    assert isinstance(await request(app, "GET", "/disabled/" + name), web.FileResponse)
+    assert (await request(app, "GET", "/disabled/" + name)).status == 404
+    signed = await request(app, "GET", f"/disabled/{name}?{urlsplit(signed_url).query}")
+    assert isinstance(signed, web.FileResponse)
 
 
 @pytest.mark.asyncio

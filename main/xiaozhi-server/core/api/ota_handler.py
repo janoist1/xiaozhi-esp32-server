@@ -417,7 +417,7 @@ class OTAHandler(BaseHandler):
             )
             if self.ota is not None and return_json["firmware"].get("force") == 1:
                 response.headers["Cache-Control"] = "no-store"
-            if active and return_json["firmware"].get("url"):
+            elif active and return_json["firmware"].get("url"):
                 response.headers["Cache-Control"] = "private, no-store"
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"OTA POST处理异常: {e}")
