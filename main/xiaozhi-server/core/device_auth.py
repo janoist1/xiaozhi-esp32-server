@@ -16,7 +16,7 @@ from ipaddress import ip_address, ip_network
 
 from loguru import logger
 
-from core.device_keys import DeviceKeyStore, b64url, key_path
+from core.device_keys import DeviceKeyStore, b64url, fingerprint, key_path
 from core.households import normalize
 from core.utils.log_redact import redact
 
@@ -59,6 +59,11 @@ def _auth_config(config):
     return config["server"].get("auth") or {}
 
 
+def _settings(config):
+    settings = _auth_config(config).get("device_auth")
+    return settings if isinstance(settings, dict) else {}
+
+
 def mode(config):
     global _invalid_mode_logged
     auth = _auth_config(config)
@@ -76,6 +81,10 @@ def mode(config):
             logger.error("device auth: missing or invalid mode, enforcing device authentication")
             _invalid_mode_logged = True
     return "enforce"
+
+
+def _require_store(config):
+    return _settings(config).get("require_store", mode(config) == "enforce") is not False
 
 
 def header_values(headers, name):
@@ -206,6 +215,7 @@ class Decision:
     status: int | None = None
     payload: dict | None = field(default=None, repr=False)
     retry_after: int = 0
+    key_fingerprint: str | None = field(default=None, repr=False)
 
 
 class DeviceAuth:
@@ -226,18 +236,19 @@ class DeviceAuth:
             return
         self._trusted_proxies = _trusted_proxies(config)
         path = key_path(_auth_config(config))
+        require_store = _require_store(config)
 
         async def watch():
             while True:
                 await asyncio.sleep(interval)
-                await asyncio.to_thread(self._store.refresh, path, logger)
+                await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
 
-        await asyncio.to_thread(self._store.refresh, path, logger)
+        await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
         return asyncio.create_task(watch())
 
     def snapshot(self, config):
         if not _unsupported(config):
-            return self._store.snapshot(key_path(_auth_config(config)))
+            return self._store.snapshot(key_path(_auth_config(config)), require_store=_require_store(config))
 
     def check(self, config, scope, headers, device_id, peer, *, from_headers=True, allowed=True):
         """Unknown IDs follow the same challenge and failure limits as known IDs."""
@@ -287,7 +298,7 @@ class DeviceAuth:
 
             if reason is None:
                 logger.info(f"device auth ok {scope} {log_id}")
-                return Decision(200)
+                return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
 
             if scope != "ota" or reason != "missing":

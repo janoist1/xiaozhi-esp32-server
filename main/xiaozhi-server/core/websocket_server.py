@@ -3,6 +3,7 @@
 # no longer skips the token check.
 import asyncio
 import logging
+from urllib.parse import parse_qsl
 
 import websockets
 from core.demo import demo_selector, reserved_identity
@@ -203,11 +204,28 @@ class WebSocketServer:
             return check_upgrade(websocket, request_headers, self.demo)
         # 检查是否为 WebSocket 升级请求
         if request_headers.headers.get("connection", "").lower() == "upgrade":
-            # 如果是 WebSocket 请求，返回 None 允许握手继续
+            if mode(self.config) != "off" and not self._robot_target_allowed(request_headers.path):
+                return websocket.respond(403, "Robot WebSocket target refused\n")
             return None
         else:
             # 如果是普通 HTTP 请求，返回 "server is running"
             return websocket.respond(200, "Server is running\n")
+
+    def _robot_target_allowed(self, target):
+        auth = self.config["server"].get("auth") or {}
+        settings = auth.get("device_auth")
+        if not isinstance(settings, dict):
+            settings = {}
+        paths = settings.get("ws_paths", ["/xiaozhi/v1/"])
+        if not isinstance(paths, list):
+            return False
+        path, _, query = target.partition("?")
+        path = path.removesuffix("/")
+        if not any(isinstance(item, str) and item.startswith("/")
+                   and path == item.removesuffix("/") for item in paths):
+            return False
+        # Match the raw suffix used by ConnectionHandler as well as parsed query selectors.
+        return not target.endswith("?from=mqtt_gateway") and ("from", "mqtt_gateway") not in parse_qsl(query)
 
     async def update_config(self) -> bool:
         """更新服务器配置并重新初始化组件
@@ -290,6 +308,7 @@ class WebSocketServer:
             if name in headers:
                 del headers[name]
         if decision.status == 200:
+            websocket.device_key_fingerprint = decision.key_fingerprint
             return
         if decision.status is not None:
             raise AuthenticationError("Device authentication failed")

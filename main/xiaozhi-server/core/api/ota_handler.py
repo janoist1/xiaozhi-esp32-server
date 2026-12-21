@@ -10,6 +10,7 @@ import hmac
 import os
 import re
 import glob
+import threading
 from typing import Dict, List, Tuple
 from aiohttp import web
 
@@ -72,14 +73,17 @@ class OTAHandler(BaseHandler):
             "ttl": config.get("firmware_cache_ttl", 30),
             "files_by_model": {},
         }
+        self._bin_cache_lock = threading.Lock()
+        self._bin_scan_generation = 0
 
     def _refresh_bin_cache_if_needed(self):
-        now = int(time.time())
-        ttl = int(self._bin_cache.get("ttl", 30))
-        if now - int(
-            self._bin_cache.get("updated_at", 0)
-        ) < ttl and self._bin_cache.get("files_by_model"):
-            return
+        with self._bin_cache_lock:
+            now = int(time.time())
+            ttl = int(self._bin_cache["ttl"])
+            if now - self._bin_cache["updated_at"] < ttl and self._bin_cache["files_by_model"]:
+                return
+            self._bin_scan_generation += 1
+            generation = self._bin_scan_generation
 
         files_by_model: Dict[str, List[Tuple[str, str]]] = {}
         try:
@@ -103,8 +107,10 @@ class OTAHandler(BaseHandler):
             for model, items in files_by_model.items():
                 items.sort(key=lambda it: _parse_version(it[0]), reverse=True)
 
-            self._bin_cache["files_by_model"] = files_by_model
-            self._bin_cache["updated_at"] = now
+            with self._bin_cache_lock:
+                if generation != self._bin_scan_generation:
+                    return
+                self._bin_cache.update(files_by_model=files_by_model, updated_at=now)
             self.logger.bind(tag=TAG).info(
                 f"Firmware cache refreshed: {len(files_by_model)} models"
             )
@@ -169,7 +175,9 @@ class OTAHandler(BaseHandler):
             scope, private = self.scopes.resolve_ota(request.headers.get("device-id", ""))
             token = private_logs.set(private)
         try:
-            return await self._robot_post(request, scope)
+            response = await self._robot_post(request, scope)
+            self._add_cors_headers(response)
+            return response
         finally:
             if self.scopes:
                 private_logs.reset(token)
@@ -201,9 +209,7 @@ class OTAHandler(BaseHandler):
                 allowed = known_devices.is_known(self.config, device_id)
             if not active and not allowed:
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
-                # the `finally` below returns `response`, so set it instead of returning another object
-                response = web.json_response({"success": False, "message": "unknown device"}, status=403)
-                return response
+                return web.json_response({"success": False, "message": "unknown device"}, status=403)
 
             decision = device_auth.check(self.config, "ota", request.headers, device_id,
                                          getattr(request, "remote", None), allowed=allowed)
@@ -404,9 +410,7 @@ class OTAHandler(BaseHandler):
                 text=json.dumps(return_json, separators=(",", ":")),
                 content_type="application/json",
             )
-        finally:
-            self._add_cors_headers(response)
-            return response
+        return response
 
     async def handle_get(self, request):
         """处理 OTA GET 请求"""

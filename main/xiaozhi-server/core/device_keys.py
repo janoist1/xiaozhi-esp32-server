@@ -41,8 +41,9 @@ def decode_key(value: str) -> bytes:
     return key
 
 
-def fingerprint(key: bytes) -> str:
-    return hashlib.sha256(key).hexdigest()[:8]
+def fingerprint(key: bytes, *, full=False) -> str:
+    digest = hashlib.sha256(key).hexdigest()
+    return digest if full else digest[:8]
 
 
 def key_path(auth_config) -> str:
@@ -113,14 +114,15 @@ class DeviceKeyStore:
         self._lock = threading.Lock()
         self._snapshots = {}
 
-    def snapshot(self, path):
+    def snapshot(self, path, *, require_store=False):
         """Memory only. None means unavailable, including before startup."""
         if not isinstance(path, (str, Path)):
             return None
         snapshot = self._snapshots.get(path)
-        return snapshot if snapshot and snapshot.records is not None else None
+        if snapshot and snapshot.records is not None and (snapshot.version or not require_store):
+            return snapshot
 
-    def refresh(self, path, logger):
+    def refresh(self, path, logger, *, require_store=False):
         """Serialize writers only. Readers keep the old snapshot during disk I/O."""
         if not isinstance(path, (str, Path)):
             path = None
@@ -135,7 +137,7 @@ class DeviceKeyStore:
                 records = _read_store(path)
             except FileNotFoundError:
                 # Only a missing file at stat time is an empty, unprovisioned store.
-                if version == (None,) and not previous.version:
+                if version == (None,) and not previous.version and not require_store:
                     self._snapshots[path] = _StoreSnapshot(records={})
                     return
             except Exception:

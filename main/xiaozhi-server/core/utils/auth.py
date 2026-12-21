@@ -76,7 +76,7 @@ class AuthToken:
         plaintext = decryptor.update(ciphertext) + decryptor.finalize()
         return json.loads(plaintext.decode())
 
-    def generate_token(self, device_id: str) -> str:
+    def generate_token(self, device_id: str, *, key_fingerprint: Optional[str] = None) -> str:
         """
         生成JWT token
         :param device_id: 设备ID
@@ -87,6 +87,8 @@ class AuthToken:
 
         # 创建原始payload
         payload = {"device_id": device_id, "exp": expire_time.timestamp()}
+        if key_fingerprint is not None:
+            payload["device_key_fingerprint"] = key_fingerprint
 
         # 加密整个payload
         encrypted_payload = self._encrypt_payload(payload)
@@ -98,7 +100,7 @@ class AuthToken:
         token = jwt.encode(outer_payload, self.secret_key, algorithm="HS256")
         return token
 
-    def verify_token(self, token: str) -> Tuple[bool, Optional[str]]:
+    def verify_token(self, token: str, *, key_fingerprint: Optional[str] = None) -> Tuple[bool, Optional[str]]:
         """
         验证token
         :param token: JWT token字符串
@@ -113,6 +115,8 @@ class AuthToken:
 
             # 再次检查过期时间（双重验证）
             if inner_payload["exp"] < time.time():
+                return False, None
+            if key_fingerprint is not None and inner_payload.get("device_key_fingerprint") != key_fingerprint:
                 return False, None
 
             return True, inner_payload["device_id"]

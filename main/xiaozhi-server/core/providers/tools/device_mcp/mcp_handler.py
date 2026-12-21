@@ -164,7 +164,10 @@ async def send_mcp_initialize_message(conn: "ConnectionHandler"):
 
     # 密钥生成token
     auth = AuthToken(conn.config["server"]["auth_key"])
-    token = auth.generate_token(conn.headers.get("device-id"))
+    token = auth.generate_token(
+        conn.headers.get("device-id"),
+        key_fingerprint=getattr(conn.websocket, "device_key_fingerprint", None),
+    )
 
     vision = {
         "url": vision_url,

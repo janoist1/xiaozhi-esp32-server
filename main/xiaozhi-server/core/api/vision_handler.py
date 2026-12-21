@@ -7,6 +7,7 @@ from config.logger import setup_logging
 from core import households
 from core.demo import reserved_identity
 from core.device_auth import device_auth, mode
+from core.device_keys import fingerprint
 from core.api.base_handler import BaseHandler
 from core.utils.util import get_vision_url, is_valid_image_file
 from core.utils.vllm import create_instance
@@ -60,12 +61,15 @@ class VisionHandler(BaseHandler):
         if not auth_header.startswith("Bearer "):
             return False, None
 
+        expected_fingerprint = None
+        if strict:
+            if not record or not households.enabled(self.config):
+                return False, None
+            expected_fingerprint = fingerprint(record.key, full=True)
         token = auth_header[7:]  # 移除"Bearer "前缀
-        valid, subject = self.auth.verify_token(token)
+        valid, subject = self.auth.verify_token(token, key_fingerprint=expected_fingerprint)
         if policy != "off":
             if not valid or not subject or subject != request.headers.get("Device-Id"):
-                return False, None
-            if strict and (not record or not households.enabled(self.config)):
                 return False, None
             if not households.is_known(self.config, subject):
                 return False, None
