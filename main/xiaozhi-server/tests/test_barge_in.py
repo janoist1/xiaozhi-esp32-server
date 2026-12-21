@@ -195,3 +195,45 @@ def test_abort_at_end_of_direct_answer(turn, fail):
     asyncio.run(chat(conn))
     assert history(conn) == ["user"]
     assert queued(conn) == [("parent", "first"), ("parent", "middle")]
+
+
+def test_literal_braces_release_in_order_without_delaying_speech(turn):
+    _, conn = turn
+
+    def spoken():
+        return "".join(getattr(msg, "content_detail", "") for msg in conn.tts.tts_text_queue.queue)
+
+    def chunks():
+        yield "Use {", None
+        assert spoken() == "Use "
+        yield 'x, y} and { "na', None
+        assert spoken() == "Use {x, y} and "
+        yield 'ture": 1}. ```js', None
+        yield 'on\n{"x": 1}\n``` End with {', None
+
+    conn.llm.response_with_functions.return_value = chunks()
+    asyncio.run(chat(conn))
+    expected = 'Use {x, y} and { "nature": 1}. ```json\n{"x": 1}\n``` End with {'
+    assert spoken() == expected
+    assert conn.dialogue.put.call_args.args[0].content == expected
+    conn.tts.store_tts_text.assert_called_once_with("parent", expected)
+    conn.func_handler.handle_llm_function_call.assert_not_called()
+
+
+@pytest.mark.parametrize("raw", [
+    '<tool_call>{"name":"move","arguments":{"value":"private-data"',
+    '{"name":"move","arguments":"private-data"}',
+    '```json\n{"name":"board_show","arguments":{"ops":"private-data"}\n```',
+])
+def test_malformed_text_call_is_only_a_spoken_error(turn, raw):
+    from core import board
+    module, conn = turn
+    module.board = board
+    conn.llm.response_with_functions.return_value = ((c, None) for c in raw)
+    asyncio.run(chat(conn))
+    conn.func_handler.handle_llm_function_call.assert_not_called()
+    assert history(conn) == ["user"]
+    assert queued(conn) == [("parent", kind) for kind in ("first", "middle", "last")]
+    assert conn.tts.tts_text_queue.queue[1].content_detail == conn.config["system_error_response"]
+    conn.tts.store_tts_text.assert_not_called()
+    assert "private-data" not in str(conn.logger.mock_calls)
