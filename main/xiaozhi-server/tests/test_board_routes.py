@@ -22,6 +22,7 @@ from tools.board_demo import FRAMES
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(links, "path", tmp_path / "tokens.json")
     monkeypatch.setattr(links, "_tokens", None)
+    monkeypatch.setattr(links, "_pending_revocations", set())
     monkeypatch.setattr(links, "_lock", asyncio.Lock())
     monkeypatch.setattr(hub, "boards", {})
 
@@ -51,6 +52,12 @@ def test_qr():
 ])
 def test_bad_controls(data):
     assert routes.control(data) is None
+
+
+async def wait_for_viewer(board):
+    # The upgrade can finish before the second bearer check.
+    while not board.viewers:
+        await asyncio.sleep(0)
 
 
 def test_page_live_and_admin(isolated):
@@ -85,6 +92,7 @@ def test_page_live_and_admin(isolated):
             b = hub.board("robot")
             b.session = "lesson_demo"
             async with public.ws_connect(path + "/live") as ws:
+                await asyncio.wait_for(wait_for_viewer(b), 1)
                 for f in FRAMES:
                     assert b.publish(f["turn"], f["ops"]) == "queued"
                     assert await ws.receive_json(timeout=2) == f
@@ -277,7 +285,7 @@ def test_live_disconnects_and_releases_capacity(isolated, mode, code):
         ws.__aiter__.side_effect = controls
         with patch.object(web, "WebSocketResponse", return_value=ws), patch.object(routes, "DEADLINE", .1):
             task = asyncio.create_task(routes.live(req, "a", UNSCOPED))
-            await asyncio.sleep(0)
+            await asyncio.wait_for(wait_for_viewer(board), 1)
             assert board.publish(1, FRAMES[0]["ops"]) == "queued"
             frame = await asyncio.wait_for(sent.get(), 1)
             assert frame["ops"] == FRAMES[0]["ops"]
@@ -375,6 +383,39 @@ def test_failed_revocation_survives_assignment_return_and_restart(registry, lazy
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("retry", ["resolve", "token", "reconcile"])
+def test_pending_revocation_fences_device_until_durable(registry, retry):
+    async def check():
+        scope = registry.resolve_robot("a")
+        token = await links.token("a", scopes=registry, scope=scope)
+        devices = registry.config["_households"]["devices"]
+        original = devices.pop("a")
+        with patch("core.board.links.os.fsync", side_effect=OSError), \
+                patch("core.board.links.atomic_json", side_effect=OSError) as fallback:
+            with pytest.raises(OSError):
+                await links.reconcile(registry.resolve_robot)
+            devices["a"] = original
+            assert await links.resolve(token, registry) is None
+            with patch("secrets.token_urlsafe") as mint:
+                assert await links.token("a", rotate=True, scopes=registry, scope=scope) is None
+                service = SimpleNamespace(scope=scope, config={}, overview=lambda: {"devices":{"a":{}}})
+                registry.services_for = lambda scope: service
+                row, = await Client(create_app(service, registry)).json("/api/boards")
+                assert row["url"] is row["qr"] is None
+                mint.assert_not_called()
+            assert fallback.call_count >= 4
+            assert json.loads(links.path.read_text())["a"]["token"] == token
+
+        if retry == "resolve":
+            assert await links.resolve(token, registry) is None
+        elif retry == "token":
+            assert await links.token("a", scopes=registry, scope=scope) not in (None, token)
+        else:
+            await links.reconcile(registry.resolve_robot)
+        assert await Links(links.path).resolve(token, registry) is None
+    asyncio.run(check())
+
+
 @pytest.mark.parametrize("corrupt", ["syntax", "row", "unreadable"])
 def test_corrupt_store_disables_all_links_and_offers_recovery(isolated, corrupt):
     async def check():
@@ -403,25 +444,34 @@ def test_corrupt_store_disables_all_links_and_offers_recovery(isolated, corrupt)
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("stalled", ["prepare", "ping", "pong"])
+@pytest.mark.parametrize("stalled", ["prepare", "resolve", "ping", "pong"])
 def test_socket_deadlines_abort_and_release_slot(isolated, stalled):
     async def check():
         token = await links.token("a")
         req = SimpleNamespace(host="host", transport=Mock(), app={routes.SCOPES:None}, match_info={"token":token})
+        release = asyncio.Event()
         async def stall(*args):
-            await asyncio.Future()
+            try:
+                await asyncio.Future()
+            finally:
+                if stalled == "resolve":
+                    # Links can await a pending writer even after cancellation.
+                    await release.wait()
         async def controls():
             if stalled == "pong":
                 yield SimpleNamespace(type=WSMsgType.PING, data=b"ping")
             await asyncio.Future()
         ws = MagicMock(prepare=AsyncMock(), close=AsyncMock(), headers={}, closed=False)
         ws.__aiter__.side_effect = controls
-        setattr(ws, stalled, AsyncMock(side_effect=stall))
-        with patch.object(web, "WebSocketResponse", return_value=ws) as factory, \
+        with patch.object(links if stalled == "resolve" else ws, stalled, AsyncMock(side_effect=stall)) as blocked, \
+                patch.object(web, "WebSocketResponse", return_value=ws) as factory, \
                 patch.object(routes, "DEADLINE", .01), patch.object(routes, "HEARTBEAT", .01):
-            await asyncio.wait_for(routes.live(req, "a", UNSCOPED), 1)
+            try:
+                await asyncio.wait_for(routes.live(req, "a", UNSCOPED), 1)
+            finally:
+                release.set()
         assert not factory.call_args.kwargs["autoping"] and not factory.call_args.kwargs["autoclose"]
-        getattr(ws, stalled).assert_awaited_once()
+        blocked.assert_awaited_once()
         req.transport.abort.assert_called_once()
         assert not routes.slots and not hub.board("a").viewers
     asyncio.run(check())

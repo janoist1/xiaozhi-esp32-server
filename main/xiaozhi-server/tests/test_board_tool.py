@@ -75,7 +75,7 @@ def test_stalled_socket_and_tool_results(tool):
 
 @pytest.mark.parametrize("speech, envelope", [
     ("Egy szelet a négyből.", None), ("", None), ("   ", None), ("🙂", None),
-    ("Look here. ", "tag"), ("Look here. ", "json"), ("Look here. ", "fence"), ("Look here. ", "raw"),
+    ("Look here. ", "tag"), ("Look here. ", "nested"), ("Look here. ", "string"),
 ])
 def test_real_chat_dispatch(tool, speech, envelope):
     plugin, handler = tool
@@ -101,12 +101,11 @@ def test_real_chat_dispatch(tool, speech, envelope):
     if envelope:
         module.redact = lambda value: value
         body = {"name":"board_show", "arguments":json.loads(call.function.arguments)}
-        text = {
-            "raw": json.dumps(body),
-            "tag": "<tool_call>" + json.dumps(body) + "</tool_call>",
-            "json": json.dumps({"type":"function", "function":body}, indent=2),
-            "fence": "```json\n" + json.dumps(body) + "\n```",
-        }[envelope]
+        if envelope == "nested":
+            body = {"type":"function", "function":body}
+        elif envelope == "string":
+            body = {"function":"board_show", "arguments":call.function.arguments}
+        text = "<tool_call>\n" + json.dumps(body) + "\n </tool_call>"
         # The first chunk straddles the boundary. Split every subsequent marker and body.
         chunks = [(speech + text[0], None)] + [(c, None) for c in text[1:]]
     conn.llm.response_with_functions.side_effect = [iter(chunks), iter([("Egy negyed.", None)])]

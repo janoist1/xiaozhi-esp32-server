@@ -128,6 +128,18 @@ async def close(request, ws, code):
 
 
 async def live(request, device, binding):
+    async def subscribe():
+        # Do not yield between validating the upgraded socket and subscribing.
+        if await links.resolve(request.match_info["token"], request.app[SCOPES]) != (device, binding):
+            return None
+        board = hub.board(device, binding)
+        return board, board.subscribe()
+
+    def discard_late_result(task):
+        if not task.cancelled() and task.exception() is None and task.result():
+            board, viewer = task.result()
+            board.disconnect(viewer)
+
     ws = web.WebSocketResponse(max_msg_size=128, autoping=False, autoclose=False,
                                compress=False, timeout=DEADLINE)
     ws.headers.update(headers(request))
@@ -145,12 +157,23 @@ async def live(request, device, binding):
             if request.transport:
                 request.transport.abort()
             return web.Response(status=504)
-        # Rotation or reassignment may have happened during the upgrade.
-        if await links.resolve(request.match_info["token"], request.app[SCOPES]) != (device, binding):
+        # A cancelled lookup can still be waiting for an atomic write to finish.
+        # Release the socket slot independently of that cleanup.
+        lookup = asyncio.create_task(subscribe())
+        try:
+            target = await asyncio.wait_for(asyncio.shield(lookup), DEADLINE)
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            lookup.cancel()
+            lookup.add_done_callback(discard_late_result)
+            if request.transport:
+                request.transport.abort()
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            return ws
+        if target is None:
             await close(request, ws, 4001)
             return ws
-        board = hub.board(device, binding)
-        viewer = board.subscribe()
+        board, viewer = target
         tasks = [asyncio.create_task(task) for task in (
             send(ws, viewer, board), receive(ws, viewer, board), viewer.closed.wait()
         )]

@@ -28,6 +28,7 @@ class Links:
         self.path = Path(path)
         self._tokens = None
         self._generations = {}
+        self._pending_revocations = set()
         self._broken = False
         self._lock = asyncio.Lock()
 
@@ -79,11 +80,20 @@ class Links:
                 self._broken = True
                 for device in tuple(hub.boards):
                     hub.retire(device, None)
+        # All three entry points hold the lock here, even an idle reconcile
+        # with no remaining rows. Never reload a revoked row from disk.
+        if self._pending_revocations:
+            try:
+                await self._save(self._tokens)
+            except OSError:
+                pass  # Keep the affected devices fenced until a successful write.
         return self._tokens
 
     def _revoke(self, device):
         # No await between invalidating the bearer and clearing its viewers.
         old = self._tokens.pop(device, None)
+        if old:
+            self._pending_revocations.add(device)
         self._generations[device] = self._generations.get(device, 0) + 1
         board = hub.boards.get(device)
         if old and board and board.binding == tuple(old["binding"]):
@@ -125,6 +135,7 @@ class Links:
         finally:
             await writer
             self._tokens = updated
+            self._pending_revocations.clear()
             self._broken = False
 
     async def token(self, device, rotate=False, *, scopes=None, scope=None):
@@ -140,7 +151,7 @@ class Links:
                     self._revoke(device)
                     await self._save(rows)
                 raise ValueError("Stale robot assignment")
-            if self._broken and not rotate:
+            if device in self._pending_revocations or (self._broken and not rotate):
                 return None
             if rotate or not old or changed:
                 self._revoke(device)
