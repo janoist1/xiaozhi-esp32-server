@@ -136,6 +136,34 @@ TTS:
     voice: hu-HU-NoemiNeural
     language: Hungarian
     output_dir: tmp/
+  # Per-device voices (ai-robot/TTS.md). To switch on: selected_module.TTS: MultiTTS. Keys stay in env/.config.yaml.
+  MultiTTS:
+    type: multi
+    language: Hungarian
+    output_dir: tmp/
+    first_segment_min_chars: 14
+    first_segment_force_chars: 48
+    default: azure                 # devices without a selection
+    fallback: [piper]              # selected engine fails or is slow -> these, in order (logged)
+    cooldown_seconds: 60           # skip a failed engine this long
+    cache: {enabled: true, max_chars: 60, max_files: 400}   # short fixed phrases, data/tts_cache
+    engines:
+      azure:                       # AZURE_SPEECH_KEY / AZURE_SPEECH_REGION from the environment
+        type: azure
+        rate: 0
+        voices: {hu-HU-NoemiNeural: Noémi, hu-HU-TamasNeural: Tamás}
+      piper:                       # free, CPU, on the Pi; model from k2-fsa sherpa-onnx tts-models
+        type: piper
+        model_dir: data/tts/vits-piper-hu_HU-imre-medium
+        voices: {hu_HU-imre-medium: Imre}
+      # zonos:                     # ZONOS3-Mini on the local TTS service (ai-robot/tools/tts_server)
+      #   type: zonos
+      #   url: http://<mac-ip>:8765  # token: MIKROBI_TTS_TOKEN env
+      #   voices: {<voice-id>: <name>}
+      # google:                    # GOOGLE_TTS_API_KEY env (paid; WaveNet 4 USD, Chirp3-HD 30 USD / 1M chars)
+      #   type: google
+      #   voices: {hu-HU-Wavenet-B: WaveNet B, hu-HU-Chirp3-HD-Kore: Kore}
+      # edge: {type: edge}         # dev only: no commercial license
 
 log:
   log_level: DEBUG

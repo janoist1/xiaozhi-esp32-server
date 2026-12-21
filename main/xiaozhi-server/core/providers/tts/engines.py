@@ -256,8 +256,8 @@ class GoogleEngine(Engine):
     kind = "google"
     ssml = True
     license = "Google Cloud Text-to-Speech (commercial, pay-as-you-go)"
-    price_per_m = 16.0  # WaveNet; Chirp3-HD is 30 (per voice: price_per_m)
-    default_voices = [{"id": "hu-HU-Wavenet-B", "name": "WaveNet B", "price_per_m": 16.0},
+    price_per_m = 4.0  # WaveNet (legacy tier, 4M chars/month free); Chirp3-HD is 30 (1M free) - per voice below
+    default_voices = [{"id": "hu-HU-Wavenet-B", "name": "WaveNet B", "price_per_m": 4.0},
                       {"id": "hu-HU-Chirp3-HD-Kore", "name": "Kore (Chirp3-HD)", "price_per_m": 30.0},
                       {"id": "hu-HU-Chirp3-HD-Charon", "name": "Charon (Chirp3-HD)", "price_per_m": 30.0}]
     URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
@@ -358,7 +358,9 @@ class PiperEngine(Engine):
 
     def warm_up(self):
         if not self.http_engine and self.available()[0]:
-            self._load(self.default_voice())
+            tts, lock = self._load(self.default_voice())
+            with lock:
+                tts.generate("Szia.", sid=0, speed=1.0)  # the first inference is slow (graph init)
 
     def _synth(self, text, voice, style, rate_hz):
         if self.http_engine:
