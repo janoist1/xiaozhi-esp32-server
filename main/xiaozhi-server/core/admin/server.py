@@ -189,6 +189,10 @@ def create_app(services, scopes=None, *, ota=None):
                 rows.append(dict(device=device, name=info.get("name"), url=None, qr=None, hint=CONFIG_HINT))
                 continue
             token = await links.token(device, rotate == device, scopes=scopes, scope=scope)
+            if token is None:
+                rows.append(dict(device=device, name=info.get("name"), url=None, qr=None, rotate=True,
+                                 hint="Board links could not be read. Create new links."))
+                continue
             url = f"{base}/board/{token}"
             rows.append(dict(device=device, name=info.get("name"), url=url,
                              qr=await asyncio.to_thread(qr_svg, url)))

@@ -121,12 +121,12 @@ async function boards(view) {
   const devices = await api("boards");
   view.append(small("A link birtokában bárki láthatja a táblát. Csak a családdal oszd meg!"));
   if (!devices.length) view.append(empty());
-  for (const {device, name, url, qr, hint} of devices) {
-    if (!url) {
+  for (const {device, name, url, qr, hint, rotate} of devices) {
+    if (!url && !rotate) {
       view.append(card(title(name || device), small(hint)));
       continue;
     }
-    const link = Object.assign(el("a", "board-link", url), {href: url, target: "_blank", rel: "noreferrer"});
+    const link = url ? Object.assign(el("a", "board-link", url), {href: url, target: "_blank", rel: "noreferrer"}) : small(hint);
     const box = card(title(name || device), link);
     if (qr) {
       const src = URL.createObjectURL(new Blob([qr], {type: "image/svg+xml"}));

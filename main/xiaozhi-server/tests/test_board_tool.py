@@ -73,8 +73,11 @@ def test_stalled_socket_and_tool_results(tool):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("speech", ["Egy szelet a négyből.", "", "   ", "🙂"])
-def test_real_chat_dispatch(tool, speech):
+@pytest.mark.parametrize("speech, envelope", [
+    ("Egy szelet a négyből.", None), ("", None), ("   ", None), ("🙂", None),
+    ("Look here. ", "tag"), ("Look here. ", "json"), ("Look here. ", "fence"), ("Look here. ", "raw"),
+])
+def test_real_chat_dispatch(tool, speech, envelope):
     plugin, handler = tool
     module, conn = make_connection()
     module.board, module.Action, module.Message = board, plugin.Action, SimpleNamespace
@@ -94,8 +97,19 @@ def test_real_chat_dispatch(tool, speech):
     viewer = b.subscribe()
     call = SimpleNamespace(id="abc", index=0, function=SimpleNamespace(
         name="board_show", arguments=json.dumps({"ops":FRAMES[0]["ops"]})))
-    conn.llm.response_with_functions.side_effect = [
-        iter([(speech, None), (None, [call])]), iter([("Egy negyed.", None)])]
+    chunks = [(speech, None), (None, [call])]
+    if envelope:
+        module.redact = lambda value: value
+        body = {"name":"board_show", "arguments":json.loads(call.function.arguments)}
+        text = {
+            "raw": json.dumps(body),
+            "tag": "<tool_call>" + json.dumps(body) + "</tool_call>",
+            "json": json.dumps({"type":"function", "function":body}, indent=2),
+            "fence": "```json\n" + json.dumps(body) + "\n```",
+        }[envelope]
+        # The first chunk straddles the boundary. Split every subsequent marker and body.
+        chunks = [(speech + text[0], None)] + [(c, None) for c in text[1:]]
+    conn.llm.response_with_functions.side_effect = [iter(chunks), iter([("Egy negyed.", None)])]
 
     async def check():
         conn.loop = asyncio.get_running_loop()
@@ -109,6 +123,10 @@ def test_real_chat_dispatch(tool, speech):
         assert json.loads(viewer.queue.get_nowait())["seq"] == 1
         assert any(c.args[0].role == "tool" for c in conn.dialogue.put.call_args_list)
         assert board.call_id.get() is None
+        if envelope:
+            assert "".join(getattr(m, "content_detail", "") for m in conn.tts.tts_text_queue.queue) == speech
+            conn.tts.store_tts_text.assert_called_once_with(conn.sentence_id, speech)
+            assert conn.dialogue.put.call_args_list[1].args[0].content == speech
         # Both RECORD and REQLLM must keep the original scene out of all observers.
         expected = {"ops":3, "types":["clear", "text", "svg"]}
         reports = module.enqueue_tool_report.call_args_list
@@ -119,9 +137,10 @@ def test_real_chat_dispatch(tool, speech):
         for calls in (reports, module.turn_record.mock_calls, conn.dialogue.put.call_args_list, conn.logger.mock_calls,
                       conn.func_handler.tool_manager.logger.mock_calls):
             assert "pizza4" not in str(calls)
+        call_id = module.turn_record.tool_start.call_args.args[2]["id"]
         for args in (call.function.arguments, '{"ops":[],"ops":[{"op":"clear"}]}'):
             result = await conn.func_handler.handle_llm_function_call(
-                conn, {"id":"abc", "name":"board_show", "arguments":args})
+                conn, {"id":call_id, "name":"board_show", "arguments":args})
             assert ("invalid" if args.startswith('{"ops":[]') else "queued") in result.result
             assert b.seq == 1
 

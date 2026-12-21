@@ -3,10 +3,16 @@ import asyncio
 import json
 import logging
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+
+if sys.version_info >= (3, 11):
+    from asyncio import timeout
+else:
+    from async_timeout import timeout
 
 from . import UINT32, hub
 from .links import links
@@ -17,6 +23,7 @@ SCOPES = web.AppKey("board_scopes", object)
 PER_BOARD = 3
 GLOBAL_LIMIT = 32
 DEADLINE = 5
+HEARTBEAT = 15
 slots = Counter()
 
 
@@ -73,7 +80,27 @@ async def send(ws, viewer, board):
 
 
 async def receive(ws, viewer, board):
-    async for msg in ws:
+    messages = aiter(ws)
+    pinged = False
+    while True:
+        try:
+            # Bound even the automatic close aiohttp sends on protocol errors.
+            async with timeout(DEADLINE if pinged else HEARTBEAT):
+                msg = await anext(messages)
+        except StopAsyncIteration:
+            return
+        except asyncio.TimeoutError:
+            if pinged or ws.closed:
+                raise
+            await asyncio.wait_for(ws.ping(), DEADLINE)
+            pinged = True
+            continue
+        pinged = False
+        if msg.type == WSMsgType.PING:
+            await asyncio.wait_for(ws.pong(msg.data), DEADLINE)
+            continue
+        if msg.type == WSMsgType.PONG:
+            continue
         cmd = control(msg.data) if msg.type == WSMsgType.TEXT else None
         if not cmd:
             return
@@ -82,7 +109,7 @@ async def receive(ws, viewer, board):
             if n <= board.seq:
                 viewer.ack = max(viewer.ack, n)
         else:
-            if not viewer.allow_resume():
+            if not viewer.allow_resume() or not board.allow_resume():
                 viewer.close_code = 4008
                 return
             if n and not board.seq:
@@ -101,7 +128,8 @@ async def close(request, ws, code):
 
 
 async def live(request, device, binding):
-    ws = web.WebSocketResponse(max_msg_size=128, heartbeat=15, compress=False, timeout=DEADLINE)
+    ws = web.WebSocketResponse(max_msg_size=128, autoping=False, autoclose=False,
+                               compress=False, timeout=DEADLINE)
     ws.headers.update(headers(request))
     if not ws.can_prepare(request).ok:
         return web.Response(status=400, headers=headers(request))
@@ -110,7 +138,13 @@ async def live(request, device, binding):
         return web.Response(status=429, headers=headers(request))
     slots[device] += 1
     try:
-        await ws.prepare(request)
+        try:
+            async with timeout(DEADLINE):
+                await ws.prepare(request)
+        except asyncio.TimeoutError:
+            if request.transport:
+                request.transport.abort()
+            return web.Response(status=504)
         # Rotation or reassignment may have happened during the upgrade.
         if await links.resolve(request.match_info["token"], request.app[SCOPES]) != (device, binding):
             await close(request, ws, 4001)
@@ -121,7 +155,10 @@ async def live(request, device, binding):
             send(ws, viewer, board), receive(ws, viewer, board), viewer.closed.wait()
         )]
         try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if any(isinstance(t.exception(), asyncio.TimeoutError) for t in done if not t.cancelled()):
+                if request.transport:
+                    request.transport.abort()
         finally:
             board.disconnect(viewer)
             for task in tasks:

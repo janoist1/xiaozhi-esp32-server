@@ -49,6 +49,7 @@ class Board:
     def __init__(self, binding=UNSCOPED):
         self.binding = binding
         self.viewers = set()
+        self.resumes = deque()
         self.reset()
 
     def reset(self, owner=None):
@@ -64,6 +65,16 @@ class Board:
             viewer.ack = 0
         if self.viewers:
             self.publish(1, [{"op": "clear"}], owner=owner)
+
+    def allow_resume(self):
+        # Shared by all sockets for this binding, including reconnects.
+        now = time.monotonic()
+        while self.resumes and self.resumes[0] <= now - 60:
+            self.resumes.popleft()
+        if len(self.resumes) >= 10:
+            return False
+        self.resumes.append(now)
+        return True
 
     def subscribe(self):
         viewer = Viewer()
