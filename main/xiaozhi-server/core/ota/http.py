@@ -15,7 +15,7 @@ from core.log_privacy import private_logs
 from core.ota import BOOTSTRAP_PREFIX, PREFIX
 from core.ota.release import SHA256, VerifiedImage, unique_object
 from core.ota.store import BOOTSTRAP_TOKEN, validate_report
-from core.ota.workers import OtaBusy
+from core.ota.workers import OtaBusy, OtaWorkers
 
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_REPORT = 4096
@@ -38,6 +38,7 @@ class OtaHttp:
         self._idle.set()
         self._active_sources = set()
         self._bootstrap_lookups = set()
+        self._bootstrap_workers = None
         self._bootstrap_windows = OrderedDict()
         self._unverified_windows = OrderedDict()
         self._trusted_proxies = _trusted_proxies(config)
@@ -47,6 +48,7 @@ class OtaHttp:
     def register(self, app):
         if (self.config.get("ota") or {}).get("enabled") is not True:
             return
+        self._bootstrap_workers = OtaWorkers(max_workers=1, max_pending=1, thread_name_prefix="ota-bootstrap")
         app.on_startup.append(self._start)
         app.on_cleanup.append(self._close)
         app.router.add_get(PREFIX + "/check", self.check, allow_head=False)
@@ -64,6 +66,8 @@ class OtaHttp:
             await asyncio.gather(self._monitor, return_exceptions=True)
         # A cancelled request can still own an in-flight reservation and its worker.
         await self._idle.wait()
+        if self._bootstrap_workers is not None:
+            self._bootstrap_workers.close()
 
     async def _watch_keys(self):
         loop = asyncio.get_running_loop()
@@ -208,12 +212,16 @@ class OtaHttp:
         self._no_range(request)
         source = self._source(request)
         self._limit_source(self._bootstrap_windows, source, BOOTSTRAP_IP_LIMIT)
+        if not self.store.bootstrap_candidate(token):
+            raise web.HTTPNotFound(headers=NO_STORE)
         if source in self._bootstrap_lookups or source in self._active_sources:
             raise self._busy()
         self._bootstrap_lookups.add(source)
         try:
-            if not await self._run(self.store.bootstrap_valid, token):
+            if not await self._bootstrap_workers.run(self.store.bootstrap_valid, token):
                 raise web.HTTPNotFound(headers=NO_STORE)
+        except OtaBusy:
+            raise self._unavailable() from None
         finally:
             self._bootstrap_lookups.remove(source)
         return await self._download(request, token=token, source=source)
@@ -293,9 +301,10 @@ class OtaHttp:
             self._active_sources.add(source)
         opened = None
         success = delegated_cleanup = False
+        workers = self._bootstrap_workers if token is not None else self.store.workers
         try:
             try:
-                job = self.store.workers.submit(self._prepare_image, device, sha, token)
+                job = workers.submit(self._prepare_image, device, sha, token)
             except OtaBusy:
                 raise self._unavailable() from None
             try:

@@ -15,8 +15,9 @@ class OtaBusy(RuntimeError):
 
 
 class OtaWorkers:
-    def __init__(self):
-        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ota")
+    def __init__(self, *, max_workers=2, max_pending=None, thread_name_prefix="ota"):
+        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix=thread_name_prefix)
+        self._max_pending = max_pending
         self._pending = 0
 
     def submit(self, func, *args, essential=False, **kwargs):
@@ -25,7 +26,8 @@ class OtaWorkers:
 
     def _try_acquire(self, essential=False):
         # All callers run on the listener event loop. There is no await or waiter queue.
-        if self._pending >= MAX_PENDING and not essential:
+        limit = MAX_PENDING if self._max_pending is None else self._max_pending
+        if self._pending >= limit and not essential:
             raise OtaBusy()
         self._pending += 1
 

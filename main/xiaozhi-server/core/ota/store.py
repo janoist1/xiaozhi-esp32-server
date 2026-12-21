@@ -141,6 +141,7 @@ class OtaStore:
         self.images.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._inflight = {}
+        self._bootstrap_index = {}
         with self._db() as db:
             db.executescript(SCHEMA)
             # Migrate the original observed-board schema without changing existing assignments.
@@ -175,6 +176,7 @@ class OtaStore:
             db.execute("CREATE INDEX IF NOT EXISTS release_key_id ON release (key_id)")
             db.execute("DELETE FROM bootstrap WHERE sha IN (SELECT sha FROM release WHERE board_verified != ?)",
                        (BOARD_VALIDATION_VERSION,))
+            db.bootstrap_changed = True
             self._observe_key_directory(db)
             self._migrate_event_ids(db)
             latest = db.execute("SELECT COALESCE(MAX(observation), 0) FROM device").fetchone()[0]
@@ -222,6 +224,7 @@ class OtaStore:
             db.row_factory = sqlite3.Row
             db.revocations = set()
             db.key_directory_checked = False
+            db.bootstrap_changed = False
             try:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
@@ -229,10 +232,20 @@ class OtaStore:
             except BaseException:
                 # A rejected mutation must not roll back a revocation discovered during validation.
                 if db.revocations:
+                    db.bootstrap_changed = False
                     with db:
                         for key_id in db.revocations:
                             self._mark_key_revoked(db, key_id, self.clock())
+                    self._refresh_bootstrap_index(db)
                 raise
+            else:
+                self._refresh_bootstrap_index(db)
+
+    def _refresh_bootstrap_index(self, db):
+        if db.bootstrap_changed:
+            # Publish a whole committed snapshot. HTTP readers never wait for the store lock.
+            self._bootstrap_index = dict(db.execute("SELECT digest, until FROM bootstrap WHERE until > ?",
+                                                    (self.clock(),)))
 
     def known(self, device):
         if not device:
@@ -330,7 +343,9 @@ class OtaStore:
                              (timestamp, key_id))
         if updated.rowcount:
             db.execute("UPDATE release SET generation = generation + 1 WHERE key_id = ?", (key_id,))
-            db.execute("DELETE FROM bootstrap WHERE sha IN (SELECT sha FROM release WHERE key_id = ?)", (key_id,))
+            deleted = db.execute("DELETE FROM bootstrap WHERE sha IN (SELECT sha FROM release WHERE key_id = ?)",
+                                 (key_id,))
+            db.bootstrap_changed |= bool(deleted.rowcount)
 
     def _observe_key_directory(self, db):
         if db.key_directory_checked:
@@ -431,7 +446,8 @@ class OtaStore:
                 raise ValueError("Unknown release")
             db.execute("UPDATE release SET admin_revoked = 1, generation = generation + 1 "
                        "WHERE sha = ? AND NOT admin_revoked", (sha,))
-            db.execute("DELETE FROM bootstrap WHERE sha = ?", (sha,))
+            deleted = db.execute("DELETE FROM bootstrap WHERE sha = ?", (sha,))
+            db.bootstrap_changed |= bool(deleted.rowcount)
             for row in db.execute("SELECT id FROM device WHERE sha = ?", (sha,)).fetchall():
                 self._assign(db, row["id"])
 
@@ -525,7 +541,8 @@ class OtaStore:
 
     @staticmethod
     def _invalidate_bootstrap(db, device, running):
-        db.execute("DELETE FROM bootstrap WHERE device = ? AND source_version IS NOT ?", (device, running))
+        deleted = db.execute("DELETE FROM bootstrap WHERE device = ? AND source_version IS NOT ?", (device, running))
+        db.bootstrap_changed |= bool(deleted.rowcount)
 
     def invalidate_bootstrap(self, device, reported_version=None):
         with self._db() as db:
@@ -591,6 +608,7 @@ class OtaStore:
                 if digest != arm["digest"]:
                     # A regenerated server auth key can issue a fresh URL for the same arm.
                     db.execute("UPDATE bootstrap SET digest = ? WHERE device = ?", (digest, device))
+                    db.bootstrap_changed = True
                 return dict(version=release["version"], force=1,
                             url=f"{self.public_origin}{BOOTSTRAP_PREFIX}{token}.bin")
         return None
@@ -626,6 +644,11 @@ class OtaStore:
         with self._db() as db:
             return self._lookup_bootstrap(db, self._digest(token)) is not None
 
+    def bootstrap_candidate(self, token):
+        """Fast rejection after the HTTP token shape check. A hit still requires database validation."""
+        until = self._bootstrap_index.get(self._digest(token))
+        return until is not None and until > self.clock()
+
     def reserve_bootstrap(self, token):
         if not BOOTSTRAP_TOKEN.fullmatch(token):
             return None
@@ -644,12 +667,15 @@ class OtaStore:
                 self._inflight[digest] -= 1
             if success:
                 db.execute("UPDATE bootstrap SET downloads = downloads + 1 WHERE digest = ?", (digest,))
-                db.execute("DELETE FROM bootstrap WHERE digest = ? AND downloads >= ?", (digest, BOOTSTRAP_DOWNLOADS))
+                deleted = db.execute("DELETE FROM bootstrap WHERE digest = ? AND downloads >= ?",
+                                     (digest, BOOTSTRAP_DOWNLOADS))
+                db.bootstrap_changed |= bool(deleted.rowcount)
 
     def bootstrap(self, device, sha):
         with self._db() as db:
             if sha is None:
                 db.execute("DELETE FROM bootstrap WHERE device = ?", (device,))
+                db.bootstrap_changed = True
                 return
             row = self._device(db, device)
             release = self._release(db, sha)
@@ -662,6 +688,7 @@ class OtaStore:
             db.execute("INSERT OR REPLACE INTO bootstrap (device, sha, salt, digest, until, downloads, source_version) "
                        "VALUES (?, ?, ?, ?, ?, 0, ?)",
                        (device, sha, salt, digest, self.clock() + BOOTSTRAP_TTL, row["running"]))
+            db.bootstrap_changed = True
 
     def policy(self, device, enabled, channel, pin, board=BOARD, allow_downgrade=False):
         if type(enabled) is not bool or type(allow_downgrade) is not bool or channel not in CHANNELS or board != BOARD:

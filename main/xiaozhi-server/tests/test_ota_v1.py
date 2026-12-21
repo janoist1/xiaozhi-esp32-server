@@ -946,8 +946,12 @@ async def test_bootstrap_limits_admission_before_database(environment, monkeypat
     store = environment.store
     files, sha = environment.signed()
     store.upload(tar(files))
-    store.legacy_post(DEVICE, BOARD, BOOTSTRAP_VERSION, "ota_0")
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     store.policy(DEVICE, True, "stable", sha)
+    boot_files, boot_sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(boot_files))
+    store.bootstrap(DEVICE, boot_sha)
+    path = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
     app, handler = public_app(environment)
     entered, release = asyncio.Event(), threading.Event()
 
@@ -961,15 +965,21 @@ async def test_bootstrap_limits_admission_before_database(environment, monkeypat
     monkeypatch.setattr(store, "bootstrap_valid", lookup)
     endpoint = PREFIX + "/bootstrap/"
     assert (await request(app, "GET", endpoint + "invalid.bin")).status == 404
+    unknown = endpoint + "A" * 43 + ".bin"
+    assert (await request(app, "GET", unknown, remote="198.51.100.1")).status == 404
     lookup.assert_not_called()
-    token = "A" * 43 + ".bin"
-    pending = asyncio.create_task(request(app, "GET", endpoint + token))
+    pending = asyncio.create_task(request(app, "GET", path))
     try:
         await asyncio.wait_for(entered.wait(), 2)
         assert handler._transfers == 0
+        busy = await request(app, "GET", path, remote="198.51.100.1")
+        assert busy.status == 503 and busy.headers["Retry-After"] == "1"
+        assert (await request(app, "GET", unknown, remote="198.51.100.1")).status == 404
+        check = PREFIX + "/check"
+        assert (await asyncio.wait_for(request(app, "GET", check, headers=headers(check)), 2)).status == 200
         image = PREFIX + f"/images/{sha}.bin"
         assert (await asyncio.wait_for(request(app, "GET", image, headers=headers(image)), 2)).status == 200
-        assert (await request(app, "GET", endpoint + token)).status == 429
+        assert (await request(app, "GET", path)).status == 429
         lookup.assert_called_once()
     finally:
         release.set()
@@ -978,19 +988,59 @@ async def test_bootstrap_limits_admission_before_database(environment, monkeypat
     lookup.side_effect = None
     lookup.return_value = None
     for _ in range(8):
-        assert (await request(app, "GET", endpoint + token)).status == 404
-    assert (await request(app, "GET", endpoint + token)).status == 429
+        assert (await request(app, "GET", path)).status == 404
+    assert (await request(app, "GET", path)).status == 429
     assert lookup.call_count == 9
     assert len(handler._active_sources) == 0
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_worker_overload_never_acquires_transfer_slot(environment, monkeypatch):
+async def test_bootstrap_validation_works_with_shared_pool_full(environment, monkeypatch):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    path = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
     app, handler = public_app(environment)
+    # Simulate the arm's device becoming ineligible after the in-memory match.
+    validate = Mock(return_value=False)
+    monkeypatch.setattr(store, "bootstrap_valid", validate)
     monkeypatch.setattr("core.ota.workers.MAX_PENDING", 0)
-    response = await request(app, "GET", PREFIX + "/bootstrap/" + "A" * 43 + ".bin")
-    assert response.status == 503 and response.headers["Retry-After"] == "1"
+    assert (await request(app, "GET", path)).status == 404
+    validate.assert_called_once()
     assert handler._transfers == 0 and not handler._bootstrap_lookups
+
+
+def test_bootstrap_index_tracks_committed_arms_across_restarts(environment):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+
+    def token():
+        return store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].rsplit("/", 1)[-1].removesuffix(".bin")
+
+    store.bootstrap(DEVICE, sha)
+    original = token()
+    assert store.bootstrap_candidate(original)
+    restarted = OtaStore(environment.config, clock=store.clock)
+    try:
+        assert restarted.bootstrap_candidate(original)
+    finally:
+        restarted.workers.close()
+
+    store.bootstrap(DEVICE, sha)
+    replacement = token()
+    assert not store.bootstrap_candidate(original)
+    assert store.bootstrap_candidate(replacement)
+    store.bootstrap(DEVICE, None)
+    assert not store.bootstrap_candidate(replacement)
+
+    store.bootstrap(DEVICE, sha)
+    expired = token()
+    environment.clock.now += BOOTSTRAP_TTL
+    assert not store.bootstrap_candidate(expired)
 
 
 @pytest.mark.asyncio
