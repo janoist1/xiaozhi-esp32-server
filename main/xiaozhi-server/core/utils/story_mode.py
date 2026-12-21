@@ -107,6 +107,11 @@ def is_story_request(text):
     return bool(text) and bool(_STORY.search(text)) and not _NOT_STORY.search(text)
 
 
+def is_story_control(text):
+    """Include standalone continuations and tempo changes even outside story mode."""
+    return any(pattern.search(text) for pattern in (_STORY, _GO_ON, _TEMPO))
+
+
 def on_user_turn(conn, query):
     """Called once per top-level user turn: is this reply a story (or its next chapter)?"""
     if not isinstance(query, str):

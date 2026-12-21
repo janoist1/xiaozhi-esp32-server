@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.utils.dialogue import Message
 from core.providers.tts.dto.dto import SentenceType
-from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import humor, turn_record  # ai-robot: local turn observation
 from core.utils.wakeup_word import WakeupWordsConfig
 from core.ota import consent
 from core.handle.sendAudioHandle import finish_abandoned_playback, sendAudioMessage, send_tts_message
@@ -124,6 +124,7 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     if filtered_text not in conn.config.get("wakeup_words"):
         return False
 
+    humor.retire(conn)
     store, lock = _wake_store(conn)
     if not isolated(conn):
         conn.just_woken_up = True

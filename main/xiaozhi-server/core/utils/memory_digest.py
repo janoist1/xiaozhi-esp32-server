@@ -91,7 +91,8 @@ MAX_ATTEMPTS = 3  # a day that keeps failing is given up, so a broken LLM does n
 def _transcript(turns, limit):
     lines = []
     for t in reversed(turns):
-        if t.get("flags", {}).get("wake"):
+        flags = t.get("flags", {})
+        if flags.get("wake") or flags.get("riddle"):
             continue
         tools = [call["name"] for call in t.get("tools", [])]
         line = json.dumps([t["user"], t["assistant"], tools], ensure_ascii=False)

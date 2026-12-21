@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 
 from core import voiceid
-from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import humor, turn_record  # ai-robot: local turn observation
 from core.utils import turn_timing
 from core.utils.dialogue import Message
 from core.providers.asr.dto.dto import InterfaceType
@@ -251,6 +251,8 @@ class ListenTextMessageHandler(TextMessageHandler):
 
                 # 识别是否是唤醒词
                 is_wakeup_words = filtered_text in conn.config.get("wakeup_words")
+                if is_wakeup_words:
+                    humor.retire(conn)
                 # 是否开启唤醒词回复
                 enable_greeting = conn.config.get("enable_greeting", True)
 
