@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from weakref import WeakValueDictionary
 
+from core.admin_mcp import robot_override
 from core.agent_policy import HUMOR_TOOLS
 from core.providers.asr import turn_end
 from core.utils import story_mode
@@ -152,7 +153,7 @@ def requested_tool(text, previous=None):
 def listener_age(conn, speaker):
     # Profiles can be passively enrolled by name. There is no admin-verified
     # profile-to-member link, even for a sure match and an admin-verified age.
-    return 4
+    return robot_override(conn, "content_age", 4)
 
 
 def _text(value):
@@ -327,6 +328,8 @@ def route_riddle(game, transcript):
 
 
 def current_move(conn, text):
+    if not robot_override(conn, "humor", True):
+        return RiddleMove("ordinary")
     game = getattr(conn, "active_riddle", None)
     if not game or game.expired:
         previous = None if game or getattr(conn, "story_active", False) else getattr(conn, "last_humor", None)
@@ -455,6 +458,8 @@ class PickCommit:
 
 
 def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, speaker=None, rng=random):
+    if not robot_override(conn, "humor", True):
+        return None, False, None
     trusted = listener_age(conn, speaker)
     if age is None or (type(age) is int and age > trusted):
         age = trusted

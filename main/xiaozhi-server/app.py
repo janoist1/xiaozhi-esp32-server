@@ -12,6 +12,7 @@ from core.device_scope import ScopeRegistry
 from core.http_server import SimpleHttpServer
 from core.ota import create_ota
 from core.admin.server import serve as serve_admin  # ai-robot: separate ingress site
+from core.admin_mcp import serve_admin_mcp
 from core.websocket_server import WebSocketServer
 from core.utils.util import check_ffmpeg_installed
 from core.utils.gc_manager import get_gc_manager
@@ -88,6 +89,10 @@ async def main():
     ota_task = asyncio.create_task(ota_server.start())
     admin_task = asyncio.create_task(serve_admin(config, scopes, ota=ota))  # ai-robot: private port only
 
+    mcp_task = None
+    if isinstance(config.get("admin_mcp"), dict) and config["admin_mcp"].get("enabled") is True:
+        mcp_task = asyncio.create_task(serve_admin_mcp(config, scopes, ota))
+
     read_config_from_api = config.get("read_config_from_api", False)
     port = int(config["server"].get("http_port", 8003))
     if not read_config_from_api:
@@ -140,6 +145,9 @@ async def main():
     except asyncio.CancelledError:
         print("任务被取消，清理资源中...")
     finally:
+        if mcp_task:
+            mcp_task.cancel()
+            await asyncio.gather(mcp_task, return_exceptions=True)
         if auth_task:
             auth_task.cancel()
             await asyncio.gather(auth_task, return_exceptions=True)

@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from core import households
+from core.admin_mcp import display_name
 from core.ota import BOOTSTRAP_PREFIX, PREFIX
 from core.ota.esp_image import application_version
 from core.ota.release import BOARD, KEY_ID, VerifiedImage, signing_key_stamp, verify_bundle, verify_release_signature, version_tuple
@@ -816,7 +817,7 @@ class OtaStore:
                 if not self.known(device):
                     continue
                 row = rows.get(device, {})
-                row.update(name=roster.get(device, {}).get("name") or device)
+                row.update(name=display_name(self.scopes, device, roster.get(device, {}).get("name") or device))
                 arm = db.execute("SELECT sha, until, downloads FROM bootstrap WHERE device = ? AND until > ?",
                                  (device, now)).fetchone()
                 row["bootstrap"] = dict(arm) if arm else None

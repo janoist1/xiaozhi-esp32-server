@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from core import households
+from core.admin_mcp import display_name
 from core.device_scope import private_logs, store_path
 from core.utils.device_status import DeviceStatus
 from core.utils.history_store import HistoryStore, valid_day
@@ -95,7 +96,8 @@ class Services:
             devices = {k: v for k, v in devices.items() if k == self.scope.device_id}
         for device, info in setup.get("devices", {}).items():
             entry = devices.setdefault(device, {"online": 0, "turns_today": 0, "state": "offline"})
-            entry.update(name=info.get("name", ""), household=info.get("household", "default"))
+            name = display_name(getattr(self.scope, "_registry", None), device, info.get("name", ""))
+            entry.update(name=name, household=info.get("household", "default"))
         return dict(version=self.version, fork=ref.read_text().strip()[:100] if ref.is_file() else "",
                     uptime=int(time.monotonic() - self.started), devices=devices,
                     history_bytes=sum(item["size"] for item in days),

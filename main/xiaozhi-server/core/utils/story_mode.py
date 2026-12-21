@@ -17,6 +17,8 @@ import os
 import re
 import threading
 
+from core.admin_mcp import robot_override
+
 _STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
 _GO_ON = re.compile(r"\bfolytas|\bfolytatn|\btovább\b|\bmég\s+egy|\bmég\b|\bés\s+aztán\b|\bmi\s+történt\b",
@@ -100,7 +102,7 @@ def effective(config, scope=None):
 
 
 def enabled(conn):
-    return _config(conn).get("enabled", True) is not False
+    return robot_override(conn, "story_mode", _config(conn).get("enabled", True) is not False)
 
 
 def is_story_request(text):

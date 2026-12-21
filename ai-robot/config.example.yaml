@@ -261,6 +261,13 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   home_control: {tokens_file: data/home_assistant.env}
 #   family_memory: {file: data/family.json}   # people Mikrobi remembers, per household; hand-editable
 
+# Private Admin MCP (see docs/ADMIN_MCP.md). Never publish through Cloudflare.
+# admin_mcp:
+#   enabled: false
+#   port: 8098
+#   allowed_hosts: ["ha-perczel"]  # Optional exact names, empty by default
+#   allowed_networks: ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10"]
+
 # Robi admin panel and local history (see ADMIN_PANEL.md).
 # admin:
 #   port: 8099

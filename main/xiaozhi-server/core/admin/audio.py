@@ -154,3 +154,17 @@ async def write(device, body, scope=None, session_id=None):
         return dict(status, error=result["error"])
     status["tuning"] = result  # set_tuning answers with the new state (get_tuning format)
     return status
+
+
+async def set_volume(device, volume, scope=None):
+    """Live speaker level, independent of the playback gain tuning."""
+    if type(volume) is not int or not 0 <= volume <= 100:
+        raise ValueError("Invalid volume")
+    conn, status = await _target(device, scope)
+    if not status["connected"]:
+        raise ConnectionError("Robot is offline")
+    tool = "self.audio_speaker.set_volume"
+    if conn is None or scope and not scope.policy.allows("device_mcp", tool):
+        raise Unsupported()
+    if await _call(conn, tool, {"volume": volume}) not in ("true", "True"):
+        raise Unsupported()

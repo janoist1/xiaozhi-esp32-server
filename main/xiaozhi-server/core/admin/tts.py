@@ -10,6 +10,7 @@ import wave
 from contextlib import closing
 
 from core import households
+from core.admin_mcp import display_name
 
 PREVIEW_TEXT = "Szia! Mikrobi vagyok. A 12-es busz 3 perc múlva indul, utána 14:25-kor jön a következő."
 STORY_TEXT = "Egyszer volt, hol nem volt, élt egyszer egy kicsi sárkány. Nagyon félt a sötétben."
@@ -116,7 +117,9 @@ def view(services):
         voice = (chosen or {}).get("voice") if chosen and chosen.get("engine") == engine else None
         if voice not in engines[engine].voice_ids():
             voice = engines[engine].default_voice()
-        devices[device] = {"name": (known.get(device) or {}).get("name", ""), "selection": chosen,
+        registry = getattr(getattr(services, "scope", None), "_registry", None)
+        label = display_name(registry, device, (known.get(device) or {}).get("name", ""))
+        devices[device] = {"name": label, "selection": chosen,
                            "module": name, "engine": engine, "voice": voice,
                            "voice_name": multi.voice_name(engines, engine, voice)}
     tts_select.flush()
