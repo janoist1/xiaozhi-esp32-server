@@ -169,7 +169,7 @@ class DemoAdmission:
                 "websocket": {"url": "wss://" + urlsplit(s.origin).netloc + WS_PATH, "token": token},
                 "expires_at": expires.isoformat().replace("+00:00", "Z"), "expires_in": s.ticket_s,
                 "limits": {k: getattr(s, k) for k in
-                           ("session_s", "idle_s", "utterance_s", "max_turns", "auto_vad")},
+                           ("session_s", "idle_s", "listen_idle_s", "utterance_s", "max_turns", "auto_vad")},
             }
 
     def claim(self, device, client, token):

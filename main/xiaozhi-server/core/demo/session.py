@@ -11,10 +11,13 @@ from zoneinfo import ZoneInfo
 from core.demo import IDENTITY, WS_PATH, headers_of, parse_object, private_logs
 from core.demo.admission import Denied
 from core.demo.budget import BudgetError
-from core.demo.config import COMPLETION_LIMIT_S, FALLBACK, GOODBYE, PLAYBACK_LIMIT_S
+from core.demo.config import COMPLETION_LIMIT_S, FALLBACK, GOODBYE, PLAYBACK_LIMIT_S, WAKE_BUFFER_MS
 from core.demo.providers import Overloaded, UnsafeCompletion
+from core.demo.turns import wants_sleep
 
 DOWNLINK_MS = 60
+SLEEP_MARKER = "[[ALVÁS]]"
+SLEEP_GOODBYE = "Rendben, pihenek. Szólj, ha kellek!"
 WEEKDAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
 
 EMOTIONS = {
@@ -146,6 +149,7 @@ class _Speech:
         self.fallback_released = asyncio.Event()
         self.spoken = []
         self.blocked = False
+        self.sleep = False
         for sentence in fixed:
             self.add(sentence)
         if fixed:
@@ -169,6 +173,8 @@ class DemoSession:
         self.controls = deque()
         self.turns = 0
         self.speaking = self.closed = False
+        self.inflight = 0
+        self.inflight_until = 0
 
     async def run(self, ws):
         self.ws = ws
@@ -192,8 +198,9 @@ class DemoSession:
             except asyncio.TimeoutError:
                 reason = "time"
             code = 1000
-            with suppress(Exception):
-                await asyncio.wait_for(self._goodbye(), self.settings.goodbye_grace_s)
+            if reason != "sleep":
+                with suppress(Exception):
+                    await asyncio.wait_for(self._goodbye(), self.settings.goodbye_grace_s)
         except Denied as exc:
             code, reason = exc.status, exc.reason
         except Overloaded:
@@ -232,14 +239,20 @@ class DemoSession:
                                       ensure_ascii=False, separators=(",", ":")))
 
     async def _receive(self):
-        try:
-            raw = await self.ws.recv()
-        except Exception:
-            raise Disconnected from None
-        if isinstance(raw, bytes):
+        while True:
+            try:
+                raw = await self.ws.recv()
+            except Exception:
+                raise Disconnected from None
+            if not isinstance(raw, bytes):
+                break
             if not 1 <= len(raw) <= 1275:
                 raise _invalid()
-            return raw
+            # Auto stop crosses audio already on the wire. Discard a bounded
+            # tail without decoding it or carrying it into the next turn.
+            if not self.inflight or self.clock() >= self.inflight_until:
+                return raw
+            self.inflight -= 1
         now = self.clock()
         while self.controls and self.controls[0] <= now - 1:
             self.controls.popleft()
@@ -307,8 +320,11 @@ class DemoSession:
             except BudgetError:
                 return "budget"
             self.turns += 1
-            await self._listen(hold, auto)
+            self.inflight = 0
+            reason = await self._listen(hold, auto)
             self.service.end_turn(self.lease)
+            if reason:
+                return reason
             if self.turns >= self.settings.max_turns:
                 return "turns"
         return "time"
@@ -320,23 +336,46 @@ class DemoSession:
     async def _listen(self, hold, auto):
         start = self.clock()
         end = start + self.settings.utterance_s
+        quiet = start + self.settings.listen_idle_s
+        idle = start + self.settings.idle_s
+        prebuffer = WAKE_BUFFER_MS // self.frame_ms if auto and self.turns == 1 else 0
         frames = 0
         max_frames = self.settings.utterance_s * 1000 // self.frame_ms
         recognizer = vad = None
         incoming = asyncio.create_task(self._receive())
         try:
             while True:
-                deadline = end if frames else min(end, start + 2)
+                if auto:
+                    heard = recognizer and recognizer.heard.is_set()
+                    deadline = min(end, idle) if heard else min(end, idle, quiet)
+                else:
+                    deadline = end if frames else min(end, start + 2)
                 watched = {incoming, vad} if vad else {incoming}
                 done, _ = await asyncio.wait(watched, timeout=deadline - self.clock(),
                                              return_when=asyncio.FIRST_COMPLETED)
                 if incoming in done and isinstance(incoming.result(), dict):
+                    if auto:
+                        raise _invalid()
                     self._stop(incoming.result())
                     break
-                if not done and not frames and deadline < end:
-                    raise _invalid()
                 now = self.clock()
-                if now >= end or not done or vad in done:
+                if auto:
+                    silent = now >= quiet and (not recognizer or not recognizer.heard.is_set())
+                    if silent or now >= idle or now >= end or vad in done:
+                        await _cancel(incoming)
+                        self.inflight = max(0, prebuffer - frames) + 4 + 1000 // self.frame_ms
+                        self.inflight_until = now + 1
+                        await self._send("listen", state="stop")
+                        if silent:
+                            return "sleep"
+                        if now >= idle:
+                            return "idle"
+                        break
+                    if not done:  # Speech began while waiting for the silence deadline.
+                        continue
+                elif not done or now >= end:
+                    if not frames and deadline < end:
+                        raise _invalid()
                     await self._send("listen", state="stop")
                     until = self.clock() + 1
                     # A stop already on the wire is the acknowledgement.
@@ -350,7 +389,8 @@ class DemoSession:
                             break
                         incoming = asyncio.create_task(self._receive())
                     break
-                if frames + 1 > 4 + (now - start) * 1000 / self.frame_ms:
+                idle = now + self.settings.idle_s
+                if frames + 1 > prebuffer + 4 + (now - start) * 1000 / self.frame_ms:
                     raise Overloaded
                 packet = incoming.result()
                 samples = self.frame_ms * 16
@@ -361,7 +401,7 @@ class DemoSession:
                 if len(pcm) != samples * 2:
                     raise _invalid()
                 if recognizer is None:
-                    recognizer = self.media.recognize(auto)
+                    recognizer = self.media.recognize(auto, prebuffer)
                     if auto:
                         vad = asyncio.create_task(recognizer.auto_stop.wait())
                 recognizer.write(pcm)
@@ -370,7 +410,7 @@ class DemoSession:
                 incoming = asyncio.create_task(self._receive())
                 if frames == max_frames:
                     end = now
-            await self._process(hold, recognizer)
+            return await self._process(hold, recognizer)
         finally:
             if recognizer:
                 recognizer.close()
@@ -386,7 +426,7 @@ class DemoSession:
             if incoming in done:
                 incoming.result()
                 raise _invalid()
-            reply.result()
+            reason = reply.result()
         finally:
             await _cancel(incoming, reply)
         if self.speaking:
@@ -394,6 +434,7 @@ class DemoSession:
             self.speaking = False
         else:
             await self._send("llm", text="", emotion="dont_understand")
+        return reason
 
     def _messages(self, text):
         now = datetime.fromtimestamp(self.wall(), ZoneInfo("Europe/Budapest"))
@@ -417,13 +458,18 @@ class DemoSession:
         if not recognizer:
             return
         try:
-            text = (await asyncio.wait_for(recognizer.finish(), 3)).strip()
+            text = (await asyncio.wait_for(recognizer.finish(), 3)).replace(SLEEP_MARKER, "").strip()
             if not text:
                 return
+            exit_requested = wants_sleep(text, bool(self.dialogue))
             messages = self._messages(text)
             await self._send("stt", text=text.strip(" .!?,…"))
             await self._send("tts", state="start")
             self.speaking = True
+            if exit_requested:
+                await self._send("llm", text="😴", emotion="sleepy")
+                await self._play_reply(hold, _Speech(SLEEP_GOODBYE))
+                return "sleep"
             hold.used = hold.used._replace(llm_turns=1, llm_tokens=hold.limit.llm_tokens)
             speech = _Speech()
             reader = asyncio.create_task(self._read_reply(hold, messages, speech))
@@ -438,6 +484,8 @@ class DemoSession:
             finally:
                 await _cancel(reader, player)
             self.dialogue.append((text, " ".join(speech.spoken)))
+            if speech.sleep:
+                return "sleep"
         except asyncio.TimeoutError:
             raise RuntimeError from None
 
@@ -448,6 +496,7 @@ class DemoSession:
         start = self.clock()
         remaining = self.settings.reply_chars
         pending = ""
+        marker = ""
         emotion_sent = False
         try:
             async with aclosing(self.media.complete(messages, report_usage)) as stream:
@@ -461,12 +510,18 @@ class DemoSession:
                         raise UnsafeCompletion
                     delta = delta[:remaining]
                     remaining -= len(delta)
-                    pending += delta
-                    if not emotion_sent and pending.strip():
-                        first = pending.lstrip()[0]
+                    if not emotion_sent and delta.strip():
+                        first = delta.lstrip()[0]
                         emoji = first if first in EMOTIONS else "🙂"
                         await self._send("llm", text=emoji, emotion=EMOTIONS[emoji])
                         emotion_sent = True
+                    # Hold a possible terminal marker across SSE boundaries.
+                    # Every other bracket still fails the tool markup check.
+                    content, bracket, suffix = (marker + delta).partition("[")
+                    marker = bracket + suffix
+                    if marker and not (SLEEP_MARKER.startswith(marker) or marker.rstrip() == SLEEP_MARKER):
+                        raise UnsafeCompletion
+                    pending += content
                     if _TOOL_MARKUP.search(pending):
                         raise UnsafeCompletion
                     while pending:
@@ -478,9 +533,14 @@ class DemoSession:
                             speech.add(sentence)
             # At the cap discard an unfinished tail and close the HTTP stream
             # immediately, even when the gateway hasn't sent its usage event.
+            if marker and marker.rstrip() != SLEEP_MARKER:
+                raise UnsafeCompletion
+            speech.sleep = bool(marker)
             tail = _DECORATION.sub("", pending)
             if remaining and tail:
                 speech.add(tail)
+            if speech.sleep and not speech.ready.is_set():
+                speech.add(SLEEP_GOODBYE)
             if not speech.ready.is_set():
                 raise UnsafeCompletion
         except UnsafeCompletion:

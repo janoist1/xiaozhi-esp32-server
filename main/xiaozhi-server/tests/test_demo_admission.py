@@ -25,6 +25,7 @@ class Admission(f.Case):
         cfg = f.profile()
         del cfg["demo"]
         self.assertTrue(make(cfg).available)
+        self.assertEqual((self.settings.mint_per_ip, self.settings.mint_window_s), (20, 600))
         self.assertEqual(self.settings.llm, "chat")
         self.assertEqual(self.settings.voice, "hu-HU-NoemiNeural")
         tts = dict(cfg["TTS"][cfg["selected_module"]["TTS"]], voice="en-US-AndrewMultilingualNeural",
@@ -36,7 +37,7 @@ class Admission(f.Case):
         cfg["LLM"]["public"] = dict(cfg["LLM"]["chat"], model_name="public-only")
         cfg["demo"] = {"llm": "public"}
         self.assertEqual(make(cfg).model_name, "public-only")
-        for options in ({"llm": "absent"}, {"ticket_s": 0}, {"max_turns": True},
+        for options in ({"llm": "absent"}, {"ticket_s": 0}, {"listen_idle_s": 0}, {"max_turns": True},
                         {"daily": {"stt_seconds": -1}}, {"origin": "http://example.invalid"},
                         {"trusted_proxy_cidrs": ["invalid"]}, {"enabled": False}):
             self.assertFalse(make(f.profile(**options)).available)
@@ -65,8 +66,8 @@ class Admission(f.Case):
             token = data["websocket"]["token"]
             self.assertTrue(token.startswith("d1_") and len(token) == 46)
             self.assertNotIn(token, repr(self.service.pending))
-            self.assertEqual(data["limits"], dict(session_s=240, idle_s=45, utterance_s=15,
-                                                  max_turns=12, auto_vad=False))
+            self.assertEqual(data["limits"], dict(session_s=240, idle_s=45, listen_idle_s=10,
+                                                  utterance_s=15, max_turns=12, auto_vad=True))
             self.assertEqual(result.headers, {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
         full = await handler.handle_post(request())
         self.assertEqual(full.status, 503)
@@ -103,7 +104,7 @@ class Admission(f.Case):
 
     async def test_challenge_fails_closed_and_rate_counts_challenges(self):
         with patch.dict(os.environ, {"DEMO_TURNSTILE_SECRET": "fake"}):
-            self.setup_service(turnstile={"enabled": True, "site_key": "public"})
+            self.setup_service(mint_per_ip=6, turnstile={"enabled": True, "site_key": "public"})
         service = self.service
         handler = f.handler.DemoHandler(service)
         service.verify = AsyncMock()

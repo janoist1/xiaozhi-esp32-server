@@ -13,6 +13,7 @@ FALLBACK = "Itt csak beszélgetni tudok. Kérsz egy találós kérdést?"
 ROOT = Path(__file__).resolve().parents[2]
 COMPLETION_LIMIT_S = 20
 PLAYBACK_LIMIT_S = 30
+WAKE_BUFFER_MS = 3000
 
 
 @dataclass(frozen=True)
@@ -56,11 +57,12 @@ class _Options:
     hello_s: int = 5
     session_s: int = 240
     idle_s: int = 45
+    listen_idle_s: int = 10
     goodbye_grace_s: int = 5
     utterance_s: int = 15
     max_turns: int = 12
-    auto_vad: bool = False
-    mint_per_ip: int = 6
+    auto_vad: bool = True
+    mint_per_ip: int = 20
     mint_window_s: int = 600
     trusted_proxy_cidrs: tuple = ()
     turnstile: Turnstile = Turnstile()

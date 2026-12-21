@@ -21,6 +21,7 @@ common = load_module("demo_init", "core.demo")
 config = load_module("demo_config", "core.demo.config")
 budget = load_module("demo_budget", "core.demo.budget")
 admission = load_module("demo_admission", "core.demo.admission")
+turns = load_module("demo_turns", "core.demo.turns")
 providers = load_module("demo_providers", "core.demo.providers")
 session = load_module("demo_session", "core.demo.session")
 with patch.dict(sys.modules, {"aiohttp": NS(web=web)}):
@@ -120,11 +121,18 @@ class Recognition:
     def __init__(self, media):
         self.media = media
         self.auto_stop = asyncio.Event()
+        self.heard = asyncio.Event()
+        self.timing = turns.TurnEnd()
         self.closed = False
 
     def write(self, pcm):
         self.media.samples.append(len(pcm) // 2)
-        self.auto_stop.set()
+        voice = any(pcm)
+        if self.timing.advance(len(pcm) // 32, voice):
+            self.auto_stop.set()
+        if voice:
+            self.heard.set()
+            self.timing.update(self.media.text, self.timing.elapsed)
 
     async def finish(self):
         return self.media.text
@@ -135,19 +143,21 @@ class Recognition:
 
 class Media:
     def __init__(self):
-        self.text = "Szia!"
+        self.text = "Mesélj!"
         self.deltas = ["🙂", " Szia!", " Hogy vagy?"]
         self.tokens = 48
         self.stream_closed = False
         self.samples, self.messages, self.spoken, self.encoded = [], [], [], []
         self.closed = False
 
-    def recognize(self, auto):
+    def recognize(self, auto, prebuffer=0):
         self.recognition = Recognition(self)
         return self.recognition
 
     def decode(self, packet, samples):
-        return bytes(2 * samples) if packet == b"packet" else b"bad"
+        if packet == b"silence":
+            return bytes(2 * samples)
+        return b"\x01\x00" * samples if packet == b"packet" else b"bad"
 
     def encode(self, pcm):
         self.encoded.append(len(pcm))

@@ -7,6 +7,7 @@ _MAP = {
     "demo_config": "core/demo/config.py",
     "demo_admission": "core/demo/admission.py",
     "demo_budget": "core/demo/budget.py",
+    "demo_turns": "core/demo/turns.py",
     "demo_providers": "core/demo/providers.py",
     "demo_session": "core/demo/session.py",
     "demo_handler": "core/api/demo_handler.py",

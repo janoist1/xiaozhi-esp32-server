@@ -3,12 +3,16 @@
 import asyncio
 import queue
 import threading
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from xml.sax.saxutils import escape
 
 from core.demo import parse_object, private_logs
 from core.demo.config import COMPLETION_LIMIT_S, PLAYBACK_LIMIT_S, ROOT
+from core.demo.turns import TurnEnd
+
+FINAL_WAIT_S = 0.4
 
 
 class Overloaded(Exception):
@@ -110,9 +114,11 @@ class _Detector:
         self.state = np.zeros((2, 1, 128), dtype=np.float32)
         self.context = np.zeros((1, 64), dtype=np.float32)
         self.buffer = bytearray()
-        self.samples = self.last_voice = 0
+        self.window = deque(maxlen=5)
+        self.active = False
 
-    def stop(self, pcm):
+    def voice(self, pcm):
+        # core/providers/vad/silero.py: hysteresis and three of five 32 ms windows.
         np = self.np
         self.buffer.extend(pcm)
         while len(self.buffer) >= 1024:
@@ -122,24 +128,27 @@ class _Detector:
             out, self.state = self.model.run(None, {"input": audio, "state": self.state,
                                                     "sr": np.array(16000, dtype=np.int64)})
             self.context = audio[:, -64:]
-            self.samples += 512
-            if out.item() >= 0.5:
-                self.last_voice = self.samples
-        return self.samples + len(self.buffer) // 2 - self.last_voice >= (
-            11520 if self.last_voice else 80000)
+            probability = out.item()
+            if probability >= 0.5:
+                self.active = True
+            elif probability <= 0.2:
+                self.active = False
+            self.window.append(self.active)
+        return sum(self.window) >= 3
 
 
 class _Recognition:
     """One SDK owner on a bounded worker. SDK callbacks never access a socket."""
 
-    def __init__(self, pool, auto):
+    def __init__(self, pool, auto, prebuffer):
         self.pool = pool
         self.loop = asyncio.get_running_loop()
-        self.frames = queue.Queue(maxsize=10)
+        self.frames = queue.Queue(maxsize=10 + prebuffer)
         self.sealed = threading.Event()
         self.aborted = threading.Event()
         self.stopped = threading.Event()
         self.auto_stop = asyncio.Event() if auto else None
+        self.heard = threading.Event()
         self.future = pool.workers.submit(self._run)
         self.future.add_done_callback(lambda _: pool.permits.release())
 
@@ -176,16 +185,38 @@ class _Recognition:
     def _stream(self):
         sdk, settings = self.pool.sdk, self.pool.settings
         detector = _Detector() if self.auto_stop else None
+        timing = TurnEnd() if detector else None
         cfg = sdk.SpeechConfig(subscription=settings.asr_key, region=settings.asr_region)
         cfg.speech_recognition_language = "hu-HU"
+        if timing:
+            cfg.set_property(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, "600")
         fmt = sdk.audio.AudioStreamFormat(samples_per_second=16000, bits_per_sample=16, channels=1)
         stream = sdk.audio.PushAudioInputStream(fmt)
-        parts = []
+        lock = threading.Lock()
+        parts, partial, finishing = [], "", False
 
-        def recognized(event):
-            if (not self.stopped.is_set() and event.result.reason == sdk.ResultReason.RecognizedSpeech
-                    and event.result.text):
-                parts.append(event.result.text)
+        def update(event, final):
+            nonlocal partial
+            with lock:
+                if self.stopped.is_set():
+                    return
+                result = event.result
+                text = (result.text or "").strip()
+                if final:
+                    if result.reason == sdk.ResultReason.RecognizedSpeech and text:
+                        parts.append(text)
+                    else:
+                        text = ""
+                    partial = ""
+                    if finishing and timing:
+                        self.stopped.set()
+                else:
+                    partial = text
+                if timing and text:
+                    self.heard.set()
+                    # Azure offsets and durations are in 100 ns ticks.
+                    covered = ((result.offset or 0) + (result.duration or 0)) // 10000
+                    timing.update(" ".join(parts + [partial]).strip(), covered)
 
         def canceled(event):
             if event.reason == sdk.CancellationReason.EndOfStream:
@@ -196,7 +227,9 @@ class _Recognition:
         rec = None
         try:
             rec = sdk.SpeechRecognizer(cfg, audio_config=sdk.audio.AudioConfig(stream=stream))
-            rec.recognized.connect(recognized)
+            if timing:
+                rec.recognizing.connect(lambda e: update(e, False))
+            rec.recognized.connect(lambda e: update(e, True))
             rec.canceled.connect(canceled)
             rec.session_stopped.connect(lambda _: self.stopped.set())
             start = rec.start_continuous_recognition_async()
@@ -207,21 +240,41 @@ class _Recognition:
                     if self.sealed.is_set() and self.frames.empty():
                         break
                     continue
+                if detector:
+                    voice = detector.voice(frame)
+                    if voice:
+                        self.heard.set()
+                    with lock:
+                        ended = timing.advance(len(frame) // 32, voice)
+                    if ended:
+                        self.loop.call_soon_threadsafe(self.auto_stop.set)
+                        detector = None
                 stream.write(frame)
-                if detector and detector.stop(frame):
-                    self.loop.call_soon_threadsafe(self.auto_stop.set)
-                    detector = None
+            with lock:
+                finishing = True
+                wait_final = not parts or bool(partial)
             stream.close()
             stream = None
             start.get()
-            if not self.stopped.wait(3) or self.aborted.is_set():
+            # Like azure_stream.py:_finish, keep the latest partial if the
+            # final never arrives. Manual turns still wait for end of stream.
+            if timing:
+                if wait_final:
+                    self.stopped.wait(FINAL_WAIT_S)
+            elif not self.stopped.wait(3):
                 raise RuntimeError
-            return " ".join(parts)
+            with lock:
+                self.stopped.set()
+                if self.aborted.is_set():
+                    raise RuntimeError
+                return " ".join(parts + [partial]).strip()
         finally:
             if stream is not None:
                 stream.close()
-            self.stopped.set()
-            parts.clear()
+            with lock:
+                self.stopped.set()
+                parts.clear()
+                partial = ""
             if rec is not None:
                 rec.stop_continuous_recognition_async().get()
 
@@ -256,11 +309,11 @@ class Providers:
     def encode(self, pcm):
         return self.encoder.encode(pcm, 1440)
 
-    def recognize(self, auto):
+    def recognize(self, auto, prebuffer=0):
         if not self.pool.permits.acquire(blocking=False):
             raise Overloaded
         try:
-            return _Recognition(self.pool, auto)
+            return _Recognition(self.pool, auto, prebuffer)
         except Exception:
             self.pool.permits.release()
             raise

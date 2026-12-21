@@ -20,12 +20,13 @@ demo:
   ticket_s: 30
   hello_s: 5
   session_s: 240
-  idle_s: 45
+  idle_s: 45  # Socket inactivity
+  listen_idle_s: 10  # Sleep quietly if no speech follows an auto listen start
   goodbye_grace_s: 5
   utterance_s: 15
   max_turns: 12
-  auto_vad: false
-  mint_per_ip: 6
+  auto_vad: true  # Server ends each turn using Silero and streaming Azure recognition
+  mint_per_ip: 20
   mint_window_s: 600
   trusted_proxy_cidrs: []  # Exclusive tunnel only. On shared listeners list the tunnel peer networks.
   turnstile:

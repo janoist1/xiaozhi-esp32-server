@@ -38,7 +38,7 @@ class Protocol(f.Case):
             def tts(state, **fields):
                 return {"type": "tts", "state": state, "session_id": sid, **fields}
             self.assertEqual(ws.out[3:], [
-                {"type": "stt", "text": "Szia", "session_id": sid},
+                {"type": "stt", "text": "Mesélj", "session_id": sid},
                 tts("start"), {"type": "llm", "text": "🙂", "emotion": "happy", "session_id": sid},
                 tts("sentence_start", text="Szia!"), b"opus",
                 tts("sentence_start", text="Hogy vagy?"), b"opus", tts("stop"),
@@ -215,7 +215,7 @@ class Protocol(f.Case):
             ws = await self.drive(lambda sock: sock.push(frame))
             self.assertEqual(ws.closed[0], 4403)
         for script in (lambda sock: sock.push(sock.stop()), lambda sock: sock.push(b"packet"),
-                       lambda sock: sock.push(sock.hello), lambda sock: sock.push(sock.start("auto")),
+                       lambda sock: sock.push(sock.hello), lambda sock: sock.push(sock.start("always")),
                        lambda sock: sock.push(dict(sock.start(), session_id="other")),
                        lambda sock: sock.push(sock.start(), sock.start()),
                        lambda sock: sock.push(sock.start(), b"x" * 1276),
@@ -275,8 +275,160 @@ class Protocol(f.Case):
         self.assertEqual(ws.closed[0], 4429)
         self.assertEqual(self.totals(), (240, 0, 0, 0))
 
-    async def test_auto_and_hard_limit_acknowledgement(self):
-        self.setup_service(max_turns=1, auto_vad=True, utterance_s=1)
+    def test_robot_pause_thresholds_and_stale_partial(self):
+        for text, wait in (("Igen", 450), ("Mi ez?", 450), ("Mesélj egy mesét.", 800),
+                           ("Mesélj egy", 1800), ("Mondd, hogy", 1800), ("Öő", 1800),
+                           ("Szia Mikrobi!", 2000), ("", 1200)):
+            timing = f.turns.TurnEnd()
+            self.assertFalse(timing.advance(10000, False))
+            timing.advance(500, True)
+            timing.update(text, 10500)
+            self.assertFalse(timing.advance(wait - 1, False), text)
+            self.assertTrue(timing.advance(1, False), text)
+        timing = f.turns.TurnEnd()
+        timing.advance(1000, True)
+        for _ in range(24):
+            timing.update("Igen", 400)
+            self.assertFalse(timing.advance(100, False))
+        self.assertTrue(timing.advance(100, False))
+        self.assertFalse(timing.advance(100, True))  # Resumed speech resets silence.
+
+    def test_robot_exit_phrases_and_first_greeting(self):
+        for text in ("Aludj!", "JÓ ÉJT.", "viszlat", "elég", "kösz, ennyi", "ne figyelj",
+                     "pihenj", "Hagyj békén!", "lepj ki", "Kérlek, kapcsold ki magad!",
+                     "Mondom, hogy ne figyelj Robi", "Mikrobi, most már ne zavarj!"):
+            self.assertTrue(f.turns.wants_sleep(text, False), text)
+        for text in ("Szia!", "Szia, Robi!", "Csá"):
+            self.assertFalse(f.turns.wants_sleep(text, False))
+            self.assertTrue(f.turns.wants_sleep(text, True))
+        for text in ("Elég jó", "Aludj?", "Mit jelent az, hogy viszlát?", "Szia, mesélj!", "Kész!"):
+            self.assertFalse(f.turns.wants_sleep(text, True), text)
+
+    async def test_auto_wake_buffer_stop_then_stt_and_no_ack(self):
+        self.setup_service(max_turns=1)
+        for ms in (20, 40, 60):
+            self.media = f.Media()
+            ws = f.Socket(self.service, ms)
+            frames = 3000 // ms
+            silence = (450 + ms - 1) // ms
+            def listen(sock):
+                sock.push(sock.start("auto"), *[b"packet"] * (frames - silence), *[b"silence"] * silence)
+                sock.on_send = lambda s, msg: s.push(b"packet") if msg["type"] == "listen" else None
+            await self.drive(listen, ws)
+            self.assertEqual(ws.closed, (1000, "turns"))
+            self.assertEqual(ws.out[3], ws.stop())
+            self.assertEqual(ws.out[4]["type"], "stt")
+            self.assertEqual(len(self.media.samples), frames)
+        self.assertEqual(self.totals()[0], 9000)
+
+    async def test_auto_oversized_wake_burst(self):
+        ws = await self.drive(lambda sock: sock.push(sock.start("auto"), *[b"packet"] * 55))
+        self.assertEqual(ws.closed, (4429, "overload"))
+        self.assertEqual(self.totals(), (54 * 60, 0, 0, 0))
+
+    async def test_auto_continues_after_empty_and_tts_then_sleeps_on_goodbye(self):
+        ws = f.Socket(self.service)
+        original = ws.recv
+
+        async def paced():
+            frame = await original()
+            if isinstance(frame, bytes):
+                self.clock.advance(0.06)
+            return frame
+
+        ws.recv = paced
+        def listen(sock, text):
+            self.media.text = text
+            sock.push(sock.start("auto"), b"packet", *[b"silence"] * (20 if not text else 8))
+
+        def next_turn(sock, msg):
+            if msg.get("emotion") == "dont_understand":
+                listen(sock, "Szia!")
+            elif msg["type"] == "tts" and msg["state"] == "stop" and len(self.media.spoken) == 2:
+                listen(sock, "Szia!")
+
+        def first(sock):
+            sock.on_send = next_turn
+            listen(sock, "")
+
+        await self.drive(first, ws)
+        self.assertEqual(ws.closed, (1000, "sleep"))
+        self.assertEqual(ws.out.count(ws.stop()), 3)
+        self.assertEqual(ws.out[4]["emotion"], "dont_understand")
+        self.assertEqual(len(self.media.messages), 1)
+        self.assertEqual(self.media.spoken, ["Szia!", "Hogy vagy?", f.session.SLEEP_GOODBYE])
+        self.assertEqual(ws.out[-1], {"type": "tts", "state": "stop", "session_id": ws.sid})
+
+    async def test_auto_cannot_restart_while_speaking(self):
+        def start(sock):
+            sock.push(sock.start("auto"), b"packet", *[b"silence"] * 8)
+            def barge_in(s, msg):
+                if msg.get("state") == "sentence_start":
+                    s.push(s.start("auto"))
+            sock.on_send = barge_in
+
+        ws = await self.drive(start)
+        self.assertEqual(ws.closed, (4400, "protocol"))
+        self.assertEqual(len(self.media.messages), 1)
+
+    async def test_auto_silence_sleeps_without_completion_or_farewell(self):
+        ws = f.Socket(self.service)
+        original = ws.recv
+
+        async def paced():
+            frame = await original()
+            if isinstance(frame, bytes):
+                self.clock.advance(0.06)
+            return frame
+
+        ws.recv = paced
+        await self.drive(lambda s: s.push(s.start("auto"), *[b"silence"] * 167), ws)
+        self.assertEqual(ws.out[3:], [ws.stop()])
+        self.assertEqual(ws.closed, (1000, "sleep"))
+        self.assertFalse(self.media.spoken or self.media.messages)
+        self.assertEqual(self.totals(), (166 * 60, 0, 0, 0))
+        self.assertFalse(self.ledger.held)
+
+    async def test_voice_exit_bypasses_llm_and_plays_one_farewell(self):
+        self.media.text = "Mondom, hogy ne figyelj Robi!"
+        ws = await self.drive(lambda sock: sock.turn(b"packet"))
+        self.assertEqual(ws.closed, (1000, "sleep"))
+        self.assertEqual(ws.out[3]["type"], "stt")
+        self.assertEqual(ws.out[-2], b"opus")
+        self.assertEqual(ws.out[-1]["state"], "stop")
+        self.assertEqual(self.media.spoken, [f.session.SLEEP_GOODBYE])
+        self.assertFalse(self.media.messages)
+        self.assertEqual(self.totals(), (60, len(f.session.SLEEP_GOODBYE), 0, 0))
+
+    async def test_streamed_sleep_marker_never_leaves_server(self):
+        for deltas, expected in ((["😴 Szép álmokat! [[ALVÁS]]"], "Szép álmokat!"),
+                                 (["😴 Szép álmokat", *"[[ALVÁS]]", " "], "Szép álmokat"),
+                                 (["😴 Szép álmokat!", " [", "[AL", "VÁS]]"], "Szép álmokat!"),
+                                 (["[[ALVÁS]]"], f.session.SLEEP_GOODBYE)):
+            self.media = f.Media()
+            self.media.deltas = deltas
+            self.media.text = "Most mennem kell."
+            ws = f.Socket(self.service)
+            session = f.session.DemoSession(self.service)
+            ws.push(ws.hello)
+            ws.on_send = lambda s, msg: s.turn(b"packet") if (
+                msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
+            history = []
+            close = self.media.close
+            def observe():
+                history.extend(session.dialogue)
+                close()
+
+            self.media.close = observe
+            await asyncio.wait_for(session.run(ws), 1)
+            self.assertEqual(ws.closed, (1000, "sleep"))
+            self.assertEqual(self.media.spoken, [expected])
+            self.assertNotIn("ALVÁS", str(ws.out))
+            self.assertEqual(history, [(self.media.text, expected)])
+            self.assertEqual(ws.out[-1]["state"], "stop")
+
+    async def test_hard_limit_acknowledgement_only_in_manual_mode(self):
+        self.setup_service(max_turns=1, utterance_s=1)
         for mode in ("auto", "manual"):
             self.media = f.Media()
             ws = f.Socket(self.service)
@@ -290,21 +442,24 @@ class Protocol(f.Case):
             ws.recv = paced
             def listen(sock, msg):
                 if msg["type"] == "mcp" and msg["payload"]["id"] == 2:
-                    sock.push(sock.start(mode), *[b"packet"] * (16 if mode == "manual" else 1))
+                    sock.push(sock.start(mode), *[b"packet"] * 16)
                 if msg["type"] == "listen":
-                    sock.push(b"packet", sock.stop())
+                    sock.push(b"packet")
+                    if mode == "manual":
+                        sock.push(sock.stop())
             ws.on_send = listen
             await asyncio.wait_for(f.session.DemoSession(self.service).run(ws), 1)
             self.assertEqual(ws.closed, (1000, "turns"))
             self.assertEqual(ws.out[3], ws.stop())
-            self.assertEqual(len(self.media.samples), 16 if mode == "manual" else 1)
+            self.assertEqual(len(self.media.samples), 16)
 
-    async def jump(self, seconds, *, handshake=True, listen=False):
+    async def jump(self, seconds, *, handshake=True, listen=None):
         ws = f.Socket(self.service)
         if handshake:
             ws.push(ws.hello)
             if listen:
-                ws.on_send = lambda s, msg: s.push(s.start()) if s.ready.is_set() else None
+                ws.on_send = lambda s, msg: s.push(s.start(listen)) if (
+                    msg["type"] == "mcp" and msg["payload"]["id"] == 2) else None
         loop = asyncio.get_running_loop()
         with patch.object(loop, "time", self.clock), patch.object(loop, "slow_callback_duration", float("inf")):
             task = asyncio.create_task(f.session.DemoSession(self.service).run(ws))
@@ -322,12 +477,29 @@ class Protocol(f.Case):
 
     async def test_deadlines_without_frames(self):
         self.assertEqual((await self.jump(5, handshake=False)).closed[0], 4400)
-        self.assertEqual((await self.jump(2, listen=True)).closed[0], 4400)
+        self.assertEqual((await self.jump(2, listen="manual")).closed[0], 4400)
         self.assertEqual((await self.jump(46)).closed, (1000, "idle"))
         self.setup_service(session_s=4)
         self.assertEqual((await self.jump(5)).closed, (1000, "time"))
         self.assertEqual(self.media.spoken, [GOODBYE, GOODBYE])
         self.assertFalse(self.ledger.held or self.service.active)
+
+    async def test_auto_deadlines_without_packets(self):
+        self.setup_service(listen_idle_s=9)
+        ws = await self.jump(9, listen="auto")
+        self.assertEqual(ws.closed, (1000, "sleep"))
+        self.assertEqual(ws.out[3:], [ws.stop()])
+        self.setup_service(idle_s=3)
+        self.assertEqual((await self.jump(3, listen="auto")).closed, (1000, "idle"))
+        self.assertEqual(self.media.spoken, [GOODBYE])
+        self.assertFalse(self.ledger.held or self.service.active)
+
+    async def test_auto_disabled_keeps_manual(self):
+        self.setup_service(auto_vad=False, max_turns=1)
+        ws = await self.drive(lambda sock: sock.push(sock.start("auto")))
+        self.assertEqual(ws.closed, (4400, "protocol"))
+        ws = await self.drive(lambda sock: sock.turn(b"packet"))
+        self.assertEqual(ws.closed, (1000, "turns"))
 
     async def test_shutdown_cancels_pending_hello_and_inflight_completion(self):
         started = asyncio.Event()

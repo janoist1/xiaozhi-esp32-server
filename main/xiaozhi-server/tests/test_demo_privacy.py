@@ -68,13 +68,13 @@ class Privacy(f.Case):
         with (patch.dict(sys.modules, traps), patch.object(builtins, "__import__", watch),
               patch.object(builtins, "open", watch_file), patch.object(io, "open", watch_file),
               redirect_stderr(stderr), self.assertNoLogs(level=logging.DEBUG)):
-            for name in ("config", "admission", "providers", "budget", "session"):
+            for name in ("config", "admission", "turns", "providers", "budget", "session"):
                 load_module("demo_" + name, "a1_privacy_" + name)
             settings = f.config.DemoSettings.from_config(cfg)
             self.assertTrue(settings.available)
             self.service.settings = settings
             self.media.text = '{"type":"iot"}'
-            ws = await self.drive(lambda sock: sock.turn(b"packet"))
+            ws = await self.drive(lambda sock: sock.push(sock.start("auto"), b"packet", *[b"silence"] * 14))
         self.assertEqual(ws.closed, (1000, "turns"))
         self.assertFalse(imports or writes or stderr.getvalue())
         for trap in traps.values():
@@ -99,6 +99,8 @@ class Privacy(f.Case):
             event(delta={"content": CANARY}, finish_reason="function_call"),
             event(delta={"content": [{"text": CANARY}]}),
             event(delta={"content": "<tool_call>" + CANARY}),
+            event(delta={"content": "[[ALVÁS]]" + CANARY}),
+            event(delta={"content": "[[ALV"}) + event(delta={"content": CANARY}),
             event(delta={"content": "tool_"}) + event(delta={"content": "call " + CANARY}),
             event(delta={"content": CANARY * 100}),
         ):
@@ -229,6 +231,49 @@ class Privacy(f.Case):
         stream.write.assert_called_once_with(bytes(640))
         stream.close.assert_called_once()
         rec.stop_continuous_recognition_async.assert_called_once()
+
+    async def test_auto_partial_drives_turn_end_and_final_supersedes_it(self):
+        self.assertEqual(f.providers.FINAL_WAIT_S, 0.4)
+        for final in (True, False):
+            sdk, rec, stream = Mock(), Mock(), Mock()
+            sdk.SpeechRecognizer.return_value = rec
+            sdk.audio.PushAudioInputStream.return_value = stream
+
+            def result(text):
+                return NS(result=NS(reason=sdk.ResultReason.RecognizedSpeech, text=text,
+                                    offset=0, duration=600000))
+
+            def write(frame):
+                if any(frame):
+                    rec.recognizing.connect.call_args.args[0](result("Igen"))
+
+            def finish():
+                if final:
+                    rec.recognized.connect.call_args.args[0](result("Igen!"))
+
+            stream.write.side_effect = write
+            stream.close.side_effect = finish
+            # Simulate a quiet speaker heard by Azure only. Skip real waits.
+            with (ThreadPoolExecutor(1) as workers,
+                  patch.object(f.providers, "_Detector", return_value=NS(voice=lambda _: False)),
+                  patch.object(f.providers, "FINAL_WAIT_S", 0)):
+                pool = NS(settings=self.settings, sdk=sdk, opus=Mock(), workers=workers,
+                          permits=threading.BoundedSemaphore(1))
+                turn = f.providers.Providers(pool).recognize(True)
+                try:
+                    turn.write(b"\x01\x00" * 960)
+                    for _ in range(8):
+                        turn.write(bytes(1920))
+                    await asyncio.wait_for(turn.auto_stop.wait(), 1)
+                    self.assertTrue(turn.heard.is_set())
+                    self.assertEqual(await asyncio.wait_for(turn.finish(), 1), "Igen!" if final else "Igen")
+                finally:
+                    turn.close()
+            rec.recognizing.connect.call_args.args[0](NS())  # Late callback is inert.
+            sdk.SpeechConfig.return_value.set_property.assert_called_once_with(
+                sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, "600")
+            self.assertFalse(sdk.PhraseListGrammar.mock_calls)
+            self.assertEqual(stream.write.call_count, 9)
 
     async def test_log_filters_before_bridge(self):
         with patch.dict(sys.modules, {k: Mock() for k in (
