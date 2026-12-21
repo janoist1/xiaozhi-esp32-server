@@ -1,6 +1,7 @@
 # ai-robot patch (mounted over core/api/ota_handler.py): OTA hands out a WebSocket config + token only to
 # devices on the allowlist (server.auth.households_file or known_devices_file, see core/households.py), and with auth enabled
 # every device gets a token (upstream `allowed_devices` would let listed devices in without one).
+import asyncio
 import json
 import time
 import base64
@@ -52,7 +53,9 @@ def _is_higher_version(a: str, b: str) -> bool:
 
 
 class OTAHandler(BaseHandler):
-    def __init__(self, config: dict, scopes=None):
+    def __init__(self, config: dict, scopes=None, *, ota=None):
+        self.ota = ota
+        self.signed_ota_enabled = ota is not None or (config.get("ota") or {}).get("enabled") is True
         self.scopes = scopes
         super().__init__(config)
         auth_config = config["server"].get("auth", {})
@@ -155,8 +158,8 @@ class OTAHandler(BaseHandler):
         This handler will:
         - read device id/client id (as before)
         - attempt to determine device model and current firmware version (prefer headers, fallback to body)
-        - check data/bin for newer firmware for that model
-        - if found a newer firmware, set firmware.url to the download endpoint
+        - include an armed bootstrap offer when signed OTA is enabled
+        - otherwise use the original data/bin firmware selection
         """
         if reserved_identity(request):
             response = web.json_response({"success": False, "message": "unknown device"}, status=403)
@@ -256,6 +259,7 @@ class OTAHandler(BaseHandler):
                     device_version = data_json.get("application", {}).get("version", "")
                 except Exception:
                     device_version = ""
+            reported_version = device_version
             if not device_version:
                 device_version = "0.0.0"
 
@@ -342,50 +346,26 @@ class OTAHandler(BaseHandler):
                     f"未配置MQTT网关，为设备 {log_device_id} 下发WebSocket配置"
                 )
 
-            # Now check firmware files for updates
-            try:
-                self._refresh_bin_cache_if_needed()
-                files_by_model = self._bin_cache.get("files_by_model", {})
-                candidates = files_by_model.get(device_model, [])
-
-                self.logger.bind(tag=TAG).info(
-                    f"查找型号 {redact(device_model)} 的固件，找到 {len(candidates)} 个候选"
-                )
-
-                chosen_url = ""
-                chosen_version = device_version
-
-                # candidates are sorted descending by version
-                for ver, fname in candidates:
-                    if _is_higher_version(ver, device_version):
-                        # build download url (only allow download via our download endpoint)
-                        chosen_version = ver
-                        # Use get_vision_url to get the base URL and replace the path
-                        vision_url = get_vision_url(self.config)
-                        # Replace the path from "/mcp/vision/explain" to "/xiaozhi/ota/download/{fname}"
-                        chosen_url = vision_url.replace(
-                            "/mcp/vision/explain", f"/xiaozhi/ota/download/{fname}"
-                        )
-                        break
-
-                if chosen_url:
-                    return_json["firmware"]["version"] = chosen_version
-                    return_json["firmware"]["url"] = chosen_url
-                    self.logger.bind(tag=TAG).info(
-                        f"为设备 {log_device_id} 下发固件 {redact(chosen_version)}"
+            if self.ota is not None:
+                partition = data_json.get("ota") if isinstance(data_json, dict) else None
+                slot = partition.get("label") if isinstance(partition, dict) else None
+                try:
+                    bootstrap = await asyncio.to_thread(
+                        self.ota.legacy_post, known_devices.normalize(device_id), device_model, reported_version, slot
                     )
-                else:
-                    self.logger.bind(tag=TAG).info(
-                        f"设备 {log_device_id} 固件已是最新: {redact(device_version)}"
-                    )
-
-            except Exception as e:
-                self.logger.bind(tag=TAG).error(f"检查固件版本时出错: {e}")
+                    if bootstrap:
+                        return_json["firmware"] = bootstrap
+                except Exception as exc:
+                    self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
+            elif not self.signed_ota_enabled:
+                self._legacy_firmware(return_json, device_model, device_version, log_device_id)
 
             response = web.Response(
                 text=json.dumps(return_json, separators=(",", ":")),
                 content_type="application/json",
             )
+            if self.ota is not None and return_json["firmware"].get("force") == 1:
+                response.headers["Cache-Control"] = "no-store"
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"OTA POST处理异常: {e}")
             return_json = {"success": False, "message": "request error."}
@@ -396,6 +376,47 @@ class OTAHandler(BaseHandler):
         finally:
             self._add_cors_headers(response)
             return response
+
+    def _legacy_firmware(self, return_json, device_model, device_version, log_device_id):
+        # Now check firmware files for updates
+        try:
+            self._refresh_bin_cache_if_needed()
+            files_by_model = self._bin_cache.get("files_by_model", {})
+            candidates = files_by_model.get(device_model, [])
+
+            self.logger.bind(tag=TAG).info(
+                f"查找型号 {redact(device_model)} 的固件，找到 {len(candidates)} 个候选"
+            )
+
+            chosen_url = ""
+            chosen_version = device_version
+
+            # candidates are sorted descending by version
+            for ver, fname in candidates:
+                if _is_higher_version(ver, device_version):
+                    # build download url (only allow download via our download endpoint)
+                    chosen_version = ver
+                    # Use get_vision_url to get the base URL and replace the path
+                    vision_url = get_vision_url(self.config)
+                    # Replace the path from "/mcp/vision/explain" to "/xiaozhi/ota/download/{fname}"
+                    chosen_url = vision_url.replace(
+                        "/mcp/vision/explain", f"/xiaozhi/ota/download/{fname}"
+                    )
+                    break
+
+            if chosen_url:
+                return_json["firmware"]["version"] = chosen_version
+                return_json["firmware"]["url"] = chosen_url
+                self.logger.bind(tag=TAG).info(
+                    f"为设备 {log_device_id} 下发固件 {redact(chosen_version)}"
+                )
+            else:
+                self.logger.bind(tag=TAG).info(
+                    f"设备 {log_device_id} 固件已是最新: {redact(device_version)}"
+                )
+
+        except Exception as e:
+            self.logger.bind(tag=TAG).error(f"检查固件版本时出错: {e}")
 
     async def handle_get(self, request):
         """处理 OTA GET 请求"""
@@ -421,6 +442,8 @@ class OTAHandler(BaseHandler):
         - 只允许下载 data/bin 目录下的 .bin 文件
         - filename 必须是 basename 且匹配安全的模式
         """
+        if self.signed_ota_enabled:
+            return web.Response(status=404)
         try:
             fname = request.match_info.get("filename", "")
             if not fname:

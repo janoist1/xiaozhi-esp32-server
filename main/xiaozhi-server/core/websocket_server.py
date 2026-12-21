@@ -50,9 +50,10 @@ TAG = __name__
 
 
 class WebSocketServer:
-    def __init__(self, config: dict, scopes=None, *, demo=None):
+    def __init__(self, config: dict, scopes=None, *, demo=None, ota=None):
         self.scopes = scopes
         self.demo = demo
+        self.ota = ota
         self.config = config
         self.logger = setup_logging(config)
         self.config_lock = asyncio.Lock()
@@ -131,7 +132,7 @@ class WebSocketServer:
         """处理新连接，每次创建独立的ConnectionHandler"""
         # 先认证，后建立连接
         try:
-            await self._handle_auth(websocket, from_headers=from_headers)
+            verified = await self._handle_auth(websocket, from_headers=from_headers)
             scope = None
             if getattr(self, "scopes", None):
                 scope = self.scopes.resolve_robot(dict(websocket.request.headers)["device-id"])
@@ -148,7 +149,8 @@ class WebSocketServer:
             websocket.private_robot = True  # Transport callbacks outlive this task's context.
         token = private_logs.set(private)
         try:
-            await self._serve_robot(websocket, scope, project_config(self.config, scope) if scope else self.config)
+            await self._serve_robot(websocket, scope, project_config(self.config, scope) if scope else self.config,
+                                    ota_verified=verified is True)
         except Exception:
             if not scope or scope.legacy:
                 raise
@@ -157,7 +159,7 @@ class WebSocketServer:
         finally:
             private_logs.reset(token)
 
-    async def _serve_robot(self, websocket, scope, config):
+    async def _serve_robot(self, websocket, scope, config, *, ota_verified=False):
         legacy = not scope or scope.legacy
         memory = intent = None
         if legacy:
@@ -173,6 +175,9 @@ class WebSocketServer:
             self if legacy else None,
             scope=scope,
         )
+        if getattr(self, "ota", None) is not None:
+            handler.ota_store = self.ota
+            handler.ota_verified = ota_verified
         try:
             await handler.handle_connection(websocket)
         except Exception as e:
@@ -275,7 +280,7 @@ class WebSocketServer:
             if name in headers:
                 del headers[name]
         if decision.status == 200:
-            return
+            return True
         if decision.status is not None:
             raise AuthenticationError("Device authentication failed")
         if self.auth_enable:

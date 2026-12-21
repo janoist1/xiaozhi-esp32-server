@@ -55,6 +55,7 @@ from core.utils.prompt_manager import PromptManager
 from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
 from core import voiceid
+from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: abort cuts the history back to what was said
 from core.utils import story_mode  # ai-robot
@@ -309,6 +310,7 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).error(f"Connection error: {str(e)}-{stack_trace}")
             return
         finally:
+            consent.end(self)
             try:
                 await self._save_and_close(ws)
             except Exception as final_error:
@@ -477,7 +479,7 @@ class ConnectionHandler:
                 except queue.Empty:
                     break
                 self._pending_audio_bytes = max(
-                    0, self._pending_audio_bytes - len(dropped)
+                    0, self._pending_audio_bytes - (len(dropped) if isinstance(dropped, bytes) else 0)
                 )
             self.asr_audio_queue.put(pcm_frame)
             self._pending_audio_bytes += len(pcm_frame)
@@ -524,6 +526,21 @@ class ConnectionHandler:
             asyncio.run_coroutine_threadsafe(
                 self.asr.handle_voice_stop(self, audio), self.loop
             )
+
+    async def finish_ota_listen(self, reply):
+        if getattr(self, "ota_session", None) is not reply or not reply.listening:
+            return
+        reply.listening = False
+        self.client_voice_stop = True
+        if self.asr.interface_type == InterfaceType.STREAM:
+            await self.asr._send_stop_request()
+        else:
+            audio = consent.ReplyFrames(self.asr_audio, reply)
+            self.reset_audio_states()
+            if audio:
+                await self.asr.handle_voice_stop(self, audio)
+            else:
+                await consent.finish(self, reply, None)
 
     async def _process_mqtt_audio_message(self, message):
         """
@@ -1978,6 +1995,7 @@ class ConnectionHandler:
 
     async def close(self, ws=None):
         """资源清理方法"""
+        consent.end(self)
         voiceid.disconnect(self)
         try:
             # 清理 VAD 连接资源

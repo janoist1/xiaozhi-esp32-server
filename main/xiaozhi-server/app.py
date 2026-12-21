@@ -9,6 +9,7 @@ from core.utils.util import get_local_ip, validate_mcp_endpoint
 from core.demo.admission import DemoAdmission
 from core.device_scope import ScopeRegistry
 from core.http_server import SimpleHttpServer
+from core.ota import create_ota
 from core.admin.server import serve as serve_admin  # ai-robot: separate ingress site
 from core.websocket_server import WebSocketServer
 from core.utils.util import check_ffmpeg_installed
@@ -78,11 +79,12 @@ async def main():
     # 启动 WebSocket 服务器
     scopes = ScopeRegistry(config, version=SERVER_VERSION)
     demo = DemoAdmission.start(config)
-    ws_server = WebSocketServer(config, scopes=scopes, demo=demo)
+    ota = create_ota(config, scopes)
+    ws_server = WebSocketServer(config, scopes=scopes, demo=demo, ota=ota)
     ws_task = asyncio.create_task(ws_server.start())
-    ota_server = SimpleHttpServer(config, scopes=scopes, demo=demo)
+    ota_server = SimpleHttpServer(config, scopes=scopes, demo=demo, ota=ota)
     ota_task = asyncio.create_task(ota_server.start())
-    admin_task = asyncio.create_task(serve_admin(config, scopes))  # ai-robot: private port only
+    admin_task = asyncio.create_task(serve_admin(config, scopes, ota=ota))  # ai-robot: private port only
 
     read_config_from_api = config.get("read_config_from_api", False)
     port = int(config["server"].get("http_port", 8003))

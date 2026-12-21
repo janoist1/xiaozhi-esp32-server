@@ -30,6 +30,7 @@ import numpy as np
 import requests
 
 from config.logger import setup_logging
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 from core.providers.asr.dto.dto import InterfaceType
 from core.utils import turn_timing
@@ -145,6 +146,8 @@ class ASRProvider(ASRProviderBase):
             if conn is not None and (conn.stop_event.is_set() or conn.session_id != session_id):
                 logger.bind(tag=TAG).info("Azure ASR result dropped (stale)")
                 return "", None
+            if consent.recognizing_reply.get():
+                return text, artifacts.file_path
             if conn is not None and fixed:
                 turn_timing.mark(conn, "asr_final")
             # clip = audio the server VAD collected for this turn (16 kHz s16); speech_from = where Azure heard the

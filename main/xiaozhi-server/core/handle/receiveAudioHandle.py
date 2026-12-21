@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core import voiceid
+from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.util import audio_to_conn_data
 from core.handle.abortHandle import handleAbortMessage
@@ -22,6 +23,11 @@ TAG = __name__
 async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     # 当前片段是否有人说话
     have_voice = conn.vad.is_vad(conn, pcm_frame)
+    reply = consent.reply_for(conn)
+    if reply:
+        if getattr(conn, "ota_session", None) is reply and reply.listening:
+            await conn.asr.receive_audio(conn, pcm_frame, have_voice)
+        return
     # 如果设备刚刚被唤醒，短暂忽略VAD检测
     if hasattr(conn, "just_woken_up") and conn.just_woken_up:
         have_voice = False

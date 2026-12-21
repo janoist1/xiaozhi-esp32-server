@@ -66,7 +66,7 @@ def selected_service(request, legacy, scopes):
     return legacy
 
 
-def create_app(services, scopes=None):
+def create_app(services, scopes=None, *, ota=None):
     allow_any = os.getenv("AI_ROBOT_ADMIN_ALLOW_ANY") == "1"
     if allow_any:
         log.warning("Robi admin allows ANY remote address. Local development only!")
@@ -80,12 +80,16 @@ def create_app(services, scopes=None):
             if request.method in {"POST", "PUT", "DELETE"}:
                 if request.headers.get("X-Robi-Admin") != "1":
                     raise web.HTTPForbidden()
-                if request.content_type != "application/json":
-                    raise web.HTTPUnsupportedMediaType()
-                body = await request.json()
-                if not isinstance(body, dict):
-                    raise web.HTTPBadRequest()
-                request[BODY] = body
+                if ota is not None and request.method == "POST" and request.path == "/api/ota/releases":
+                    if request.content_type != "multipart/form-data":
+                        raise web.HTTPUnsupportedMediaType()
+                else:
+                    if request.content_type != "application/json":
+                        raise web.HTTPUnsupportedMediaType()
+                    body = await request.json()
+                    if not isinstance(body, dict):
+                        raise web.HTTPBadRequest()
+                    request[BODY] = body
             svc = selected_service(request, services, scopes)
             request[SERVICE] = svc
             scope = getattr(svc, "scope", None)
@@ -113,6 +117,10 @@ def create_app(services, scopes=None):
 
     app = web.Application(middlewares=[protect])
     preview_slot = asyncio.Semaphore(1)
+    if ota is not None:
+        from core.admin.ota import register as register_ota
+
+        register_ota(app, ota, BODY)
 
     async def asset(request):
         # HA strips X-Ingress-Path before routing. Relative links retain the browser's
@@ -136,7 +144,14 @@ def create_app(services, scopes=None):
                 for s in scopes.scopes().values()] if scopes else []
 
     get("scopes", list_scopes)
-    get("overview", lambda s, _: s.overview())
+
+    def overview(services, _):
+        result = services.overview()
+        if ota is not None:
+            result["ota_enabled"] = True
+        return result
+
+    get("overview", overview)
     get("days", lambda s, _: s.history.days())
     get("history", lambda s, q: s.turns(q))
     get("memories", lambda s, _: s.memories.list())
@@ -295,7 +310,7 @@ def admin_port(config):
     return port
 
 
-async def serve(config, scopes=None):
+async def serve(config, scopes=None, *, ota=None):
     from config.logger import SERVER_VERSION
 
     runner = services = None
@@ -318,7 +333,7 @@ async def serve(config, scopes=None):
             services = Services(config, SERVER_VERSION)
             services.start()
         port = admin_port(config)
-        runner = web.AppRunner(create_app(services, scopes), access_log=None)
+        runner = web.AppRunner(create_app(services, scopes, ota=ota), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", port).start()
         log.info("Robi admin listening on port %d", port)

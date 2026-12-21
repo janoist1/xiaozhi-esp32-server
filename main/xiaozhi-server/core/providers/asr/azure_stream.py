@@ -18,6 +18,7 @@ from itertools import islice
 import numpy as np
 
 from core import voiceid
+from core.ota import consent
 from config.logger import setup_logging
 from core.providers.asr.azure import (
     ASRProvider as RestProvider, NOT_UNDERSTOOD_MIN_CLIP_S, DEFAULT_CORRECTIONS, _build_corrections, _correct,
@@ -160,6 +161,7 @@ class _Turn:
     rest_path: str = None
     raw_text: str = ""
     fixed_text: str = ""
+    ota_reply: consent.Consent | None = None
 
     def normalize(self, frame):
         samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
@@ -353,7 +355,7 @@ class ASRProvider(ASRProviderBase):
         if turn is None:
             if not audio_have_voice:
                 return
-            self._turn = turn = _Turn(conn, started=now)
+            self._turn = turn = _Turn(conn, started=now, ota_reply=consent.reply_for(conn))
             turn.result.private = self.isolated
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
@@ -458,7 +460,7 @@ class ASRProvider(ASRProviderBase):
         try:
             # Start inference at EOT without moving the provider's capture/reset.
             tracker = getattr(conn, "voice_tracker", None)
-            if tracker is not None and voiceid.enabled(conn):
+            if not turn.ota_reply and tracker is not None and voiceid.enabled(conn):
                 tracker.prepare(conn.asr_audio)
             # Arm before closing, as close() itself can cause a final callback.
             with result.lock:
@@ -472,9 +474,9 @@ class ASRProvider(ASRProviderBase):
             self._release(turn)
             if self._closed or conn.stop_event.is_set() or self._turn is not turn:
                 return
-            frames = voiceid.capture(conn, turn.decision)
+            frames = conn.asr_audio.copy() if turn.ota_reply else voiceid.capture(conn, turn.decision)
             conn.reset_audio_states()
-            if frames:
+            if frames or turn.ota_reply:
                 await self._deliver(turn, frames)
         finally:
             self._release(turn)
@@ -497,7 +499,7 @@ class ASRProvider(ASRProviderBase):
                     return "Limit", "", "", 0, 0
                 if sdk is not None and not self.reserve_stream(math.ceil(turn.audio_bytes / 32000)):
                     return "Limit", "", "", 0, 0
-            if not self.delete_audio_file and not turn.rest_path:
+            if not turn.ota_reply and not self.delete_audio_file and not turn.rest_path:
                 turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, turn.conn.session_id)
             reason, text, fixed, offset, _, gain = await asyncio.to_thread(
                 self.rest._recognize, b"".join(frames), turn.rest_path
@@ -511,6 +513,15 @@ class ASRProvider(ASRProviderBase):
         # The legacy meter runs on delivery. Isolated streams paid before sending audio.
         conn, result = turn.conn, turn.result
         session_id = conn.session_id
+        if turn.ota_reply:
+            if result.failed and frames:
+                reason, text, _, _, _ = await self._rest_recognize(turn, frames)
+                text = text if reason == "Success" else None
+            else:
+                text = " ".join(result.finals) if result.status == "Success" and not result.partial else None
+            turn.raw_text = text or ""
+            await self.handle_voice_stop(conn, consent.ReplyFrames(frames, turn.ota_reply))
+            return
         clip = turn.audio_bytes / 32000
         if result.failed:
             reason, text, fixed, offset, gain = await self._rest_recognize(turn, frames)
@@ -577,6 +588,8 @@ class ASRProvider(ASRProviderBase):
         turn = self._turn
         if not turn or not artifacts or not artifacts.pcm_bytes:
             return "", None
+        if consent.recognizing_reply.get():
+            return turn.raw_text, artifacts.file_path
         if phrase_learning is not None:
             # Learning can write to disk. Finish it before the dialogue receives this turn.
             await asyncio.to_thread(_record_phrase_learning, turn.conn, turn.fixed_text, turn.raw_text)

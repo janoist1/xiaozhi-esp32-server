@@ -7,6 +7,7 @@ from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 from core.demo import MINT_PATH, reserved_identity
 from core.log_privacy import private_logs
+from core.ota import BOOTSTRAP_PREFIX, create_ota
 
 TAG = __name__
 PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
@@ -14,17 +15,21 @@ PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
 
 class AccessLogger(DemoAccessLogger):
     def log(self, request, response, time):
-        if not request.get(PRIVATE_ROBOT):
+        if not request.get(PRIVATE_ROBOT) and not request.path.startswith(BOOTSTRAP_PREFIX):
             super().log(request, response, time)
 
 
 class SimpleHttpServer:
-    def __init__(self, config: dict, scopes=None, *, demo=None):
+    def __init__(self, config: dict, scopes=None, *, demo=None, ota=None):
         self.scopes = scopes
         self.demo = demo
         self.config = config
         self.logger = setup_logging()
-        self.ota_handler = OTAHandler(config, scopes)
+        self.ota = ota if ota is not None else create_ota(config, scopes)
+        if self.ota is not None:
+            self.ota_handler = OTAHandler(config, scopes, ota=self.ota)
+        else:
+            self.ota_handler = OTAHandler(config, scopes)
         self.vision_handler = VisionHandler(config, scopes)
 
     def _get_websocket_url(self, local_ip: str, port: int) -> str:
@@ -71,6 +76,11 @@ class SimpleHttpServer:
                 app = web.Application(middlewares=[self._robot_privacy] if self.scopes else [])
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
+
+                if self.ota is not None:
+                    from core.ota.http import OtaHttp
+
+                    OtaHttp(self.config, self.ota).register(app)
 
                 if read_config_from_api:
                     from core.api.shared_mcp_handler import SharedMcpHandler

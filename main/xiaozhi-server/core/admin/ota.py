@@ -1,0 +1,97 @@
+"""OTA administration on the private ingress application."""
+
+import asyncio
+
+from aiohttp import MultipartReader, StreamReader, web
+
+from core import households
+from core.ota.release import MAX_BUNDLE, SHA256
+from core.ota.store import Conflict
+
+UPLOAD_PATH = "/api/ota/releases"
+MAX_UPLOAD = MAX_BUNDLE + 4096
+
+
+def release_sha(value):
+    if value is not None and (not isinstance(value, str) or not SHA256.fullmatch(value)):
+        raise ValueError("Invalid release ID")
+    return value
+
+
+async def read_bundle(request):
+    if request.content_length is not None and request.content_length > MAX_UPLOAD:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_UPLOAD, actual_size=request.content_length)
+    data = await request.clone(client_max_size=MAX_UPLOAD).read()
+    payload = StreamReader(request.protocol, limit=MAX_UPLOAD)
+    payload.feed_data(data)
+    payload.feed_eof()
+    try:
+        reader = MultipartReader(request.headers, payload)
+        part = await reader.next()
+        if (part is None or isinstance(part, MultipartReader) or part.name != "bundle"
+                or not part.filename or not part.filename.lower().endswith(".tar")
+                or part.headers.get("Content-Encoding") or part.headers.get("Content-Transfer-Encoding")):
+            raise ValueError("Expected one tar bundle")
+        blob = await part.read()
+        if await reader.next() is not None:
+            raise ValueError("Expected one multipart field")
+    except (ValueError, AssertionError, LookupError) as exc:
+        raise ValueError("Invalid multipart bundle") from exc
+    if len(blob) > MAX_BUNDLE:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_BUNDLE, actual_size=len(blob))
+    return blob
+
+
+def register(app, store, body_key):
+    upload_slot = asyncio.Lock()
+
+    async def view(request):
+        result = await asyncio.to_thread(store.view)
+        return web.json_response(result)
+
+    async def upload(request):
+        async with upload_slot:
+            blob = await read_bundle(request)
+            try:
+                release = await asyncio.to_thread(store.upload, blob)
+            except Conflict:
+                return web.json_response({"error": "Ehhez a verzióhoz már tartozik egy másik csomag."}, status=409)
+            except ValueError:
+                return web.json_response({"error": "A csomag, az aláírás vagy az aláírókulcs érvénytelen."}, status=400)
+        return web.json_response({"release": release})
+
+    async def channel(request):
+        body = request[body_key]
+        board, name, sha = body["board"], body["channel"], release_sha(body["sha"])
+        if request.method == "POST":
+            preview = await asyncio.to_thread(store.channel_preview, board, name, sha)
+            return web.json_response(preview)
+        try:
+            await asyncio.to_thread(store.set_channel, board, name, sha, body["confirmation"])
+        except Conflict:
+            return web.json_response({"error": "A hozzárendelés megváltozott. Ellenőrizd újra az érintett robotokat."},
+                                     status=409)
+        return web.json_response({"ok": True})
+
+    async def device(request):
+        body = request[body_key]
+        device_id = households.normalize(request.match_info["device_id"])
+        if not store.known(device_id):
+            raise web.HTTPNotFound()
+        action = request.match_info["action"]
+        if action == "policy":
+            await asyncio.to_thread(store.policy, device_id, body["enabled"], body["channel"], release_sha(body["pin"]))
+        elif action == "offer-now":
+            await asyncio.to_thread(store.offer_now, device_id)
+        elif action == "bootstrap":
+            await asyncio.to_thread(store.bootstrap, device_id, release_sha(body["sha"]))
+        else:
+            raise web.HTTPNotFound()
+        return web.json_response({"ok": True})
+
+    app.router.add_get("/api/ota", view)
+    if store is not None:
+        app.router.add_post(UPLOAD_PATH, upload)
+        app.router.add_post("/api/ota/channel", channel)
+        app.router.add_put("/api/ota/channel", channel)
+        app.router.add_put("/api/ota/devices/{device_id}/{action}", device)

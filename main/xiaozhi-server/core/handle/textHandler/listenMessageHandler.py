@@ -16,6 +16,7 @@ from core.utils.dialogue import Message
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.receiveAudioHandle import startToChat
 from core.handle.reportHandle import enqueue_asr_report
+from core.ota import consent
 from core.handle.sendAudioHandle import send_stt_message, send_tts_message
 from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
@@ -153,12 +154,18 @@ class ListenTextMessageHandler(TextMessageHandler):
                 f"客户端拾音模式：{conn.client_listen_mode}"
             )
         if msg_json["state"] == "start":
+            consent.listen_start(conn)
             # 设备从播放模式切回录音模式,清除所有音频状态和缓冲区
             conn.discard_queued_audio()
             if getattr(conn, "client_listen_mode", None) == "manual":
                 voiceid.invalidate(conn)
             conn.reset_audio_states()
         elif msg_json["state"] == "stop":
+            reply = consent.reply_for(conn)
+            if reply:
+                # The audio consumer processes the stop after all preceding PCM frames.
+                conn.asr_audio_queue.put(reply)
+                return
             now = None
             if getattr(conn, "client_listen_mode", None) == "manual":
                 now = time.monotonic()
@@ -184,6 +191,8 @@ class ListenTextMessageHandler(TextMessageHandler):
                     if len(asr_audio_task) > 0:
                         await conn.asr.handle_voice_stop(conn, asr_audio_task)
         elif msg_json["state"] == "detect":
+            if consent.reply_for(conn):
+                return
             conn.client_have_voice = False
             conn.reset_audio_states()
             if "text" in msg_json:
