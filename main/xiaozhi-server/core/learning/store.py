@@ -10,6 +10,8 @@
 The learning mode reads profiles and appends progress; the family portal edits both.
 """
 import json
+import logging
+import os
 import threading
 import uuid
 from datetime import date
@@ -21,6 +23,7 @@ from plugins_func.functions import family_core
 
 from .catalog import GRADES, SUBJECTS
 
+log = logging.getLogger(__name__)
 MAX_CHILDREN = 12
 MAX_PROGRESS = 300
 MAX_TOPIC = 80
@@ -65,12 +68,31 @@ def clean_child(item):
                 subjects=[s for s in SUBJECTS if s in subjects], enabled=enabled, homework=homework)
 
 
+def _valid_children(rows):
+    """A hand-edited file must not break a reply: unusable rows are skipped, the file keeps them."""
+    result = []
+    for row in rows:
+        try:
+            result.append(dict(clean_child({k: v for k, v in row.items() if k in _FIELDS}), updated=row.get("updated", "")))
+        except (AttributeError, TypeError, ValueError):
+            log.warning("Invalid child profile skipped")
+    return result
+
+
+def _valid_row(row):
+    return (isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("id", "child", "subject", "topic", "status", "day"))
+            and row["subject"] in SUBJECTS and row["status"] in STATUS)
+
+
 class LearningStore:
-    def __init__(self, path="data/learning.json"):
+    def __init__(self, path="data/learning.json", *, scoped=False):
         self.path = Path(path)
+        self.scoped = scoped
         self.lock = _lock_for(self.path)
 
     def _load(self):
+        if self.scoped and os.path.realpath(self.path) != os.path.abspath(self.path):
+            raise ValueError("Symlink in learning store")  # Same rule as the family store.
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -87,7 +109,7 @@ class LearningStore:
 
     def children(self, household):
         with self.lock:
-            return self._load()["households"].get(household, {}).get("children", [])
+            return _valid_children(self._load()["households"].get(household, {}).get("children", []))
 
     def child(self, household, name):
         return self._find(self.children(household), name)
@@ -134,14 +156,15 @@ class LearningStore:
     def progress(self, household, child=None):
         """Newest first. Rows without a known child have child == ""."""
         with self.lock:
-            rows = self._load()["households"].get(household, {}).get("progress", [])
+            rows = [r for r in self._load()["households"].get(household, {}).get("progress", []) if _valid_row(r)]
         if child is not None:
             key = family_core._key(child)
             rows = [r for r in rows if family_core._key(r["child"]) == key]
         return rows[::-1]
 
-    def add_progress(self, household, child, items, day=None):
-        """items: [{subject, topic, status}]. The same topic on the same day replaces the earlier row."""
+    def add_progress(self, household, child, items, day=None, profile=False):
+        """items: [{subject, topic, status}]. The same topic on the same day replaces the earlier row.
+        profile=True: the child had a profile; skip the rows if it was deleted or renamed meanwhile."""
         day = day or date.today().isoformat()
         rows = []
         for item in items:
@@ -154,6 +177,8 @@ class LearningStore:
         with self.lock:
             data = self._load()
             home = self._home(data, household)
+            if profile and self._find(home["children"], child) is None:
+                return
 
             def key(row):
                 return family_core._key(row["child"]), row["subject"], family_core._key(row["topic"]), row["day"]

@@ -155,8 +155,15 @@ class MemoryDigest:
         with self.lock:
             if not self._can_digest():
                 raise ValueError("Digest unavailable")
-            provider = self._provider()
+            scope, provider = self.scope, self._provider()
+        if scope and not scope.current():
+            raise ValueError("Inactive robot")
         return provider.response_no_stream(system, prompt)
+
+    def available(self):
+        """May generated notes about the family be used on this robot right now?"""
+        with self.lock:
+            return bool(self._can_digest())
 
     def _load(self):
         if self.scope and not self.scope.legacy:

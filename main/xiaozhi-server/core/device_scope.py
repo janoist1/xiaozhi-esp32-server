@@ -413,7 +413,8 @@ def project_config(config, scope):
     if "get_departures" in scope.policy.grants:
         result["plugins"]["get_departures"] = {"tokens_file": str(scope.path("homestop.env"))}
     for section, keys in (("history", ("enabled", "archive_after_days", "max_days")),
-                          ("memories", ("enabled", "max_chars"))):
+                          ("memories", ("enabled", "max_chars")),
+                          ("learning", ("enabled", "idle_minutes"))):
         options = config.get(section) or {}
         result.setdefault(section, {}).update({k: options[k] for k in keys if k in options})
     # Explicit projection for the stateless providers supported on the robot server.

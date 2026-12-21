@@ -14,6 +14,8 @@ def store(tmp_path):
 @pytest.mark.parametrize("text, subject", [
     ("Tanuljunk matekot!", "matematika"), ("gyakoroljuk a nyelvtant", "magyar"), ("törit szeretnék", "tortenelem"),
     ("tanuljunk angolul", "angol"), ("fizikát tanulnék", "kornyezet"), ("mesélj egy sárkányról", None),
+    ("Matek helyett most angol legyen!", "angol"), ("Inkább magyar legyen, ne matek!", "magyar"),
+    ("tanuljunk magyar történelmet", "tortenelem"),
 ])
 def test_find_subject(text, subject):
     assert catalog.find_subject(text) == subject
@@ -22,6 +24,8 @@ def test_find_subject(text, subject):
 @pytest.mark.parametrize("text, grade", [
     ("elsős vagyok", 1), ("harmadikos vagyok", 3), ("ötödikes matek", 5), ("negyedik osztályba járok", 4),
     ("7. osztályos vagyok", 7), ("második osztály", 2), ("nyolc éves vagyok", None), ("a harmadik kérdés", None),
+    ("Tanuljunk az elsősegélyről!", None), ("Szeretnék elsősorban angolul tanulni.", None), ("a 7-es busz", None),
+    ("A tesóm elsős, én hatodikos vagyok.", 6), ("Harmadikba járok.", 3), ("5.-be járok", 5), ("a bátyám nyolcadikos", None),
 ])
 def test_find_grade(text, grade):
     assert catalog.find_grade(text) == grade
@@ -96,3 +100,12 @@ def test_progress_replaces_same_topic_same_day(store):
 
 def test_two_stores_share_one_lock(tmp_path):
     assert LearningStore(tmp_path / "a.json").lock is LearningStore(tmp_path / "a.json").lock
+
+
+def test_scoped_store_rejects_a_symlink(tmp_path):
+    (tmp_path / "other.json").write_text('{"households": {}}')
+    scoped = LearningStore(tmp_path.resolve() / "learning.json", scoped=True)
+    assert scoped.children(HOME) == []
+    (tmp_path / "learning.json").symlink_to(tmp_path / "other.json")
+    with pytest.raises(ValueError):
+        scoped.children(HOME)

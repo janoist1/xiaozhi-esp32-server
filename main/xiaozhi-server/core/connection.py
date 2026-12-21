@@ -1523,7 +1523,7 @@ class ConnectionHandler:
             if depth == 0:
                 story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
                 if move.action == "ordinary":
-                    lesson.on_user_turn(self, query, speaker)
+                    lesson.on_user_turn(self, query, speaker, current_sentence_id)
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:

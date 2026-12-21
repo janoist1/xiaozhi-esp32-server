@@ -87,14 +87,18 @@ _SUBJECT_STEMS = (
     ("tortenelem", r"tori(?:t|bol|ora\w*)?|tortenelem\w*|tortenelmet"),
     ("angol", r"angol\w*"),
     ("digitalis", r"digitalis\w*|informatika\w*|programoz\w*"),
-    ("magyar", r"nyelvtan\w*|irodalom\w*|irodalmat|helyesiras\w*|magyar(?:t|bol|ora|orat|nyelv\w*)?"),
+    ("magyar", r"nyelvtan\w*|irodalom\w*|irodalmat|helyesiras\w*|magyar(?:t|bol|ora|orat|nyelv\w*)?(?! tort)"),
 )
 _ORDINALS = {"elso": 1, "masodik": 2, "harmadik": 3, "negyedik": 4, "otodik": 5, "hatodik": 6, "hetedik": 7, "nyolcadik": 8}
-_GRADE = re.compile(
-    r"\b(?:(elso)s\w*|(masodik|harmadik|negyedik|otodik|hatodik|hetedik|nyolcadik)(?:os|as|es)\w*"
-    r"|(elso|masodik|harmadik|negyedik|otodik|hatodik|hetedik|nyolcadik) osztaly\w*"
-    r"|([1-8]) (?:osztaly\w*|(?:os|as|es) vagyok)\b)"  # "a 7-es busz" is no grade
+_NTH = "masodik|harmadik|negyedik|otodik|hatodik|hetedik|nyolcadik"
+_GRADE = re.compile(  # "elsősegély", "elsősorban" and "a 7-es busz" are no grades
+    rf"\b(?:(elso)s(?:ok|nek|oknek|kent)?|({_NTH})(?:os|as|es)(?:ek|ok|nek|eknek|oknek|kent)?"
+    rf"|(elso|{_NTH}) osztaly\w*|(elso|{_NTH})(?:ba|be)(?= (?:\w+ )?(?:jar|megy))"
+    r"|([1-8]) (?:osztaly\w*|(?:os|as|es|be|ba)(?= (?:vagyok|jarok))))\b"
 )
+_OWN_AFTER = re.compile(r"^ (?:osztalyba )?(?:vagyok|jarok|vagyunk|jarunk)\b")
+_RELATIVE = re.compile(r"\b(?:teso|testver|baty|ocs|hug|nover|barat|unokate|osztalytars|anya|apa|kisteso)\w*(?: (?:mar|meg|is|most))?$")
+_BARE = re.compile(rf"(?:a |az )?(elso|{_NTH})(?:ba|be)?|([1-8])")
 
 
 def band(grade):
@@ -106,19 +110,33 @@ def topics(subject, grade):
 
 
 def find_subject(text):
-    words = _words(text)
-    for key, stems in _SUBJECT_STEMS:
-        if re.search(rf"\b(?:{stems})\b", words):
-            return key
-    return None
+    """The first subject the sentence does not reject ("matek helyett", "ne matek")."""
+    words, found = _words(text), []
+    for order, (key, stems) in enumerate(_SUBJECT_STEMS):
+        for m in re.finditer(rf"\b(?:{stems})\b", words):
+            if not re.match(r" helyett\b", words[m.end():]) and not re.search(r"\b(?:ne|nem|se|sem)(?: a| az)?$", words[:m.start()].rstrip()):
+                found.append((m.start(), order, key))
+    return min(found)[2] if found else None
 
 
 def find_grade(text):
-    match = _GRADE.search(_words(text))
-    if not match:
-        return None
-    ordinal = match.group(1) or match.group(2) or match.group(3)
-    return _ORDINALS[ordinal] if ordinal else int(match.group(4))
+    """The child's own grade. "A tesóm elsős, én hatodikos vagyok" is six."""
+    words, first = _words(text), None
+    for m in _GRADE.finditer(words):
+        ordinal = m.group(1) or m.group(2) or m.group(3) or m.group(4)
+        grade = _ORDINALS[ordinal] if ordinal else int(m.group(5))
+        before = words[:m.start()].rstrip()
+        if _OWN_AFTER.match(words[m.end():]) or re.search(r"\ben$", before):
+            return grade
+        if first is None and not _RELATIVE.search(before):
+            first = grade
+    return first
+
+
+def bare_grade(text):
+    """The answer to "Hányadikos vagy?": "Harmadik." """
+    m = _BARE.fullmatch(_words(text))
+    return (_ORDINALS[m.group(1)] if m.group(1) else int(m.group(2))) if m else None
 
 
 def grade_for_age(age):
