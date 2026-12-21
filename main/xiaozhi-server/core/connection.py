@@ -184,9 +184,11 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
-                # An abort can drain the queue while the starter is saving history.
-                if self._humor_starter and not spoken_history.spoken_texts(self, self.sentence_id):
-                    self.active_riddle = self.last_humor = None
+                if self._humor_starter:
+                    # Azure sends the caption first. Only packets sent for this turn count as heard.
+                    flow = getattr(self, "audio_flow_control", {})
+                    if flow.get("sentence_id") != self.sentence_id or not flow.get("packet_count"):
+                        self.active_riddle = self.last_humor = None
 
     def __init__(
             self,
@@ -1497,7 +1499,8 @@ class ConnectionHandler:
             self.turn_count = getattr(self, "turn_count", 0) + 1
             move = humor.current_move(self, query)
             with self._turn_lock:
-                if self._turn_cancelled(current_sentence_id):
+                # Ordinary turns record the user and queue FIRST before checking abort again.
+                if current_sentence_id != self.sentence_id or (move.action != "ordinary" and self.client_abort):
                     return True
                 if move.action == "ordinary":
                     self.active_riddle = self.last_humor = None

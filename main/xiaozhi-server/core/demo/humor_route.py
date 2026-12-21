@@ -6,8 +6,7 @@ from dataclasses import replace
 
 from core.utils import humor
 
-_YES = {"igen", "kerek", "jo", "persze"}
-_NO = {"nem", "nem kerek", "ne aruld el"}
+_HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?tippet)?")
 _POLITE_VERBS = re.compile(r"\b(?:mondasz|meselsz)\b")
 
 
@@ -42,17 +41,14 @@ class HumorRoute:
         # Only the very next utterance can answer a server-made offer.
         offer, self.pending = self.pending, None
         words = humor.request_words(text)
-        if offer or self.game:
-            if offer and words in _NO:
+        if offer:
+            if offer == "hint" and (reply := _HINT_REPLY.fullmatch(words)):
+                words = reply[1]
+            if words in humor.OFFER_NO:
                 return "🙂", "Rendben, tippelj tovább!" if self.game else "Rendben!"
-            if words in _YES:
-                if not offer:
-                    self.game = self.last = None
-                    return None
+            if words in humor.OFFER_YES:
                 if offer in humor.HUMOR_TOOLS:
                     return self._start(offer)
-                if offer == "give_up":
-                    return "🤔", "Ha feladod, mondd, hogy feladom."
                 text = "Segíts!"
 
         if self.game:
@@ -68,8 +64,6 @@ class HumorRoute:
                     if self.pending:
                         retry += " Súgjak?"
                 return "🤔", retry
-            if move.action == "no_hints":
-                self.pending = "give_up"
             if move.text:
                 return ("🤔" if self.game else "🙂"), move.text
             request = move.action

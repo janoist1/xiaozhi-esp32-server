@@ -36,14 +36,17 @@ _QUOTES = re.compile("[\"'„“”‚‘’«»‹›]")
 _INFINITIVE = r"(?:mondani|meselni|feladni|feltenni)"
 _POSTPOSED = rf"(?:kerek|szeretnek|mondanal|meselnel|mondj|meselj|(?:tudsz|tudnal) {_INFINITIVE})"
 _REQUEST = re.compile(
-    r"(?:(?:mondj|meselj|kerek|szeretnek|adj fel|tegyel fel|jatsszunk|mondanal|meselnel|"
+    r"(?:(?:mondj|meselj(?: el)?|kerek|szeretnek|adj fel|tegyel fel|felteszel|jatsszunk|mondanal|meselnel|"
     rf"(?P<modal>tudsz|tudnal)(?: {_INFINITIVE})?) )?"
     r"(?:meg )?(?:egy )?(?:(?:jo|rovid|konnyu|nehez|\w+os|\w+es) )?"
     r"(?:(?P<joke>viccet|vicceket|poent|valami vicceset)|talalost|talalos ?kerdest|rejtvenyt|fejtorot)"
     rf"(?(modal)(?: {_INFINITIVE})?|(?: {_POSTPOSED})?)"
+    r"(?: (?:az? (?:\w+ )?)?\w+rol)?"  # A trailing topic ends in -ról/-ről.
 )
 _POLITE = re.compile(r"\b(?:kerlek|legyszi|mikrobi|robi|nekem)\b")
 _AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
+OFFER_YES = frozenset({"igen", "kerek", "jo", "persze"})
+OFFER_NO = frozenset({"nem", "nem kerek", "ne aruld el"})
 _GIVE_UP = re.compile(
     r"feladom|nem tudom|mi a megfejtes|mi a valasz|"
     r"(?:(?:feladom|nem tudom) )?(?:mondd meg|aruld el)(?: a (?:megfejtest|valaszt))?"
@@ -52,12 +55,19 @@ _HINT = re.compile(
     r"(?:sugj|segits)(?: egy kicsit)?|segitseg|(?:kerek|adj) (?:egy )?(?:kis )?(?:tippet|segitseget)|"
     r"(?:egy )?(?:kis )?(?:tippet|segitseget) kerek"
 )
-_REPEAT = re.compile(r"fejtsd meg|mi volt a kerdes|(?:mondd ujra|ismeteld meg)(?: a kerdest)?")
+_REPEAT = re.compile(
+    r"fejtsd meg|mi volt a kerdes|mit (?:is )?mondtal(?: az elobb)?|hogy is volt a kerdes|"
+    r"(?:(?:mondd(?: el)?|mondanad) (?:ujra|meg egyszer)|ismeteld (?:meg|el)|(?:el|meg)ismetelned)"
+    r"(?: a (?:talalos )?kerdest)?"
+)
+_CLUE_FILLERS = frozenset(fold(w) for w in (
+    *turn_end.OPEN_WORDS, *turn_end.QUESTION_WORDS, "én", "te", "ez", "is", "meg", "van", "nem", "sem",
+))
 _GUESS_PREFIX = re.compile(r"^(?:(?:a|az|egy|ez|szerintem|talan|biztos|hat|tippem|valasz|megfejtes)(?: |$))+")
 # Use the ASR command vocabulary even when punctuation or accents were lost.
 _COMMANDS = frozenset(fold(p) for p in (*DEFAULT_STOP_PHRASES, *turn_end.QUICK_PHRASES, "csönd"))
 _NON_GUESS_WORDS = frozenset(word for phrase in (
-    *_COMMANDS, *turn_end.DEFAULT_NAMES, *turn_end.GREETINGS,
+    *_COMMANDS, *OFFER_YES, *turn_end.DEFAULT_NAMES, *turn_end.GREETINGS,
     *turn_end.OPEN_VERBS, *turn_end.MEG_IMPERATIVES, *turn_end.QUESTION_WORDS, *turn_end.OPEN_WORDS,
     "ne nem se sem soha sose nincs sincs semmi vagyok van vannak volt lesz mennyibe kérlek légyszi kérek",
     "tudsz fel le be még másik másikat újra tovább rendben vége alvás ébresztő éjszakát",
@@ -69,6 +79,11 @@ _CONTROL = re.compile(
     r"zene|dal|muzsika|lejatsz|jatssz|jatsz|atugras|ismetles|(?:be|ki)kapcsol|"
     r"hanger|hangos|halk|nemit|mikrofon|fenyero|"
     r"vicc|poen|talalos|rejtveny|fejtoro|nevettess|tipp|segits|ebred|alud|pihen)"
+)
+_TOPIC = re.compile(
+    r"\b(?:mai?\b|holnap|tegnap|reggel|delutan|este\b|hetvege|heti?\b|"
+    r"idojaras|ido(?:pont|t|ben)?\b|ora\b|perc\b|datum|naptar|"
+    r"homerseklet|elorejelzes|csapadek|menetrend|busz|villamos|metro|lampa|villany|kamera)"
 )
 _VERB_ENDINGS = (
     "j", "d", "zz", "ss", "ts", "sz", "jal", "jel", "unk", "ni", "nek", "nal", "nel",
@@ -83,6 +98,7 @@ class Riddle:
     hints_given: int = 0
     misses: int = 0
     last_move: float | None = None
+    asked_give_up: bool = False
 
     @property
     def expired(self):
@@ -215,6 +231,8 @@ def _short_guess(text):
         return False
     if story_mode.is_story_control(text) or _CONTROL.search(guess):
         return False
+    if len(words) > 1 and _TOPIC.search(guess):
+        return False
     return not any(is_exit_phrase(word) or word.endswith(_VERB_ENDINGS) for word in words)
 
 
@@ -235,6 +253,10 @@ def _repeats_clue(question, text):
     clue, said = fold(question).split(), fold(text).split()
     if clue == said:
         return True
+    # A paraphrase can reorder the clue. Require three distinct matches covering at least half the content.
+    content = set(said) - _CLUE_FILLERS
+    if len(content.intersection(clue)) >= max(3, len(content) / 2):
+        return True
     # Six consecutive words identify a phrase even in a long clue. Allow ASR
     # omissions across half the clue, but never match just a shared "Mi az?".
     if len(said) < 4:
@@ -251,6 +273,14 @@ def route_riddle(game, transcript):
     text = _transcript(transcript)
     words = request_words(text)
     item = game.item
+    if game.asked_give_up:
+        # "Nem tudom" can express uncertainty about giving up. Keep waiting for a clear answer.
+        unsure = words == "nem tudom"
+        game = replace(game, asked_give_up=unsure)
+        if unsure or words in OFFER_YES:
+            return RiddleMove("confirm", "Ha feladod, mondd, hogy feladom.", game)
+        if words in OFFER_NO:
+            return RiddleMove("continue", "Rendben, tippelj tovább!", game)
     # Two repeat commands are also quick ASR phrases. Keep them in the game.
     if _REPEAT.fullmatch(words) or _repeats_clue(item["question"], text):
         return RiddleMove("repeat", item["question"], game)
@@ -266,7 +296,7 @@ def route_riddle(game, transcript):
     variant = game.misses + game.hints_given + len(item["answer"])
     if _HINT.fullmatch(words):
         if game.hints_given == len(hints):
-            return RiddleMove("no_hints", "Több tippem nincs. Feladod?", game)
+            return RiddleMove("no_hints", "Több tippem nincs. Feladod?", replace(game, asked_give_up=True))
         return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
 
     if correct_guess(item, text):
