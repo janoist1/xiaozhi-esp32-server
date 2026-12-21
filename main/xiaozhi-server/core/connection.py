@@ -30,6 +30,7 @@ from core.utils.util import (
     check_asr_update,
 )
 from typing import Dict, Any
+from contextlib import nullcontext
 from collections import deque
 from core.utils.modules_initialize import (
     initialize_modules,
@@ -1534,12 +1535,14 @@ class ConnectionHandler:
             if move.action != "ordinary":
                 return self._reply_humor(move, current_sentence_id, query, speaker)
             message = Message(role="user", content=voiceid.user_message(self, query, speaker))
-            with self._turn_lock:
-                # The lesson hook read files. A newer turn or an abort in the meantime owns the reply.
-                if lesson_turn and self._turn_cancelled(current_sentence_id):
+            # The lesson hook read files: a newer turn, an abort or a close in the meantime owns the reply.
+            # Turns without a lesson publish as before, without the lock.
+            with self._turn_lock if lesson_turn else nullcontext():
+                if lesson_turn and (self._humor_closed or self._turn_cancelled(current_sentence_id)):
                     return True
                 self.dialogue.put(message)
-                lesson.asked(self, current_sentence_id, message)
+                if lesson_turn:
+                    lesson.asked(self, current_sentence_id, message)
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
