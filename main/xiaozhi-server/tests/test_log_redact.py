@@ -16,6 +16,7 @@ class LogRedactTests(unittest.TestCase):
             "protocol-version": "3",
             "User-Agent": "test",
             "Authorization": "Bearer example",
+            "Device-Auth": "v1 ts=1 nonce=test sig=example",
             "X-Token": "token",
             "Client-Id-Secret": "secret",
             "Sec-WebSocket-Key": "key",
@@ -43,6 +44,7 @@ class LogRedactTests(unittest.TestCase):
             "items": [
                 {"Authorization": "Basic example", "PASSWORD": "mqtt"},
                 [{"secret": "private", "api_key": "key", "access_token": "access"}],
+                {"Device-Auth": "proof", "challenge": "challenge", "sig": "signature"},
                 "Bearer example",
             ],
         }
@@ -54,6 +56,7 @@ class LogRedactTests(unittest.TestCase):
             "items": [
                 {"Authorization": "***", "PASSWORD": "***"},
                 [{"secret": "***", "api_key": "***", "access_token": "***"}],
+                {"Device-Auth": "***", "challenge": "***", "sig": "***"},
                 "Bearer ***",
             ],
         })

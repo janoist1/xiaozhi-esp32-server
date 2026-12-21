@@ -4,6 +4,7 @@ from aiohttp import web
 
 from core import households
 from core.auth import AuthManager
+from core.device_auth import device_auth, mode
 from plugins_func.functions.departures_core import departure_info_line
 from plugins_func.functions.get_departures import get_scheduled_departures
 
@@ -19,8 +20,10 @@ class DeparturesLineHandler:
         )
 
     @staticmethod
-    def _response(status, line="", stale=False):
+    def _response(status, line="", stale=False, retry_after=0):
         headers = {"Cache-Control": "private, no-store"}
+        if retry_after:
+            headers["Retry-After"] = str(retry_after)
         if status != 200:
             return web.Response(status=status, headers=headers)
         headers["X-Departures-Stale"] = "1" if stale else "0"
@@ -33,12 +36,27 @@ class DeparturesLineHandler:
             return self._response(401)
         device_id = request.headers.get("Device-Id", "")
         client_id = request.headers.get("Client-Id", "")
-        authorization = request.headers.get("Authorization", "")
-        if (not device_id or not client_id or not authorization.startswith("Bearer ")
-                or not self.auth.verify_token(authorization[7:], client_id=client_id, username=device_id)):
+        active = mode(self.config) != "off"
+        if not device_id or (not active and not client_id):
             return self._response(401)
-        # Reuse the OTA device allowlist and require it for household data.
-        if not households.enabled(self.config) or not households.is_known(self.config, device_id):
+        # Household data always requires an allowlist entry.
+        if active and not self._is_known(device_id):
+            return self._response(403)
+        decision = device_auth.check(
+            self.config, "http:/xiaozhi/departures/line", request.headers, device_id,
+            request.remote if active else None,
+        )
+        if decision.status not in (None, 200):
+            return self._response(decision.status, retry_after=decision.retry_after)
+        if decision.status is None:
+            authorization = request.headers.get("Authorization", "")
+            if (not client_id or not authorization.startswith("Bearer ")
+                    or not self.auth.verify_token(authorization[7:], client_id=client_id, username=device_id)):
+                retry = device_auth.legacy_failure(
+                    self.config, "http", request.headers, device_id, request.remote if active else None
+                )
+                return self._response(429 if retry else 401, retry_after=retry)
+        if not active and not self._is_known(device_id):
             return self._response(403)
 
         config = self.config
@@ -69,3 +87,6 @@ class DeparturesLineHandler:
         stale, rows = result
         line = departure_info_line(rows)
         return self._response(200, line, stale) if line else self._response(204)
+
+    def _is_known(self, device_id):
+        return households.enabled(self.config) and households.is_known(self.config, device_id)

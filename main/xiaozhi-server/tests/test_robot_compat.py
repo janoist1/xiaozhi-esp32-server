@@ -20,6 +20,11 @@ class Base:
         pass
 
 
+def _single_header(headers, name):
+    values = [v for k, v in headers.items() if k.lower() == name.lower()]
+    return values[0] if len(values) == 1 else None
+
+
 class Compatibility(f.Case):
     def setUp(self):
         super().setUp()
@@ -42,6 +47,11 @@ class Compatibility(f.Case):
             "core.api.base_handler": NS(BaseHandler=Base),
             "core.connection": NS(ConnectionHandler=self.construct),
             "aiohttp": NS(web=f.web), "websockets": NS(ServerConnection=object),
+            # Device auth off (its own tests: test_device_auth*.py): every check defers to the legacy path.
+            "core.device_auth": NS(
+                device_auth=Mock(check=Mock(return_value=NS(status=None, payload=None, retry_after=0)),
+                                 legacy_failure=Mock(return_value=0)),
+                mode=lambda config: "off", single_header=_single_header),
         })
         with patch.dict(sys.modules, stubs), patch.object(logging.Logger, "addFilter"):
             self.ota = load_module("ota_handler", "a1_ota")

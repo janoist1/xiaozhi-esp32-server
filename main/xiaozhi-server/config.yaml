@@ -31,6 +31,8 @@ server:
   auth:
     # 是否启用认证
     enabled: false
+    # device_auth: {mode: "off"}
+    # device_keys_file: data/device_keys.yaml
     # 白名单设备ID列表
     # 如果属于白名单内的设备，不校验token，直接放行
     allowed_devices:

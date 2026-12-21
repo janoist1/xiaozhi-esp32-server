@@ -4,7 +4,7 @@ import re
 
 _SAFE_HEADERS = {"device-id", "client-id", "protocol-version", "user-agent"}
 _SENSITIVE_KEY = re.compile(
-    r"token|authorization|password|secret|cookie|signature|api[_-]?key|(?:^|[_-])key$",
+    r"token|authorization|password|secret|cookie|signature|device[_-]auth|challenge|api[_-]?key|(?:^|[_-])(?:key|sig)$",
     re.IGNORECASE,
 )
 _BEARER = re.compile(r"""\b(Bearer)\s+[^\s,;'"\])}]+""", re.IGNORECASE)
