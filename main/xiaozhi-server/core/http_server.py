@@ -7,7 +7,7 @@ from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 from core.demo import MINT_PATH, reserved_identity
 from core.log_privacy import private_logs
-from core.ota import BOOTSTRAP_PREFIX, create_ota
+from core.ota import PREFIX as OTA_PREFIX, create_ota
 
 TAG = __name__
 OTA_ROUTES = web.AppKey("ota_routes", bool)
@@ -17,7 +17,7 @@ PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
 class AccessLogger(DemoAccessLogger):
     def log(self, request, response, time):
         if not request.get(PRIVATE_ROBOT) and not (
-            request.app.get(OTA_ROUTES, False) and request.path.startswith(BOOTSTRAP_PREFIX)
+            request.app.get(OTA_ROUTES, False) and request.path.startswith(OTA_PREFIX + "/")
         ):
             super().log(request, response, time)
 
@@ -29,6 +29,7 @@ class SimpleHttpServer:
         self.config = config
         self.logger = setup_logging()
         self.ota = None
+        self._owns_ota = ota is None
         if (config.get("ota") or {}).get("enabled") is True:
             self.ota = ota if ota is not None else create_ota(config, scopes)
         if self.ota is not None:
@@ -57,7 +58,7 @@ class SimpleHttpServer:
 
     @web.middleware
     async def _robot_privacy(self, request, handler):
-        if request.path == MINT_PATH or self.ota is not None and request.path.startswith(BOOTSTRAP_PREFIX):
+        if request.path == MINT_PATH or self.ota is not None and request.path.startswith(OTA_PREFIX + "/"):
             return await handler(request)
         if not reserved_identity(request):
             device = request.headers.get("device-id") or request.query.get("device-id")
@@ -146,6 +147,8 @@ class SimpleHttpServer:
                 finally:
                     if self.ota is not None:
                         await runner.cleanup()
+                        if self._owns_ota:
+                            self.ota.workers.close()
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"HTTP服务器启动失败: {e}")
             import traceback

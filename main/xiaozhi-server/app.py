@@ -160,6 +160,8 @@ async def main():
             timeout=3.0,
             return_when=asyncio.ALL_COMPLETED,
         )
+        if ota is not None and ota_task.done():
+            ota.workers.close()
         print("服务器已关闭，程序退出。")
 
 

@@ -23,6 +23,8 @@ from core.utils.log_redact import redact
 from core.utils.util import get_local_ip, get_vision_url
 from core.api.base_handler import BaseHandler
 
+from core.ota.workers import OtaBusy
+
 TAG = __name__
 
 
@@ -171,20 +173,31 @@ class OTAHandler(BaseHandler):
             response = web.json_response({"success": False, "message": "unknown device"}, status=403)
             self._add_cors_headers(response)
             return response
+        observation = self.ota.next_observation() if self.ota is not None else None
         scope = None
         if self.scopes:
             from core.device_scope import private_logs
-            scope, private = self.scopes.resolve_ota(request.headers.get("device-id", ""))
+            device_id = request.headers.get("device-id", "")
+            if self.ota is not None:
+                try:
+                    scope, private = await self.ota.workers.run(self.scopes.resolve_ota, device_id)
+                except OtaBusy:
+                    response = web.HTTPTooManyRequests(headers={"Retry-After": "1", "Cache-Control": "no-store"})
+                    self._add_cors_headers(response)
+                    return response
+            else:
+                scope, private = self.scopes.resolve_ota(device_id)
             token = private_logs.set(private)
         try:
-            response = await self._robot_post(request, scope)
+            response = (await self._robot_post(request, scope, observation=observation)
+                        if observation is not None else await self._robot_post(request, scope))
             self._add_cors_headers(response)
             return response
         finally:
             if self.scopes:
                 private_logs.reset(token)
 
-    async def _robot_post(self, request, scope):
+    async def _robot_post(self, request, scope, *, observation=None):
         try:
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
@@ -203,7 +216,9 @@ class OTAHandler(BaseHandler):
                 raise Exception("OTA请求ClientID为空")
 
             active = mode(self.config) != "off"
-            if self.scopes:
+            if self.ota is not None:
+                allowed = await self.ota.workers.run(self.ota.known, device_id)
+            elif self.scopes:
                 allowed = bool(scope and scope.current())
             elif active:
                 allowed = await asyncio.to_thread(known_devices.is_known, self.config, device_id)
@@ -213,8 +228,12 @@ class OTAHandler(BaseHandler):
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 return web.json_response({"success": False, "message": "unknown device"}, status=403)
 
-            decision = device_auth.check(self.config, "ota", request.headers, device_id,
-                                         getattr(request, "remote", None), allowed=allowed)
+            if self.ota is not None:
+                decision = await self.ota.workers.run(device_auth.check, self.config, "ota", request.headers,
+                                                      device_id, getattr(request, "remote", None), allowed=allowed)
+            else:
+                decision = device_auth.check(self.config, "ota", request.headers, device_id,
+                                             getattr(request, "remote", None), allowed=allowed)
             if decision.status not in (None, 200):
                 response = web.json_response(decision.payload, status=decision.status)
                 response.headers["Cache-Control"] = "no-store"
@@ -363,11 +382,14 @@ class OTAHandler(BaseHandler):
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
                 try:
-                    bootstrap = await asyncio.to_thread(
-                        self.ota.legacy_post, known_devices.normalize(device_id), device_model, reported_version, slot
+                    bootstrap = await self.ota.workers.run(
+                        self.ota.legacy_post, known_devices.normalize(device_id), device_model, reported_version, slot,
+                        observation=observation,
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
+                except OtaBusy:
+                    raise
                 except Exception as exc:
                     self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
             elif not self.signed_ota_enabled:
@@ -379,6 +401,8 @@ class OTAHandler(BaseHandler):
             )
             if self.ota is not None and return_json["firmware"].get("force") == 1:
                 response.headers["Cache-Control"] = "no-store"
+        except OtaBusy:
+            return web.HTTPTooManyRequests(headers={"Retry-After": "1", "Cache-Control": "no-store"})
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"OTA POST处理异常: {e}")
             return_json = {"success": False, "message": "request error."}

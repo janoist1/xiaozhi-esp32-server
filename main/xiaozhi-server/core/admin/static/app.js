@@ -759,7 +759,12 @@ async function firmware(view) {
     if (current === generation) await refresh();
   }, "primary");
   const releaseList = el("ul", "", ...releases.map(r => el("li", "",
-    versions[r.sha256] + " · " + r.board + " · " + r.size.toLocaleString("hu-HU") + " bájt · " + r.key_id)));
+    versions[r.sha256] + " · " + r.board + " · " + r.size.toLocaleString("hu-HU") + " bájt · " + r.key_id,
+    ...(r.key_revoked ? [button("Újraellenőrzés és engedélyezés", async () => {
+      if (confirm(r.version + " újbóli engedélyezése az aktuális aláírókulccsal?")) {
+        await change("ota/releases/" + r.sha256 + "/reverify", "PUT", {});
+      }
+    })] : []))));
   view.append(card(title("Kiadások"), row(field("Aláírt .tar csomag", bundle), upload),
     releaseList.children.length ? releaseList : small("Még nincs feltöltött kiadás.")));
 

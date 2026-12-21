@@ -76,6 +76,7 @@ class VerifiedImage:
             os.close(directory)
         self._file = os.fdopen(fd, "rb")
         self._lock = threading.Lock()
+        self.sha256 = sha256
         self.size = size
         self.remaining = size
         try:
@@ -139,7 +140,9 @@ def verify_release_signature(public_keys_dir, key_id, manifest, signature):
         info = path.stat()
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 8192:
             raise ValueError("Invalid public key file")
-        _verify_signature(path, _file_stamp(info), manifest, signature)
+        stamp = _file_stamp(info)
+        _verify_signature(path, stamp, manifest, signature)
+        return stamp
     except (OSError, InvalidSignature, UnsupportedAlgorithm) as exc:
         raise ValueError("Signing key unavailable or signature invalid") from exc
 

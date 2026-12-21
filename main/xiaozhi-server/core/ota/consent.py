@@ -41,7 +41,6 @@ class Consent:
     setup_deadline: float = 0
     timer: asyncio.TimerHandle | None = None
     listening: bool = False
-    late_start_seen: bool = False
 
 
 @dataclass(frozen=True)
@@ -64,7 +63,12 @@ def enabled(conn):
 
 def reply_for(conn):
     value = getattr(conn, "ota_reply", None)
-    return value if isinstance(value, Consent) else None
+    if not isinstance(value, Consent):
+        return None
+    if current(conn) is value or quiet(conn):
+        return value
+    conn.ota_reply = None
+    return None
 
 
 def current(conn):
@@ -151,13 +155,14 @@ def listen_start(conn, mode):
             session.listening = True
             _arm(conn, session, TIMEOUT)
         return
-    reply = reply_for(conn)
-    if reply and mode == "manual" and reply.deadline is None and not reply.late_start_seen:
-        # Even after the cooldown, a delayed first start from the expired setup is still OTA audio.
-        reply.late_start_seen = True
-        return
-    if reply and not quiet(conn):
+    resume(conn)
+
+
+def resume(conn):
+    """A fresh wake or listen ends the post-session quarantine for new input."""
+    if current(conn) is None and (quiet(conn) or isinstance(getattr(conn, "ota_reply", None), Consent)):
         conn.ota_reply = None
+        conn.ota_quiet_until = 0
 
 
 def end(conn, session=None):

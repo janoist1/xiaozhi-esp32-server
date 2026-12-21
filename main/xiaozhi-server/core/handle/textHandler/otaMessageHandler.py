@@ -1,9 +1,8 @@
-import asyncio
-
 from core import households
 from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
 from core.ota import consent
+from core.ota.workers import OtaBusy
 from core.utils import story_mode
 from core.handle.sendAudioHandle import playback_active
 
@@ -42,14 +41,21 @@ class OtaTextMessageHandler(TextMessageHandler):
         if op != "begin" or action not in ("install", "rollback") or version_tuple(version) is None:
             return
         device = households.normalize(conn.device_id)
-        if not verified or _busy(conn) or not await asyncio.to_thread(store.known, device):
+        if not verified or _busy(conn):
             await consent.send(conn, "busy", offer_id)
             return
-        if action == "install":
-            assignment = await asyncio.to_thread(store.assignment, device)
-            if not assignment or assignment["manifest"].split("\n")[3] != version or _busy(conn):
+        try:
+            if not await store.workers.run(store.known, device):
                 await consent.send(conn, "busy", offer_id)
                 return
+            if action == "install":
+                assignment = await store.workers.run(store.assignment, device)
+                if not assignment or assignment["manifest"].split("\n")[3] != version or _busy(conn):
+                    await consent.send(conn, "busy", offer_id)
+                    return
+        except OtaBusy:
+            await consent.send(conn, "busy", offer_id)
+            return
         if _busy(conn):
             await consent.send(conn, "busy", offer_id)
             return
