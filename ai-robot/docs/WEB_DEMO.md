@@ -108,7 +108,7 @@ In this table `U` = `core/utils/`, `H` = `core/handle/`, `P` = `core/providers/`
 
 ### Jokes and riddles
 
-After the sleep check, `core/demo/humor_route.py` selects curated jokes and riddles and judges guesses locally. It defaults to age four and uses a stated age only for that request. The socket keeps recent IDs and the game in memory. Only the visitor's words and spoken replies enter dialogue. Each local reply counts toward the session limit and daily `llm_turns` cap. Settlement charges actual STT and TTS usage and refunds all reserved tokens. The gateway stays stateless and tool-less. Client MCP calls remain forbidden.
+After the sleep check, `core/demo/humor_route.py` uses the request and riddle rules in `core/utils/humor.py`. Only affirmative requests start a joke or riddle. An unrelated question ends the game and goes to ordinary chat. The demo uses the age-four catalog because it cannot verify a visitor's age. The socket keeps recent catalog IDs and the game in memory. Only the visitor's words and spoken replies enter dialogue. Each local reply counts toward the session limit and daily `llm_turns` cap. Settlement charges actual STT and TTS usage and refunds all reserved tokens. The gateway stays stateless and tool-less. Client MCP calls remain forbidden.
 
 ### Configuration
 
@@ -302,10 +302,11 @@ Robot-only example `{"type":"listen","state":"detect","text":"Mikrobi"}` reaches
 **5. S → C** replies after final STT. `H/sendAudioHandle.py:330 send_stt_message` trims edge punctuation and sends `tts/start` immediately, before the first sound. `U/textUtils.py:84 get_emotion` and `P/tts/azure.py:69` send emotions, sometimes per segment. `H/sendAudioHandle.py:23 sendAudioMessage, :287 send_tts_message` sends captions and drains audio before stop.
 
 ```jsonl
-{"type":"stt","text":"Mondasz egy találós kérdést","session_id":"<sid>"}
+{"type":"stt","text":"Mondj egy találós kérdést","session_id":"<sid>"}
 {"type":"tts","state":"start","session_id":"<sid>"}
-{"type":"llm","text":"🙂","emotion":"happy","session_id":"<sid>"}
-{"type":"tts","state":"sentence_start","text":"Mi az, aminek sok foga van, mégsem harap?","session_id":"<sid>"}
+{"type":"llm","text":"🤔","emotion":"thinking","session_id":"<sid>"}
+{"type":"tts","state":"sentence_start","text":"Fekete frakk, fehér ing, jégen totyog, vízbe ugrik.","session_id":"<sid>"}
+{"type":"tts","state":"sentence_start","text":"Melyik madár repül a víz alatt?","session_id":"<sid>"}
 ```
 
 Send the corresponding binary packets after each `sentence_start`, repeat emotion/caption/audio as needed, then `{"type":"tts","state":"stop","session_id":"<sid>"}`. `llm.text` carries an emoji. Demo defaults to happy and strips a recognized leading emotion from synthesis. On empty input send `{"type":"llm","text":"","emotion":"dont_understand","session_id":"<sid>"}` as in `P/asr/azure_stream.py:554 _send_not_understood` and return to ready without a completion. After this signal or a fully drained reply the client sends another auto start without a new hello. Reject a mismatched session ID. Provider failure closes 1011 with fixed reason `unavailable`.

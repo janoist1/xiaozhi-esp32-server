@@ -121,7 +121,7 @@ def test_board_followup_preserves_humor_fallback(robot, reply):
             yield "Mi ", None
             raise TimeoutError
         if reply == "unadvertised":
-            yield '<tool_call>{"name":"riddle_answer","arguments":{}}</tool_call>', None
+            yield '<tool_call>{"name":"get_riddle","arguments":{}}</tool_call>', None
 
     conn.llm.response_with_functions.return_value = stream()
     conn.chat(None, depth=1, current_sentence_id=conn.sentence_id, tool_fallback="Mi zöld?")

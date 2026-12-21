@@ -22,7 +22,7 @@ TRUSTED = {"172.30.32.2", "127.0.0.1", "::1"}
 TTS_PREVIEW_TIMEOUT = 20.0
 
 
-def selected_service(request, legacy, scopes):
+async def selected_service(request, legacy, scopes):
     if not request.path.startswith("/api/"):
         return legacy
     query = request.query
@@ -33,7 +33,7 @@ def selected_service(request, legacy, scopes):
     if listing and any(name in query for name in ("household", "device", "device_id", "session_id")):
         raise web.HTTPBadRequest()
     configured = scopes is not None and households.enabled(scopes.config)
-    scope = scopes.scopes().get(key) if configured and not listing else None
+    scope = (await asyncio.to_thread(scopes.scopes)).get(key) if configured and not listing else None
     if scope is None and key != "legacy":
         raise web.HTTPNotFound()
     target = scopes.owner if scopes else None
@@ -60,10 +60,10 @@ def selected_service(request, legacy, scopes):
     if scope:
         if not scope.legacy and request.path in ("/api/tts", "/api/tts/preview"):
             raise web.HTTPNotFound()
-        return scopes.services_for(scope)
+        return await asyncio.to_thread(scopes.services_for, scope)
     # A missing allowlist can still expose local history after target validation.
     if configured and not listing and legacy is None:
-        return scopes.services_for(None)
+        return await asyncio.to_thread(scopes.services_for, None)
     return legacy
 
 
@@ -91,7 +91,7 @@ def create_app(services, scopes=None, *, ota=None):
                     if not isinstance(body, dict):
                         raise web.HTTPBadRequest()
                     request[BODY] = body
-            svc = selected_service(request, services, scopes)
+            svc = await selected_service(request, services, scopes)
             request[SERVICE] = svc
             scope = getattr(svc, "scope", None)
             token = private_logs.set(bool(scope and not scope.legacy))
@@ -351,9 +351,9 @@ async def serve(config, scopes=None, *, ota=None):
     try:
         if scopes:
             if households.enabled(config):
-                for scope in scopes.scopes().values():
+                for scope in (await asyncio.to_thread(scopes.scopes)).values():
                     try:
-                        svc = scopes.services_for(scope)
+                        svc = await asyncio.to_thread(scopes.services_for, scope)
                     except Exception:
                         if scope.legacy:
                             raise
@@ -362,7 +362,7 @@ async def serve(config, scopes=None, *, ota=None):
                     if scope.legacy:
                         services = svc
             if services is None:
-                services = scopes.services_for(None)
+                services = await asyncio.to_thread(scopes.services_for, None)
         else:
             services = Services(config, SERVER_VERSION)
             services.start()

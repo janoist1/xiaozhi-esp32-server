@@ -130,6 +130,19 @@ class RobotCompatibility(Fixture):
                     access.log(req, result, 0)
                 shared.assert_called_once()
                 self.assertEqual(shared.call_args.args[0].headers["device-id"], A)
+
+                # In active modes the handlers must explicitly clear suppression
+                # after verifying the public owner. An ID alone never does so.
+                self.config["server"]["auth"]["device_auth"] = {"mode": "enforce"}
+                with patch.object(self.registry, "resolve_ota") as resolve:
+                    for method, path in (("POST", "/xiaozhi/ota/"), ("GET", "/xiaozhi/departures/line")):
+                        req = make_mocked_request(method, path, headers={"Device-Id": A, "Client-Id": "client"}, app=app)
+                        result = await app._handle(req)
+                        self.assertEqual(result.text, "True")
+                        self.assertFalse(private_logs.get())
+                        access.log(req, result, 0)
+                    resolve.assert_not_called()
+                shared.assert_called_once()
         asyncio.run(check())
 
     def _local_memory(self):
@@ -240,7 +253,7 @@ class RobotCompatibility(Fixture):
         asyncio.run(check())
 
     def test_local_tools_only_and_no_discovery_or_denied_display(self):
-        names = ("handle_exit_intent", "story_tempo", "tell_joke", "get_riddle", "riddle_answer",
+        names = ("handle_exit_intent", "story_tempo", "tell_joke", "get_riddle",
                  "get_lunar", "family_memory")
         functions = {n: NS(description={"function": {"name": n, "description": "original",
                                                       "parameters": {"properties": {}}}},
@@ -279,7 +292,7 @@ class RobotCompatibility(Fixture):
         asyncio.run(tools._initialize())
         forbidden.assert_not_called()
         schemas = tools.get_functions()
-        self.assertEqual({s["function"]["name"] for s in schemas}, set(names[:5]))
+        self.assertEqual({s["function"]["name"] for s in schemas}, set(names[:4]))
         self.assertNotIn("legacy schema", str(schemas))
         self.assertFalse(b.policy.allows("device_mcp", "story_tempo"))
         for call in ({"name": "family_memory"}, {"name": "story.tempo"},

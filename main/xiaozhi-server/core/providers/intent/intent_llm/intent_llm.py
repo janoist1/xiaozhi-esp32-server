@@ -149,7 +149,7 @@ class IntentProvider(IntentProviderBase):
     ) -> str:
         if not self.llm:
             raise ValueError("LLM provider not set")
-        if conn.func_handler is None:
+        if conn.func_handler is None or humor.current_move(conn, text).action != "ordinary":
             return '{"function_call": {"name": "continue_chat"}}'
 
         # 记录整体开始时间
@@ -164,7 +164,7 @@ class IntentProvider(IntentProviderBase):
         cache_key = hashlib.md5((owner + text).encode()).hexdigest()
 
         # 检查缓存
-        # A guess or "one more" depends on this connection's preceding activity.
+        # "One more" depends on this connection's preceding activity.
         humor_tools = humor.turn_tools(conn, text)
         cached_intent = None if humor_tools else self.cache_manager.get(self.CacheType.INTENT, cache_key)
         if cached_intent is not None:

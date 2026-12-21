@@ -161,8 +161,10 @@ class FamilyStore:
             if age is None:
                 target.pop("age", None)
                 target.pop("age_set", None)
+                target.pop("age_verified", None)
             elif current_age(target) != age:
-                target.update(age=age, age_set=day)
+                # Only a new or changed age in the admin panel has known provenance.
+                target.update(age=age, age_set=day, age_verified=True)
             target.update(name=name, relation=relation, facts=facts, updated=day)
             # A person the owner adds in the panel is an acquaintance unless marked otherwise.
             target["source"] = source or target.get("source") or INTRODUCED
@@ -221,6 +223,7 @@ class FamilyStore:
                 member["relation"] = relation
             if age is not None and (overwrite or not isinstance(member.get("age"), int)):
                 member["age"], member["age_set"] = age, day
+                member.pop("age_verified", None)
             facts = [f for f in member.get("facts") or [] if isinstance(f, str)]
             heard = [f for f in member.get("heard") or [] if isinstance(f, str)]
             if fact:

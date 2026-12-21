@@ -57,8 +57,8 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     if await checkWakeupWords(conn, filtered_text, speaker=speaker):
         return True
 
-    if conn.intent_type == "function_call":
-        # 使用支持function calling的聊天方法,不再进行意图分析
+    # Let chat() own playback for riddle moves, before any intent model or cache.
+    if conn.intent_type == "function_call" or humor.current_move(conn, text).action != "ordinary":
         return False
     # 使用LLM进行意图分析
     intent_result = await analyze_intent_with_llm(conn, text)
@@ -128,10 +128,10 @@ async def process_intent_result(
                 return False
             if function_name == "continue_chat":
                 return False
-            if function_name in humor.HUMOR_TOOLS and function_name not in humor.turn_tools(conn, original_text):
+            is_humor = function_name in humor.HUMOR_TOOLS
+            if is_humor and function_name not in humor.turn_tools(conn, original_text):
                 return False
-            conn.last_humor = None
-            sid = conn.sentence_id
+            conn.active_riddle = conn.last_humor = None
 
             if function_name == "result_for_context":
                 await send_stt_message(conn, original_text)
@@ -185,9 +185,13 @@ async def process_intent_result(
                 "arguments": function_args,
             }
 
-            conn.client_abort = False
+            playback_id = conn.sentence_id if is_humor else None
+            if is_humor:
+                conn.client_abort = False
             await send_stt_message(conn, original_text)
-            if conn.client_abort or conn.sentence_id != sid:
+            if not is_humor:
+                conn.client_abort = False
+            elif conn.client_abort or conn.sentence_id != playback_id:
                 return True
 
             # 准备工具调用参数
@@ -202,12 +206,13 @@ async def process_intent_result(
             tool_input = voiceid.output(conn, tool_input)
             enqueue_tool_report(conn, function_name, tool_input)
             # ai-robot: legacy intent-based tool calls also bypass chat().
+            sid = conn.sentence_id
             turn_record.begin(conn, sid, original_text, speaker=speaker)
             call = turn_record.tool_start(conn, sid, function_call_data, tool_input)
 
             # 使用executor执行函数调用和结果处理
             def process_function_call():
-                if conn.client_abort or conn.sentence_id != sid:
+                if is_humor and (conn.client_abort or conn.sentence_id != sid):
                     return
                 conn.dialogue.put(Message(role="user", content=voiceid.user_message(conn, original_text, speaker)))
                 
@@ -228,9 +233,9 @@ async def process_intent_result(
                     )
 
                 # 上报工具调用结果
-                if result and not conn.client_abort and conn.sentence_id == sid:
+                if result:
                     commit = getattr(result, "commit", None)
-                    if commit and commit() is False:
+                    if is_humor and commit and not conn._commit_humor(sid, commit):
                         return
                     # ai-robot: associate result with the originating turn
                     turn_record.tool_end(conn, sid, call, result.result or result.response,
@@ -241,11 +246,11 @@ async def process_intent_result(
                     if result.action == Action.RESPONSE:  # 直接回复前端
                         text = result.response
                         if text is not None:
-                            speak_txt(conn, text, sid)
+                            speak_txt(conn, text, playback_id)
                     elif result.action == Action.REQLLM:  # 调用函数后再请求llm生成回复
                         text = voiceid.output(conn, result.result)
                         conn.dialogue.put(Message(role="tool", content=text))
-                        fallback = getattr(result, "response", None)
+                        fallback = humor.spoken_fallback(function_name, result)
                         options = {"raise_on_error": True} if fallback else {}
                         # 使用异步调用避免阻塞事件循环，影响其他设备的音频播放
                         try:
@@ -256,17 +261,16 @@ async def process_intent_result(
                         except Exception as e:
                             conn.logger.bind(tag=TAG).error(f"LLM生成回复失败: {e}")
                             llm_result = None
-                        if not llm_result or not llm_result.strip():
-                            # A tool may supply a spoken fallback for private LLM instructions.
+                        if llm_result is None or (fallback and not llm_result.strip()):
                             llm_result = fallback or text
-                        speak_txt(conn, llm_result, sid)
+                        speak_txt(conn, llm_result, playback_id)
                     elif (
                         result.action == Action.NOTFOUND
                         or result.action == Action.ERROR
                     ):
                         text = result.response if result.response else result.result
                         if text is not None:
-                            speak_txt(conn, text, sid)
+                            speak_txt(conn, text, playback_id)
                     elif function_name != "play_music":
                         # For backward compatibility with original code
                         # 获取当前最新的文本索引
@@ -274,7 +278,7 @@ async def process_intent_result(
                         if text is None:
                             text = result.result
                         if text is not None:
-                            speak_txt(conn, text, sid)
+                            speak_txt(conn, text, playback_id)
 
             # 将函数执行放在线程池中
             conn.executor.submit(process_function_call)
@@ -287,17 +291,15 @@ async def process_intent_result(
 
 def speak_txt(conn: "ConnectionHandler", text, sid=None):
     playback = {"sentence_id": sid} if sid is not None else {}
-    if sid is None:
-        sid = conn.sentence_id
-    elif conn.client_abort or conn.sentence_id != sid:
+    if sid is not None and (conn.client_abort or conn.sentence_id != sid):
         return
     text = voiceid.output(conn, text)
     # 记录文本到 sentence_id 映射
-    conn.tts.store_tts_text(sid, text)
+    conn.tts.store_tts_text(sid or conn.sentence_id, text)
 
     conn.tts.tts_text_queue.put(
         TTSMessageDTO(
-            sentence_id=sid,
+            sentence_id=sid or conn.sentence_id,
             sentence_type=SentenceType.FIRST,
             content_type=ContentType.ACTION,
         )
@@ -305,7 +307,7 @@ def speak_txt(conn: "ConnectionHandler", text, sid=None):
     conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=text, **playback)
     conn.tts.tts_text_queue.put(
         TTSMessageDTO(
-            sentence_id=sid,
+            sentence_id=sid or conn.sentence_id,
             sentence_type=SentenceType.LAST,
             content_type=ContentType.ACTION,
         )

@@ -1,6 +1,7 @@
 """Device proof verification shared by OTA, WebSocket and device HTTP endpoints."""
 
 import asyncio
+import base64
 import hashlib
 import heapq
 import hmac
@@ -21,7 +22,6 @@ from core.households import normalize
 from core.utils.log_redact import redact
 
 CHALLENGE_TTL = 120
-CHALLENGE_FUTURE = 5
 PROOF_WINDOW = 300
 NONCE_TTL = 600
 FAILURE_WINDOW = 300
@@ -39,20 +39,6 @@ def canonical(scope, device_id, client_id, ts, nonce) -> bytes:
 
 def sign(key, scope, device_id, client_id, ts, nonce) -> str:
     return b64url(hmac.digest(key, canonical(scope, device_id, client_id, ts, nonce), hashlib.sha256))
-
-
-def _challenge_mac(auth_key, device_id, client_id, ts, random, *, dummy=False):
-    domain = b"devauth-dummy" if dummy else b"devauth-challenge"
-    key = hmac.digest(auth_key.encode("utf-8"), domain, hashlib.sha256)
-    message = f"chal|{device_id}|{client_id}|{ts}|{random}".encode("utf-8")
-    return b64url(hmac.digest(key, message, hashlib.sha256)[:16])
-
-
-def _new_challenge(auth_key, device_id, client_id, now, *, dummy=False):
-    ts = str(int(now))
-    random = b64url(secrets.token_bytes(16))
-    mac = _challenge_mac(auth_key, device_id, client_id, ts, random, dummy=dummy)
-    return f"{ts}.{random}.{mac}"
 
 
 def _auth_config(config):
@@ -98,6 +84,15 @@ def header_values(headers, name):
 def single_header(headers, name):
     values = header_values(headers, name)
     return values[0] if len(values) == 1 else None
+
+
+def _valid_pair(device, client):
+    return bool(device and not _INVALID_ID_CHARACTERS.search(device)
+                and client and client.strip() and not _INVALID_ID_CHARACTERS.search(client))
+
+
+def valid_ids(headers):
+    return _valid_pair(normalize(single_header(headers, "Device-Id")), single_header(headers, "Client-Id"))
 
 
 def _unsupported(config):
@@ -155,25 +150,32 @@ def _rate_keys(device_id, headers, peer, trusted_proxies):
 
 
 class _ReplayCache:
-    def __init__(self, capacity):
+    def __init__(self, capacity, *, wall_clock=True):
+        self._wall_clock = wall_clock
         self._capacity = capacity
         self._expirations = []
         self._keys = set()
         self._expired_through = -1
+        self._full_logged = False
 
     def consume(self, key, ts, now, expires):
         """Return an error code or remember the proof until its replay window ends."""
         while self._expirations and self._expirations[0][0] <= now:
             _, expired_ts, expired_key = heapq.heappop(self._expirations)
             self._keys.remove(expired_key)
-            self._expired_through = max(self._expired_through, expired_ts)
+            if self._wall_clock:
+                self._expired_through = max(self._expired_through, expired_ts)
         # A rollback can put an already discarded proof back in the wall-clock window.
-        if ts <= self._expired_through:
+        if self._wall_clock and ts <= self._expired_through:
             return "expired"
         if key in self._keys:
             return "replay"
         if len(self._keys) >= self._capacity:
+            if not self._full_logged:
+                logger.warning("device auth: replay_cache_full")
+                self._full_logged = True
             return "rate_limited"
+        self._full_logged = False
         self._keys.add(key)
         heapq.heappush(self._expirations, (expires, ts, key))
         return None
@@ -222,7 +224,11 @@ class DeviceAuth:
     def __init__(self, capacity=16384):
         self._store = DeviceKeyStore()
         self._trusted_proxies = ()
-        self._challenges = _ReplayCache(capacity)
+        # The listener owns one DeviceAuth for its lifetime. A restart invalidates
+        # outstanding challenges along with the in-memory replay cache.
+        self._challenge_secret = secrets.token_bytes(32)
+        self._epoch_ms = secrets.randbits(63)
+        self._challenges = _ReplayCache(capacity, wall_clock=False)
         self._nonces = _ReplayCache(capacity)
         self._limiter = _FailureLimiter(capacity)
         self._lock = threading.Lock()
@@ -250,8 +256,32 @@ class DeviceAuth:
         if not _unsupported(config):
             return self._store.snapshot(key_path(_auth_config(config)), require_store=_require_store(config))
 
+    def _challenge_mac(self, auth_key, device_id, client_id, ts, stamp, *, dummy):
+        domain = b"devauth-dummy" if dummy else b"devauth-challenge"
+        key = hmac.digest(auth_key.encode("utf-8"), domain + self._challenge_secret, hashlib.sha256)
+        message = f"chal|{device_id}|{client_id}|{ts}|{stamp}".encode("utf-8")
+        return b64url(hmac.digest(key, message, hashlib.sha256)[:16])
+
+    def ota_challenge(self, config, device_id, client_id):
+        """Issue the same 401 for missing proof, failed proof and denied eligibility."""
+        device_id = normalize(device_id)
+        snapshot = self.snapshot(config)
+        dummy = snapshot is None or device_id not in snapshot.records
+        now = time.time()
+        ts = str(int(now))
+        issued = self._epoch_ms + int(time.monotonic() * 1000)
+        stamp = b64url(issued.to_bytes(8, "big") + secrets.token_bytes(8))
+        mac = self._challenge_mac(config["server"]["auth_key"], device_id, client_id, ts, stamp, dummy=dummy)
+        return Decision(401, {
+            "success": False, "error": "device_auth_required",
+            "device_auth": {
+                "version": 1, "challenge": f"{ts}.{stamp}.{mac}",
+                "expires_in": CHALLENGE_TTL, "server_time": int(now * 1000),
+            },
+        })
+
     def check(self, config, scope, headers, device_id, peer, *, from_headers=True, allowed=True):
-        """Unknown IDs follow the same challenge and failure limits as known IDs."""
+        """Verify possession only for HTTP. Handlers authorize against the live allowlist afterwards."""
         active_mode = mode(config)
         if active_mode == "off":
             return Decision()
@@ -265,17 +295,24 @@ class DeviceAuth:
         strict = not eligible or active_mode == "enforce" or (record is not None and record.require)
         proof = header_values(headers, "Device-Auth")
         capable = "1" in header_values(headers, "Device-Auth-Version")
+        if scope == "ota":
+            # Unkeyed robots can still boot in grace on their first, proof-less POST.
+            # An explicit OTA proof must go through verification, even before key import.
+            legacy = not proof and not (record and capable)
+        else:
+            legacy = not proof or record is None
         client_id = single_header(headers, "Client-Id")
-        valid_ids = (from_headers and single_header(headers, "Device-Id") and device_id
-                     and not _INVALID_ID_CHARACTERS.search(device_id)
-                     and client_id and client_id.strip() and not _INVALID_ID_CHARACTERS.search(client_id))
+        usable_ids = from_headers and single_header(headers, "Device-Id") and _valid_pair(device_id, client_id)
+        if not usable_ids and (scope == "ota" or scope.startswith("http:")):
+            # A request without usable IDs must not reveal or spend the IP failure budget.
+            logger.debug(f"device auth: bad_format {log_scope} {log_id}")
+            return Decision(401, {"success": False, "error": "device_auth_required"})
         with self._lock:
             now = time.time()
             auth_key = config["server"]["auth_key"] if scope == "ota" else None
-            if not valid_ids:
+            if not usable_ids:
                 reason = "bad_format"
-            elif not strict and (not proof or record is None) and not (scope == "ota" and record and capable):
-                # Grace also permits robots provisioned before their keys are imported.
+            elif not strict and legacy:
                 logger.warning(f"device auth: legacy {log_scope} access for {log_id}")
                 return Decision()
             elif not proof:
@@ -291,24 +328,27 @@ class DeviceAuth:
             if reason is None:
                 logger.info(f"device auth ok {scope} {log_id}")
                 return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
+            if reason == "stale_challenge":
+                # The device signed the challenge, but this process cannot accept
+                # it. Restart the exchange even when the IP budget is exhausted.
+                logger.debug(f"device auth: bad_challenge {log_scope} {log_id}")
+                return self.ota_challenge(config, device_id, client_id)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
+
+            # A valid proof that cannot be stored is not an authentication failure.
+            if reason == "rate_limited":
+                return Decision(429, {"success": False, "error": "rate_limited"}, 1)
 
             # The initial OTA challenge is stateless and does not spend the failure budget.
             if scope != "ota" or reason != "missing":
                 rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
                 retry = self._limiter.fail(rate_keys, time.monotonic())
-                if retry or reason == "rate_limited":
-                    return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
+                if retry:
+                    return Decision(429, {"success": False, "error": "rate_limited"}, retry)
 
-            payload = {"success": False, "error": "device_auth_required"}
-            if scope == "ota" and valid_ids:
-                payload["device_auth"] = {
-                    "version": 1,
-                    "challenge": _new_challenge(auth_key, device_id, client_id, now, dummy=record is None),
-                    "expires_in": CHALLENGE_TTL,
-                    "server_time": int(now * 1000),
-                }
-            return Decision(401, payload)
+            if scope == "ota":
+                return self.ota_challenge(config, device_id, client_id)
+            return Decision(401, {"success": False, "error": "device_auth_required"})
 
     def legacy_failure(self, config, scope, headers, device_id, peer):
         """Count a failed legacy check on the grace path."""
@@ -327,27 +367,33 @@ class DeviceAuth:
         ts_text, nonce, signature = fields
         ts = int(ts_text)
         seconds = int(now)
+        expected_signature = sign(key or bytes(32), scope, device_id, client_id, ts_text, nonce)
+        matches = hmac.compare_digest(signature, expected_signature)
         if scope == "ota":
             challenge = _CHALLENGE.fullmatch(nonce)
             if challenge is None or challenge[1] != ts_text:
                 return "bad_challenge"
-            expected = _challenge_mac(auth_key, device_id, client_id, ts_text, challenge[2], dummy=key is None)
+            expected = self._challenge_mac(auth_key, device_id, client_id, ts_text, challenge[2], dummy=key is None)
             if not hmac.compare_digest(challenge[3], expected):
-                return "bad_challenge"
-            past, future = CHALLENGE_TTL, CHALLENGE_FUTURE
-            cache, expiry = self._challenges, ts + CHALLENGE_TTL + 1
+                return "stale_challenge" if key is not None and matches else "bad_challenge"
+            # The signed decimal prefix is for the firmware clock only. Keep both
+            # acceptance and replay expiry in the same monotonic millisecond domain.
+            stamp = base64.urlsafe_b64decode(challenge[2] + "==")
+            issued = int.from_bytes(stamp[:8], "big") - self._epoch_ms
+            now = int(time.monotonic() * 1000)
+            expiry = issued + CHALLENGE_TTL * 1000
+            if now < issued or now >= expiry:
+                return "expired"
+            cache = self._challenges
         else:
-            past = future = PROOF_WINDOW
+            if seconds - ts > PROOF_WINDOW:
+                return "expired"
+            if ts - seconds > PROOF_WINDOW:
+                return "future"
             cache = self._nonces
             # Keep future-dated proofs through the final accepted timestamp second.
             expiry = max(now + NONCE_TTL, ts + PROOF_WINDOW + 1)
 
-        if seconds - ts > past:
-            return "expired"
-        if ts - seconds > future:
-            return "future"
-        expected = sign(key or bytes(32), scope, device_id, client_id, ts_text, nonce)
-        matches = hmac.compare_digest(signature, expected)
         if key is None:
             return "no_key"
         if not matches:
