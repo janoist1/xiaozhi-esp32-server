@@ -43,9 +43,11 @@ _REQUEST = re.compile(
     rf"(?(modal)(?: {_INFINITIVE})?|(?: {_POSTPOSED})?)"
     r"(?: (?:az? (?:\w+ )?)?\w+rol)?"  # A trailing topic ends in -ról/-ről.
 )
+_THANKS = re.compile(r"\b(?:koszonom|koszi)\b")
 _POLITE = re.compile(r"\b(?:kerlek|legyszi|mikrobi|robi|nekem)\b")
 _AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
 OFFER_YES = frozenset({"igen", "kerek", "jo", "persze"})
+HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?tippet)?")
 OFFER_NO = frozenset({"nem", "nem kerek", "ne aruld el"})
 _GIVE_UP = re.compile(
     r"feladom|nem tudom|mi a megfejtes|mi a valasz|"
@@ -86,7 +88,7 @@ _CONTROL = re.compile(
 _TOPIC = re.compile(
     r"\b(?:mai?\b|holnap|tegnap|reggel|delutan|este\b|hetvege|heti?\b|"
     r"idojaras|ido(?:pont|t|ben)?\b|ora\b|perc\b|datum|naptar|"
-    r"homerseklet|elorejelzes|csapadek|menetrend|busz|villamos|metro|lampa|villany|kamera)"
+    r"homerseklet|elorejelzes|csapadek|menetrend|vonat|indulas|busz|villamos|metro|lampa|villany|kamera)"
 )
 # Words around a sure answer: "Könnyű, katica!", "Te egy katica vagy!".
 _GUESS_FILLERS = frozenset(fold(word) for word in (
@@ -95,16 +97,27 @@ _GUESS_FILLERS = frozenset(fold(word) for word in (
     "tippelek tippem válasz válaszom megfejtés megoldás robi mikrobi"
 ).split())
 _QUESTION = frozenset(fold(word) for word in turn_end.QUESTION_WORDS)
-# These do not end a riddle, unlike other commands: "Várj, gondolkodom" or "Jó".
-_KEEPS_GAME = frozenset(fold(word) for word in (
-    "a be busz elég hang igen jó jön kérek köszi köszönöm lassan látsz lesz meg mikor mikrobi mit mondd mondjad "
-    "nem oké robi szia tudod tudnád várj várjál akarok akarom"
-).split())
-_RIDDLE_TALK = re.compile(r"\b(?:talalos|rejtveny|fejtoro|tipp|segits)\w*")
-_IMPERATIVE_ENDINGS = ("j", "zz", "ss", "ts", "jal", "jel", "sd", "zd", "dd", "ld", "rd", "gd", "bd")
+# The child is still thinking: "Várj, gondolkodom" or a bare "Jó".
+_WAIT = frozenset(fold(word) for word in "várj várjál jó nem oké igen persze gondolkodom gondolkozom".split())
+_WAIT_FILLERS = _WAIT | {"na", "hat", "hm", "meg", "egy", "kicsit", "csak", "pillanat", "mar", "most", "koszonom", "koszi"}
+_KEEP_GOING = frozenset({"ne aruld el", "ne mondd meg", "nem adom fel"})
+_UNSURE = re.compile(r"\b(?:nem tudom|fogalmam sincs|(?:hogy )?mi (?:is )?(?:az|ez|lehet)(?: ez| az)?)\b")
+_ANSWER_TALK = re.compile(r"\b(?:szerintem|tippem|valasz\w*|megfejtes\w*)\b")
+_RIDDLE_TALK = re.compile(r"\b(?:talalos|rejtveny|fejtoro)\w*")
+_DECLINES = re.compile(r"\b(?:nem (?:kerek|kerunk|akarok|akarom|kell)|unom|unalmas\w*)\b")
+# Command vocabulary that is also ordinary in a guess or in thinking aloud.
+_WEAK_COMMAND_WORDS = _WAIT | {"a", "be", "el", "hang", "jon", "lesz", "meg", "mi", "mikrobi", "robi", "koszonom", "koszi"}
+# "Piros katica" or "pöttyös katica" still names the answer.
+_ADJECTIVE = re.compile(r"kis|pici|apro|nagy|kicsi|szep|feher|fekete|sarga|kek|zold|barna|szurke|\w{3,}(?:os|es)")
+_NEW_RIDDLE = re.compile(r"\b(?:mond(?:j|asz|anal)|mesel(?:j|sz|nel)|masik|uj)\b")
+_FEELING = re.compile(r"\b(?:faj|fazom|felek|ehes|szomjas|almos|faradt|szomoru|beteg|pisil\w*|kakil\w*)\b")
+_YOU_VERBS = ("d", "sz", "ik", "ni", "tok", "tek")
+_MAX_REPLY_WORDS = 6
+_SMALL_TALK = frozenset({"papa", "szia", "szio", "hello", "micsoda"})
+_IMPERATIVE_ENDINGS = ("j", "zz", "ss", "ts", "jal", "jel", "sd", "zd", "dd", "ld", "rd", "gd", "bd", "junk")
 _VERB_ENDINGS = (
     *_IMPERATIVE_ENDINGS, "d", "sz", "unk", "ni", "nek", "nal", "nel",
-    "nam", "nem", "anak", "enek", "atok", "etek", "ik", "ok", "ek", "om", "em", "jon", "jen", "juk",
+    "nam", "nem", "anak", "enek", "atok", "etek", "ik", "om", "em", "jon", "jen", "juk",
 )
 
 
@@ -117,8 +130,8 @@ class Riddle:
     last_move: float | None = None
     asked_give_up: bool = False
     no_reveal_turns: int = 0
-    # The model handled the last unclear reply and may have solved the riddle.
-    judged: bool = False
+    unclear: int = 0  # Consecutive replies that were not understood.
+    asked_hint: bool = False
 
     @property
     def expired(self):
@@ -143,6 +156,12 @@ def request_words(text):
     if _QUOTES.search(text):
         return ""
     return " ".join(_POLITE.sub("", fold(text)).split())
+
+
+def offer_reply(words):
+    """Reduce "Nem, köszönöm" to a plain reply, but keep "Nem tudom, köszönöm" from giving up."""
+    plain = " ".join(_THANKS.sub("", words).split())
+    return plain if plain in OFFER_YES | OFFER_NO or HINT_REPLY.fullmatch(plain) else words
 
 
 def _requested_tool(words, previous=None):
@@ -264,34 +283,84 @@ def names_answer(item, text):
 
 
 def _answers(item, text):
-    """Accept only an answer surrounded by filler. The model judges anything less certain."""
+    """Accept an answer surrounded by filler, never a negated answer, a choice or a list."""
     if correct_guess(item, text):
         return True
-    found = names_answer(item, text)
-    if not found or _QUOTES.search(text):
+    if _QUOTES.search(text) or text.rstrip().endswith(("…", "...")):
         return False
-    before, after = found
-    # A trailing "vagy" means "you are". Elsewhere it offers a choice.
-    choice = "vagy" in before or "vagy" in after[:-1]
-    return not choice and _GUESS_FILLERS.issuperset([*before, *after])
+    # Punctuation separates "Könnyű, katica!" from the list "Teknős, katica".
+    named = set()
+    for part in re.split(r"[,;:.!?]+", text):
+        found = names_answer(item, part)
+        before, after = found or (fold(part).split(), [])
+        while found and before and _ADJECTIVE.fullmatch(before[-1]):
+            before = before[:-1]
+        # A trailing "vagy" can mean "you are". Elsewhere it offers a choice.
+        # "Te katica vagy?" asks the robot, and a bare "Katica vagy" is unfinished.
+        copula = after[-1:] == ["vagy"] and ("egy" in before or ("te" in before and "?" not in text))
+        if "vagy" in before or "vagy" in after[:-1] or (after[-1:] == ["vagy"] and not copula):
+            return False
+        if not _GUESS_FILLERS.issuperset([*before, *after]):
+            return False
+        if found:
+            named.add(" ".join(fold(part).split()[len(found[0]):]))
+    return len(named) == 1  # Two different answers are a list. An excited repeat is not.
 
 
 def _near_answer(item, text):
-    """A mishearing such as "Katika" needs a judge, since "villa" also resembles "villám"."""
+    """Ask again after a likely mishearing such as "Katika". "Villa" also resembles "villám"."""
     guess = _guess_words(text)
     return any(SequenceMatcher(None, guess, _guess_words(v)).ratio() >= 0.6
                for v in (item["answer"], *item["accept"]))
 
 
-def _leaves_game(text):
-    """Commands and everyday topics end the game. Anything else may still be about the riddle."""
-    words = fold(text)
-    if words in _KEEPS_GAME:
+def _waits(words):
+    if words in _KEEP_GOING:
+        return True
+    words = set(words.split())
+    return bool(words & _WAIT) and words <= _WAIT_FILLERS
+
+
+def _is_question(text, words):
+    """Tell "Ki vagy?" or "Hány éves vagy?" from "Nem tudom, mi az" and "Az egy pók?"."""
+    said = words.split()
+    content = [word for word in _UNSURE.sub("", words).split() if word not in _GUESS_FILLERS]
+    if not content and "vagy" not in said:
         return False
-    other = _RIDDLE_TALK.sub("", words)
-    return (words in _COMMANDS or is_exit_phrase(words) or story_mode.is_story_control(text)
-            or bool(_CONTROL.search(other)) or bool((_COMMAND_WORDS - _KEEPS_GAME).intersection(words.split()))
-            or bool(_TOPIC.search(words) and not _GUESS_CUE.search(words)))
+    if _QUESTION.intersection(said) or re.match(r"hogy (?!mi\b)", words):
+        return not _ANSWER_TALK.search(words)
+    if not text.rstrip().endswith("?") or _GUESS_CUE.search(words):
+        return False
+    return (len(content) > 3 or "van" in content or (said[-1:] == ["vagy"] and "egy" not in said)
+            or (len(content) > 1 and content[0].endswith(_YOU_VERBS))
+            or any(word.endswith(("sz", "ik")) or word in ("szereted", "ismered") for word in content))
+
+
+def _leaves_game(item, text):
+    """Commands, questions, everyday topics and long unrelated speech end the game."""
+    words = fold(text)
+    named, near = names_answer(item, text), _near_answer(item, text)
+    # The answer itself can be a topic: "Nem a vonat" is still about the train riddle.
+    rest = " ".join([*named[0], *named[1]]) if named else words
+    said = rest.split()
+    riddle_talk = _RIDDLE_TALK.search(words)
+    if (_QUOTES.search(text) or is_exit_phrase(words)
+            # "Még" alone continues a story, but not in "Nem tudom, még gondolkodom".
+            or (story_mode.is_story_control(text) and not _UNSURE.search(words))
+            or _CONTROL.search(_RIDDLE_TALK.sub("", rest)) or _DECLINES.search(words) or _FEELING.search(rest)
+            or (_COMMAND_WORDS - _WEAK_COMMAND_WORDS | _SMALL_TALK).intersection(said)
+            or (_TOPIC.search(rest) and not _GUESS_CUE.search(words))
+            or (riddle_talk and _NEW_RIDDLE.search(words))
+            # Short nouns such as "tej" and "hold" look like imperatives too.
+            or (not near and len(said) > 1 and len(said[0]) > 3 and said[0].endswith(_IMPERATIVE_ENDINGS))
+            or (not near and len(said) == 1 and len(rest) > 4
+                and rest.endswith(("lj", "rj", "junk", "zz", "dd", "sd", "zd")))):
+        return True
+    if near or riddle_talk:
+        return False
+    if _is_question(text, rest):
+        return True
+    return not named and len(said) > _MAX_REPLY_WORDS and not (_ANSWER_TALK.search(words) or _UNSURE.search(words))
 
 
 def _short_guess(text):
@@ -347,13 +416,37 @@ def _repeats_clue(question, text):
     return longest >= 6 or (longest >= 4 and sum(b.size for b in blocks) >= len(clue) / 2)
 
 
+def _ask_again(game, unclear, unsure):
+    """Keep an unread reply local. The model must never learn the riddle or its answer."""
+    game = replace(game, unclear=unclear + 1)
+    if (unclear or unsure) and game.hints_given < len(game.item["hints"]):
+        lead = "Semmi baj!" if unsure else "Ezt sem értettem."
+        return RiddleMove("unclear", f"{lead} Kérsz egy tippet?", replace(game, asked_hint=True))
+    return RiddleMove("unclear", "Ezt nem értettem. Tippelj újra, vagy mondd, hogy feladom!", game)
+
+
 def route_riddle(game, transcript):
     """Decide one move from a live game and the listener's words. No I/O or state changes."""
     if game is None:
         return RiddleMove("ordinary")
     text = _transcript(transcript)
     words = request_words(text)
+    if game.asked_hint or game.asked_give_up:
+        words = offer_reply(words)
     item = game.item
+    no_reveal = game.no_reveal_turns
+    unclear = game.unclear
+    if game.asked_hint:
+        game = replace(game, asked_hint=False)
+        if reply := HINT_REPLY.fullmatch(words):
+            words = reply[1]
+        if words in OFFER_YES:
+            words = "segits"
+        elif words in OFFER_NO:
+            return RiddleMove("continue", "Rendben, tippelj tovább!",
+                              replace(game, unclear=0, no_reveal_turns=2))
+    if unclear:
+        game = replace(game, unclear=0)
     # After declining, "Nem tudom" still means uncertainty for two more turns.
     require_explicit = game.asked_give_up or game.no_reveal_turns > 0
     if game.no_reveal_turns:
@@ -364,10 +457,14 @@ def route_riddle(game, transcript):
         return RiddleMove("continue", "Rendben, tippelj tovább!",
                           replace(game, asked_give_up=False, no_reveal_turns=2))
     # Two repeat commands are also quick ASR phrases. Keep them in the game.
-    if _REPEAT.fullmatch(words) or _repeats_clue(item["question"], text):
+    again = _REPEAT.match(words)
+    if (_REPEAT.fullmatch(words) or _repeats_clue(item["question"], text)
+            or (again and _repeats_clue(item["question"], words[again.end():]))):
         return RiddleMove("repeat", item["question"], game)
     # A standalone stop wins even over an alias such as "csend" in r0159.
-    if not words or is_exit_phrase(words) or (words in _COMMANDS and words not in _KEEPS_GAME):
+    if _waits(words):
+        return RiddleMove("wait", "Rendben, gondolkodj csak!", replace(game, no_reveal_turns=no_reveal))
+    if not words or words in _COMMANDS or is_exit_phrase(words):
         return RiddleMove("ordinary")
     request = _requested_tool(words, "get_riddle")
     if request:
@@ -385,11 +482,11 @@ def route_riddle(game, transcript):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{praise[variant % len(praise)]} {item["explanation"]}')
     if not _short_guess(text) or _near_answer(item, text):
-        if _leaves_game(text):
+        if _leaves_game(item, text):
             return RiddleMove("ordinary")
-        # Never drop the game over a reply these rules cannot read. The model
-        # gets riddle_context() for this turn and judges it.
-        return RiddleMove("open", game=replace(game, judged=True))
+        if _RIDDLE_TALK.search(words):
+            return RiddleMove("repeat", item["question"], game)
+        return _ask_again(game, unclear, bool(_UNSURE.search(words)))
     retry = ("Nem talált. Próbáld újra, vagy mondd, hogy feladom!",
              "Még nem az. Tippelj újra, vagy mondd, hogy feladom!",
              "Most nem találtad el. Próbálkozz újra, vagy mondd, hogy feladom!")
@@ -397,48 +494,8 @@ def route_riddle(game, transcript):
     return RiddleMove("wrong", feedback, replace(game, misses=game.misses + 1))
 
 
-def riddle_context(game):
-    """Tell the model about the open riddle for one turn. This never enters the dialogue."""
-    item = game.item
-    return (
-        "<open_riddle>\n"
-        f"You asked this riddle and it is still open: {item['question']}\n"
-        f"Answer (secret): {'; '.join((item['answer'], *item['accept']))}\n"
-        f"Why: {item['explanation']}\n"
-        "Speech recognition may have garbled the last message. If it names or clearly means the answer, even "
-        "hedged, misspelled or as a question, praise the user, say the answer and explain why.\n"
-        "Otherwise never say or hint the answer. After a wrong or unclear guess, encourage another try and mention "
-        "that they can say \"súgj\" or \"feladom\". If they ask about the riddle, repeat it. You do remember it.\n"
-        "If the message has nothing to do with the riddle, just answer it normally.\n"
-        "</open_riddle>"
-    )
-
-
-def add_context(messages, context):
-    """Append to the dynamic tail of the request, never to the cached prefix."""
-    for message in reversed(messages):
-        if message.get("role") == "system" and isinstance(message.get("content"), str):
-            message["content"] += "\n" + context
-            return
-    messages.insert(0, {"role": "system", "content": context})
-
-
-def _solved_by_model(conn, game):
-    """The model may confirm a garbled guess. Its spoken reply then contains the answer."""
-    if not game.judged:
-        return False
-    for message in reversed(conn.dialogue.dialogue):
-        if message.role == "user":  # An aborted turn has no verdict.
-            return False
-        if message.role == "assistant" and message.content and names_answer(game.item, message.content):
-            return True
-    return False
-
-
 def current_move(conn, text):
     game = getattr(conn, "active_riddle", None)
-    if game and not game.expired and _solved_by_model(conn, game):
-        return RiddleMove(requested_tool(text, "get_riddle") or "ordinary")
     if not game or game.expired:
         previous = None if game or getattr(conn, "story_active", False) else getattr(conn, "last_humor", None)
         return RiddleMove(requested_tool(text, previous) or "ordinary")
@@ -446,12 +503,14 @@ def current_move(conn, text):
     commands = (config.get("wakeup_words"), getattr(conn, "cmd_exit", config.get("exit_commands")),
                 (config.get("barge_in") or {}).get("phrases"))
     words = fold(_transcript(text))
-    configured = [fold(cmd) for group in commands for cmd in group or () if isinstance(cmd, str)]
+    # "Várj" stops speech, but it does not end a riddle.
+    configured = [fold(cmd) for group in commands for cmd in group or ()
+                  if isinstance(cmd, str) and not _waits(fold(cmd))]
     if any(words.replace(" ", "") == cmd.replace(" ", "") for cmd in configured):
         return RiddleMove("ordinary")
     move = route_riddle(game, text)
-    reserved = set(" ".join(configured).split()) - _GUESS_FILLERS - _KEEPS_GAME
-    if move.action in ("wrong", "open") and reserved.intersection(words.split()):
+    reserved = set(" ".join(configured).split()) - _GUESS_FILLERS - _WEAK_COMMAND_WORDS
+    if move.action in ("wrong", "unclear") and reserved.intersection(words.split()):
         return RiddleMove("ordinary")
     return move
 

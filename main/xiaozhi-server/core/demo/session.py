@@ -455,12 +455,12 @@ class DemoSession:
             await self._send("llm", text="", emotion="dont_understand")
         return reason
 
-    def _messages(self, text, context=""):
+    def _messages(self, text):
         now = datetime.fromtimestamp(self.wall(), ZoneInfo("Europe/Budapest"))
         system = (f"{self.settings.prompt}\n\n<context>\n"
                   f"- Current time: {now:%H:%M}\n"
                   f"- Today: {now:%Y-%m-%d} ({WEEKDAYS[now.weekday()]})\n"
-                  "- Location: Hungary\n</context>") + (f"\n{context}" if context else "")
+                  "- Location: Hungary\n</context>")
         while True:
             messages = [{"role": "system", "content": system}]
             for question, answer in self.dialogue:
@@ -469,12 +469,9 @@ class DemoSession:
             messages.append({"role": "user", "content": text})
             if sum(len(m["content"].encode()) for m in messages) <= self.settings.input_bytes:
                 return messages
-            if self.dialogue:
-                self.dialogue.popleft()
-            elif context:
-                return self._messages(text)  # A tight limit must not close the socket mid-riddle.
-            else:
+            if not self.dialogue:
                 raise _invalid()
+            self.dialogue.popleft()
 
     async def _reply(self, hold, recognizer):
         if not recognizer:
@@ -502,11 +499,7 @@ class DemoSession:
                 speech = _Speech(*_sentences(answer))
                 await self._play_reply(hold, speech)
             else:
-                if self.humor.context:
-                    # Rebuild so the extra context stays within the input limit.
-                    messages = self._messages(text, self.humor.context)
                 speech = await self._stream_reply(hold, messages)
-                self.humor.judged(" ".join(speech.spoken))
             # Keep the entire riddle, including a fallback, solve or reveal, off the gateway.
             if speech.spoken and (not routed or not self.humor.is_riddle_reply):
                 self.dialogue.append((text, " ".join(speech.spoken)))

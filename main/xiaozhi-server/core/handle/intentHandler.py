@@ -59,7 +59,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
         return True
 
     # Let chat() own local jokes and riddles, before any intent model or cache.
-    if conn.intent_type == "function_call" or humor.current_move(conn, text).action not in ("ordinary", "open"):
+    if conn.intent_type == "function_call" or humor.current_move(conn, text).action != "ordinary":
         return False
     # 使用LLM进行意图分析
     intent_result = await analyze_intent_with_llm(conn, text)

@@ -1505,7 +1505,6 @@ class ConnectionHandler:
 
         # Finish routing before the ordinary chat entry check. Once story
         # handling starts, the next cancellation check follows the memory lookup.
-        riddle = None
         if depth == 0:
             move = humor.current_move(self, query)
             with self._turn_lock:
@@ -1513,11 +1512,6 @@ class ConnectionHandler:
                     return True
                 if move.action == "ordinary":
                     self.active_riddle = self.last_humor = None
-                elif move.action == "open":
-                    # The model judges this reply, and the game stays open unless a
-                    # wake or close has just retired it.
-                    if self.active_riddle and not self._humor_closed:
-                        riddle = self.active_riddle = replace(move.game, last_move=time.monotonic())
                 else:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
@@ -1530,9 +1524,7 @@ class ConnectionHandler:
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
             self.turn_count = getattr(self, "turn_count", 0) + 1
-            if riddle:
-                turn_record.flag(self, current_sentence_id, "riddle")
-            elif move.action not in ("ordinary", "open"):
+            if move.action != "ordinary":
                 return self._reply_humor(move, current_sentence_id, query, speaker)
             self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
             self.tts.tts_text_queue.put(
@@ -1633,8 +1625,6 @@ class ConnectionHandler:
             messages = self.dialogue.get_llm_dialogue_with_memory(
                 memory_str, self.config.get("voiceprint", {}), speaker_for_system
             )
-            if riddle and self.active_riddle is riddle:  # A wake can retire it during the lookup.
-                humor.add_context(messages, humor.riddle_context(riddle))
             if functions is not None and board.hub.connected(
                 getattr(self, "device_id", None), getattr(self, "scope", None)
             ):
