@@ -628,7 +628,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.gather(*blocked)
 
-    async def test_verified_queue_waits_without_rechecking_or_rejecting(self):
+    async def test_verified_boot_waits_past_full_pool_without_rechecking_or_rejecting(self):
         workers = self.ota_handler._verified
         release = threading.Event()
         blocked = [workers.submit(release.wait, 5) for _ in range(MAX_PENDING)]

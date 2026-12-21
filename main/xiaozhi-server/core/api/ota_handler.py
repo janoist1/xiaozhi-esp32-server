@@ -230,6 +230,12 @@ class OTAHandler(BaseHandler):
         self._add_cors_headers(response)
         return response
 
+    async def _run_verified(self, func, *args, **kwargs):
+        # Only requests with a verified device proof reach this pool, so its load is
+        # bounded by provisioned robots. Bypass the pending cap: a verified boot waits
+        # for a worker and never gets 503 (r35b gives up after three failed checks).
+        return await asyncio.shield(self._verified.submit(func, *args, essential=True, **kwargs))
+
     async def _robot_post(self, request, scope, active):
         try:
             device_id = request.headers.get("device-id", "")
@@ -248,7 +254,7 @@ class OTAHandler(BaseHandler):
                     return response
                 verified = decision.status == 200
 
-            run = self._verified.run_queued if verified else self._legacy.run
+            run = self._run_verified if verified else self._legacy.run
             observation = self.ota.next_observation() if verified and self.ota is not None else None
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
