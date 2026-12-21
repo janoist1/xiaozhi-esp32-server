@@ -62,6 +62,7 @@ class Services:
                     self.voice.archive.reconcile()
                 except Exception:
                     log.exception("voiceid: archive reconciliation failed")
+            self.learning.purge()
             try:
                 self.history.housekeeping()
                 self.memories.run()  # The digest rechecks its owner and settings before scanning.

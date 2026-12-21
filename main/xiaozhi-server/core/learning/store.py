@@ -59,11 +59,20 @@ _PERSONAL = re.compile(
     r"|email\w*|www|http\w*)\b|\b(?:ut|uton|ter|teren|koz|sor|fasor|park|dulo)\b.*\d|\d.*\b(?:ut|ter|koz|sor|fasor|dulo)\b")
 
 
+# "Apa kórházban van" is news about the family, not a topic. "Mi a számítógép" and "egybe vagy külön" are topics.
+_SENTENCE = re.compile(
+    r"\b(?:van|vannak|volt|voltak|lesz|lesznek|nincs|nincsenek|vagyok|vagyunk|jar|jarok|megy|megyek|jott|ment|elment|lakunk|dolgozik"
+    r"|beteg|meghalt|elvalt\w*|elkoltoz\w*|veszeked\w*|faj|sir|sirt|utal\w*|felt|megutott\w*|bantott\w*|kapott|vett|korhaz\w*)\b")
+_OWN_TOPICS = {t for s in SUBJECTS.values() for band in s["topics"].values() for t in band}
+
+
 def clean_topic(value, names=()):
     """A short lesson topic ("törtek: fél és negyed"). Sentences, addresses, contacts and family names are refused."""
     text = _text(value, MAX_TOPIC, "topic")
     words = _words(text)
-    if (not _TOPIC.fullmatch(text) or len(words.split()) > 6 or _PERSONAL.search(words)
+    if text in _OWN_TOPICS:
+        return text
+    if (not _TOPIC.fullmatch(text) or len(words.split()) > 6 or _PERSONAL.search(words) or _SENTENCE.search(words)
             or any(w and re.search(rf"\b{re.escape(w)}", words) for w in map(_words, names))):
         raise ValueError("Invalid topic")
     return text
@@ -99,9 +108,15 @@ def _valid_children(rows):
 
 
 def _valid_row(row):
-    return (isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("id", "child", "subject", "topic", "status", "day"))
-            and row["subject"] in SUBJECTS and row["status"] in STATUS and len(row["topic"]) <= MAX_TOPIC
-            and row["day"] >= (date.today() - timedelta(days=KEEP_DAYS)).isoformat())
+    """Known fields, a real date within the retention period, and a topic that would be accepted today."""
+    if (not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("id", "child", "subject", "topic", "status", "day"))
+            or row["subject"] not in SUBJECTS or row["status"] not in STATUS):
+        return False
+    try:
+        clean_topic(row["topic"], (row["child"],))
+        return 0 <= (date.today() - date.fromisoformat(row["day"])).days <= KEEP_DAYS
+    except ValueError:
+        return False
 
 
 class LearningStore:
@@ -114,9 +129,28 @@ class LearningStore:
         if self.scoped and os.path.realpath(self.path) != os.path.abspath(self.path):
             raise ValueError("Symlink in learning store")  # Same rule as the family store.
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {"households": {}}
+        expired = False
+        for home in data["households"].values():
+            kept = [r for r in home["progress"] if _valid_row(r)] if home.get("progress") else []
+            expired |= len(kept) != len(home.get("progress") or ())
+            home["progress"] = kept
+        if expired:
+            try:
+                atomic_json(self.path, data)
+            except OSError:
+                log.warning("Expired practice notes stay on disk for now")
+        return data
+
+    def purge(self):
+        """Drop expired and unusable rows. Every read does it too; the hourly job covers a robot nobody learns with."""
+        try:
+            with self.lock:
+                self._load()
+        except Exception as exc:
+            log.warning("Practice notes not purged (%s)", type(exc).__name__)
 
     @staticmethod
     def _home(data, household):
@@ -176,7 +210,7 @@ class LearningStore:
     def progress(self, household, child=None):
         """Newest first. Rows without a known child have child == ""."""
         with self.lock:
-            rows = [r for r in self._load()["households"].get(household, {}).get("progress", []) if _valid_row(r)]
+            rows = self._load()["households"].get(household, {}).get("progress", [])
         if child is not None:
             key = family_core._key(child)
             rows = [r for r in rows if family_core._key(r["child"]) == key]
@@ -204,7 +238,7 @@ class LearningStore:
                 return family_core._key(row["child"]), row["subject"], family_core._key(row["topic"]), row["day"]
 
             fresh = {key(r): r for r in rows}
-            home["progress"] = ([r for r in home["progress"] if _valid_row(r) and key(r) not in fresh]
+            home["progress"] = ([r for r in home["progress"] if key(r) not in fresh]
                                 + list(fresh.values()))[-MAX_PROGRESS:]
             atomic_json(self.path, data)
 

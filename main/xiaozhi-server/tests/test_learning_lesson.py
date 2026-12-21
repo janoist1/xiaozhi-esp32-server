@@ -10,6 +10,7 @@ import pytest
 from core import voiceid
 from core.learning import lesson
 from core.learning.store import LearningStore
+from core.utils import story_mode
 from core.voiceid.decide import VoiceDecision
 from plugins_func.functions.family_core import FamilyStore
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -53,6 +54,8 @@ def test_starts(text):
 @pytest.mark.parametrize("text", [
     "Mesélj egy mesét!", "Ne tanuljunk!", "Nem akarok tanulni.", "Ma az iskolában tanultunk a vulkánokról.",
     "Holnap tanulni fogunk az iskolában.", "Segíts, természetesen!", "Mikor jön a hetes busz?", "Mennyi kettő meg kettő?",
+    "Fordítsd angolra: „Tanuljunk együtt!”", "Fordítsd angolra, tanuljunk együtt!", "Mit jelent az, hogy „kérdezz ki”?",
+    "Azt írta: \"Gyakoroljunk holnap!\"",
     "Segíts lefordítani ezt angolra!", "Segíts egy magyar nevet találni!", "Taníts meg egy viccre!", "Hogy mondják ezt angolul?",
     "Segíts felkapcsolni a lámpát!", "", "{", "Azt tanuljuk, hogy a pingvin madár.", "A cicák hogy tanulják meg a nevüket?",
     "Képzeld, anya kikérdezett tegnap!", "Segíts megtalálni a házinyulamat!", "Anya angolt akar tanulni.",
@@ -67,7 +70,7 @@ def test_ordinary_sentences_do_not_start(conn, text):
 @pytest.mark.parametrize("text", [
     "Elég a tanulásból!", "Hagyjuk abba!", "Most hagyjuk abba, Robi!", "Ne tanuljunk többet!", "Nem akarok már tanulni.",
     "Fejezzük be a tanulást!", "Elég volt.", "Vége a leckének!",
-    "Kérlek, hagyjuk abba!", "Elég volt a matekból!", "Nem szeretnék tovább tanulni.", "Köszönöm, elég volt.",
+    "Hagyd abba!", "Elég lesz mára!", "Kérlek, hagyjuk abba!", "Elég volt a matekból!", "Nem szeretnék tovább tanulni.", "Köszönöm, elég volt.",
 ])
 def test_stops(text):
     assert lesson.stops(text)
@@ -395,7 +398,9 @@ def prompted(conn):
 
 
 @pytest.mark.parametrize("text", ["Kapcsold fel a lámpát!", "Robi, halkítsd le magad!", "Hány óra van?", "Mondj egy viccet!",
-                                  "Milyen idő lesz holnap?", "Mikor jön a hetes busz?"])
+                                  "Milyen idő lesz holnap?", "Kapcsolnád fel a lámpát?", "Mi lesz a mai időjárás?",
+                                  "Fel tudnád kapcsolni a villanyt?", "Beállítanád a fűtést húsz fokra?", "Halkítanál egy kicsit?",
+                                  "Lesz eső holnap?", "Mikor jön a hetes busz?"])
 def test_commands_go_without_the_lesson(conn, text):
     say(conn, "Tanuljunk!")
     say(conn, text)
@@ -404,18 +409,20 @@ def test_commands_go_without_the_lesson(conn, text):
     assert prompted(conn) and "Matekot" in str(conn.lesson.log) and text not in str(conn.lesson.log)
 
 
-@pytest.mark.parametrize("text", ["Nyolc.", "Az áramkörben lámpa van.", "Mondd el még egyszer!", "A nagymutató a tizenkettőn van."])
+@pytest.mark.parametrize("text", ["Nyolc.", "Az áramkörben lámpa van.", "Mondd el még egyszer!", "A nagymutató a tizenkettőn van.",
+                                  "Az időjárás!", "Állítsd sorba a számokat!", "Elég nehéz ez.", "Elég volt két szelet.",
+                                  "Hány fok van egy derékszögben?"])
 def test_answers_get_the_lesson(conn, text):
     say(conn, "Tanuljunk!")
     say(conn, text)
     assert prompted(conn)
 
 
-@pytest.mark.parametrize("text", ["Hagyjuk abba a tanulást, mesélj egy mesét!", "Hagyjuk abba, mesélj!", "Inkább mesélj!"])
+@pytest.mark.parametrize("text", ["Hagyjuk abba a tanulást, mesélj egy mesét!", "Hagyjuk abba, mesélj!", "Inkább mesélj!", "Elég volt, mesélj egy mesét!"])
 def test_stop_with_a_story_ends_the_lesson(conn, text):
     say(conn, "Tanuljunk!")
     say(conn, "Matekot!")
-    conn.story_active = True
+    story_mode.on_user_turn(conn, text)  # Rejects "Elég volt, mesélj egy mesét!"
     assert say(conn, text) is None
     conn.story_active = False
     assert say(conn, "Miért kék az ég?") is None and len(notes_prompt(conn)) == 1
@@ -424,6 +431,8 @@ def test_stop_with_a_story_ends_the_lesson(conn, text):
 def test_stop_with_a_command_ends_the_lesson(conn):
     say(conn, "Tanuljunk!")
     assert say(conn, "Elég volt, kapcsold le a lámpát!") is None
+    say(conn, "Tanuljunk!")
+    assert say(conn, "Hagyjuk abba, inkább tanuljunk angolt!").subject == "angol"
 
 
 def test_joke_after_a_lesson_turn_stays_out(conn):
@@ -460,6 +469,8 @@ def test_notes_with_names_or_addresses_are_dropped():
         return [n["topic"] for n in lesson.parse_notes(raw, ["Bence"])]
 
     assert topics("törtek: fél és negyed", "7-es szorzótábla") == ["törtek: fél és negyed"]
+    assert topics("Apa kórházban van", "Anya beteg volt") == []
+    assert topics("mi a számítógép", "helyesírás: egybe vagy külön") == ["mi a számítógép", "helyesírás: egybe vagy külön"]
     assert topics("Kossuth utca 12", "Fő tér 3", "Bencének gyakorolni kell") == []
     assert topics("hívd a 0612345678 számot", "a" * 41, "számok 100-ig") == ["számok 100-ig"]
 
@@ -471,13 +482,17 @@ def test_any_learning_section_is_safe(conn, value, on):
     assert bool(say(conn, "Tanuljunk!")) == on
 
 
-def test_superseded_turn_publishes_nothing(tool, robot, conn):  # noqa: F811
+@pytest.mark.parametrize("event", ["newer", "closed"])
+def test_superseded_turn_publishes_nothing(tool, robot, conn, event):  # noqa: F811
     module, real, _ = robot
     real.services, real.voice_household = conn.services, HOME
     children = conn.services.learning.children
 
     def slow(household):
-        real.sentence_id = "newer"
+        if event == "newer":
+            real.sentence_id = "newer"
+        else:
+            real._humor_closed = True
         return children(household)
 
     conn.services.learning.children = slow
@@ -491,3 +506,26 @@ def test_superseded_turn_publishes_nothing(tool, robot, conn):  # noqa: F811
     real.dialogue.put.assert_not_called()
     real.llm.response_with_functions.assert_not_called()
     assert getattr(real, "lesson", None) is None
+
+
+def test_commands_do_not_keep_the_lesson_alive(conn):
+    say(conn, "Tanuljunk!").last = before = time.monotonic() - 300
+    assert say(conn, "Hány óra van?").last == before
+    conn.lesson.last -= 301
+    assert say(conn, "Hány óra van?") is None
+
+
+@pytest.mark.parametrize("text, locked", [("Hány óra van?", False), ("Tanuljunk!", True)])
+def test_only_lesson_turns_publish_under_the_turn_lock(tool, robot, conn, text, locked):  # noqa: F811
+    _, real, _ = robot
+    real.services, real.voice_household, real.dialogue.dialogue = conn.services, HOME, []
+    held = []
+    real.dialogue.put.side_effect = lambda message: held.append(real._turn_lock.locked())
+    real.llm.response_with_functions.return_value = iter([("OK", None)])
+
+    async def check():
+        real.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(real.chat, text)
+
+    asyncio.run(check())
+    assert held[0] is locked

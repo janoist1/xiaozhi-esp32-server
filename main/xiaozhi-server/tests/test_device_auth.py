@@ -697,6 +697,11 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.kwargs["observation"] for call in handler.ota.legacy_post.call_args_list], [2, 1])
 
     async def test_expired_eligibility_reads_never_run_ahead_of_a_fresh_boot(self):
+        for budget in ("VERIFIED_ELIGIBILITY_BUDGET", "VERIFIED_BOOT_BUDGET"):
+            with self.subTest(budget=budget):
+                await self.check_expired_eligibility_read(budget)
+
+    async def check_expired_eligibility_read(self, budget):
         handler = self.ota_handler
         release = threading.Event()
         blocked = [handler._eligibility_workers.submit(release.wait, 5) for _ in range(2)]
@@ -710,7 +715,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         with patch.object(handler, "_read_verified_eligibility", side_effect=record):
             try:
                 challenge = await self.ota_challenge()
-                with patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 0.1):
+                with patch.object(self.ota, budget, 0.1):
                     self.assert_uncharged_challenge(await self.retry(challenge), challenge)
             finally:
                 release.set()

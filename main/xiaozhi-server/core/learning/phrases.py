@@ -27,7 +27,7 @@ _HELP = re.compile(
     rf"|(?:segits|segitesz|segitenel) (?:\w+ ){{0,2}}{_SUBJECT} (?:\w+ )?(?:feladat|pelda|dolgozat|temazaro|tananyag)\w*"
     rf"|tanits (?:meg |engem |nekem |minket )*{_SUBJECT})\b"
 )
-_QUIT = r"(?:hagyjuk abba|fejezzuk be|befejez(?:ni|zuk|hetjuk)|abbahagy(?:ni|juk|hatjuk|hatnank))"
+_QUIT = r"(?:hagyjuk abba|hagyd abba|fejezzuk be|fejezd be|befejez(?:ni|zuk|hetjuk)|abbahagy(?:ni|juk|hatjuk|hatnank))"
 # "Ezt még nem tanultuk" and "elég nehéz ez a lecke" are part of a lesson, not its end.
 _STOP = re.compile(
     rf"\beleg (?:volt |lesz |mara |most |ennyi )*(?:a |az |ebbol a )?(?:{_STUDY}|{_SUBJECT}bol\b)"
@@ -39,23 +39,44 @@ _STOP = re.compile(
 _NOT_STOP = re.compile(r"\b(?:ne|nem|nincs|sincs|mikor)(?: (?:akarom|akarjuk|szeretnem|szeretnenk|meg|most|van))?$")
 # Whole utterances only: "hagyjuk abba" ends a lesson, "elég nehéz" does not.
 _STOP_ALONE = re.compile(
-    rf"(?:{_FILLER} )*(?:hagyjuk(?: abba)?|abbahagyhatjuk|abbahagynam|abba (?:akarom|szeretnem) hagyni|fejezzuk be|eleg(?: volt)?"
+    rf"(?:{_FILLER} )*(?:hagyjuk(?: abba)?|hagyd abba|fejezd be|abbahagyhatjuk|abbahagyhatnank|abbahagynam|abba (?:akarom|szeretnem) hagyni|fejezzuk be|eleg(?: volt| lesz)?"
     rf"|eleg ennyi|ennyi eleg|(?:mara )eleg|csinaljunk mast|jatsszunk mast|mast szeretnek)(?: {_FILLER})*"
 )
 
+# A stop at the head of a sentence that goes on to something else: "Hagyjuk abba, mesélj inkább!"
+_STOP_FIRST = re.compile(
+    rf"^(?:{_FILLER} )*(?:hagyjuk abba|hagyd abba|abbahagyhat(?:juk|nank)|fejezzuk be|fejezd be|eleg ennyi|ennyi eleg)\b")
+# "Elég volt, mesélj!" but not "elég nehéz" or "elég volt két szelet".
+_ENOUGH = re.compile(rf"^(?:{_FILLER} )*eleg(?: volt| lesz)?\b")
+_ENOUGH_PAUSE = re.compile(r"\bel[eé]g(?: volt| lesz)?\s*[,.!;](?!\s*(?:ha|hogy)\b)", re.IGNORECASE)
+_STORY = re.compile(r"\bmesel|\bmeset\b")
+_INSTEAD = re.compile(r"\b(?:inkabb|helyett)\b")
 
 # Other things the robot does. During a lesson these turns are answered without the teaching instructions.
 _ASIDE = re.compile(
-    rf"^(?:{_FILLER} )*(?:(?:hagyjuk abba|fejezzuk be|eleg(?: volt| ennyi)?) (?:{_FILLER} )*)?(?:kapcsol(?:d|j|jad|jatok)|oltsd|gyujtsd|allits(?:d|a|ad)?|hangosits(?:d|ad)?|halkits(?:d|ad)?|huzd (?:fel|le)"
-    r"|ebressz|emlekeztess|jegyezd (?:meg|fel)|inditsd)\b"
-    r"|\b(?:fel|le|be|ki)kapcsol(?:nad|od|hatod|ni)\b|\b(?:hangosabban|halkabban)\b"
-    r"|\bhany ora van\b|\bmennyi az ido\b|\bmilyen (?:nap|datum) van\b|\bhanyadika van\b"
-    r"|\bmilyen (?:lesz )?(?:az )?ido(?:jaras)? (?:lesz|van|varhato)\b|\bmilyen (?:lesz|most) az ido(?:jaras)?\b"
-    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|es)\b|\btalalos kerdes\w*"
+    r"\b(?:fel|le|be|ki|at)?kapcsol(?:d|j|jad|jatok|nad|nal|natok|hatnad|hatod|od|ni)\b"
+    r"|\b(?:le|el|fel|meg)?(?:olts(?:d|ad)|oltanad|gyujts(?:d|ad)|gyujtanad)\b|\b(?:huzd|huznad) (?:fel|le)\b|\b(?:fel|le)huznad\b"
+    r"|\b(?:fel|le)?(?:hangosits|hangositan|halkits|halkitan)\w*|\b(?:hangosabban|halkabban|hangerot?)\b"
+    r"|\b(?:be|at)?allit(?:s|an|ha)\w* (?:\w+ ){0,4}(?:homerseklet|futes|termosztat|idozito|ebreszto|fokra)\w*"
+    r"|\b(?:homerseklet|futes|termosztat|idozito|ebreszto)\w* (?:\w+ ){0,4}(?:be|at)?allit(?:s|an|ha)\w*"
+    r"|\b(?:ebressz|ebresztenel|emlekeztess|emlekeztetnel|jegyezd|jegyezned|inditsd|inditanad|enekelj|enekelnel)\b"
+    r"|\b(?:jatssz|jatszanal|tegyel|kerek) (?:\w+ ){0,3}(?:zenet|dalt|radiot)\b"
+    r"|\bhany ora(?: van| lehet)?(?: most)?$|\bhany ora van\b|\bmennyi az ido\b|\bmilyen (?:nap|datum) van\b|\bhanyadika van\b"
+    r"|\bmilyen (?:lesz )?(?:\w+ ){0,2}ido (?:lesz|van|varhato)\b|\bmilyen (?:lesz|most) (?:\w+ ){0,3}ido\b"
+    r"|\b(?:mi|milyen|mondd|mondanad|tudod) (?:\w+ ){0,4}idojaras(?:t|jelentest?)?\b"
+    r"|\b(?:lesz|varhato) (?:\w+ )?(?:eso|ho|vihar)\b|\b(?:esni fog|fog esni)\b"
+    r"|\bhany fok (?:van|lesz) (?:\w+ )?(?:kint|odakint|bent|ma|holnap|szobaban)\b"
+    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|elnel|es)\b|\btalalos kerdes\w*"
 )
-# A stop at the head of a sentence that goes on to something else: "Hagyjuk abba, mesélj inkább!"
-_STOP_FIRST = re.compile(rf"^(?:{_FILLER} )*(?:hagyjuk abba|abbahagyhatjuk|fejezzuk be|eleg(?: volt| ennyi)?)\b")
-_INSTEAD = re.compile(r"\b(?:inkabb|helyett)\b")
+# The words to translate are not a request: "Fordítsd angolra: tanuljunk együtt!"
+_TRANSLATE = re.compile(r"\b(?:le)?fordit(?:s|sd|sad|od|ani|ana|anad|anal|hatod|hatnad)\b"
+                        r"|\bhogy (?:mondjak|mondjuk|mondanad|mondod|mondom|van)\b|\bmit jelent\b")
+_QUOTED = re.compile(r"[„“”\"«»][^„“”\"«»]*[“”\"«»]")
+
+
+def _spoken(text):
+    """Folded words of the child's own sentence, without quoted text. A sentence that is all quote counts as said."""
+    return _words(_QUOTED.sub(" ", text)) or _words(text)
 
 
 def _match(pattern, veto, words):
@@ -63,26 +84,31 @@ def _match(pattern, veto, words):
 
 
 def starts(text):
-    words = _words(text)
-    return _match(_START, _NOT_START, words) or bool(_match(_HELP, _NOT_START, words))
+    words = _spoken(text)
+    return not _TRANSLATE.search(words) and (_match(_START, _NOT_START, words) or _match(_HELP, _NOT_START, words))
 
 
 def stops(text):
-    words = _words(text)
+    words = _spoken(text)
     return bool(_STOP_ALONE.fullmatch(words)) or _match(_STOP, _NOT_STOP, words)
 
 
 def aside(text):
-    return bool(_ASIDE.search(_words(text)))
+    return bool(_ASIDE.search(_spoken(text)))
 
 
 def leaves(text):
-    """For a story or an aside: does the sentence also end the lesson?"""
-    words = _words(text)
-    return stops(text) or bool(_STOP_FIRST.search(words) or _INSTEAD.search(words))
+    """Ends the lesson and goes on to something else, so that request is answered without a lesson."""
+    words = _spoken(text)
+    if starts(text) or _STOP_ALONE.fullmatch(words):
+        return False
+    other = bool(_STORY.search(words) or _ASIDE.search(words))
+    return bool(_STOP_FIRST.search(words)
+                or (_ENOUGH.search(words) and (other or _ENOUGH_PAUSE.search(text)))
+                or (other and (stops(text) or _INSTEAD.search(words))))
 
 
 def asks_quiz(text):
     """ "Kérdezz ki a meséből!" is a lesson about a story, "mesélj a kvízről" is a story."""
-    words = _words(text)
+    words = _spoken(text)
     return starts(text) and bool(re.search(rf"\b{_QUIZ}\b", words)) and "mesel" not in words

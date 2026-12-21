@@ -448,7 +448,7 @@ class OTAHandler(BaseHandler):
             if job is None:
                 if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
                     return self._eligibility_failure("limit reached")
-                job = _EligibilityJob(loop.time() + VERIFIED_ELIGIBILITY_BUDGET)
+                job = _EligibilityJob(limit)  # Queued work must expire with this boot.
                 job.task = asyncio.create_task(self._lookup_eligibility(device, job))
                 self._eligibility_jobs[device] = job
             try:

@@ -1,3 +1,6 @@
+import json
+from datetime import date
+
 import pytest
 
 from core.learning import catalog
@@ -118,3 +121,18 @@ def test_old_rows_expire_and_the_list_is_capped(store):
     for i in range(110):
         store.add_progress(HOME, "Lili", [dict(row, topic=f"szavak {i}")])
     assert len(store.progress(HOME)) == 100 and "2020-01-01" not in store.path.read_text()
+
+
+def test_purge_removes_rows_from_disk(store):
+    def row(topic, day):
+        return dict(id="a", child="Lili", subject="angol", topic=topic, status="new", day=day)
+
+    today = date.today().isoformat()
+    store.path.write_text(json.dumps({"households": {HOME: {"children": [], "progress": [
+        row("színek", today), row("színek", "2020-01-01"), row("színek", "garbage"), row("színek", "2999-01-01"),
+        row("Kossuth utca 12", today), "x"]}, "other": {"children": []}}}))
+    store.purge()
+    assert store.path.read_text().count("angol") == 1 and len(store.progress(HOME)) == 1
+    store.path.write_text("{")
+    store.purge()  # Logged, never raised.
+    assert store.path.read_text() == "{"

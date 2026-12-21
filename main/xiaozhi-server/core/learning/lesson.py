@@ -208,14 +208,16 @@ def _next(conn, services, old, text, speaker, sid):
         ended, old = (None if old.ending else replace(old, log=_collect(conn, old))), None
     else:
         ended = None
+    if old and leaves(text):  # Before story and command routing, which do not know about lessons.
+        return None, replace(old, log=_collect(conn, old))
     story = getattr(conn, "story_active", False)
     if story and asks_quiz(text):  # "Kérdezz ki a meséből!"
         conn.story_active = story = False
-    if story or (aside(text) and not starts(text)):  # Not a teaching turn. It may still end the lesson.
+    if story or (aside(text) and not starts(text)):  # Not a teaching turn. Commands do not keep a lesson alive.
         if not old:
             return None, ended
-        rest = replace(old, log=_collect(conn, old), teaching=False, question=None, sid=sid, last=time.monotonic())
-        return (None, rest) if leaves(text) else (rest, ended)
+        return replace(old, log=_collect(conn, old), teaching=False, question=None, sid=sid,
+                       last=time.monotonic() if story else old.last), ended
     if old and not stops(text) and _other_child(conn, services, old, text, speaker):
         current = _begin(conn, services, text, speaker)
         if old.child or current is None:
@@ -245,7 +247,8 @@ def _next(conn, services, old, text, speaker, sid):
             current.log = _bounded((*current.log, ("user", text)))
             current.answers += 1
         current.turns += 1
-        current.last = time.monotonic()
+        if current.teaching:
+            current.last = time.monotonic()
         if current.ending:
             ended = current
     return current, ended
