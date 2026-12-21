@@ -6,7 +6,7 @@ from aiohttp import web
 
 from core import households
 from core.auth import AuthManager
-from core.device_auth import device_auth, mode
+from core.device_auth import device_auth, mode, valid_ids
 from plugins_func.functions.departures_core import departure_info_line
 from plugins_func.functions.get_departures import get_scheduled_departures
 
@@ -39,10 +39,17 @@ class DeparturesLineHandler:
         device_id = request.headers.get("Device-Id", "")
         client_id = request.headers.get("Client-Id", "")
         active = mode(self.config) != "off"
-        if not active and (not device_id or not client_id):
+        if not device_id or not client_id or (active and not valid_ids(request.headers)):
             return self._response(401)
         # Household data always requires an allowlist entry.
-        allowed = not active or await asyncio.to_thread(self._is_known, device_id)
+        scope = None
+        if self.scopes:
+            scope, _ = self.scopes.resolve_ota_cached(device_id)
+            allowed = households.enabled(self.config) and scope is not None
+        elif active:
+            allowed = households.enabled(self.config) and device_auth.known_cached(self.config, device_id)
+        else:
+            allowed = True  # Check the standalone legacy allowlist after bearer authentication.
         decision = device_auth.check(
             self.config, "http:/xiaozhi/departures/line", request.headers, device_id,
             request.remote if active else None, allowed=allowed,
@@ -57,13 +64,15 @@ class DeparturesLineHandler:
                     self.config, "http", request.headers, device_id, request.remote if active else None
                 )
                 return self._response(429 if retry else 401, retry_after=retry)
-        if not active and not await asyncio.to_thread(self._is_known, device_id):
-            return self._response(403)
+        if not active:
+            if not self.scopes:
+                allowed = await asyncio.to_thread(self._is_known, device_id)
+            if not allowed:
+                return self._response(403)
 
         config = self.config
         if self.scopes:
             from core.device_scope import project_config
-            scope = await asyncio.to_thread(self.scopes.resolve_robot, device_id)
             if not scope or not scope.policy.allows("http", "departures"):
                 return self._response(403)
             config = await asyncio.to_thread(project_config, config, scope)
@@ -80,7 +89,7 @@ class DeparturesLineHandler:
         try:
             if self.scopes and not await asyncio.to_thread(scope.current):
                 return self._response(403)
-            result = await get_scheduled_departures(config, device_id, **filters)
+            result = await get_scheduled_departures(config, device_id, scope=scope, **filters)
         finally:
             private_logs.reset(token)
         if result is None:

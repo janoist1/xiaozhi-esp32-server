@@ -6,7 +6,7 @@ from core.api.demo_handler import AccessLogger as DemoAccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 from core.demo import MINT_PATH, reserved_identity
-from core.device_auth import mode
+from core.device_auth import mode, valid_ids
 from core.log_privacy import private_logs
 from core.ota import PREFIX as OTA_PREFIX, create_ota
 
@@ -65,9 +65,12 @@ class SimpleHttpServer:
     async def _robot_privacy(self, request, handler):
         if request.path == MINT_PATH or self.ota is not None and request.path.startswith(OTA_PREFIX + "/"):
             return await handler(request)
-        if not reserved_identity(request):
+        boot_or_board = ((request.method == "POST" and request.path == "/xiaozhi/ota/")
+                         or request.path == "/xiaozhi/departures/line")
+        invalid = boot_or_board and mode(self.config) != "off" and not valid_ids(request.headers)
+        if not invalid and not reserved_identity(request):
             device = request.headers.get("device-id") or request.query.get("device-id")
-            if not device or not await asyncio.to_thread(self.scopes.private_device, device):
+            if not device or not self.scopes.resolve_ota_cached(device)[1]:
                 return await handler(request)
         request[PRIVATE_ROBOT] = True  # The access logger runs after middleware returns.
         token = private_logs.set(True)

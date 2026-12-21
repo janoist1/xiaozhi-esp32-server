@@ -191,6 +191,10 @@ class RobotScope:
         return checked_path(self.root, relative)
 
 
+# Fail closed if the eligibility refresher has not published for this long.
+SNAPSHOT_MAX_AGE = 30
+
+
 class ScopeRegistry:
     def __init__(self, config, data_root="data", tmp_root="tmp", version=""):
         self.config = config
@@ -203,7 +207,37 @@ class ScopeRegistry:
         self.owner = None
         self.pinned = False
         self._blocked = False
-        self._allowlist()
+        self.refresh_eligibility()
+
+    def refresh_eligibility(self, interval=2):
+        """Build complete, immutable HTTP decisions off-loop, including path checks."""
+        # The refresher normally republishes every interval / 2. The longer expiry only
+        # fails closed when refreshing has stalled, so slow I/O never denies a robot.
+        expires = time.monotonic() + max(interval, SNAPSHOT_MAX_AGE)
+        try:
+            data = self._allowlist()
+            if data is None and not households.enabled(self.config):
+                entries = None
+            else:
+                entries = MappingProxyType({
+                    device: self._resolve(data, device) for device in data["devices"]
+                })
+        except Exception as exc:
+            log.error("Cannot refresh robot eligibility (%s)", type(exc).__name__)
+            entries = {}
+        # An empty mapping also covers missing or broken files from households._data.
+        self._eligibility = expires, entries
+
+    def resolve_ota_cached(self, device_id):
+        """No filesystem or reload lock. Only an unconfigured allowlist admits all."""
+        expires, entries = self._eligibility
+        device = households.normalize(device_id)
+        if entries is None:
+            return self._resolve(None, device), False
+        if time.monotonic() >= expires:
+            return None, True
+        scope = entries.get(device)
+        return scope, scope is None or not scope.legacy
 
     def _allowlist(self):
         data = households._data(self.config)

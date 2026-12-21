@@ -11,11 +11,13 @@ import secrets
 import threading
 import time
 from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from ipaddress import ip_address, ip_network
 
 from loguru import logger
 
+from core import households
 from core.device_keys import DeviceKeyStore, b64url, fingerprint, key_path
 from core.households import normalize
 from core.utils.log_redact import redact
@@ -55,8 +57,19 @@ def _new_challenge(auth_key, device_id, client_id, now, *, dummy=False):
     return f"{ts}.{random}.{mac}"
 
 
+# Fail closed if the eligibility refresher has not published for this long.
+SNAPSHOT_MAX_AGE = 30
+
+
 def _auth_config(config):
     return config["server"].get("auth") or {}
+
+
+def _allowlist_source(config):
+    if "_households" in config:
+        return id(config["_households"])
+    auth = _auth_config(config)
+    return auth.get("households_file"), auth.get("known_devices_file")
 
 
 def _settings(config):
@@ -100,13 +113,13 @@ def single_header(headers, name):
     return values[0] if len(values) == 1 else None
 
 
-def has_ota_proof_shape(headers):
-    """Classify retries for worker admission only. check() still verifies the proof."""
-    proof = single_header(headers, "Device-Auth")
-    if not proof or len(proof) > 512 or not (fields := _PROOF.fullmatch(proof)):
-        return False
-    challenge = _CHALLENGE.fullmatch(fields[2])
-    return challenge is not None and challenge[1] == fields[1]
+def _valid_pair(device, client):
+    return bool(device and not _INVALID_ID_CHARACTERS.search(device)
+                and client and client.strip() and not _INVALID_ID_CHARACTERS.search(client))
+
+
+def valid_ids(headers):
+    return _valid_pair(normalize(single_header(headers, "Device-Id")), single_header(headers, "Client-Id"))
 
 
 def _unsupported(config):
@@ -240,24 +253,59 @@ class DeviceAuth:
         self._nonces = _ReplayCache(capacity)
         self._limiter = _FailureLimiter(capacity)
         self._lock = threading.Lock()
+        self._standalone = (None, 0, frozenset())
 
-    async def start(self, config, interval=2):
-        """Prime the snapshot before either listener starts, then poll off-loop."""
-        if mode(config) == "off":
-            return
-        if reason := _unsupported(config):
+    def refresh_allowlist(self, config, interval=2):
+        """Handlers without a ScopeRegistry need only membership."""
+        # The refresher normally republishes every interval / 2. The longer expiry only
+        # fails closed when refreshing has stalled, so slow I/O never denies a robot.
+        expires = time.monotonic() + max(interval, SNAPSHOT_MAX_AGE)
+        try:
+            data = households._data(config)
+            devices = frozenset(data["devices"]) if data is not None else frozenset()
+        except Exception as exc:
+            logger.error(f"Cannot refresh robot allowlist ({type(exc).__name__})")
+            devices = frozenset()
+        self._standalone = _allowlist_source(config), expires, devices
+
+    def known_cached(self, config, device_id):
+        source, expires, devices = self._standalone
+        return not households.enabled(config) or (
+            source == _allowlist_source(config) and time.monotonic() < expires and normalize(device_id) in devices
+        )
+
+    async def start(self, config, interval=2, *, scopes=None):
+        """Prime before either listener starts. Refresh independently of request workers."""
+        active = mode(config) != "off"
+        if active and (reason := _unsupported(config)):
             logger.error(f"device auth: {reason}, refusing robot access")
+            active = False
+        if active:
+            self._trusted_proxies = _trusted_proxies(config)
+            path = key_path(_auth_config(config))
+            require_store = _require_store(config)
+        elif scopes is None:
             return
-        self._trusted_proxies = _trusted_proxies(config)
-        path = key_path(_auth_config(config))
-        require_store = _require_store(config)
+
+        def refresh():
+            if scopes is None:
+                self.refresh_allowlist(config, interval)
+            else:
+                scopes.refresh_eligibility(interval)
+            if active:
+                self._store.refresh(path, logger, require_store=require_store)
 
         async def watch():
-            while True:
-                await asyncio.sleep(interval)
-                await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
+            pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="robot-auth")
+            try:
+                while True:
+                    # Refresh early so ordinary I/O latency never opens an expiry gap.
+                    await asyncio.sleep(interval / 2)
+                    await asyncio.get_running_loop().run_in_executor(pool, refresh)
+            finally:
+                pool.shutdown(wait=False)
 
-        await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
+        await asyncio.to_thread(refresh)
         return asyncio.create_task(watch())
 
     def snapshot(self, config):
@@ -279,21 +327,24 @@ class DeviceAuth:
         strict = not eligible or active_mode == "enforce" or (record is not None and record.require)
         proof = header_values(headers, "Device-Auth")
         capable = "1" in header_values(headers, "Device-Auth-Version")
+        if scope == "ota":
+            # Unkeyed robots can still boot in grace on their first, proof-less POST.
+            # An explicit OTA proof must go through verification, even before key import.
+            legacy = not proof and not (record and capable)
+        else:
+            legacy = not proof or record is None
         client_id = single_header(headers, "Client-Id")
-        valid_ids = (from_headers and single_header(headers, "Device-Id") and device_id
-                     and not _INVALID_ID_CHARACTERS.search(device_id)
-                     and client_id and client_id.strip() and not _INVALID_ID_CHARACTERS.search(client_id))
-        if not valid_ids and (scope == "ota" or scope.startswith("http:")):
+        usable_ids = from_headers and single_header(headers, "Device-Id") and _valid_pair(device_id, client_id)
+        if not usable_ids and (scope == "ota" or scope.startswith("http:")):
             # A request without usable IDs must not reveal or spend the IP failure budget.
             logger.debug(f"device auth: bad_format {log_scope} {log_id}")
             return Decision(401, {"success": False, "error": "device_auth_required"})
         with self._lock:
             now = time.time()
             auth_key = config["server"]["auth_key"] if scope == "ota" else None
-            if not valid_ids:
+            if not usable_ids:
                 reason = "bad_format"
-            elif not strict and (not proof or record is None) and not (scope == "ota" and record and capable):
-                # Grace also permits robots provisioned before their keys are imported.
+            elif not strict and legacy:
                 logger.warning(f"device auth: legacy {log_scope} access for {log_id}")
                 return Decision()
             elif not proof:
@@ -323,7 +374,7 @@ class DeviceAuth:
                     return Decision(429, {"success": False, "error": "rate_limited"}, retry)
 
             payload = {"success": False, "error": "device_auth_required"}
-            if scope == "ota" and valid_ids:
+            if scope == "ota" and usable_ids:
                 payload["device_auth"] = {
                     "version": 1,
                     "challenge": _new_challenge(auth_key, device_id, client_id, now, dummy=record is None),

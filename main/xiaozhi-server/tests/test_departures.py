@@ -279,6 +279,15 @@ class PluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(workers), 3)
         self.assertNotIn(threading.get_ident(), workers)
 
+    async def test_revoked_during_token_read_blocks_tool_and_display(self):
+        scope = self.conn.scope = Mock()
+        scope.current.side_effect = lambda: not self.plugin._tokens.read.called
+        self.assertEqual(await self.call(), core.UNAVAILABLE)
+        self.plugin._tokens.read.reset_mock()
+        self.assertIsNone(await self.plugin.get_scheduled_departures(self.conn.common_config, "robot", scope=scope))
+        self.assertEqual(scope.current.call_count, 2)
+        self.client.get.assert_not_awaited()
+
     async def test_dispatch_request_and_cache(self):
         self.register.assert_called_once_with("get_departures", self.plugin.DESC, "ctl")
         self.assertIn("most [élő]", await self.call(route="6"))

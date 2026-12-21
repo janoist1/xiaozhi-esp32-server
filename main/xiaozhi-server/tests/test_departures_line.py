@@ -91,7 +91,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             "core": SimpleNamespace(households=self.households),
             "core.auth": SimpleNamespace(AuthManager=lambda **_: self.auth),
             "core.device_auth": SimpleNamespace(
-                mode=lambda _: "off",
+                mode=lambda _: "off", valid_ids=Mock(),
                 device_auth=Mock(check=Mock(return_value=SimpleNamespace(status=None)), legacy_failure=Mock(return_value=0)),
             ),
             "plugins_func.functions.departures_core": core,
@@ -112,7 +112,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_plain_text_and_stale_header(self):
         response = await self.get((("stop", "Deák tér"), ("route", "15")))
-        self.lookup.assert_awaited_once_with(self.config, "robot", stop="Deák tér", route="15")
+        self.lookup.assert_awaited_once_with(self.config, "robot", stop="Deák tér", route="15", scope=None)
         self.assertEqual((response.status, response.text, response.content_type), (200, "15: 4' 11'", "text/plain"))
         self.assertEqual(response.headers["X-Departures-Stale"], "0")
         self.lookup.return_value = (True, self.lookup.return_value[1])

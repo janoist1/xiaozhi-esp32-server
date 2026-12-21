@@ -115,25 +115,27 @@ def _board_settings(config, device_id):
     return base_url, token, root
 
 
-async def _load_board(config, device_id):
+async def _load_board(config, device_id, *, scope=None):
     settings = await asyncio.to_thread(_board_settings, config, device_id)
     if settings is None:
         return core.NO_TOKEN
+    if scope and not await asyncio.to_thread(scope.current):
+        return core.UNAVAILABLE
     return await _lookup_board(*settings)
 
 
 async def _departures(conn, stop, route, count):
     config = getattr(conn, "common_config", None) or conn.config
-    board = await _load_board(config, conn.headers.get("device-id"))
+    board = await _load_board(config, conn.headers.get("device-id"), scope=getattr(conn, "scope", None))
     if isinstance(board, core.Snapshot):
         return core.result_text(board, time.time(), stop, route, count)
     return board
 
 
 # ai-robot: share household resolution and the HomeStop cache with the voice tool.
-async def get_scheduled_departures(config, device_id, stop="", route=""):
+async def get_scheduled_departures(config, device_id, stop="", route="", *, scope=None):
     try:
-        board = await _load_board(config, device_id)
+        board = await _load_board(config, device_id, scope=scope)
         if isinstance(board, core.Snapshot):
             return board.stale, core.scheduled_rows(board, time.time(), stop, route)
     except Exception as exc:

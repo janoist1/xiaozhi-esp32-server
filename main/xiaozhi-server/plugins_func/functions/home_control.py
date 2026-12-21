@@ -122,6 +122,8 @@ async def run(config, device_id, device, action, value=None, *, scope=None) -> s
     entity = quote(p.device.entity, safe="._")
     if p.action in ("turn_on", "turn_off"):
         # Ask back instead of a no-op when the device is already in that state (ASR hears "le" as "be").
+        if scope and not await asyncio.to_thread(scope.current):
+            return core.UNAVAILABLE
         try:
             cur = await asyncio.wait_for(
                 _request("GET", f"{cfg.url}/api/states/{entity}", token), timeout=TIMEOUT)

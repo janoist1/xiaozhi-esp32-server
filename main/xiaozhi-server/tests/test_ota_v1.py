@@ -38,6 +38,7 @@ from core.ota.store import (
     BOOTSTRAP_TTL, BOOTSTRAP_VERSION, BOOT_VERSION_TTL, DEDUPE_LIMIT, DEDUPE_TTL,
     HISTORY_LIMIT, IMAGE_GRACE, OtaStore,
 )
+from core.ota.workers import MAX_PENDING
 
 DEVICE = "aa:bb:cc:dd:ee:ff"
 OTHER = "aa:bb:cc:dd:ee:01"
@@ -464,7 +465,16 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert json.loads(response.text)["firmware"] == {"version": "2.6.37", "url": ""}
     status = environment.store.view()["devices"][DEVICE]
     assert status["running"] == "2.6.0-r35b" and status["board"] == BOARD and status["bootstrap"]
-    response = await verified_post(payload)
+    # Unverified requests on the public v1 routes share the store queue.
+    # Even a full queue cannot hold up an authenticated boot.
+    release = threading.Event()
+    blocked = [environment.store.workers.submit(release.wait, 5) for _ in range(MAX_PENDING)]
+    try:
+        response = await asyncio.wait_for(verified_post(payload), 1)
+        assert not any(job.done() for job in blocked)
+    finally:
+        release.set()
+        await asyncio.gather(*blocked)
     assert json.loads(response.text)["firmware"]["force"] == 1
     assert response.headers["Cache-Control"] == "no-store"
     assert environment.store.view()["devices"][DEVICE]["slot"] == "ota_1"

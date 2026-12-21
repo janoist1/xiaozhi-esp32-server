@@ -78,8 +78,8 @@ async def main():
     await gc_manager.start()
 
     # 启动 WebSocket 服务器
-    key_task = await device_auth.start(config)
     scopes = await asyncio.to_thread(ScopeRegistry, config, version=SERVER_VERSION)
+    auth_task = await device_auth.start(config, scopes=scopes)
     demo = DemoAdmission.start(config)
     ota = create_ota(config, scopes)
     ws_server = WebSocketServer(config, scopes=scopes, demo=demo, ota=ota)
@@ -140,9 +140,9 @@ async def main():
     except asyncio.CancelledError:
         print("任务被取消，清理资源中...")
     finally:
-        if key_task:
-            key_task.cancel()
-            await asyncio.gather(key_task, return_exceptions=True)
+        if auth_task:
+            auth_task.cancel()
+            await asyncio.gather(auth_task, return_exceptions=True)
         # 停止全局GC管理器
         await demo.shutdown()
         await gc_manager.stop()

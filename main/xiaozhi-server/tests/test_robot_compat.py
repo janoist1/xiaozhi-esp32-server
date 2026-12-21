@@ -53,7 +53,7 @@ class Compatibility(f.Case):
             "core.device_auth": NS(
                 device_auth=Mock(check=Mock(return_value=NS(status=None, payload=None, retry_after=0)),
                                  legacy_failure=Mock(return_value=0)),
-                mode=lambda config: "off", single_header=_single_header, has_ota_proof_shape=Mock()),
+                mode=lambda config: "off", single_header=_single_header, valid_ids=Mock()),
         })
         with patch.dict(sys.modules, stubs), patch.object(logging.Logger, "addFilter"):
             self.ota = load_module("ota_handler", "a1_ota")
