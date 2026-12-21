@@ -37,6 +37,7 @@ class OtaHttp:
         self._idle = asyncio.Event()
         self._idle.set()
         self._active_sources = set()
+        self._bootstrap_lookups = set()
         self._bootstrap_windows = OrderedDict()
         self._unverified_windows = OrderedDict()
         self._trusted_proxies = _trusted_proxies(config)
@@ -207,6 +208,14 @@ class OtaHttp:
         self._no_range(request)
         source = self._source(request)
         self._limit_source(self._bootstrap_windows, source, BOOTSTRAP_IP_LIMIT)
+        if source in self._bootstrap_lookups or source in self._active_sources:
+            raise self._busy()
+        self._bootstrap_lookups.add(source)
+        try:
+            if not await self._run(self.store.bootstrap_valid, token):
+                raise web.HTTPNotFound(headers=NO_STORE)
+        finally:
+            self._bootstrap_lookups.remove(source)
         return await self._download(request, token=token, source=source)
 
     def _limit_source(self, windows, source, limit):

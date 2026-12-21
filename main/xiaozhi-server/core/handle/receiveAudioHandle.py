@@ -22,11 +22,15 @@ TAG = __name__
 
 async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     turn = consent.watch(conn)
-    if turn is not None and (turn.reply or consent.blocked(conn)):
-        if turn.reply and turn.reply.listening and not consent.stale(conn, turn):
+    if isinstance(pcm_frame, consent.ConsentPCM):
+        session = pcm_frame.session
+        if turn is not None and turn.reply is session and session.listening and not consent.stale(conn, turn):
             cleanup = getattr(getattr(conn, "asr", None), "ota_cleanup_task", None)
             if not asyncio.isfuture(cleanup) or cleanup.done():
-                await conn.asr.receive_audio(conn, pcm_frame, conn.vad.is_vad(conn, pcm_frame))
+                frame = pcm_frame.frame
+                await conn.asr.receive_audio(conn, frame, conn.vad.is_vad(conn, frame))
+        return
+    if turn is not None and (turn.reply or consent.blocked(conn)):
         return
     # 当前片段是否有人说话
     have_voice = conn.vad.is_vad(conn, pcm_frame)

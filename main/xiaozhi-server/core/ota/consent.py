@@ -50,6 +50,15 @@ class RecognitionTurn:
     reply: Consent | None
 
 
+@dataclass(frozen=True)
+class ConsentPCM:
+    frame: bytes
+    session: Consent
+
+    def __len__(self):
+        return len(self.frame)
+
+
 class TurnFrames(list):
     def __init__(self, frames, turn):
         super().__init__(frames)

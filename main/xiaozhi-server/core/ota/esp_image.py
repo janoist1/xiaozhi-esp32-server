@@ -11,12 +11,12 @@ APP_DESC_SIZE = 256
 ESP32_S3_CHIP_ID = 9
 
 
-# The firmware embeds BOARD_NAME as a standalone C string in mapped read-only data.
-BOARD_NAME_MARKER = b"\0ai-chatbot-t25s\0"
+# ota_board_id.cc emits this prefix from the board-target Kconfig.
+BOARD_ID_PREFIX = b"MIKROBI-BOARD-ID/1="
 DROM_START, DROM_END = 0x3C000000, 0x3E000000
 
 
-def application_version(image: bytes) -> str:
+def application_version(image: bytes, board: str) -> str:
     if (len(image) < IMAGE_HEADER_SIZE or image[0] != 0xE9 or not 1 <= image[1] <= 16
             or int.from_bytes(image[12:14], "little") != ESP32_S3_CHIP_ID or image[23] != 1):
         raise ValueError("Expected an ESP32-S3 image with an appended digest.")
@@ -24,6 +24,7 @@ def application_version(image: bytes) -> str:
     pos = IMAGE_HEADER_SIZE
     checksum = 0xEF
     board_found = False
+    expected_marker = BOARD_ID_PREFIX + board.encode("ascii") + b"\0"
     view = memoryview(image)
     for index in range(image[1]):
         if pos + SEGMENT_HEADER.size > len(image):
@@ -43,8 +44,13 @@ def application_version(image: bytes) -> str:
             if not separator:
                 raise ValueError("Unterminated ESP application version.")
         if DROM_START <= address < address + size <= DROM_END:
-            marker_start = pos + APP_DESC_SIZE if index == 0 else pos
-            board_found |= image.find(BOARD_NAME_MARKER, marker_start, end) >= 0
+            marker = image.find(BOARD_ID_PREFIX, pos, end)
+            if marker >= 0:
+                if board_found or image.find(BOARD_ID_PREFIX, marker + len(BOARD_ID_PREFIX), end) >= 0:
+                    raise ValueError("Duplicate ESP board ID marker.")
+                if not image.startswith(expected_marker, marker, end):
+                    raise ValueError("ESP board ID marker does not match the manifest board.")
+                board_found = True
         checksum = reduce(xor, view[pos:end], checksum)
         pos = end
 
@@ -55,5 +61,5 @@ def application_version(image: bytes) -> str:
     if hashlib.sha256(view[:digest_at]).digest() != image[digest_at:]:
         raise ValueError("Invalid ESP image digest.")
     if not board_found:
-        raise ValueError("Missing ai-chatbot-t25s board name in ESP read-only data.")
+        raise ValueError("Missing ESP board ID marker in mapped DROM.")
     return version.decode("ascii")

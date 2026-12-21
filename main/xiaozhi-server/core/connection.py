@@ -397,6 +397,8 @@ class ConnectionHandler:
 
     async def _route_message(self, message):
         """消息路由"""
+        # Capture consent at ingress, before a bind wait or the ASR queue can delay the frame.
+        pcm_session = consent.reply_for(self) if isinstance(message, bytes) else None
         # hello 先于绑定门禁放行
         scope = getattr(self, "scope", None)
         if scope and not scope.current():
@@ -435,21 +437,21 @@ class ConnectionHandler:
         elif isinstance(message, bytes):
             # 处理来自MQTT网关的音频包
             if self.conn_from_mqtt_gateway and len(message) >= 16:
-                handled = await self._process_mqtt_audio_message(message)
+                handled = await self._process_mqtt_audio_message(message, pcm_session)
                 if handled:
                     return
 
             # web 裸 PCM 上行（16k s16le），跳过 Opus 解码
             if self.audio_format == "pcm":
-                self._enqueue_pcm_uplink(message)
+                self._enqueue_pcm_uplink(message, pcm_session)
                 return
 
             # 入口处直接解码PCM，避免VAD和ASR重复解码
             pcm_frame = self._decode_opus_packet(message)
             if pcm_frame:
-                self._enqueue_audio_frame(pcm_frame)
+                self._enqueue_audio_frame(pcm_frame, pcm_session)
 
-    def _enqueue_pcm_uplink(self, pcm_frame: bytes):
+    def _enqueue_pcm_uplink(self, pcm_frame: bytes, pcm_session=None):
         """PCM 上行校验：裁掉奇数尾字节（只记一次日志），超长帧丢弃"""
         if not pcm_frame:
             return
@@ -465,12 +467,13 @@ class ConnectionHandler:
             pcm_frame = pcm_frame[:-1]
             if not pcm_frame:
                 return
-        self._enqueue_audio_frame(pcm_frame)
+        self._enqueue_audio_frame(pcm_frame, pcm_session)
 
-    def _enqueue_audio_frame(self, pcm_frame: bytes):
+    def _enqueue_audio_frame(self, pcm_frame: bytes, pcm_session=None):
         """未就绪时缓冲，只保留最近约 15 秒；就绪后直接交给消费线程。"""
+        frame = consent.ConsentPCM(pcm_frame, pcm_session) if pcm_session is not None else pcm_frame
         if self._asr_ready:
-            self.asr_audio_queue.put(pcm_frame)
+            self.asr_audio_queue.put(frame)
             return
         with self._pending_audio_lock:
             while self._pending_audio_bytes + len(pcm_frame) > PENDING_AUDIO_MAX_BYTES:
@@ -481,7 +484,7 @@ class ConnectionHandler:
                 self._pending_audio_bytes = max(
                     0, self._pending_audio_bytes - (0 if isinstance(dropped, consent.Consent) else len(dropped))
                 )
-            self.asr_audio_queue.put(pcm_frame)
+            self.asr_audio_queue.put(frame)
             self._pending_audio_bytes += len(pcm_frame)
 
     def _mark_asr_ready(self):
@@ -542,7 +545,7 @@ class ConnectionHandler:
             else:
                 await consent.finish(self, reply, None)
 
-    async def _process_mqtt_audio_message(self, message):
+    async def _process_mqtt_audio_message(self, message, pcm_session=None):
         """
         处理来自MQTT网关的音频消息，解析16字节头部并提取音频数据，在入队前进行AEC处理
 
@@ -563,7 +566,7 @@ class ConnectionHandler:
                     audio_data = audio_data[:-1]
                 if timestamp > 0 and self.client_aec:
                     audio_data = self._apply_aec(timestamp, audio_data)
-                self._enqueue_pcm_uplink(audio_data)
+                self._enqueue_pcm_uplink(audio_data, pcm_session)
                 return True
             pcm_frame = self._decode_opus_packet(audio_data)
             if not pcm_frame:
@@ -573,7 +576,7 @@ class ConnectionHandler:
             if timestamp > 0 and self.client_aec:
                 pcm_frame = self._apply_aec(timestamp, pcm_frame)
 
-            self._enqueue_audio_frame(pcm_frame)
+            self._enqueue_audio_frame(pcm_frame, pcm_session)
             return True
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"解析WebSocket音频包失败: {e}")

@@ -739,10 +739,11 @@ const otaDate = timestamp => new Date(timestamp * 1000).toLocaleString("hu-HU");
 async function firmware(view) {
   const data = await api("ota");
   if (!data.enabled) return;
-  const {releases, devices} = data;
+  const {releases, devices, signing_keys} = data;
   const releaseStatus = release => {
     if (release.admin_revoked) return "kiadás visszavonva";
     if (release.key_revoked) return "kulcs visszavonva";
+    if (release.signature_invalid) return "érvénytelen aláírás";
     if (!release.board_verified) return "hardver-ellenőrzés szükséges";
     return "";
   };
@@ -766,7 +767,7 @@ async function firmware(view) {
   }, "primary");
   const releaseList = el("ul", "", ...releases.map(r => el("li", "",
     versions[r.sha256] + " · " + r.board + " · " + r.size.toLocaleString("hu-HU") + " bájt · " + r.key_id,
-    ...(releaseStatus(r) ? [button("Újraellenőrzés és engedélyezés", async () => {
+    ...(!r.key_revoked && !r.signature_invalid && releaseStatus(r) ? [button("Újraellenőrzés és engedélyezés", async () => {
       if (confirm(r.version + " újbóli engedélyezése az aktuális aláírókulccsal?")) {
         await change("ota/releases/" + r.sha256 + "/reverify", "PUT", {});
       }
@@ -778,6 +779,16 @@ async function firmware(view) {
     }, "danger")]))));
   view.append(card(title("Kiadások"), row(field("Aláírt .tar csomag", bundle), upload),
     releaseList.children.length ? releaseList : small("Még nincs feltöltött kiadás.")));
+
+  const revokedKeys = signing_keys.filter(key => key.revoked);
+  if (revokedKeys.length) {
+    view.append(card(title("Visszavont aláírókulcsok"), ...revokedKeys.map(key => row(
+      small(key.id), button("Kulcs újbóli engedélyezése", async () => {
+        if (confirm(key.id + " újbóli engedélyezése a kiszolgálón található nyilvános kulccsal?")) {
+          await change("ota/keys/" + encodeURIComponent(key.id) + "/reenable", "PUT", {});
+        }
+      }, "danger")))));
+  }
 
   const channels = card(title("Csatornák"));
   for (const board of data.boards) {

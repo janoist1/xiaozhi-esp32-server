@@ -111,14 +111,8 @@ class VerifiedImage:
             self._file.close()
 
 
-@lru_cache(maxsize=256)
-def _verify_signature(path, stamp, manifest, signature):
-    # The caller stats the current key on every lookup, including on a cache hit.
-    if not SIGNATURE.fullmatch(signature):
-        raise ValueError("Invalid signature encoding")
-    raw = base64.urlsafe_b64decode(signature + b"==")
-    if base64.urlsafe_b64encode(raw).rstrip(b"=") != signature:
-        raise ValueError("Noncanonical signature encoding")
+@lru_cache(maxsize=64)
+def _read_public_key(path, stamp):
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as public_file:
         if _file_stamp(os.fstat(public_file.fileno())) != stamp:
@@ -128,19 +122,44 @@ def _verify_signature(path, stamp, manifest, signature):
             raise ValueError("Signing key changed")
     if not isinstance(public, ec.EllipticCurvePublicKey) or not isinstance(public.curve, ec.SECP256R1):
         raise ValueError("Expected a P-256 public key")
+    return public
+
+
+@lru_cache(maxsize=256)
+def _verify_signature(path, stamp, manifest, signature):
+    if not SIGNATURE.fullmatch(signature):
+        raise ValueError("Invalid signature encoding")
+    raw = base64.urlsafe_b64decode(signature + b"==")
+    if base64.urlsafe_b64encode(raw).rstrip(b"=") != signature:
+        raise ValueError("Noncanonical signature encoding")
+    public = _read_public_key(path, stamp)
     der = utils.encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
     public.verify(der, manifest, ec.ECDSA(hashes.SHA256()))
 
 
-def verify_release_signature(public_keys_dir, key_id, manifest, signature):
+def _public_key_file(public_keys_dir, key_id):
     if not KEY_ID.fullmatch(key_id):
         raise ValueError("Invalid key ID")
     path = public_keys_dir / f"{key_id}.pem"
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 8192:
+        raise ValueError("Invalid public key file")
+    return path, _file_stamp(info)
+
+
+def signing_key_stamp(public_keys_dir, key_id, *, validate=False):
+    path, stamp = _public_key_file(public_keys_dir, key_id)
+    if validate:
+        try:
+            _read_public_key(path, stamp)
+        except UnsupportedAlgorithm as exc:
+            raise ValueError("Invalid signing key") from exc
+    return stamp
+
+
+def verify_release_signature(public_keys_dir, key_id, manifest, signature):
     try:
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 8192:
-            raise ValueError("Invalid public key file")
-        stamp = _file_stamp(info)
+        path, stamp = _public_key_file(public_keys_dir, key_id)
         _verify_signature(path, stamp, manifest, signature)
         return stamp
     except (OSError, InvalidSignature, UnsupportedAlgorithm) as exc:
@@ -180,7 +199,7 @@ def verify_bundle(blob: bytes, public_keys_dir: Path):
         raise ValueError("Image does not match manifest")
     signature = members["signature.b64u"].removesuffix(b"\n")
     verify_release_signature(public_keys_dir, key_id, manifest, signature)
-    if application_version(image) != version:
+    if application_version(image, board) != version:
         raise ValueError("Application descriptor version does not match the manifest")
     metadata = dict(key_id=key_id, board=board, version=version, size=size, sha256=sha256,
                     signature=signature.decode("ascii"))

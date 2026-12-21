@@ -21,10 +21,11 @@ from urllib.parse import urlsplit
 from core import households
 from core.ota import BOOTSTRAP_PREFIX, PREFIX
 from core.ota.esp_image import application_version
-from core.ota.release import BOARD, VerifiedImage, verify_bundle, verify_release_signature, version_tuple
+from core.ota.release import BOARD, KEY_ID, VerifiedImage, signing_key_stamp, verify_bundle, verify_release_signature, version_tuple
 from core.ota.workers import OtaWorkers
 
 BOOTSTRAP_VERSION = "2.6.36"
+BOARD_VALIDATION_VERSION = 2  # Structured target marker, replacing the old BOARD_NAME check.
 BOOTSTRAP_TTL = 2 * 3600
 BOOTSTRAP_DOWNLOADS = 3
 BOOT_VERSION_TTL = 5 * 60
@@ -51,9 +52,15 @@ CREATE TABLE IF NOT EXISTS event_id (
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS release (
-    sha TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, data TEXT NOT NULL, revoked_at REAL, key_stamp TEXT,
+    sha TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, data TEXT NOT NULL, key_id TEXT,
     board_verified INTEGER NOT NULL DEFAULT 0, admin_revoked INTEGER NOT NULL DEFAULT 0,
     generation INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS signing_key (
+    id TEXT PRIMARY KEY, stamp TEXT, revoked_at REAL
+);
+CREATE TABLE IF NOT EXISTS key_directory (
+    id INTEGER PRIMARY KEY CHECK (id = 1), stamp TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS channel (
     board TEXT NOT NULL, name TEXT NOT NULL, sha TEXT NOT NULL, PRIMARY KEY (board, name)
@@ -157,23 +164,41 @@ class OtaStore:
                 db.execute("ALTER TABLE bootstrap ADD COLUMN source_version TEXT")
                 db.execute("DELETE FROM bootstrap")
             release_columns = {row["name"] for row in db.execute("PRAGMA table_info(release)")}
-            if "revoked_at" not in release_columns:
-                db.execute("ALTER TABLE release ADD COLUMN revoked_at REAL")
-            if "key_stamp" not in release_columns:
-                db.execute("ALTER TABLE release ADD COLUMN key_stamp TEXT")
             if "board_verified" not in release_columns:
                 db.execute("ALTER TABLE release ADD COLUMN board_verified INTEGER NOT NULL DEFAULT 0")
-                db.execute("DELETE FROM bootstrap")  # Pre-existing releases have not passed the board check.
             if "admin_revoked" not in release_columns:
                 db.execute("ALTER TABLE release ADD COLUMN admin_revoked INTEGER NOT NULL DEFAULT 0")
             if "generation" not in release_columns:
                 db.execute("ALTER TABLE release ADD COLUMN generation INTEGER NOT NULL DEFAULT 0")
+            if "key_id" not in release_columns:
+                self._migrate_signing_keys(db, release_columns)
+            db.execute("CREATE INDEX IF NOT EXISTS release_key_id ON release (key_id)")
+            db.execute("DELETE FROM bootstrap WHERE sha IN (SELECT sha FROM release WHERE board_verified != ?)",
+                       (BOARD_VALIDATION_VERSION,))
+            self._observe_key_directory(db)
             self._migrate_event_ids(db)
             latest = db.execute("SELECT COALESCE(MAX(observation), 0) FROM device").fetchone()[0]
             self._observations = count(max(latest + 1, time.time_ns()))
 
     def next_observation(self):
         return next(self._observations)
+
+    def _migrate_signing_keys(self, db, columns):
+        db.execute("ALTER TABLE release ADD COLUMN key_id TEXT")
+        stamp_column = "key_stamp" if "key_stamp" in columns else "NULL AS key_stamp"
+        revoked_column = "revoked_at" if "revoked_at" in columns else "NULL AS revoked_at"
+        keys = {}
+        for row in db.execute(f"SELECT sha, data, {stamp_column}, {revoked_column} FROM release").fetchall():
+            key_id = json.loads(row["data"])["key_id"]
+            db.execute("UPDATE release SET key_id = ? WHERE sha = ?", (key_id, row["sha"]))
+            keys.setdefault(key_id, []).append(row)
+        for key_id, releases in keys.items():
+            stamps = {row["key_stamp"] for row in releases if row["key_stamp"] is not None}
+            revoked = [row["revoked_at"] for row in releases if row["revoked_at"] is not None]
+            stamp = next(iter(stamps)) if len(stamps) == 1 else None
+            db.execute("INSERT INTO signing_key (id, stamp) VALUES (?, ?)", (key_id, stamp))
+            if revoked or stamp is None:
+                self._mark_key_revoked(db, key_id, min(revoked) if revoked else self.clock())
 
     def _migrate_event_ids(self, db):
         columns = {row["name"] for row in db.execute("PRAGMA table_info(event_id)")}
@@ -196,6 +221,7 @@ class OtaStore:
         with self._lock, closing(sqlite3.connect(self.root / "ota.sqlite3", factory=_StoreDB)) as db:
             db.row_factory = sqlite3.Row
             db.revocations = set()
+            db.key_directory_checked = False
             try:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
@@ -204,8 +230,8 @@ class OtaStore:
                 # A rejected mutation must not roll back a revocation discovered during validation.
                 if db.revocations:
                     with db:
-                        for sha in db.revocations:
-                            self._mark_revoked(db, sha)
+                        for key_id in db.revocations:
+                            self._mark_key_revoked(db, key_id, self.clock())
                 raise
 
     def known(self, device):
@@ -219,6 +245,13 @@ class OtaStore:
     def upload(self, bundle):
         release, image = verify_bundle(bundle, self.public_keys)
         with self._db() as db:
+            self._observe_key_directory(db)
+            data = dict(asdict(release), uploaded_at=self.clock())
+            key = self._signing_key(db, release.key_id)
+            stamp = self._verified_stamp(data)
+            approved = self._approved_key_stamp(db, release.key_id) if key else None
+            if stamp is None or key and stamp != approved:
+                raise ValueError("Signing key is revoked or changed during upload")
             existing = db.execute("SELECT * FROM release WHERE version = ? OR sha = ?",
                                   (release.version, release.sha256)).fetchone()
             if existing and (existing["sha"], existing["version"]) != (release.sha256, release.version):
@@ -230,12 +263,10 @@ class OtaStore:
                 VerifiedImage(path, release.size, release.sha256).close()
             if existing:
                 return json.loads(existing["data"])
-            data = dict(asdict(release), uploaded_at=self.clock())
-            stamp = self._verified_stamp(data)
-            if stamp is None:
-                raise ValueError("Signing key changed during upload")
-            db.execute("INSERT INTO release (sha, version, data, key_stamp, board_verified) VALUES (?, ?, ?, ?, 1)",
-                       (release.sha256, release.version, json.dumps(data), stamp))
+            if not key:
+                db.execute("INSERT INTO signing_key (id, stamp) VALUES (?, ?)", (release.key_id, stamp))
+            db.execute("INSERT INTO release (sha, version, data, key_id, board_verified) VALUES (?, ?, ?, ?, ?)",
+                       (release.sha256, release.version, json.dumps(data), release.key_id, BOARD_VALIDATION_VERSION))
             return data
 
     @staticmethod
@@ -258,11 +289,11 @@ class OtaStore:
 
     @staticmethod
     def _release(db, sha):
-        row = db.execute("SELECT data, revoked_at, key_stamp, board_verified, admin_revoked, generation "
+        row = db.execute("SELECT data, key_id, board_verified, admin_revoked, generation "
                          "FROM release WHERE sha = ?", (sha,)).fetchone()
         if row:
             release = json.loads(row["data"])
-            if release["sha256"] == sha:
+            if release["sha256"] == sha and release["key_id"] == row["key_id"]:
                 release.update({key: row[key] for key in row.keys() if key != "data"})
                 return release
 
@@ -289,35 +320,72 @@ class OtaStore:
         except (ValueError, KeyError, TypeError):
             return None
 
-    def _mark_revoked(self, db, sha):
-        db.execute("UPDATE release SET revoked_at = ?, generation = generation + 1 "
-                   "WHERE sha = ? AND revoked_at IS NULL", (self.clock(), sha))
-        db.execute("DELETE FROM bootstrap WHERE sha = ?", (sha,))
+    @staticmethod
+    def _signing_key(db, key_id):
+        return db.execute("SELECT stamp, revoked_at FROM signing_key WHERE id = ?", (key_id,)).fetchone()
+
+    @staticmethod
+    def _mark_key_revoked(db, key_id, timestamp):
+        updated = db.execute("UPDATE signing_key SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                             (timestamp, key_id))
+        if updated.rowcount:
+            db.execute("UPDATE release SET generation = generation + 1 WHERE key_id = ?", (key_id,))
+            db.execute("DELETE FROM bootstrap WHERE sha IN (SELECT sha FROM release WHERE key_id = ?)", (key_id,))
+
+    def _observe_key_directory(self, db):
+        if db.key_directory_checked:
+            return
+        db.key_directory_checked = True
+        saved = db.execute("SELECT stamp FROM key_directory WHERE id = 1").fetchone()
+        previous = json.loads(saved["stamp"]) if saved else None
+        try:
+            info = self.public_keys.stat()
+            current = [info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns]
+        except OSError:
+            current = None
+        # A directory rename changes ctime without changing its entries (mtime).
+        # Ordinary edits to the entries are handled by each key's own file stamp.
+        if current is None or previous and (
+            current[:2] != previous[:2] or current[2] == previous[2] and current[3] != previous[3]
+        ):
+            for row in db.execute("SELECT id FROM signing_key WHERE revoked_at IS NULL").fetchall():
+                self._mark_key_revoked(db, row["id"], self.clock())
+                db.revocations.add(row["id"])
+        if current is not None and current != previous:
+            db.execute("INSERT OR REPLACE INTO key_directory (id, stamp) VALUES (1, ?)", (json.dumps(current),))
+
+    def _approved_key_stamp(self, db, key_id):
+        self._observe_key_directory(db)
+        key = self._signing_key(db, key_id)
+        if not key or key["revoked_at"] is not None:
+            return None
+        try:
+            stamp = ":".join(map(str, signing_key_stamp(self.public_keys, key_id)))
+            if stamp == key["stamp"]:
+                return stamp
+        except (ValueError, OSError):
+            pass
+        self._mark_key_revoked(db, key_id, self.clock())
+        db.revocations.add(key_id)
+        return None
 
     def _trusted(self, db, release):
-        return bool(self._key_trusted(db, release) and release["board_verified"] and not release["admin_revoked"])
+        return (self._key_trusted(db, release) and release["board_verified"] == BOARD_VALIDATION_VERSION
+                and not release["admin_revoked"])
 
     def _key_trusted(self, db, release):
-        if not release or release["revoked_at"] is not None or release["sha256"] in db.revocations:
+        if not release:
             return False
-        sha = release["sha256"]
-        stamp = self._verified_stamp(release)
-        if stamp is not None:
-            if release["key_stamp"] is None:
-                db.execute("UPDATE release SET key_stamp = ? WHERE sha = ?", (stamp, sha))
-                release["key_stamp"] = stamp
-            if release["key_stamp"] == stamp:
-                return True
-        self._mark_revoked(db, sha)
-        db.revocations.add(sha)
-        return False
+        stamp = self._approved_key_stamp(db, release["key_id"])
+        return stamp is not None and self._verified_stamp(release) == stamp
 
     def scan_revocations(self):
         with self._db() as db:
-            for row in db.execute("SELECT sha FROM release WHERE revoked_at IS NULL").fetchall():
-                self._key_trusted(db, self._release(db, row["sha"]))
+            for row in db.execute("SELECT id FROM signing_key WHERE revoked_at IS NULL").fetchall():
+                self._approved_key_stamp(db, row["id"])
             return {row["sha"] for row in db.execute(
-                "SELECT sha FROM release WHERE revoked_at IS NOT NULL OR admin_revoked")}
+                "SELECT sha FROM release JOIN signing_key ON release.key_id = signing_key.id "
+                "WHERE signing_key.revoked_at IS NOT NULL OR release.admin_revoked")}
 
     def release_trusted(self, sha):
         with self._db() as db:
@@ -326,24 +394,36 @@ class OtaStore:
     def reverify(self, sha):
         with self._db() as db:
             release = self._release(db, sha)
-            stamp = self._verified_stamp(release)
-            if stamp is None:
-                if release:
-                    self._trusted(db, release)
-                raise ValueError("Release signature is invalid or its key is unavailable")
+            if not self._key_trusted(db, release):
+                raise ValueError("Release signature is invalid or its key is revoked")
             image = VerifiedImage(*self._image(release))
             try:
-                if application_version(b"".join(iter(image.read_chunk, b""))) != release["version"]:
+                if application_version(b"".join(iter(image.read_chunk, b"")), release["board"]) != release["version"]:
                     raise ValueError("ESP application version does not match the manifest")
             finally:
                 image.close()
-            if self._verified_stamp(release) != stamp:
-                self._trusted(db, release)
+            if not self._key_trusted(db, release):
                 raise ValueError("Signing key changed during verification")
-            db.execute("UPDATE release SET revoked_at = NULL, key_stamp = ?, board_verified = 1, admin_revoked = 0 "
-                       "WHERE sha = ?", (stamp, sha))
+            db.execute("UPDATE release SET board_verified = ?, admin_revoked = 0 WHERE sha = ?",
+                       (BOARD_VALIDATION_VERSION, sha))
             for row in db.execute("SELECT id FROM device WHERE enabled AND COALESCE(pin, channel_sha) = ?", (sha,)):
                 self._assign(db, row["id"])
+
+    def reenable_key(self, key_id):
+        if not KEY_ID.fullmatch(key_id):
+            raise ValueError("Invalid key ID")
+        with self._db() as db:
+            if not self._signing_key(db, key_id):
+                raise ValueError("Unknown key ID")
+            if self._approved_key_stamp(db, key_id) is not None:
+                return
+            stamp = ":".join(map(str, signing_key_stamp(self.public_keys, key_id, validate=True)))
+            db.execute("UPDATE signing_key SET stamp = ?, revoked_at = NULL WHERE id = ?", (stamp, key_id))
+            for row in db.execute("SELECT device.id FROM device JOIN release ON COALESCE(pin, channel_sha) = release.sha "
+                                  "WHERE device.enabled AND release.key_id = ?", (key_id,)).fetchall():
+                self._assign(db, row["id"])
+            if self._approved_key_stamp(db, key_id) != stamp:
+                raise ValueError("Signing key changed during approval")
 
     def revoke(self, sha):
         with self._db() as db:
@@ -529,22 +609,32 @@ class OtaStore:
                 and release and release["version"] == BOOTSTRAP_VERSION and self._trusted(db, release)
                 and self._legacy_upgrade(row["running"], version_tuple(BOOTSTRAP_VERSION)))
 
+    def _lookup_bootstrap(self, db, digest):
+        arm = db.execute("SELECT * FROM bootstrap WHERE digest = ? AND until > ?",
+                         (digest, self.clock())).fetchone()
+        if (not arm or not self.known(arm["device"])
+                or arm["downloads"] + self._inflight.get(digest, 0) >= BOOTSTRAP_DOWNLOADS):
+            return None
+        row = self._device(db, arm["device"])
+        release = self._release(db, arm["sha"])
+        if self._bootstrap_allowed(db, row, release, arm):
+            return TransferGrant(arm["sha"], release["generation"], arm["device"], digest=digest), self._image(release)
+
+    def bootstrap_valid(self, token):
+        if not BOOTSTRAP_TOKEN.fullmatch(token):
+            return False
+        with self._db() as db:
+            return self._lookup_bootstrap(db, self._digest(token)) is not None
+
     def reserve_bootstrap(self, token):
         if not BOOTSTRAP_TOKEN.fullmatch(token):
             return None
         digest = self._digest(token)
         with self._db() as db:
-            arm = db.execute("SELECT * FROM bootstrap WHERE digest = ? AND until > ?",
-                             (digest, self.clock())).fetchone()
-            if (not arm or not self.known(arm["device"])
-                    or arm["downloads"] + self._inflight.get(digest, 0) >= BOOTSTRAP_DOWNLOADS):
-                return None
-            row = self._device(db, arm["device"])
-            release = self._release(db, arm["sha"])
-            if not self._bootstrap_allowed(db, row, release, arm):
-                return None
-            self._inflight[digest] = self._inflight.get(digest, 0) + 1
-            return TransferGrant(arm["sha"], release["generation"], arm["device"], digest=digest), self._image(release)
+            reservation = self._lookup_bootstrap(db, digest)
+            if reservation:
+                self._inflight[digest] = self._inflight.get(digest, 0) + 1
+            return reservation
 
     def finish_bootstrap(self, digest, success):
         with self._db() as db:
@@ -635,10 +725,16 @@ class OtaStore:
             roster = (households._data(self.config) or {}).get("devices", {})
             releases = [self._release(db, row["sha"]) for row in db.execute("SELECT sha FROM release")]
             release_by_sha = {release["sha256"]: release for release in releases}
+            keys = {row["id"]: self._approved_key_stamp(db, row["id"])
+                    for row in db.execute("SELECT id FROM signing_key ORDER BY id").fetchall()}
             for release in releases:
-                release["key_revoked"] = not self._key_trusted(db, release)
+                stamp = keys.get(release["key_id"])
+                release["key_revoked"] = stamp is None
+                if stamp is not None and self._verified_stamp(release) != stamp:
+                    release["signature_invalid"] = True
             bootstrap_ready = any(release["version"] == BOOTSTRAP_VERSION and not release["key_revoked"]
-                                  and release["board_verified"] and not release["admin_revoked"] for release in releases)
+                                  and not release.get("signature_invalid") and not release["admin_revoked"]
+                                  and release["board_verified"] == BOARD_VALIDATION_VERSION for release in releases)
             devices = {}
             rows = {row["id"]: dict(row) for row in db.execute("SELECT * FROM device")}
             for device in sorted(rows.keys() | roster.keys()):
@@ -656,12 +752,11 @@ class OtaStore:
                     "SELECT received, data FROM event WHERE device = ? ORDER BY rowid DESC", (device,))]
                 devices[device] = row
             for release in releases:
-                release.pop("revoked_at")
-                release.pop("key_stamp")
                 release.pop("generation")
                 release["admin_revoked"] = bool(release["admin_revoked"])
-                release["board_verified"] = bool(release["board_verified"])
+                release["board_verified"] = release["board_verified"] == BOARD_VALIDATION_VERSION
             return dict(enabled=True, boards=[BOARD], bootstrap_version=BOOTSTRAP_VERSION,
+                        signing_keys=[dict(id=key_id, revoked=stamp is None) for key_id, stamp in keys.items()],
                         releases=sorted(releases, key=lambda r: version_tuple(r["version"]),
                                                                      reverse=True), devices=devices,
                         channels={BOARD: {channel: self._channel(db, BOARD, channel) for channel in CHANNELS}})

@@ -108,6 +108,13 @@ def register(app, store, body_key):
             raise web.HTTPNotFound() from None
         return web.json_response({"ok": True})
 
+    async def reenable_key(request):
+        try:
+            await _run(store, store.reenable_key, request.match_info["key_id"])
+        except (ValueError, OSError):
+            return web.json_response({"error": "Az aláírókulcs újbóli engedélyezése sikertelen."}, status=400)
+        return web.json_response({"ok": True})
+
     async def channel(request):
         body = request[body_key]
         board, name, sha = body["board"], body["channel"], release_sha(body["sha"])
@@ -146,6 +153,7 @@ def register(app, store, body_key):
         app.router.add_post(UPLOAD_PATH, upload)
         app.router.add_put("/api/ota/releases/{sha}/reverify", reverify)
         app.router.add_put("/api/ota/releases/{sha}/revoke", revoke)
+        app.router.add_put("/api/ota/keys/{key_id}/reenable", reenable_key)
         app.router.add_post("/api/ota/channel", channel)
         app.router.add_put("/api/ota/channel", channel)
         app.router.add_put("/api/ota/devices/{device_id}/{action}", device)
