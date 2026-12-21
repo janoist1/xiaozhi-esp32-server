@@ -36,7 +36,7 @@ It ignores forwarded addresses for authorization. Relative links work under the
 | Eszközök (HA) | Home control requests and results for the last seven calendar days by default |
 | Táska | Bag tool calls and the latest 30 cloud jobs when configured |
 | Napló | Redacted tail of `tmp/server.log`, 300 lines by default, with text and level filters and optional five-second refresh |
-| Beállítások | Read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
+| Beállítások | Per-device TTS engine and voice (only with the multi router, see TTS.md): dropdowns, preview, back to default, usage/cost per engine. Below it read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
 
 ## Persistence and privacy
 

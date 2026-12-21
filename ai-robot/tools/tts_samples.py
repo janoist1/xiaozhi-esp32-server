@@ -34,12 +34,60 @@ SENTENCES = [
 RATE = 24000
 
 
+def _fold(text):
+    import re
+    import unicodedata
+    text = unicodedata.normalize("NFC", text.casefold())
+    return re.sub(r"[^0-9a-záéíóöőúüű]+", " ", text).split()
+
+
+def _edit_distance(a, b):
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def asr_cer(pcm, reference):
+    """Character error rate of Azure STT's transcript (numbers folded to words) against the reference."""
+    import os
+    import numpy as np
+    import requests
+    import soxr
+    from core.utils import hu_normalize
+
+    key, region = os.environ.get("AZURE_SPEECH_KEY"), os.environ.get("AZURE_SPEECH_REGION", "northeurope")
+    if not key:
+        return None
+    audio = soxr.resample(np.frombuffer(pcm, dtype=np.int16), RATE, 16000).astype(np.int16).tobytes()
+    import io
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(audio)
+    resp = requests.post(
+        f"https://{region}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1",
+        params={"language": "hu-HU", "format": "simple"}, data=buf.getvalue(), timeout=20,
+        headers={"Ocp-Apim-Subscription-Key": key, "Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000"})
+    if resp.status_code != 200:
+        return None
+    heard = " ".join(_fold(hu_normalize.normalize(resp.json().get("DisplayText", ""))))
+    ref = " ".join(_fold(reference))
+    return round(_edit_distance(heard, ref) / max(1, len(ref)), 3)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--engines", required=True, help="YAML: {name: engine config} (no secrets)")
     parser.add_argument("--out", required=True)
     parser.add_argument("--only", nargs="*", help="engine names to run")
     parser.add_argument("--seed", type=int, default=20261221)
+    parser.add_argument("--asr", action="store_true",
+                        help="intelligibility proxy: Azure STT (hu-HU) on every clip, character error rate vs the text")
     args = parser.parse_args()
 
     import os
@@ -90,7 +138,8 @@ def main():
                     w.setsampwidth(2)
                     w.setframerate(RATE)
                     w.writeframes(pcm)
-            results.append({"folder": letter, "engine": engine.name, "voice": voice["id"], "sentence": n,
+            cer = asr_cer(pcm, hu_normalize.normalize(sentence)) if args.asr and pcm else None
+            results.append({"folder": letter, "cer": cer, "engine": engine.name, "voice": voice["id"], "sentence": n,
                             "chars": len(text), "first_audio_s": round(first, 3) if first is not None else None,
                             "total_s": round(total, 3), "audio_s": round(len(pcm) / 2 / RATE, 2), "error": error})
             print(f"{letter} {engine.name}/{voice['id']} #{n}: first={first} total={total:.2f}s {error or ''}",

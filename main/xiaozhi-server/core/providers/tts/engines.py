@@ -97,6 +97,7 @@ def _voices(cfg, defaults):
 
 class Engine:
     kind = "base"
+    default_label = ""
     ssml = False          # tempo + pause go into SSML
     normalize = False     # run core.utils.hu_normalize before synthesis
     commercial = True     # license allows commercial use
@@ -110,7 +111,7 @@ class Engine:
     def __init__(self, name, cfg):
         self.name = name
         self.cfg = dict(cfg or {})
-        self.label = self.cfg.get("label") or name
+        self.label = self.cfg.get("label") or self.default_label or name
         self.voices = _voices(self.cfg, self.default_voices)
         self.rate = int(self.cfg.get("rate") or 0)    # the engine's own base tempo (percent)
         self.pitch = int(self.cfg.get("pitch") or 0)
@@ -212,6 +213,7 @@ _AZURE_RATES = {8000: "raw-8khz-16bit-mono-pcm", 16000: "raw-16khz-16bit-mono-pc
 
 class AzureEngine(Engine):
     kind = "azure"
+    default_label = "Azure Neural"
     ssml = True
     license = "Azure AI Speech (commercial, pay-as-you-go)"
     price_per_m = 15.0
@@ -254,6 +256,7 @@ class AzureEngine(Engine):
 
 class GoogleEngine(Engine):
     kind = "google"
+    default_label = "Google Cloud TTS"
     ssml = True
     license = "Google Cloud Text-to-Speech (commercial, pay-as-you-go)"
     price_per_m = 4.0  # WaveNet (legacy tier, 4M chars/month free); Chirp3-HD is 30 (1M free) - per voice below
@@ -309,6 +312,7 @@ _SHERPA_LOCK = threading.Lock()
 
 class PiperEngine(Engine):
     kind = "piper"
+    default_label = "Piper (helyi)"
     normalize = True
     license = "Piper (MIT) + hu_HU imre voice (CC0)"
     price_per_m = 0.0
@@ -403,6 +407,7 @@ class ServiceEngine(Engine):
 
 class ZonosEngine(ServiceEngine):
     kind = "zonos"
+    default_label = "ZONOS3-Mini (helyi)"
     license = "ZONOS3-Mini weights Apache-2.0 (Zyphra), MLX port MIT"
     price_per_m = 0.0  # self-hosted: hardware/electricity only
     first_audio_timeout = 3.0
@@ -411,6 +416,7 @@ class ZonosEngine(ServiceEngine):
 
 class EdgeEngine(Engine):
     kind = "edge"
+    default_label = "Edge"
     commercial = False
     dev_only = True
     license = "Microsoft Edge read-aloud: no commercial license (dev only)"
@@ -447,6 +453,7 @@ class EdgeEngine(Engine):
 
 class OpenAIEngine(Engine):
     kind = "openai"
+    default_label = "OpenAI TTS"
     license = "OpenAI API (commercial; disclose AI-generated voice)"
     price_per_m = 15.0  # tts-1; gpt-4o-mini-tts is billed per token (~0.015 USD/min audio)
     default_voices = [{"id": "nova", "name": "Nova"}, {"id": "shimmer", "name": "Shimmer"},
@@ -475,6 +482,7 @@ class OpenAIEngine(Engine):
 
 class ElevenLabsEngine(Engine):
     kind = "elevenlabs"
+    default_label = "ElevenLabs"
     license = "ElevenLabs API (commercial on paid plans)"
     price_per_m = 50.0  # Flash v2.5, varies by plan
     default_voices = []  # voice ids are account specific: set voices: in config
