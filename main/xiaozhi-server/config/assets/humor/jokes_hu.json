@@ -1,59 +1,3125 @@
 {
-  "version": 1,
-  "items": [
-    {
-      "id": "j0001",
-      "setup": "Mit mond a csiga, amikor felül a teknős hátára?",
-      "punchline": "Hű, de száguldunk!",
-      "category": "animals",
-      "min_age": 4,
-      "topics": ["csiga", "teknős", "sebesség"],
-      "quality": 8
-    },
-    {
-      "id": "j0002",
-      "setup": "Miért vitt Bence létrát az iskolába?",
-      "punchline": "Mert felső tagozatba került.",
-      "category": "school",
-      "min_age": 7,
-      "topics": ["iskola", "létra"],
-      "quality": 8
-    },
-    {
-      "id": "j0003",
-      "setup": "Miért ment a kis robot pizsamában a konnektorhoz?",
-      "punchline": "Mert alvás közben szeret feltöltődni.",
-      "category": "robot_tech",
-      "min_age": 4,
-      "topics": ["robot", "alvás", "töltés"],
-      "quality": 7
-    },
-    {
-      "id": "j0004",
-      "setup": "Melyik sajt tud a legjobban elbújni?",
-      "punchline": "A trappista. Mire odanézel, már eltrappolt.",
-      "category": "food",
-      "min_age": 7,
-      "topics": ["sajt", "bújócska"],
-      "quality": 7
-    },
-    {
-      "id": "j0005",
-      "setup": "Miért vitt a focista ceruzát a meccsre?",
-      "punchline": "Hogy végre ő is feliratkozzon a góllövők listájára.",
-      "category": "sports_music",
-      "min_age": 10,
-      "topics": ["foci", "gól", "ceruza"],
-      "quality": 6
-    },
-    {
-      "id": "j0006",
-      "setup": "Mit mondott a nulla a nyolcasnak?",
-      "punchline": "De szép öved van!",
-      "category": "silly",
-      "min_age": 4,
-      "topics": ["számok", "öv"],
-      "quality": 9
-    }
-  ]
+ "version": 1,
+ "items": [
+  {
+   "id": "j0001",
+   "setup": "Csigamama kikiabál a kertbe. Kisfiam, gyere már vacsorázni!",
+   "punchline": "De anya, már ebéd óta jövök!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "csiga",
+    "vacsora"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0002",
+   "setup": "Meghívtam vacsorára a robotporszívót. Kihúztam neki a széket, de azt mondta, már foglalt magának helyet.",
+   "punchline": "Az etetőszék alatt.",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "porszívó",
+    "vacsora"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0003",
+   "setup": "Miért ért véget a hangyák osztálykirándulása már az első kerti padnál?",
+   "punchline": "Ott valaki leejtett egy kiflit. Megvolt a hegy is, az ebéd is!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "hangya",
+    "kirándulás",
+    "kifli"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0004",
+   "setup": "Egy kisfiú bemegy a pékségbe. Csókolom, olyan kenyeret kérek, amelyiknek három csücske van.",
+   "punchline": "Tetszik tudni, két testvérem van.",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "kenyér",
+    "pékség",
+    "testvér"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0005",
+   "setup": "Tyúkanyó ad a kiscsibének egy százast. Tessék, itt egy kis költőpénz! Köszönöm, anyu!",
+   "punchline": "És hány napig kell rajta ülnöm?",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "csibe",
+    "pénz",
+    "tyúk"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0006",
+   "setup": "Mi az? Hat lába van, az eleje azt kiabálja, hogy vau, a hátulja meg azt, hogy lassabban!",
+   "punchline": "A kutyánk sétáltatja apát!",
+   "category": "silly",
+   "min_age": 4,
+   "topics": [
+    "kutya",
+    "séta",
+    "apa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0007",
+   "setup": "Odakint villámlik egy nagyot. A kisfiú az ablakhoz szalad, és felkiabál az égre.",
+   "punchline": "Még egyet, légyszi, pont pislogtam!",
+   "category": "nature",
+   "min_age": 4,
+   "topics": [
+    "felhő",
+    "villám",
+    "fénykép"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0008",
+   "setup": "Becsönget a harkály a mókushoz. A mókus csodálkozik. Hát te már nem is kopogsz?",
+   "punchline": "Munka után?",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "harkály",
+    "csengő"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0009",
+   "setup": "Nagypapa, alszol? Dehogy, csak pihentetem a szemem.",
+   "punchline": "Akkor szólj már neki, hogy ne horkoljon!",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "nagypapa",
+    "alvás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0010",
+   "setup": "Pistike, hogy mondjuk többes számban azt, hogy én? Mi? Nem figyeltél a kérdésre?",
+   "punchline": "Dehogynem, már válaszoltam is!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "nyelvtan",
+    "válasz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0011",
+   "setup": "A méhecske kiválaszt egy szép csokrot a virágboltban. Becsomagoljam?",
+   "punchline": "Köszönöm, helyben fogyasztom!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "méh",
+    "virágbolt"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0012",
+   "setup": "Tudod, melyik a leghangosabb hangszer nálunk?",
+   "punchline": "A csokipapír! Ha anya este a konyhában megzörrenti, mi a paplan alatt is halljuk!",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "csoki",
+    "papír",
+    "zene"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0013",
+   "setup": "Tanító néni, levehetem a cipőmet? Most, matekórán? Miért pont most?",
+   "punchline": "Mert eddig elég volt a két kezem, de most jön a tíz meg négy!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "matek",
+    "cipő",
+    "számolás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0014",
+   "setup": "Bújócskáztunk. Remek helyet találtam a függöny mögött. Aztán valaki elkiáltotta magát. Robi, hol vagy?",
+   "punchline": "Én meg szépen visszakiabáltam. Itt vagyok!",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "bújócska",
+    "függöny"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0015",
+   "setup": "Két kisegér üldögél egy üres lábosban. Hány fülük van összesen?",
+   "punchline": "Négy. De ha a lábos is figyel, akkor hat!",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "egér",
+    "lábos",
+    "fül"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0016",
+   "setup": "Nyávog a cica az ajtóban. Bejössz? Nem. Kimész? Nem. Akkor mit szeretnél?",
+   "punchline": "Hogy tartsd még egy kicsit az ajtót, amíg eldöntöm.",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "macska",
+    "ajtó"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0017",
+   "setup": "Pistike, azt mondtad, csak egy kekszet mártasz a teámba. Ez már a negyedik!",
+   "punchline": "Az első beleesett. Azóta azt próbálom kihalászni.",
+   "category": "food",
+   "min_age": 7,
+   "topics": [
+    "tea",
+    "keksz"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0018",
+   "setup": "Elmondjam a kedvenc robotviccemet? Bíp, bíp, bíp! Nem volt vicces?",
+   "punchline": "Pedig a kenyérpirító akkorát nevetett, hogy kirepült belőle a pirítós!",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "pirítós",
+    "nevetés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0019",
+   "setup": "Megszólal a kiskacsa. Háp! Az anyukája csak vár. Mire vársz, anyu?",
+   "punchline": "Arra, hogy hápci lesz-e belőle, vagy beszélgetünk.",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "kacsa",
+    "tüsszentés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0020",
+   "setup": "Két kukac lakik egy almában. Olyan szűk itt! Nem költözünk át egy nagyobba?",
+   "punchline": "Minek? Együk meg a falat a két szoba között!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "kukac",
+    "alma",
+    "lakás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0021",
+   "setup": "Anya, játszhatok még öt percet? Jó, de csak ötöt!",
+   "punchline": "Akkor olyan öt percet kérek, amilyet apu szokott, amikor meccset néz.",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "idő",
+    "játék",
+    "foci"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0022",
+   "setup": "Nagyi, képzeld, már nekem is nő a bajuszom! Mutasd csak, kisunokám!",
+   "punchline": "Várj, még iszom hozzá egy korty tejet!",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "tej",
+    "bajusz"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0023",
+   "setup": "Mit kér a póni a fodrásznál?",
+   "punchline": "A sörényemet is lófarokba kérem! Hátul már bevált.",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "póni",
+    "fodrász"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0024",
+   "setup": "Egy kislány hazavisz egy vödör vizet a Balatonból. Otthon belenéz, és nagyot sóhajt.",
+   "punchline": "Hát a hullám hova lett? Azt is beletettem!",
+   "category": "nature",
+   "min_age": 4,
+   "topics": [
+    "balaton",
+    "vödör",
+    "hullám"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0025",
+   "setup": "Anyu, tudsz úgy is mondani valamit, hogy nem azzal kezded, hogy hú? A bagolymama elgondolkodik.",
+   "punchline": "Hú, ezt még sose próbáltam!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "bagoly",
+    "beszéd"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0026",
+   "setup": "Robi, te mivel töltötted a hétvégét?",
+   "punchline": "Hát ugyanazzal a kábellel, amivel hétköznap is!",
+   "category": "robot_tech",
+   "min_age": 7,
+   "topics": [
+    "robot",
+    "töltő",
+    "hétvége"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0027",
+   "setup": "A kis polip először megy át a zebrán. Anyu, fogd meg a kezem! Fogom, kicsim.",
+   "punchline": "Meg ezt is! Meg ezt is! Meg ezt is!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "polip",
+    "kéz",
+    "séta"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0028",
+   "setup": "Na, apu elolvasta neked az esti mesét? Majdnem végig.",
+   "punchline": "A végét holnap elmesélem neki, ha felébred.",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "mese",
+    "apa",
+    "alvás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0029",
+   "setup": "Pistike, mondj egy felszólító mondatot! Tessék nekem ötöst adni! Jó, most egy kérdőt is!",
+   "punchline": "Be is tetszik írni?",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "nyelvtan",
+    "ötös"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "j0030",
+   "setup": "Hazaér a százlábú mamája. Te jó ég, kisfiam, hány vendéget hívtál?",
+   "punchline": "Egyet se, anya! Csak levettem a cipőmet.",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "százlábú",
+    "cipő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0031",
+   "setup": "Kislányom, te hol fogsz lakni, ha nagy leszel? Hát itt! És mi lesz velünk?",
+   "punchline": "Ti is maradhattok, ha szépen viselkedtek.",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "otthon",
+    "jövő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0032",
+   "setup": "A kis kaméleon bújócskázik. Anyu, honnan tudtad, hogy a kanapén vagyok? Pont olyan színű voltam!",
+   "punchline": "Igen, kicsim, de a kanapé nem szokott csuklani.",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "kaméleon",
+    "bújócska",
+    "kanapé"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0033",
+   "setup": "Nagyi épp megkeni lekvárral Pistike palacsintáját. Na, kisfiam, mit tegyek még rá?",
+   "punchline": "Még egy palacsintát!",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "palacsinta",
+    "nagymama"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0034",
+   "setup": "Miért húz a kis süni minden tüskéjére egy pici zoknit?",
+   "punchline": "Hogy megölelhesse a lufiját.",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "süni",
+    "lufi",
+    "zokni"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0035",
+   "setup": "Melyik állat él a legnagyobb lábon?",
+   "punchline": "A bolha, amelyik az elefánt lábán lakik!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "bolha",
+    "elefánt"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0036",
+   "setup": "Mit mond a postás, amikor ősszel besétál az erdőbe?",
+   "punchline": "Ennyi levél, és egyiken sincs címzés!",
+   "category": "nature",
+   "min_age": 7,
+   "topics": [
+    "levél",
+    "ősz",
+    "postás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0037",
+   "setup": "A doktor bácsi megméri, milyen magas a nyuszi. Nahát, te egy hónap alatt ekkorát nőttél?",
+   "punchline": "A múltkor csak lógott a fülem!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "nyúl",
+    "mérés",
+    "fül"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0038",
+   "setup": "Pistike, hányszor mondjam még, hogy ideje lefeküdni?",
+   "punchline": "Tegnap hatszor mondtad, most tartunk négynél. Még kétszer!",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "lefekvés",
+    "számolás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0039",
+   "setup": "Zongorázni tanulok. A fehér billentyűket már ismerem, a feketéket is. Csak egyet nem találok.",
+   "punchline": "Hol van az a billentyű, amivel törölhetek, ha melléütök?",
+   "category": "robot_tech",
+   "min_age": 7,
+   "topics": [
+    "robot",
+    "zongora",
+    "billentyű"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0040",
+   "setup": "Anya, játsszuk azt, hogy a brokkoli egy pici fa! Jó, kicsim, akkor megeszed?",
+   "punchline": "Én csak az almát kérem róla.",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "brokkoli",
+    "alma"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0041",
+   "setup": "De jó, hogy ti csak Robinak hívtok! A gyárban egyszer kora reggel elkezdték felolvasni a teljes nevemet.",
+   "punchline": "Az utolsó három számjegyet már pizsamában hallgattam.",
+   "category": "robot_tech",
+   "min_age": 7,
+   "topics": [
+    "robot",
+    "név"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0042",
+   "setup": "Honnan tudom, hogy a macskám tud olvasni?",
+   "punchline": "Mindig pont arra a sorra fekszik rá, amelyiknél tartok.",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "macska",
+    "olvasás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0043",
+   "setup": "Ki nyerte a két esőcsepp futóversenyét az ablaküvegen?",
+   "punchline": "Döntetlen lett. Félúton összefutottak!",
+   "category": "nature",
+   "min_age": 7,
+   "topics": [
+    "eső",
+    "ablak",
+    "verseny"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0044",
+   "setup": "Apa, biztos, hogy kialszik a hűtőben a villany, ha becsukom? Hát persze, kicsim!",
+   "punchline": "Akkor hogy lehet, hogy akárhányszor megnézem, mindig ég?",
+   "category": "everyday",
+   "min_age": 4,
+   "topics": [
+    "hűtő",
+    "villany"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0045",
+   "setup": "A tanító néni bejelenti, hogy ma az felel először, aki a legbátrabb. Nagy a csend. Végül Pistike jelentkezik.",
+   "punchline": "Szerintem a tanító néni a legbátrabb!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "felelés",
+    "tanár"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0046",
+   "setup": "Apu, képzeld, ma három gólt is rúgtam a meccsen! Nahát, és mennyi lett az eredmény?",
+   "punchline": "Mi nyertünk! Kettő egy!",
+   "category": "sports_music",
+   "min_age": 7,
+   "topics": [
+    "foci",
+    "gól"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0047",
+   "setup": "A kis hörcsög még egy mogyorót kér. De hát még az előző is ott van a szádban!",
+   "punchline": "Tudom, anyu, de így mindig balra dőlök!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "hörcsög",
+    "mogyoró"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0048",
+   "setup": "Csörög a csiga telefonja. Halló, Csiga úr, otthon van?",
+   "punchline": "Pillanat, csak behúzom a fejem!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "csiga",
+    "telefon"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0049",
+   "setup": "Anya, a Hold már megint jön utánunk! Igen, kicsim, egészen hazáig fog kísérni.",
+   "punchline": "Akkor álljunk már meg egy kicsit, hadd érjen utol!",
+   "category": "nature",
+   "min_age": 4,
+   "topics": [
+    "hold",
+    "autó",
+    "utazás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0050",
+   "setup": "Az oviban megkérdezték tőlem, mi a jelem. Mondtam, hogy most éppen elég gyenge.",
+   "punchline": "Menjünk egy kicsit közelebb a wifihez!",
+   "category": "robot_tech",
+   "min_age": 7,
+   "topics": [
+    "robot",
+    "óvoda",
+    "jel"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0051",
+   "setup": "Két gombóc fagyi ül a tölcsérben. Az alsó felkiabál. Na, milyen odafönt a kilátás?",
+   "punchline": "Csupa nyelv!",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "fagyi",
+    "nyelv"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0052",
+   "setup": "Anyu, nem tudok elaludni! Számolj bárányokat, kisbárányom! Már próbáltam.",
+   "punchline": "Mire elálmosodom, pont nekem kell átugranom a kerítést!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "bárány",
+    "alvás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0053",
+   "setup": "Lacikám, éhes vagy még? Attól függ, nagyi.",
+   "punchline": "A levesből már jóllaktam. A palacsintából még egyáltalán nem!",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "nagymama",
+    "ebéd"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0054",
+   "setup": "Melyik állat ugrik magasabbra, mint egy tízemeletes ház?",
+   "punchline": "Még a legkisebb béka is! Láttál te már házat ugrani?",
+   "category": "silly",
+   "min_age": 7,
+   "topics": [
+    "ugrás",
+    "ház",
+    "béka"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0055",
+   "setup": "Tegnap este két órán át mostam fogat. Tudjátok, miért?",
+   "punchline": "A robotmamám rájött, hogy a fogaskerekeknek is van foguk!",
+   "category": "robot_tech",
+   "min_age": 7,
+   "topics": [
+    "robot",
+    "fogaskerék",
+    "fogmosás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0056",
+   "setup": "Te, flamingó, miért állsz mindig fél lábon?",
+   "punchline": "Egyszer mind a kettőt felemeltem, de akkorát csobbantam!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "flamingó",
+    "láb"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0057",
+   "setup": "A kockacukor félénken üldögél a csésze szélén. A citromkarika megszólítja. Te mindig ilyen szégyenlős vagy?",
+   "punchline": "Dehogy! A teában egész hamar feloldódom.",
+   "category": "food",
+   "min_age": 10,
+   "topics": [
+    "cukor",
+    "tea",
+    "ismerkedés"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0058",
+   "setup": "Két kutya beszélget. Na, sikerült már megtanítanod a gazdidat valamire?",
+   "punchline": "Persze! Elég, ha ránézek a pórázra, már húzza is a cipőjét.",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "kutya",
+    "gazdi",
+    "séta"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0059",
+   "setup": "Honnan tudod, hogy a kukorica nagyon szeret moziba járni?",
+   "punchline": "Már a büfében pattog örömében!",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "kukorica",
+    "mozi"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0060",
+   "setup": "Az állatkertben egy bácsi banánt lenget a majmok előtt. A kismajom a mamája fülébe súg.",
+   "punchline": "Mutassuk meg neki még egyszer, hogy kell meghámozni?",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "majom",
+    "állatkert",
+    "banán"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0061",
+   "setup": "Pistike, mit lehet vízben oldani? Cukrot, sót. És mit nem lehet?",
+   "punchline": "Matekfeladatot, tanító néni. Pedig már az egész füzetem elázott!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "víz",
+    "matek",
+    "lecke"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0062",
+   "setup": "Pincér bácsi, kaphatnék még egy étlapot? Nahát, hernyócska, megetted az előzőt?",
+   "punchline": "Ha egyszer salátalevélre írták!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "hernyó",
+    "étlap",
+    "saláta"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0063",
+   "setup": "Pistike, mi van közelebb a házatokhoz, az iskola vagy a Hold? A Hold, tanító néni.",
+   "punchline": "Azt látom az ablakból, az iskolát még távcsővel se!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "hold",
+    "iskola",
+    "távolság"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0064",
+   "setup": "Szeretem, ha csiklandozzák a hasamat. Csak arra az egy kis gombra vigyázzatok!",
+   "punchline": "A múltkor úgy nevettem, hogy kétszer is újraindultam.",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "csiklandozás",
+    "gomb"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0065",
+   "setup": "Miért kukorékol a kakas reggel tízpercenként?",
+   "punchline": "Mert a gazda mindig kiszól az ablakon, hogy még tíz percet!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "kakas",
+    "ébresztő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0066",
+   "setup": "A pizzás megkérdezi a kisfiút, hogy négy szeletre vágja a pizzát vagy nyolcra.",
+   "punchline": "Csak négyre, köszönöm! Nyolcat még apu se bír megenni!",
+   "category": "food",
+   "min_age": 7,
+   "topics": [
+    "pizza",
+    "szelet"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0067",
+   "setup": "Apa és a kislánya fodrászosat játszanak. Apa leteszi az újságot. Már fél órája itt ülök. Mikor kerülök sorra?",
+   "punchline": "Tetszett időpontot kérni?",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "fodrász",
+    "játék",
+    "apa"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0068",
+   "setup": "Mit dörmög a medve, amikor tavasszal megszólal az ébresztőórája?",
+   "punchline": "Csak még öt hetet!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "medve",
+    "tavasz",
+    "alvás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0069",
+   "setup": "Én eszem, te eszel, ő eszik. Na, gyerekek, milyen időben vannak ezek az igék?",
+   "punchline": "Ebédidőben!",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "nyelvtan",
+    "ebéd"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0070",
+   "setup": "Melyik sütemény nyeri meg a fődíjat a tombolán?",
+   "punchline": "A mákos rétes. Annak aztán van mákja!",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "rétes",
+    "tombola",
+    "mák"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0071",
+   "setup": "Mi az? Hófehér, kalapja van, az orra meg épp most szalad át a kerten.",
+   "punchline": "A hóember! A nyúl épp a répáját viszi.",
+   "category": "silly",
+   "min_age": 4,
+   "topics": [
+    "orr",
+    "hóember",
+    "nyúl"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0072",
+   "setup": "A béka elolvassa a táblát az étterem ajtaján. Légy a vendégünk! Erre elgondolkodik.",
+   "punchline": "Ha a légy a vendég, akkor mi az ebéd?",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "béka",
+    "légy",
+    "étterem"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0073",
+   "setup": "A kis kígyó büszkén kiált. Anyu, egyedül felhúztam a zoknimat! Aztán elgondolkodik.",
+   "punchline": "A másikat meg hova húzzam?",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "kígyó",
+    "zokni"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0074",
+   "setup": "Benéztem a konyhába, és megszámoltam, hány fej van odabent. Négy gyerek, két felnőtt, az hat.",
+   "punchline": "Meg két fej káposzta. Nyolc!",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "robot",
+    "számolás",
+    "káposzta"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0075",
+   "setup": "Két teknős bújócskázik. Az egyik kidugja a fejét a páncéljából. Te is elbújtál?",
+   "punchline": "Igen. De akkor ki keres minket?",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "teknős",
+    "bújócska"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0076",
+   "setup": "Miért állsz a büfé előtt feltartott kézzel, Pistike?",
+   "punchline": "A tanító néni azt mondta, ne kiabáljak, inkább jelentkezzek. A büfés néni meg tíz perce nem szólít fel!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "büfé",
+    "jelentkezés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0077",
+   "setup": "Pistike, mit csinálsz, ha zongorázás közben szünetet látsz a kottában?",
+   "punchline": "Kimegyek a folyosóra, és megeszem a tízóraimat.",
+   "category": "sports_music",
+   "min_age": 7,
+   "topics": [
+    "zongora",
+    "kotta",
+    "szünet"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0078",
+   "setup": "Melyik várnak van kapu helyett csavaros fedele?",
+   "punchline": "A lekvárnak!",
+   "category": "wordplay",
+   "min_age": 4,
+   "topics": [
+    "vár",
+    "lekvár"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0079",
+   "setup": "Apa, a vajas kenyér tényleg mindig a vajas felére esik? Általában igen. Akkor én megoldottam!",
+   "punchline": "A vajra tettem még egy szelet kenyeret!",
+   "category": "food",
+   "min_age": 7,
+   "topics": [
+    "kenyér",
+    "vaj",
+    "reggeli"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0080",
+   "setup": "Mókuska, az egyik fa alá hat diót dugtál, a másik alá négyet. Mi lesz a kérdés?",
+   "punchline": "Hogy a tanító néni honnan tud a másik fáról!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "mókus",
+    "dió",
+    "iskola"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0081",
+   "setup": "Szerinted a kutyának melyik oldala szőrösebb? A jobb vagy a bal?",
+   "punchline": "A külső!",
+   "category": "silly",
+   "min_age": 7,
+   "topics": [
+    "kutya",
+    "bunda"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0082",
+   "setup": "Apu, te is voltál ilyen kicsi, mint én? Persze, még kisebb is.",
+   "punchline": "És akkor ki érte el nálunk a kekszesdobozt?",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "apa",
+    "gyerekkor",
+    "keksz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0083",
+   "setup": "A zebra beviszi a csíkos pizsamáját a mosodába. Ezt most a fehérekhez tegyem vagy a feketékhez?",
+   "punchline": "Na látja, én is pont itt akadtam el!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "zebra",
+    "mosás",
+    "pizsama"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0084",
+   "setup": "Hol nyaral a hóember?",
+   "punchline": "Nálunk a mélyhűtőben. Már januárban lefoglalta az alsó fiókot!",
+   "category": "nature",
+   "min_age": 4,
+   "topics": [
+    "hóember",
+    "nyaralás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0085",
+   "setup": "Anya, holnap mindenki beviheti az oviba a kedvenc játékát. Segítesz becsomagolni? Persze, mit viszel?",
+   "punchline": "A homokozót. Én már megtöltöttem három vödröt!",
+   "category": "school",
+   "min_age": 4,
+   "topics": [
+    "óvoda",
+    "játék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0086",
+   "setup": "A fényképész kérleli a citromot. Ne tessék már ilyen savanyú képet vágni!",
+   "punchline": "Tessék csak belém harapni! Aztán majd meglátjuk, ki mosolyog!",
+   "category": "food",
+   "min_age": 7,
+   "topics": [
+    "citrom",
+    "fénykép"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0087",
+   "setup": "Tegnap megkértek, hogy fogjam meg egy kicsit a porszívót. Fél órát kergettem!",
+   "punchline": "Azt elfelejtették mondani, hogy ő is robot!",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "porszívó",
+    "kergetőzés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0088",
+   "setup": "Anya, kaphatok egy elefántot? Jaj, kicsim, tudod te, mennyit enne?",
+   "punchline": "Akkor olyat kérek, amelyik már ebédelt.",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "elefánt",
+    "ebéd"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0089",
+   "setup": "Hány gombóc fagyit lehet beletenni egy üres tölcsérbe?",
+   "punchline": "Egyet. Utána már nem üres!",
+   "category": "silly",
+   "min_age": 7,
+   "topics": [
+    "fagyi",
+    "tölcsér"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0090",
+   "setup": "Apu, ma egyedül én jelentkeztem az egész osztályból! De ügyes vagy! Mit kérdezett a tanító néni?",
+   "punchline": "Hogy ki hagyta otthon a füzetét.",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "füzet",
+    "jelentkezés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0091",
+   "setup": "Ismerek egy nagyon jó robotaltatót. A második sorát sajnos még egyszer se hallottam.",
+   "punchline": "Az elsőnél mindig kikapcsolok.",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "altató",
+    "alvás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0092",
+   "setup": "Melyik állat tud magyarul? A papagáj? A majom?",
+   "punchline": "Ha én mesélek viccet, akkor mindegyik!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "állat",
+    "beszéd",
+    "vicc"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0093",
+   "setup": "Pistike, miért hagytál ennyi tésztát a betűlevesben?",
+   "punchline": "Ezeket a betűket még nem vettük az iskolában.",
+   "category": "food",
+   "min_age": 7,
+   "topics": [
+    "leves",
+    "iskola",
+    "betű"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0094",
+   "setup": "A kis kígyó tanácstalanul nézi a vizet. Anyu, azt mondtad, hogy csak derékig mehetek be.",
+   "punchline": "De hol van nekem a derekam?",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "kígyó",
+    "strand",
+    "víz"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0095",
+   "setup": "Pistike, ezen a rajzon csak egy fát látok. Nem azt mondtad, hogy az osztály bújócskázik?",
+   "punchline": "De igen. Ugye, milyen jól elbújtunk?",
+   "category": "school",
+   "min_age": 4,
+   "topics": [
+    "rajz",
+    "bújócska"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0096",
+   "setup": "Anya, van egy jó hírem arról a nagy vázáról. Na, mi az?",
+   "punchline": "Most már befér a legkisebb fiókba is.",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "váza",
+    "fiók"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0097",
+   "setup": "Pistike, mit keres a sapkád, a kabátod meg a sálad három külön széken?",
+   "punchline": "Az óvó néni azt mondta, foglaljak helyet. Már hármat is foglaltam!",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "óvoda",
+    "szék",
+    "kabát"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0098",
+   "setup": "Mit játszanak az aranyhalak a gömbakváriumban?",
+   "punchline": "Ki talál előbb egy sarkot?",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "aranyhal",
+    "akvárium",
+    "játék"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0099",
+   "setup": "A nagyi megkérdezi az unokáját, kér-e még egy sütit. A kisfiú rávágja, hogy igen. A nagyi az anyukára néz.",
+   "punchline": "Most már késő, nagyi! Engem kérdeztél!",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "nagymama",
+    "sütemény"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0100",
+   "setup": "Mi az? Reggel négy lábon jár, napközben kettőn, este megint négy lábon.",
+   "punchline": "Az apukám. Reggel meg este ő a lovam.",
+   "category": "silly",
+   "min_age": 4,
+   "topics": [
+    "apa",
+    "lovacska"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0101",
+   "setup": "Pistike, mondj egy jó hosszú szót! Vonat. De hát az rövid!",
+   "punchline": "Rövid? Tegnap az állomáson a végét se láttam!",
+   "category": "school",
+   "min_age": 7,
+   "topics": [
+    "vonat",
+    "szavak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0102",
+   "setup": "A kiscsibe mutogatja a családi képeket. Ez itt anya, ez itt apa. És te hol vagy?",
+   "punchline": "Én vagyok az a pöttyös tojás a sarokban!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "csibe",
+    "tojás",
+    "fénykép"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0103",
+   "setup": "A fagyis megkérdezi a kislánytól, hova kéri a csokifagyit. Tölcsérbe vagy kehelybe?",
+   "punchline": "Leginkább a számba. Tegnap az egész a pólómra ment.",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "fagyi",
+    "póló"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0104",
+   "setup": "Az erdei iskolában a tanító néni megkérdezi, hogy hívják a bagoly kicsinyét. Jelentkezik a kisbagoly.",
+   "punchline": "Én tudom, tanító néni! Engem úgy hívnak, hogy Bence.",
+   "category": "school",
+   "min_age": 4,
+   "topics": [
+    "bagoly",
+    "iskola"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0105",
+   "setup": "Melyik madár tud egyszerre egy egész rakás téglát a magasba emelni?",
+   "punchline": "A daru! Tegnap is láttam egyet az építkezésen.",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "daru",
+    "madár",
+    "építkezés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0106",
+   "setup": "A tacskó esőkabátot próbál. Na, jó lesz a méret?",
+   "punchline": "Elöl tökéletes! Hátra is kérek egy ugyanilyet!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "tacskó",
+    "eső"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0107",
+   "setup": "Melyik a világ leggyorsabb csigája?",
+   "punchline": "A kakaós. Nálunk egy szempillantás alatt eltűnik az asztalról.",
+   "category": "food",
+   "min_age": 4,
+   "topics": [
+    "csiga",
+    "pékség",
+    "reggeli"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0108",
+   "setup": "A hóember beül egy teázóba. Kérek egy csésze teát, sok jégkockával! Aztán még a pincér után szól.",
+   "punchline": "Tudja, mit? A teát nyugodtan hagyja ki!",
+   "category": "nature",
+   "min_age": 4,
+   "topics": [
+    "hóember",
+    "tea",
+    "jég"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0109",
+   "setup": "Az egérke az elefánt hátán utazik. Egyszer csak odahajol az elefánt füléhez.",
+   "punchline": "Szólj ám, ha elfáradsz, és akkor cserélünk!",
+   "category": "animals",
+   "min_age": 4,
+   "topics": [
+    "egér",
+    "elefánt",
+    "séta"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0110",
+   "setup": "A doktor bácsi azt mondta, hogy fújjam ki a levegőt. Bekapcsoltam a ventilátoromat.",
+   "punchline": "A papírjait még mindig szedegeti a földről.",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "orvos",
+    "ventilátor"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0111",
+   "setup": "Apa egész délelőtt ezt mondogatta a kisbabának. Mondd szépen, hogy apa! Délre végre a baba is megszólalt.",
+   "punchline": "Szépen!",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "baba",
+    "beszéd",
+    "apa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0112",
+   "setup": "A robotnagymamám odaszaladt hozzám egy olajozóval. Jaj, Robikám, de nyikorogsz!",
+   "punchline": "Nagyi, tedd azt le! Én most énekelek!",
+   "category": "robot_tech",
+   "min_age": 4,
+   "topics": [
+    "robot",
+    "éneklés",
+    "nagymama"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0113",
+   "setup": "Az első tanítási napon a tanító néni azt mondja a gyerekeknek, hogy érezzék magukat otthon. Egy kisfiú feláll.",
+   "punchline": "Csókolom, merre van a hűtő?",
+   "category": "school",
+   "min_age": 4,
+   "topics": [
+    "iskola",
+    "hűtő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0114",
+   "setup": "Bence, sokat aludtál ma az oviban? Dehogy, anya! Csak egyetlen mondatot aludtam át.",
+   "punchline": "Azt, hogy gyerekek, most már fel lehet kelni!",
+   "category": "school",
+   "min_age": 4,
+   "topics": [
+    "óvoda",
+    "alvás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0115",
+   "setup": "A vonaton a kalauz kéri a jegyeket. Pistike előveszi a bizonyítványát.",
+   "punchline": "Tessék választani! Én az énekötösömet ajánlom.",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "vonat",
+    "jegy",
+    "iskola"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0116",
+   "setup": "Apu, te is féltél a sötétben, amikor kicsi voltál? Igen, néha.",
+   "punchline": "Akkor ma is itt alszom melletted, biztos, ami biztos.",
+   "category": "family",
+   "min_age": 4,
+   "topics": [
+    "sötét",
+    "alvás",
+    "apa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0117",
+   "setup": "A kiskutya telefonál a kutyaiskolából. Anyu, ma azt tanultuk, hogy marad! Ügyes vagy, és mikor jössz haza?",
+   "punchline": "Majd ha azt is mondják, hogy mehetsz!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "kutya",
+    "iskola",
+    "telefon"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0118",
+   "setup": "A tanárnő felolvas egy mondatot. A nyúl nyúl a répáért. Gyerekek, hogyan kerüljük el a szóismétlést?",
+   "punchline": "Tessék egy kicsit közelebb tenni hozzá a répát!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "nyúl",
+    "répa",
+    "nyelvtan"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "j0119",
+   "setup": "Szavaztunk róla, hogy kitiltsuk-e a macskát a fotelből. Négyen igennel szavaztunk.",
+   "punchline": "A macska tartózkodott. A fotelben.",
+   "category": "family",
+   "min_age": 14,
+   "topics": [
+    "család",
+    "macska",
+    "szavazás",
+    "fotel"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "j0120",
+   "setup": "Megtanultam, hogy egy jó viccben a szünet a legfontosabb.",
+   "punchline": "Tegnap olyan jól sikerült, hogy valaki újraindított.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "robot",
+    "vicc",
+    "szünet"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0121",
+   "setup": "A pingvin igazolványképet csináltat. A fényképész megkérdezi, hogy színes legyen-e a kép vagy fekete-fehér.",
+   "punchline": "A pingvin végignéz magán. Árban van különbség?",
+   "category": "animals",
+   "min_age": 10,
+   "topics": [
+    "pingvin",
+    "fénykép",
+    "szín"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0122",
+   "setup": "A pék nézi a tésztát. Hát ez meg miért nem kel már? Megcsörgeti mellette a vekkert, mire a tészta álmosan megszólal.",
+   "punchline": "Élesztőt kértem, nem ébresztőt!",
+   "category": "food",
+   "min_age": 7,
+   "topics": [
+    "pék",
+    "élesztő",
+    "ébresztő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0123",
+   "setup": "Életemben először álltam karmesteri dobogón. Fölemeltem a kezem, és az egész zenekar egyszerre szólalt meg.",
+   "punchline": "Tessék már lejönni onnan!",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "koncert",
+    "karmester",
+    "zene"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0124",
+   "setup": "Elemezzük azt a mondatot, hogy eltörte a vázát! Hol van a rejtett alany?",
+   "punchline": "A kanapé mögött, tanárnő. Onnan lesi, hogy anya észrevette-e már.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "nyelvtan",
+    "alany",
+    "váza"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0125",
+   "setup": "A húgommal házikót sütöttünk mézeskalácsból. Osztozáskor azt mondta, hogy neki elég egy falat.",
+   "punchline": "Aztán leemelte azt a falat, amelyiken se ajtó, se ablak nem volt.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "mézeskalács",
+    "fal",
+    "testvér"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "j0126",
+   "setup": "Ma fél órával korábban végeztünk a megbeszélésen.",
+   "punchline": "Rögtön le is ültünk átbeszélni, hogy miért nem sikerül ez gyakrabban.",
+   "category": "everyday",
+   "min_age": 14,
+   "topics": [
+    "munka",
+    "értekezlet",
+    "idő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0127",
+   "setup": "Hogyan lehet a legbiztonságosabban kiejteni azt a szót, hogy porcelánváza?",
+   "punchline": "Jó vastag szőnyeg fölött.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "kiejtés",
+    "porcelán",
+    "váza"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0128",
+   "setup": "Tudjátok, mikor jöttem rá, hogy most már tényleg családtag vagyok?",
+   "punchline": "Amikor anya így szólt rám. Bence, Lili, Mázli, jaj, Robi!",
+   "category": "robot_tech",
+   "min_age": 7,
+   "topics": [
+    "robi",
+    "név",
+    "család"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0129",
+   "setup": "A húgommal új társasjátékot találtunk ki. A szabályokat ő írja.",
+   "punchline": "Egyelőre ceruzával, mert én vezetek.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "testvér",
+    "játék",
+    "szabály"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0130",
+   "setup": "A színjátszó szakkörön megdicsértek, hogy milyen ügyesen súgok. A matektanár elcsodálkozott. Te szoktál súgni?",
+   "punchline": "Na látja, tanár úr, ennyire ügyesen!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "színház",
+    "súgás",
+    "iskola"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0131",
+   "setup": "A zenekarban én játszom a triangulumon. Száz ütemet számolok, aztán egyet ütök.",
+   "punchline": "A kilencvenkilencediknél a karmester leintett minket. Nagyon szép! Még egyszer az elejétől!",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "zene",
+    "zenekar",
+    "triangulum"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0132",
+   "setup": "A nyuszi telefonál a bűvésznek. Szervusz, csak az esti előadás miatt hívlak.",
+   "punchline": "Hányra legyek a kalapban?",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "nyúl",
+    "bűvész",
+    "kalap"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0133",
+   "setup": "Ülünk a vitorlásban a Balaton közepén. Apa felnéz az égre. Csak egy kis szelet kérek!",
+   "punchline": "A húgom felsóhajt. Apa, elfogyott a torta.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "vitorlás",
+    "szél",
+    "torta"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0134",
+   "setup": "Apu, amikor te jártál iskolába, ugye könnyebb volt a töri?",
+   "punchline": "Persze, fiam. A könyved utolsó két fejezetét még újságból olvastam.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "történelem",
+    "apa",
+    "újság"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0135",
+   "setup": "Nálunk van egy fiók azoknak a dolgoknak, amikről senki se tudja, mire valók.",
+   "punchline": "Egyet kidobtunk. Másnap megtudtuk.",
+   "category": "family",
+   "min_age": 14,
+   "topics": [
+    "család",
+    "lakás",
+    "fiók"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "j0136",
+   "setup": "Kijavítottam a programomban egy hibát, mire lett helyette három új.",
+   "punchline": "Egyelőre visszaraktam a régit. Azt legalább már ismertem.",
+   "category": "robot_tech",
+   "min_age": 14,
+   "topics": [
+    "programozás",
+    "hiba",
+    "számítógép"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0137",
+   "setup": "Apa azt mondta, most aztán olyan csend legyen, hogy a légy zümmögését is hallani lehessen.",
+   "punchline": "Öt perc múlva megszólalt az öcsém. Na, behozzak egyet?",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "csend",
+    "légy",
+    "szólás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0138",
+   "setup": "Sakkozni tanítom az öcsémet. Már érti, hogy a ló átugorhatja a többi bábut.",
+   "punchline": "Most azon alkudozunk, hány mezőt kapjon nekifutásnak.",
+   "category": "sports_music",
+   "min_age": 7,
+   "topics": [
+    "sakk",
+    "ló",
+    "tábla"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0139",
+   "setup": "A magyartanár megkérdezte, tudja-e valaki, mi az a költői kérdés. Senki se szólt.",
+   "punchline": "Azt mondta, úgy látja, mindenki tudja.",
+   "category": "school",
+   "min_age": 14,
+   "topics": [
+    "költészet",
+    "kérdés",
+    "irodalom"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0140",
+   "setup": "Úgy programoztak be, hogy ha valaki elköszön, köszönjek vissza. Kiderült, hogy a szomszéd robotot is.",
+   "punchline": "Tegnap óta búcsúzkodunk.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "robot",
+    "köszönés",
+    "udvariasság"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0141",
+   "setup": "Találkozik két csiga. Te, beugorhatok hozzád egy percre?",
+   "punchline": "Persze. Csak hová teszed addig a házad?",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "csiga",
+    "ház",
+    "vendég"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0142",
+   "setup": "Tornaórán a tanár úr azt mondta, aki még nem fáradt el, fusson két kört.",
+   "punchline": "Abban a pillanatban a kispadon ülők is elkezdtek lihegni.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "torna",
+    "futás",
+    "pad"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0143",
+   "setup": "A körző megkérdezi a vonalzót. Te nem unod, hogy mindig csak egyenesen mész?",
+   "punchline": "Még mindig jobb, mint folyton ugyanott kilyukadni.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "rajz",
+    "körző",
+    "geometria"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0144",
+   "setup": "Végre készült egy családi fotó, amin mindannyian természetesek vagyunk.",
+   "punchline": "Épp azt kérdezzük kórusban az önkioldótól, hogy na, mi lesz már?",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "család",
+    "fotó",
+    "önkioldó"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0145",
+   "setup": "Az ügyfélszolgálaton a géphang megkért, hogy egy szóval mondjam meg, mit szeretnék.",
+   "punchline": "Mondtam, hogy embert. Erre szomorúan visszakérdezett. Biztos benne?",
+   "category": "robot_tech",
+   "min_age": 14,
+   "topics": [
+    "telefon",
+    "hívás",
+    "ügyintézés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0146",
+   "setup": "Mondtam a bátyámnak, hogy próbálja meg az én szemszögemből nézni a dolgot.",
+   "punchline": "Átült a székemre, és azt mondta, onnan nézve is neki van igaza.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "vita",
+    "szék",
+    "nézőpont"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0147",
+   "setup": "Azt hittem, folyékonyan beszélek olaszul. Aztán valaki rögtön a negyedik leckéből kérdezett, még mielőtt bemutatkozott volna.",
+   "punchline": "Kiderült, hogy én csak sorrendben tudok olaszul.",
+   "category": "school",
+   "min_age": 14,
+   "topics": [
+    "nyelv",
+    "óra",
+    "tanulás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0148",
+   "setup": "Két aranyhal nézelődik az akváriumban. Szerinted van élet a vízen kívül?",
+   "punchline": "Hát, a kaja valahonnan jön.",
+   "category": "animals",
+   "min_age": 10,
+   "topics": [
+    "hal",
+    "akvárium",
+    "etetés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0149",
+   "setup": "Megkérdeztem otthon, mi az, ami igazán összeköt bennünket.",
+   "punchline": "A legkisebb rögtön elkezdte betűzni a wifi jelszavát.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "wifi",
+    "család",
+    "kapcsolat"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0150",
+   "setup": "Töriből a családunk történetét kellett megírni. Mindent két forrásból ellenőriztem.",
+   "punchline": "Egyeztek is az adatok, amíg meg nem kérdeztem a nagyszüleimet, hogy ki szólította meg a másikat.",
+   "category": "school",
+   "min_age": 14,
+   "topics": [
+    "történelem",
+    "forrás",
+    "nagyi"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0151",
+   "setup": "Mióta a húgom boltost játszik, minden játék szép sorban áll a polcon.",
+   "punchline": "A gond csak az, hogy a saját kisautómat már harmadszor veszem meg.",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "rend",
+    "játék",
+    "polc"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0152",
+   "setup": "A könyvtárban kerestem egy könyvet. Se a címe, se a szerzője nem jutott eszembe. Csak az, hogy kék.",
+   "punchline": "A könyvtáros bólintott. Világos. Mondom, dehogy, egészen sötét!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "könyv",
+    "könyvtár",
+    "cím"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0153",
+   "setup": "Az edző azt mondta, ússzak le tíz hosszt. A hatodiknál már nagyon elfáradtam.",
+   "punchline": "A maradék négyet keresztben úsztam.",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "úszás",
+    "hossz",
+    "medence"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0154",
+   "setup": "Két vakond beszélget. Te, új lakók költöztek fölénk. Honnan tudod?",
+   "punchline": "Átrendezték a plafont. Most répa lóg róla.",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "vakond",
+    "kert",
+    "répa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0155",
+   "setup": "Rajzórán csendéletet rajzoltunk egy almáról, egy körtéről meg egy kifliről.",
+   "punchline": "A kiflit négyszer kellett újrakezdenem. Valahányszor fölnéztem, rövidebb volt.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "rajz",
+    "csendélet",
+    "uzsonna"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0156",
+   "setup": "A bátyám a szavalóverseny előtt azt suttogta, hogy gombóc van a torkában.",
+   "punchline": "A húgom rögtön visszasúgta. A tölcsért azért nekem adod?",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "fagyi",
+    "gombóc",
+    "izgalom"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0157",
+   "setup": "A szállodában azt ígérték, az ágyból is látni lehet a Balatont.",
+   "punchline": "És tényleg. Csak át kellett tolni az ágyat a szemközti szobába.",
+   "category": "everyday",
+   "min_age": 10,
+   "topics": [
+    "szálloda",
+    "kilátás",
+    "szoba"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0158",
+   "setup": "Apa azt mondta, ma ott vacsorázunk, ahol a többség szeretne.",
+   "punchline": "Azóta azt keressük, hol van a Nekem Mindegy nevű étterem.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "család",
+    "étterem",
+    "választás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0159",
+   "setup": "Tegnap olyan hosszan tapsoltunk, hogy a zongorista négyszer is visszajött.",
+   "punchline": "Negyedszer már kabátban. Megkérdezte, hogy mi nem jövünk-e.",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "koncert",
+    "vastaps",
+    "ráadás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0160",
+   "setup": "A húgommal tegnap azon veszekedtünk, hogy mindig övé az utolsó szó.",
+   "punchline": "Mire észbe kaptam, már föl is olvasta nekem a szótár legvégéről.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "szó",
+    "szótár",
+    "olvasás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0161",
+   "setup": "Dani, miért jelentkezel, ha nem tudod a választ?",
+   "punchline": "Mert az előbb azt tetszett mondani, hogy ma csak azokat kérdezi, akik nem jelentkeznek.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "iskola",
+    "felelés",
+    "jelentkezés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0162",
+   "setup": "A zsiráf kapott a nagymamájától egy sálat. Már november óta hordja.",
+   "punchline": "A nagymamája a másik végét még köti.",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "zsiráf",
+    "sál",
+    "tél"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0163",
+   "setup": "A nagyi ma először hitte el, hogy tényleg nem vagyok éhes.",
+   "punchline": "Meg is kérdezte, mekkora táskával jöttem.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "nagyi",
+    "uzsonna",
+    "táska"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0164",
+   "setup": "A könyvtáros néni azt mondta, ezt a könyvet nem lehet kivinni, csak helyben olvasni.",
+   "punchline": "Szóltam anyának, hogy a vacsorámat a kalandregényekhez kérem.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "könyvtár",
+    "kalandregény",
+    "vacsora"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0165",
+   "setup": "A második emeletről fölköltöztünk a tizedikre. Azóta sokkal jobban ismerem a szomszédokat.",
+   "punchline": "A liftben most már az időjárás után a nevükig is eljutunk.",
+   "category": "everyday",
+   "min_age": 14,
+   "topics": [
+    "lift",
+    "szomszéd",
+    "időjárás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0166",
+   "setup": "A családi filmest nálunk kilenckor kezdődik. A film tízkor.",
+   "punchline": "Az első órában azt nézzük, hogy mit nézzünk.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "család",
+    "film",
+    "kanapé"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0167",
+   "setup": "A tanárnő hétszer írta a fogalmazásom szélére, hogy szóismétlés.",
+   "punchline": "A nyolcadiknál észbe kapott. Oda már azt írta, hogy megint ugyanaz.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "fogalmazás",
+    "ismétlés",
+    "nyelvtan"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0168",
+   "setup": "Az író büszkén meséli, hogy a legújabb könyvét egyszerűen nem lehet letenni.",
+   "punchline": "A nyomdában azt mondták, holnapra biztosan megszárad a ragasztó.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "könyv",
+    "író",
+    "ragasztó"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0169",
+   "setup": "Ma reggel megjavítottam az egyéni csúcsomat.",
+   "punchline": "Ébresztőtől a buszmegállóig nyolc perc. Fogmosással, ellenszélben.",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "futás",
+    "idő",
+    "rekord"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0170",
+   "setup": "A gép megkérdezte, hogy biztosan be akarom-e zárni mind a negyvenkét lapot.",
+   "punchline": "Hát most már nem. Az egyik biztos fontos.",
+   "category": "robot_tech",
+   "min_age": 14,
+   "topics": [
+    "számítógép",
+    "böngésző",
+    "lap"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0171",
+   "setup": "A sakktanár szerint gondolkodás nélkül egyetlen lépést sem szabad tenni.",
+   "punchline": "Ezért késtem ma reggel. A harmadik lépcsőfokon már tízféle folytatást láttam.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "sakk",
+    "lépés",
+    "lépcső"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0172",
+   "setup": "Anya, most én is megyek veled a szülőire.",
+   "punchline": "Te mindig azt mondod, hogy hallgassuk meg a másik felet is.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "iskola",
+    "szülői",
+    "értekezlet"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0173",
+   "setup": "A pék hazatelefonál a lánya zongoravizsgájáról.",
+   "punchline": "Te, ez a gyerek még nálam is többet hoz ki Lisztből!",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "zene",
+    "liszt",
+    "pék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0174",
+   "setup": "Az öcsém addig rakosgatta a betűtésztát a levesben, amíg ki nem jött, hogy forró.",
+   "punchline": "Mire büszkén megmutatta, már javíthatta is langyosra.",
+   "category": "food",
+   "min_age": 10,
+   "topics": [
+    "leves",
+    "tészta",
+    "betű"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0175",
+   "setup": "Apu, mikor jönnek a vendégek? Fél óra múlva. Miért?",
+   "punchline": "Addig le lehet ülni a kanapéra, vagy az már kész?",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "család",
+    "takarítás",
+    "vendég"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0176",
+   "setup": "Elhatároztam, hogy ezentúl semmit se hagyok az utolsó pillanatra.",
+   "punchline": "Most épp azt számolom, mikor lesz az utolsó előtti.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "idő",
+    "határidő",
+    "halogatás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0177",
+   "setup": "A kaméleon zsinórban harmadszor nyerte meg a bújócskaversenyt.",
+   "punchline": "Pedig még az elsőn bújt el.",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "kaméleon",
+    "bújócska",
+    "játék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0178",
+   "setup": "Vettünk a macskának egy háromemeletes mászókát. Azóta is azon vitázunk, hol legyen a helye.",
+   "punchline": "A doboznak. Amiben a macska lakik.",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "macska",
+    "bútor",
+    "doboz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0179",
+   "setup": "A húgom hibát talált a szótárban. Nézd csak, mit írnak itt! Kimondhatatlan.",
+   "punchline": "Kimondhatatlan! Na, már másodszor mondom ki, és még egyszer se akadtam el!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "szó",
+    "szótár",
+    "nyelv"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0180",
+   "setup": "Miből tudja a kukac, hogy rossz körtébe költözött?",
+   "punchline": "Ahányszor valaki bejön a szobába, felkapcsolják.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "körte",
+    "kukac",
+    "lámpa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0181",
+   "setup": "Melyik a több, ha pizzáról van szó? Két nyolcad vagy egy negyed?",
+   "punchline": "Amelyiket a nagyobb pizzából vágták, tanár úr!",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "matek",
+    "tört",
+    "pizza"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0182",
+   "setup": "A rádióban bemondták, hogy helyenként esni fog. A húgom erre felvette a szandálját.",
+   "punchline": "Akkor azokra a helyekre nem megyünk.",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "eső",
+    "időjárás",
+    "séta"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0183",
+   "setup": "Végre rájöttem, hogyan lehet előcsalogatni a buszt, ha már tíz perce hiába várok.",
+   "punchline": "El kell indulni gyalog a következő megálló felé.",
+   "category": "everyday",
+   "min_age": 10,
+   "topics": [
+    "busz",
+    "megálló",
+    "várakozás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0184",
+   "setup": "A zongoratanárom azt mondta, hogy nagyon szépen játszom, csak egy kicsit szabadon bánok a kottával.",
+   "punchline": "A szerző például három oldallal korábban befejezte.",
+   "category": "sports_music",
+   "min_age": 14,
+   "topics": [
+    "zene",
+    "zongora",
+    "kotta"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0185",
+   "setup": "Megkértem a bátyámat, hogy szakítson már rám egy kis időt.",
+   "punchline": "Letépte a falinaptárról a februárt. Tessék, ennél kisebbet nem találtam!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "idő",
+    "naptár",
+    "február"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0186",
+   "setup": "Milyen módban van az, hogy tanulnék?",
+   "punchline": "Feltételesben. De ahogy anya hazaér, máris felszólítóban. Tanulj!",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "nyelvtan",
+    "feltétel",
+    "mód"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0187",
+   "setup": "A nagyi megkérdezte, hogy egy vagy két gombócot kérek. Mondtam, hogy egyet.",
+   "punchline": "Oda is tette a másik kettő mellé.",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "család",
+    "nagyi",
+    "ebéd"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0188",
+   "setup": "A kis veréb szomorúan jön haza az első tanítási napról. Mi a baj, kisfiam?",
+   "punchline": "Tollam volt vagy ezer, erre ceruzával kellett írni!",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "madár",
+    "toll",
+    "iskola"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0189",
+   "setup": "A rendező megkéri a dobókockát, hogy minden jelenetben más oldalát mutassa.",
+   "punchline": "Rendben, de akkor hat jelenetnél álljunk meg!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "dobókocka",
+    "film",
+    "szerep"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0190",
+   "setup": "Ma a kórusban végre én is eltaláltam a megfelelő hangot.",
+   "punchline": "A karnagy megkért, hogy most próbáljam meg csuklás nélkül is.",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "kórus",
+    "hang",
+    "csuklás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0191",
+   "setup": "A kisborjú megkérdezi az anyukáját, milyen hosszú a tej útja a termelőtől a fogyasztóig.",
+   "punchline": "Az anyja lenéz rá. Nálunk úgy húsz centi.",
+   "category": "animals",
+   "min_age": 10,
+   "topics": [
+    "tehén",
+    "tej",
+    "borjú"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0192",
+   "setup": "Elárulok egy titkot, de ugye kettőnk közt marad?",
+   "punchline": "Persze. Eddig hányan tudjuk csak mi ketten?",
+   "category": "wordplay",
+   "min_age": 14,
+   "topics": [
+    "titok",
+    "pletyka",
+    "barát"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0193",
+   "setup": "Apa nagyot sóhajtott fűnyírás közben, és azt mondta, hogy majd ha nagy leszek, azt csinálok, amit akarok.",
+   "punchline": "Megkérdeztem, hogy ő mikor lesz nagy.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "apa",
+    "felnőtt",
+    "kert"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0194",
+   "setup": "Peti vett harminc görögdinnyét, aztán hazavitte mindet. Gyerekek, milyen kérdést tennétek fel a feladathoz?",
+   "punchline": "Tanárnő, mivel vitte haza?",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "matek",
+    "dinnye",
+    "bevásárlás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0195",
+   "setup": "A robotporszívó beiratkozik a tánciskolába. Megkérdezik tőle, tud-e keringőzni.",
+   "punchline": "Hogyne! Csak tegyenek ide középre egy széklábat!",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "robot",
+    "porszívó",
+    "zene"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0196",
+   "setup": "Nagyi, ott tartottál, hogy a királyfi bekopogott a várkapun. Mit keresel a fotel alatt?",
+   "punchline": "A fonalat, kicsim. A meséét te megtaláltad, a másikat elvitte a macska.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "fonal",
+    "mese",
+    "nagyi",
+    "macska"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0197",
+   "setup": "Van egy dobozunk, amit már a harmadik lakásba viszünk magunkkal bontatlanul.",
+   "punchline": "Az van ráírva, hogy ezt nyissuk ki először.",
+   "category": "everyday",
+   "min_age": 14,
+   "topics": [
+    "költözés",
+    "doboz",
+    "rend"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0198",
+   "setup": "A matekszakkör focicsapata reklamál a bírónál.",
+   "punchline": "Hogy lehet ez már az ötödik szöglet? Hát nem téglalap a pálya?",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "foci",
+    "szöglet",
+    "geometria"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0199",
+   "setup": "Mit mond az idegenvezető, amikor a csoport még egy kicsit nézelődne a várban?",
+   "punchline": "Siessünk, kérem! A vár megvár, a busz nem!",
+   "category": "wordplay",
+   "min_age": 7,
+   "topics": [
+    "vár",
+    "kirándulás",
+    "busz"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0200",
+   "setup": "Elkezdett esni, hát visszaszaladtam az ernyőmért. Abban a pillanatban, hogy fölvettem, elállt az eső.",
+   "punchline": "Most itt állok az ajtóban. Nem merem letenni.",
+   "category": "everyday",
+   "min_age": 10,
+   "topics": [
+    "eső",
+    "ernyő",
+    "idő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0201",
+   "setup": "Két horgász ül a tóparton. Te, szerinted a halak tudnak olvasni?",
+   "punchline": "Persze! Mind ott úszkál a tábla alatt, amire ki van írva, hogy horgászni tilos!",
+   "category": "animals",
+   "min_age": 10,
+   "topics": [
+    "hal",
+    "horgász",
+    "tó"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0202",
+   "setup": "Pistike, fokozd azt, hogy jó!",
+   "punchline": "Jó, jobb, legjobb, elmarad az utolsó óra!",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "nyelvtan",
+    "fokozás",
+    "szünet"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0203",
+   "setup": "Nagyi végre lediktálta a pogácsa pontos receptjét. Szóról szóra leírtam.",
+   "punchline": "Most már csak egy akkora bögre kéne, mint az a kék, ami tavaly eltört.",
+   "category": "family",
+   "min_age": 14,
+   "topics": [
+    "nagyi",
+    "recept",
+    "család"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0204",
+   "setup": "Végre rájöttem, mire jó a szögletes tányér.",
+   "punchline": "Az utolsó szem borsót is sarokba lehet szorítani.",
+   "category": "food",
+   "min_age": 10,
+   "topics": [
+    "borsó",
+    "tányér",
+    "sarok"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0205",
+   "setup": "Az öcsém megígérte, hogy most az egyszer nem vág a szavamba.",
+   "punchline": "Mire a mondat végére értem, négy cetlit csúsztatott elém. Mindegyiken az állt, hogy de igen!",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "beszéd",
+    "vita",
+    "szó"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0206",
+   "setup": "A telefonom minden vasárnap gratulál, ha kevesebbet néztem a képernyőt.",
+   "punchline": "Aztán felajánlja, hogy nézegessünk erről együtt grafikonokat.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "telefon",
+    "képernyő",
+    "idő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0207",
+   "setup": "A szabó szerint nőttem egy araszt, ki kell engedni a kabátomat.",
+   "punchline": "Az öcsém kinyitotta a szekrényt. Mehetsz, de vacsorára itthon legyél!",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "kabát",
+    "szabó",
+    "szekrény"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0208",
+   "setup": "A tanár úr a terem két szélére ültetett minket, mert folyton beszélgettünk.",
+   "punchline": "Azóta a középső padsorban mindenki tudja, mit viszek holnap uzsonnára.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "iskola",
+    "pad",
+    "ülésrend"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0209",
+   "setup": "Nyaralás előtt mindenki csak azt pakolhatja be, ami feltétlenül kell.",
+   "punchline": "A legnagyobb bőröndbe pedig az kerül, amire azt mondjuk, hogy hátha kell.",
+   "category": "family",
+   "min_age": 14,
+   "topics": [
+    "nyaralás",
+    "család",
+    "csomag"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0210",
+   "setup": "Kihívtuk a kertészt, mert fölpúposodott a kerti út. Lehajolt, és már látta is, mi a baj gyökere.",
+   "punchline": "A szomszéd diófájáé.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "kert",
+    "gyökér",
+    "diófa"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0211",
+   "setup": "A robotporszívó mutatott egy szigetet a nappali térképén. Azt mondja, vasárnaponként jelenik meg, meccs közben.",
+   "punchline": "Apa, megtennéd, hogy egy picit fölemeled a lábad?",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "robot",
+    "porszívó",
+    "térkép"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0212",
+   "setup": "A túravezető szerint a csúcsról tiszta időben hét falut is látni.",
+   "punchline": "Ma egy kicsit ritkult a köd. Egészen a túravezetőig elláttunk.",
+   "category": "everyday",
+   "min_age": 10,
+   "topics": [
+    "kirándulás",
+    "köd",
+    "hegy"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0213",
+   "setup": "Az órás a füléhez emelte az órámat. Siet? Mondom, hogy ráérek.",
+   "punchline": "Elnézést, ezt most az órájától kérdeztem.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "óra",
+    "órás",
+    "idő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0214",
+   "setup": "Lili, ha hét sütit elosztasz három testvéred között, mi marad?",
+   "punchline": "Az a rossz érzés, hogy magamat kihagytam.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "matek",
+    "osztás",
+    "maradék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0215",
+   "setup": "A dobtanárom szerint a ritmusérzékemre igazán nem lehet panasz.",
+   "punchline": "Pontosan négy ütemenként kérdezem meg, hogy most jövök-e.",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "zene",
+    "dob",
+    "ritmus"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0216",
+   "setup": "A kis zebra duzzog az osztálykép fölött. Pedig szóltam, hogy a fényképezésre ne gyertek csíkosban!",
+   "punchline": "Most megint csak anya tudja, melyik vagyok.",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "zebra",
+    "csík",
+    "divat"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0217",
+   "setup": "A bátyám a buszon közölte, hogy mostantól a saját lábára akar állni.",
+   "punchline": "Mondtam, hogy nagyon helyes. Akkor már két megálló óta az enyémen állt.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "szólás",
+    "busz",
+    "láb"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0218",
+   "setup": "A fagyis azt mondta, nyugodtan kóstoljam meg azt az ízt, amelyikben nem vagyok biztos.",
+   "punchline": "A csokit most kóstolom negyedszer. Még mindig nem vagyok benne biztos.",
+   "category": "food",
+   "min_age": 10,
+   "topics": [
+    "fagyi",
+    "íz",
+    "kóstoló"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0219",
+   "setup": "Apu, ébredj! Képzeld, ma hagylak délig aludni!",
+   "punchline": "Csak gondoltam, szólok, hogy te is örülj neki.",
+   "category": "family",
+   "min_age": 7,
+   "topics": [
+    "alvás",
+    "hétvége",
+    "gyerek"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0220",
+   "setup": "Pont egy lap hiányzott ahhoz, hogy kinyomtassam a dolgozatomat. Azt is tudom, hova lett.",
+   "punchline": "Arra nyomtatta ki a gép, hogy elfogyott a papír.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "nyomtató",
+    "papír",
+    "számítógép"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0221",
+   "setup": "A zeneiskolában első látásra beleszerettem a nagybőgőbe.",
+   "punchline": "Aztán megtudtam, hogy haza is kell vinni. Azóta furulyázom.",
+   "category": "sports_music",
+   "min_age": 7,
+   "topics": [
+    "zeneiskola",
+    "nagybőgő",
+    "furulya"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0222",
+   "setup": "Fölakasztottam a zsebórámat a kerítésre. A húgom szerint most már nem is zsebóra.",
+   "punchline": "Hát akkor mi? Nézd meg, mire akasztottad! Egy karóra.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "karóra",
+    "óra",
+    "kerítés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0223",
+   "setup": "Azt mondták a szállodában, hogy hét és tíz között bármikor lemehetünk reggelizni.",
+   "punchline": "Fél nyolckor már harmadszor mentünk. Akkor pontosítottak.",
+   "category": "everyday",
+   "min_age": 10,
+   "topics": [
+    "szálloda",
+    "reggeli",
+    "idő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0224",
+   "setup": "Anya bekiáltott, hogy látni akarja végre a szobám padlóját.",
+   "punchline": "Mutattam neki egy képet a költözésről.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "anya",
+    "rend",
+    "szoba"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0225",
+   "setup": "A cipőboltban fölpróbáltam egy bal cipőt. Megkértem az eladót, hogy hozzon egy jobbat is.",
+   "punchline": "Hozott egy sokkal kényelmesebb balt.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "cipő",
+    "pár",
+    "bolt"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0226",
+   "setup": "A focibíró otthon hagyta a sípját. Szerencsére a papám két ujjal is tud fütyülni.",
+   "punchline": "Félidőben a szomszéd pályáról is levonult mindkét csapat.",
+   "category": "sports_music",
+   "min_age": 10,
+   "topics": [
+    "foci",
+    "bíró",
+    "síp"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0227",
+   "setup": "A pékségben megkérdezték, hogy helyben fogyasztom-e a kakaós csigát, vagy elviszem.",
+   "punchline": "Attól függ, milyen gyorsan tetszik becsomagolni.",
+   "category": "everyday",
+   "min_age": 10,
+   "topics": [
+    "pékség",
+    "kakaó",
+    "vásárlás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0228",
+   "setup": "Beállítottam, hogy a telefonom szóljon, ha túl sokáig nem mozdulok.",
+   "punchline": "Azóta néha átteszem a másik zsebembe.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "telefon",
+    "mozgás",
+    "zseb"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0229",
+   "setup": "Matekórán a tanár úr odalép a padomhoz. Még mindig nem találtad meg az ismeretlent?",
+   "punchline": "Dehogynem, tanár úr! Már fel is hívtam volna, de minden feladatban más a száma!",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "matek",
+    "ismeretlen",
+    "egyenlet"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0230",
+   "setup": "Fél órán át vitatkoztam a visszhanggal, mire végre azt mondta, hogy igazad van.",
+   "punchline": "Mondjuk, nekem kellett előbb kimondanom.",
+   "category": "nature",
+   "min_age": 7,
+   "topics": [
+    "hegy",
+    "visszhang",
+    "túra"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0231",
+   "setup": "Megígértem a húgomnak, hogy nem árulom el, ki ette meg az utolsó sütit.",
+   "punchline": "Ő meg azt ígérte, nem mondja el, ki tolta a széket a szekrényhez.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "testvér",
+    "titok",
+    "sütemény"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0232",
+   "setup": "Bagolymama benéz a gyerekszobába. Na, azonnal abbahagyni az olvasást!",
+   "punchline": "Hát nem látjátok, hogy már világos van?",
+   "category": "animals",
+   "min_age": 7,
+   "topics": [
+    "bagoly",
+    "olvasás",
+    "reggel"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0233",
+   "setup": "Egy adag csokipudingot kérek négy kanállal.",
+   "punchline": "A pincér megértően bólint. Szóval a többiek nem kérnek desszertet.",
+   "category": "food",
+   "min_age": 10,
+   "topics": [
+    "étterem",
+    "desszert",
+    "kanál"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0234",
+   "setup": "A zsúfolt vonaton megkérdezték, hogy van-e nálam térerő.",
+   "punchline": "Erőm még van. Tér talán az első osztályon.",
+   "category": "wordplay",
+   "min_age": 14,
+   "topics": [
+    "vonat",
+    "telefon",
+    "térerő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0235",
+   "setup": "A pénztáros megkérdezte, hogy kérem-e a blokkot.",
+   "punchline": "Igen, szeretném látni, melyik sorban ment ki a fejemből, hogy csak két kifliért jöttem.",
+   "category": "everyday",
+   "min_age": 14,
+   "topics": [
+    "pénztár",
+    "blokk",
+    "vásárlás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0236",
+   "setup": "A kutya már tudja, hogy egy vakkantásra elölről indítom a dalt, a következőre leállítom.",
+   "punchline": "Ma jött a postás. Tizenhétszer hallgattuk meg ugyanannak a dalnak az első hangját.",
+   "category": "robot_tech",
+   "min_age": 10,
+   "topics": [
+    "robot",
+    "kutya",
+    "hang"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0237",
+   "setup": "Vasárnap egy órával visszaállítottuk az összes ébresztőórát. Egyet kivéve.",
+   "punchline": "A macskán sehogy se találjuk a gombot.",
+   "category": "animals",
+   "min_age": 10,
+   "topics": [
+    "macska",
+    "ébresztő",
+    "óra"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0238",
+   "setup": "Apa azt mondta, olyan egytálételt főz, hogy öröm lesz utána mosogatni.",
+   "punchline": "A tizenötödik edénynél jöttem rá, melyik az az egy tál. Amelyikben föltálalta.",
+   "category": "food",
+   "min_age": 14,
+   "topics": [
+    "konyha",
+    "főzés",
+    "mosogatás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0239",
+   "setup": "Azt mondják, a türelem rózsát terem. Én tavaly óta várok.",
+   "punchline": "A kertész szerint azért egy tövet is el kéne ültetni.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "közmondás",
+    "türelem",
+    "rózsa"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "j0240",
+   "setup": "Ha az ikrek feltűnően csendben vannak, anya beszól a szobájukba. Mit csináltok?",
+   "punchline": "Ha egyszerre mondják, hogy semmit, akkor már el is próbálták.",
+   "category": "family",
+   "min_age": 10,
+   "topics": [
+    "testvér",
+    "csend",
+    "játék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0241",
+   "setup": "Apa focit nézett a tévében, és folyton azt kiabálta, hogy passzolj már, passzolj már!",
+   "punchline": "Odagurítottam neki a labdát. Erre mit csinál? Megfogja kézzel!",
+   "category": "sports_music",
+   "min_age": 7,
+   "topics": [
+    "foci",
+    "szurkoló",
+    "tévé"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0242",
+   "setup": "Az iskolai könyvtárban megkérdeztem, hol találom a könyvet a hatékony időbeosztásról.",
+   "punchline": "A könyvtáros néni nagyot sóhajtott. Fél éve vissza kellett volna hozni.",
+   "category": "school",
+   "min_age": 10,
+   "topics": [
+    "könyvtár",
+    "könyv",
+    "olvasás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "j0243",
+   "setup": "Egy zokni jelentkezik a tehetségkutatóra. És maga miben olyan különleges?",
+   "punchline": "A mosás előtt még semmiben. Azóta páratlan vagyok.",
+   "category": "wordplay",
+   "min_age": 10,
+   "topics": [
+    "zokni",
+    "pár",
+    "mosás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "j0244",
+   "setup": "A családi csoportban tegnap megkérdeztem, hogy ki jön értem az állomásra.",
+   "punchline": "Kaptam hat szívecskét. És most már azt is tudom, hogy gyalog huszonkét perc.",
+   "category": "robot_tech",
+   "min_age": 14,
+   "topics": [
+    "család",
+    "csevegés",
+    "telefon"
+   ],
+   "quality": 8
+  }
+ ]
 }

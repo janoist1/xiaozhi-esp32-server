@@ -1,83 +1,5732 @@
 {
-  "version": 1,
-  "items": [
-    {
-      "id": "r0001",
-      "question": "Hátamon a házam, lassan járom a kertet. Ki vagyok?",
-      "answer": "csiga",
-      "accept": ["a csiga", "éticsiga"],
-      "hints": ["Eső után gyakran láthatsz.", "Két kis szarvam van, és nyálkás csíkot hagyok."],
-      "explanation": "A csiga a hátán viszi a házát, és abba bújik vissza.",
-      "category": "animals",
-      "min_age": 4,
-      "difficulty": 1,
-      "topics": ["kert", "csiga", "állatok"],
-      "quality": 8
-    },
-    {
-      "id": "r0002",
-      "question": "Sok fogam van, mégsem harapok, csak a hajadban szaladok. Mi vagyok?",
-      "answer": "fésű",
-      "accept": ["a fésű", "hajfésű"],
-      "hints": ["Gyakran a tükör mellett találsz.", "Kibogozom a kócos tincseket."],
-      "explanation": "A fésű fogai szétválasztják a hajszálakat.",
-      "category": "household",
-      "min_age": 4,
-      "difficulty": 1,
-      "topics": ["haj", "fésülködés"],
-      "quality": 8
-    },
-    {
-      "id": "r0003",
-      "question": "Minél többet veszel ki belőlem, annál nagyobb leszek. Mi vagyok?",
-      "answer": "gödör",
-      "accept": ["lyuk", "egy gödör", "verem"],
-      "hints": ["A kertben is lehet ilyen.", "Ásóval készíthetsz egyet."],
-      "explanation": "Ahogy kiásod a földet, egyre nagyobb lesz a gödör.",
-      "category": "logic",
-      "min_age": 7,
-      "difficulty": 2,
-      "topics": ["ásás", "kert", "föld"],
-      "quality": 9
-    },
-    {
-      "id": "r0004",
-      "question": "Zöld kabátban piros a belseje, fekete pöttyökkel van tele. Mi az?",
-      "answer": "görögdinnye",
-      "accept": ["dinnye", "a görögdinnye"],
-      "hints": ["Nyáron jólesik hidegen.", "A fekete pöttyök a magjai."],
-      "explanation": "A görögdinnye héja zöld, belül pedig a piros húsában ülnek a magok.",
-      "category": "food",
-      "min_age": 4,
-      "difficulty": 1,
-      "topics": ["gyümölcs", "nyár"],
-      "quality": 8
-    },
-    {
-      "id": "r0005",
-      "question": "Hangom van, de csak akkor szólalok meg, ha előbb te beszélsz. Mi vagyok?",
-      "answer": "visszhang",
-      "accept": ["a visszhang", "visszaverődő hang"],
-      "hints": ["Hegyek között könnyen meghallhatsz.", "Pont azt ismétlem, amit mondasz."],
-      "explanation": "A hangod visszaverődik egy távoli felületről, ezért újra hallod.",
-      "category": "nature",
-      "min_age": 7,
-      "difficulty": 2,
-      "topics": ["hang", "hegy"],
-      "quality": 8
-    },
-    {
-      "id": "r0006",
-      "question": "Két apa és két fiú együtt három almát evett. Mindegyikük pontosan egyet kapott. Hogyan lehet ez?",
-      "answer": "Egy nagyapa, az ő fia és az unokája volt ott.",
-      "accept": ["nagyapa, apa és fiú", "három nemzedék", "nagypapa, apuka és kisfiú"],
-      "hints": ["Csak hárman ültek az asztalnál.", "Egyikük egyszerre apa és fiú."],
-      "explanation": "A középső ember a nagyapa fia és az unoka apja is.",
-      "category": "logic",
-      "min_age": 10,
-      "difficulty": 3,
-      "topics": ["család", "alma", "számolás"],
-      "quality": 9
-    }
-  ]
+ "version": 1,
+ "items": [
+  {
+   "id": "r0001",
+   "question": "Házam csupa kanyar, utam csupa fény. Ha a salátán egy ház sétál, abban lakom én. Ki vagyok?",
+   "answer": "a csiga",
+   "accept": [
+    "csigabiga",
+    "éticsiga"
+   ],
+   "hints": [
+    "Eső után gyakran találkozhatsz velem a kertben.",
+    "A két hosszú szarvacskám végén ül a szemem."
+   ],
+   "explanation": "A csiga a hátán viszi a kanyargós házát, és csillogó nyomot hagy maga után.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "kert",
+    "ház",
+    "nyom"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0002",
+   "question": "Szuszog valami az avarban. Ha megijed, gombóc lesz belőle, de ezt a gombócot csupa tüske borítja. Ki az?",
+   "answer": "a sün",
+   "accept": [
+    "süni",
+    "sündisznó",
+    "sündisznócska"
+   ],
+   "hints": [
+    "Estefelé indul ennivalót keresni.",
+    "Hegyes kis orrát is eldugja, amikor összegömbölyödik."
+   ],
+   "explanation": "A sün összegömbölyödve elrejti a hasát, így csak a tüskés háta látszik.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "avar",
+    "tüske",
+    "erdő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0003",
+   "question": "Nyolc lábbal járom a táncot, közben szövöm a csipkét. Reggelre a harmat gyöngyöt fűz rá. Ki vagyok?",
+   "answer": "a pók",
+   "accept": [
+    "pókocska"
+   ],
+   "hints": [
+    "A kertben két ág közé is kifeszítem a munkámat.",
+    "Vékony fonalamon a plafonról is le tudok ereszkedni."
+   ],
+   "explanation": "A pók hálóján úgy ülnek a harmatcseppek, mint az apró gyöngyök.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "háló",
+    "harmat",
+    "kert"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0004",
+   "question": "Alagutat ások lent, kis hegyeket építek fent. Engem nem látsz, csak a hegyeimet. Ki vagyok?",
+   "answer": "a vakond",
+   "accept": [
+    "vakondok"
+   ],
+   "hints": [
+    "A kertben dolgozom, mégpedig a föld alatt.",
+    "Bársonyos fekete bundám van, a két mellső lábam olyan, mint két ásó."
+   ],
+   "explanation": "A vakond a járataiból a földet kis kupacokban tolja a felszínre.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "kert",
+    "föld",
+    "ásás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0005",
+   "question": "Bozontos a farkincám, ugrás közben kormányom, alvás közben paplanom. Ki ugrik ágról ágra?",
+   "answer": "a mókus",
+   "accept": [
+    "mókuska"
+   ],
+   "hints": [
+    "Fenn a fán van a fészkem.",
+    "Ősszel diót, mogyorót dugdosok el télire."
+   ],
+   "explanation": "A mókus a farkával egyensúlyozik, alváskor pedig be is takarózhat vele.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "fa",
+    "farok",
+    "mogyoró"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0006",
+   "question": "Piros csizmám térdig ér, tollam fekete meg fehér. Kémény tetején lakom, a csőrömet csattogtatom. Ki vagyok?",
+   "answer": "a gólya",
+   "accept": [
+    "fehér gólya"
+   ],
+   "hints": [
+    "Télire messzire elrepülök.",
+    "A réten hosszú lábbal lépegetek, a fészkemen kelepelek."
+   ],
+   "explanation": "A gólya két hosszú, piros lába olyan, mintha csizmát húzott volna.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "madár",
+    "kémény",
+    "fészek"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0007",
+   "question": "Ollóval szabom a levegőt, sárból tapasztok bölcsőt az eresz alá. Melyik madár vagyok?",
+   "answer": "a fecske",
+   "accept": [
+    "füsti fecske"
+   ],
+   "hints": [
+    "Röptömben kapom el a szúnyogot.",
+    "Villás farkam van, és tavasszal térek haza."
+   ],
+   "explanation": "A fecske szétnyíló farktollai ollóra hasonlítanak, a fészke pedig sárból készül.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "madár",
+    "fészek",
+    "tavasz"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0008",
+   "question": "Virágról virágra szállok, sárga nadrágban járok. Amit a kaptárban készítek, te a vajas kenyérre kened. Ki vagyok?",
+   "answer": "a méh",
+   "accept": [
+    "méhecske",
+    "háziméh",
+    "mézelő méh"
+   ],
+   "hints": [
+    "Zümmögve dolgozom.",
+    "A lábamon viszem haza a virágport, a kaptárban pedig viaszlépet építek."
+   ],
+   "explanation": "A méh lábán összegyűlt virágpor olyan, mint egy kis sárga nadrág.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "virág",
+    "méz",
+    "kaptár"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0009",
+   "question": "Hernyó voltam valaha, most úgy festek, mintha egy virág tanult volna repülni. Ki vagyok?",
+   "answer": "a pillangó",
+   "accept": [
+    "lepke",
+    "pille"
+   ],
+   "hints": [
+    "Egy ideig mozdulatlanul pihentem egy bábban.",
+    "Két pár tarka szárnyammal virágról virágra szállok."
+   ],
+   "explanation": "A hernyóból a bábban fejlődik ki a színes szárnyú lepke.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "virág",
+    "szárny",
+    "hernyó"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0010",
+   "question": "Piros kabátomon hét fekete pötty. Ha szétnyitom a kabátom, előbújik két szárny. Ki vagyok?",
+   "answer": "a katicabogár",
+   "accept": [
+    "katica",
+    "katalinbogár",
+    "hétpettyes katicabogár"
+   ],
+   "hints": [
+    "Elférek az ujjad hegyén.",
+    "A mondókában arra kérsz, hogy szálljak el."
+   ],
+   "explanation": "A katica a pettyes fedőszárnyai alól bontja ki a repüléshez használt szárnyait.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "bogár",
+    "pötty",
+    "mondóka"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0011",
+   "question": "Kicsi koromban farkam volt, lábam egy se. Most van négy lábam, de farkam egy szál se. Ki vagyok?",
+   "answer": "a béka",
+   "accept": [
+    "békácska"
+   ],
+   "hints": [
+    "A tóparton ugrálok, este meg kórusban énekelek.",
+    "Kicsi koromban ebihalnak hívtak."
+   ],
+   "explanation": "Az ebihalnak négy lába nő, a farka pedig lassan eltűnik.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "tó",
+    "ebihal",
+    "átalakulás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0012",
+   "question": "Éjjel ülök az ágon, és folyton csodálkozom. Hú, de sötét van! Hú, de jól látok! Melyik madár vagyok?",
+   "answer": "a bagoly",
+   "accept": [
+    "uhu"
+   ],
+   "hints": [
+    "Két nagy szemem van, mindkettő előrenéz.",
+    "Puhán, szinte hangtalanul repülök, és huhogok."
+   ],
+   "explanation": "A bagoly huhogása úgy hangzik, mintha folyton azt mondaná, hogy hú!",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "madár",
+    "éjszaka",
+    "hang"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "r0013",
+   "question": "Piros fésűt hord a fején, pedig egy szál haja sincs. Hajnalban ő ébreszti a tyúkudvart. Ki az?",
+   "answer": "a kakas",
+   "accept": [
+    "kiskakas"
+   ],
+   "hints": [
+    "Színes, íves tollak díszítik a farkát.",
+    "A kerítés tetejéről is szokott reggeli ébresztőt fújni."
+   ],
+   "explanation": "A kakas piros taraja a fésű fogaira emlékeztet.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "baromfi",
+    "reggel",
+    "taraj"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0014",
+   "question": "Zöldet eszem, fehéret adok. A kisborjú is kér belőle, meg te is a kakaódhoz. Ki vagyok?",
+   "answer": "a tehén",
+   "accept": [
+    "tehénke"
+   ],
+   "hints": [
+    "Legelés közben néha kolomp szól a nyakamban.",
+    "Mély hangon bőgök, a gazda naponta megfej."
+   ],
+   "explanation": "A tehén füvet legel, a tejéből pedig kakaót készíthetsz.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "tej",
+    "legelő",
+    "reggeli"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0015",
+   "question": "Dagasztok a mancsommal, mégse lesz kalács. Dorombolok hozzá, s kész az ágyam az öledben. Ki vagyok?",
+   "answer": "a macska",
+   "accept": [
+    "cica",
+    "cicus",
+    "kiscica",
+    "kismacska"
+   ],
+   "hints": [
+    "Alvás közben a farkamat az orrom köré kanyarítom.",
+    "Ha megéhezem, az üres tálkám mellett nyávogok."
+   ],
+   "explanation": "A cica úgy nyomkodja a mancsával a takarót vagy az öledet, mintha tésztát dagasztana.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "háziállat",
+    "mancs",
+    "dorombolás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0016",
+   "question": "Mire a kulcsod megfordul a zárban, már majdnem lesöpröm a farkammal a cipőket. Ki örül neked ennyire?",
+   "answer": "a kutya",
+   "accept": [
+    "kutyus",
+    "kutyuska",
+    "eb",
+    "kiskutya"
+   ],
+   "hints": [
+    "Ha sétálni indulunk, már hozom is a pórázt.",
+    "Idegen lépteket hallva ugatok."
+   ],
+   "explanation": "A kutya örömében olyan lelkesen csóválja a farkát, hogy még a cipők is útban lehetnek.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "háziállat",
+    "öröm",
+    "farok"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0017",
+   "question": "Elbújtam a káposztásban. Én már nem látszom, csak két hosszú fülem integet a levelek fölött. Ki vagyok?",
+   "answer": "a nyúl",
+   "accept": [
+    "nyuszi",
+    "nyuszkó",
+    "nyulacska"
+   ],
+   "hints": [
+    "Ugrándozva közlekedem.",
+    "A farkam olyan, mint egy kis fehér pamacs."
+   ],
+   "explanation": "A nyúl hosszú füle akkor is kilátszhat, ha ő már egészen lelapult.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "fül",
+    "kert",
+    "káposzta"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0018",
+   "question": "Vörös bundám, fehér mellényem, lompos farkam végén fehér ecsetem. Ki sompolyog az erdő szélén?",
+   "answer": "a róka",
+   "accept": [
+    "róka koma",
+    "rókakoma",
+    "vörös róka",
+    "rókácska"
+   ],
+   "hints": [
+    "Föld alatti kotorékban nevelem a kölykeimet.",
+    "A mesékben sokszor ravaszdi komának hívnak."
+   ],
+   "explanation": "A vörös róka farkának fehér vége olyan, mint egy festékbe mártott ecset.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "erdő",
+    "farok",
+    "mese"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0019",
+   "question": "Szárnyam van, de tollam nincsen. Alváskor a lábam fenn, a fejem lenn. Ki vagyok?",
+   "answer": "a denevér",
+   "accept": [
+    "bőregér"
+   ],
+   "hints": [
+    "Alkonyatkor indulok röpködni.",
+    "A barlang mennyezetéről fejjel lefelé csüngök."
+   ],
+   "explanation": "A denevér a lábával kapaszkodik, így fejjel lefelé alszik.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "éjszaka",
+    "szárny",
+    "barlang"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0020",
+   "question": "Fekete frakk, fehér ing, jégen totyog, vízbe ugrik. Melyik madár repül a víz alatt?",
+   "answer": "a pingvin",
+   "accept": [
+    "pingvinmadár"
+   ],
+   "hints": [
+    "A szárazföldön néha hason csúszik.",
+    "A szárnyával úszik, a levegőbe nem tud felszállni."
+   ],
+   "explanation": "A pingvin úgy csapkod a vízben a szárnyával, mintha repülne.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "madár",
+    "jég",
+    "úszás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0021",
+   "question": "Anyukám nagyokat ugrik, én meg ki se szállok a zsebéből. Melyik állat kölyke vagyok?",
+   "answer": "a kengurué",
+   "accept": [
+    "kenguru",
+    "kengurué",
+    "kengurumama",
+    "kengurumamáé",
+    "kiskenguru"
+   ],
+   "hints": [
+    "Anyukámnak erős hátsó lába és hosszú, vastag farka van.",
+    "Ausztráliában élek, anyukám hasán pedig egy erszényben utazom."
+   ],
+   "explanation": "A kis kengurut az anyja a hasán lévő erszényben hordozza.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "ugrás",
+    "erszény",
+    "kölyök"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0022",
+   "question": "Két fülem két legyező, az orrom meg zuhany. Ki tudja a saját orrával lelocsolni a hátát?",
+   "answer": "az elefánt",
+   "accept": [
+    "elefántocska",
+    "kiselefánt"
+   ],
+   "hints": [
+    "Hatalmas vagyok, mégis fel tudok venni egyetlen mogyorót az orrommal.",
+    "Az én hosszú orromat ormánynak hívják."
+   ],
+   "explanation": "Az elefánt vizet szív az ormányába, aztán a hátára fröcsköli.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "orr",
+    "víz",
+    "fül"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0023",
+   "question": "Ha sálat kötnél nekem, elfogyna az összes fonalad. Foltos kabátban járok, a fák tetejéről falatozom. Ki vagyok?",
+   "answer": "a zsiráf",
+   "accept": [
+    "zsiráfocska"
+   ],
+   "hints": [
+    "A fejem búbján két kis szarvacska ül.",
+    "Én vagyok a legmagasabb állat, olyan hosszú a nyakam."
+   ],
+   "explanation": "A zsiráf hosszú nyakára bizony jó hosszú sál kellene.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "nyak",
+    "folt",
+    "fa"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0024",
+   "question": "Ha minden karomra egy kesztyűt húznék, négy párat kérnék. Ki öltözködik a tenger fenekén?",
+   "answer": "a polip",
+   "accept": [
+    "nyolckarú polip"
+   ],
+   "hints": [
+    "A karjaimon sok kis tapadókorong sorakozik.",
+    "Nyolc karom van, és tintafelhőbe is el tudok bújni."
+   ],
+   "explanation": "A polip nyolc karjára éppen négy pár kesztyű jutna.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "tenger",
+    "kar",
+    "számolás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0025",
+   "question": "Ha összecsukom a legyezőmet, magam után húzom. Ha kinyitom, száz szem néz rád, de egy se pislog. Melyik madár vagyok?",
+   "answer": "a páva",
+   "accept": [
+    "pávakakas"
+   ],
+   "hints": [
+    "A legyezőm színes tollakból áll.",
+    "A nyakam fényes kék, a farkamat nagy félkörben tárom szét."
+   ],
+   "explanation": "A páva szétterített dísztollain szemhez hasonló színes foltok vannak.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "madár",
+    "toll",
+    "szem"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0026",
+   "question": "Hajónak mondanak, pedig homokon járok. Egy vagy két dombot viszek a hátamon. Ki vagyok?",
+   "answer": "a teve",
+   "accept": [
+    "dromedár",
+    "egypúpú teve",
+    "kétpúpú teve"
+   ],
+   "hints": [
+    "Hosszú szempillám a homoktól védi a szememet.",
+    "A sivatagban élek, a hátamon púp van."
+   ],
+   "explanation": "A tevét a sivatag hajójának nevezik, a hátán pedig egy vagy két púp magasodik.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "sivatag",
+    "púp",
+    "homok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0027",
+   "question": "Lófejem van, patám nincsen, a farkammal kapaszkodom a hínárba. Nálunk az apuka hasán van a babaszoba. Ki vagyok?",
+   "answer": "a csikóhal",
+   "accept": [
+    "tengeri csikó"
+   ],
+   "hints": [
+    "A tengerben úszom, méghozzá függőlegesen.",
+    "Sörény helyett uszonyom van, a farkam végét pedig fel tudom tekerni."
+   ],
+   "explanation": "A csikóhal feje a lóéra hasonlít, a kicsik pedig az apjuk erszényében fejlődnek.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "tenger",
+    "hal",
+    "apa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0028",
+   "question": "Fekete frakkban muzsikálok a réten, bár hegedűm nincsen. Két szárnyamat összedörzsölöm, máris szól az esti nóta. Ki vagyok?",
+   "answer": "a tücsök",
+   "accept": [
+    "mezei tücsök"
+   ],
+   "hints": [
+    "A fűben keress egy kis lyuk bejáratánál.",
+    "Fekete rovar vagyok, a hangomat ciripelésnek hívják."
+   ],
+   "explanation": "A hím tücsök az elülső szárnyait dörzsöli össze, így ciripel.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "rét",
+    "zene",
+    "nyár"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0029",
+   "question": "Mintha egy lóra két nyuszifület rajzoltak volna. Csakhogy amikor megszólalok, nyerítés helyett egészen mást hallasz. Ki vagyok?",
+   "answer": "a szamár",
+   "accept": [
+    "csacsi",
+    "szamárka"
+   ],
+   "hints": [
+    "Négy patám van, a farkam végén kis bojt.",
+    "A mesékben sokszor zsákokat cipelek, és ha megszólalok, iázom."
+   ],
+   "explanation": "A szamár füle jóval hosszabb a lóénál, nyerítés helyett pedig iázik.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "fül",
+    "hang",
+    "patás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0030",
+   "question": "Szigetnek néznéd a hátam, de a sziget egyszer csak nagyot szusszan, és párafelhőt fúj az ég felé. Ki vagyok?",
+   "answer": "a bálna",
+   "accept": [
+    "cet",
+    "kék bálna",
+    "ámbráscet"
+   ],
+   "hints": [
+    "A tengerben élek, de levegőért fel kell jönnöm.",
+    "Óriási emlős vagyok, a fejem tetején van a légzőnyílásom."
+   ],
+   "explanation": "A bálna meleg lehelete a víz fölött messziről látható párává válhat.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "tenger",
+    "óriás",
+    "pára"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0031",
+   "question": "Csöndben volt mind a tíz tojás, amikor rájuk ültem. Most meg csipog alattam az egész fészek. Ki kotkodácsol örömében?",
+   "answer": "a tyúk",
+   "accept": [
+    "tyúkanyó",
+    "tojótyúk",
+    "kotlós",
+    "tyúkocska"
+   ],
+   "hints": [
+    "A baromfiudvarban kapirgálok.",
+    "A kakas kukorékol, én meg a kiscsibéimet hívogatom."
+   ],
+   "explanation": "A tyúk alatt a tojásokból csipogó kiscsibék kelnek ki.",
+   "category": "animals",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "baromfi",
+    "tojás",
+    "csibe"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0032",
+   "question": "Ha nyelvet öltesz rám, visszaöltöm. Ha kacsintasz, visszakacsintok. De sose én kezdem. Mi vagyok?",
+   "answer": "a tükör",
+   "accept": [
+    "falitükör",
+    "fürdőszobatükör",
+    "tükörkép",
+    "tükörképem",
+    "tükörképed"
+   ],
+   "hints": [
+    "Szótlanul játszom veled a falon.",
+    "Reggelente bennem nézed meg, jól áll-e a hajad."
+   ],
+   "explanation": "A tükörben a saját képed utánozza minden mozdulatodat.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "otthon",
+    "arc",
+    "utánzás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0033",
+   "question": "Hosszú orrom földre lóg, a hasam meg folyton morog. Addig szimatolok a szőnyegen, amíg az utolsó morzsát is megeszem. Mi vagyok?",
+   "answer": "a porszívó",
+   "accept": [],
+   "hints": [
+    "Takarításkor kerülök elő.",
+    "A csövemen át felszippantom, ami a padlóra hullott."
+   ],
+   "explanation": "A porszívó a hosszú csövén át szívja fel a port és a morzsát.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "takarítás",
+    "por",
+    "szőnyeg"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0034",
+   "question": "Hosszú a nyelem, sűrű a bajszom, a konyhakövön táncolok. Mire vége a táncnak, egy kupacban áll a morzsa. Mi vagyok?",
+   "answer": "a seprű",
+   "accept": [
+    "söprű",
+    "cirokseprű"
+   ],
+   "hints": [
+    "A lapáttal szoktunk együtt dolgozni.",
+    "A mesében a boszorkány még repülni is tud rajtam."
+   ],
+   "explanation": "A seprű szálai összeterelik a szemetet, ahogy ide-oda húzod a padlón.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "takarítás",
+    "konyha",
+    "mese"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0035",
+   "question": "Kerek ablak mögött habos a bál, a zokni a nadrággal körbe-körbe jár. Mi az?",
+   "answer": "a mosógép",
+   "accept": [
+    "automata mosógép"
+   ],
+   "hints": [
+    "Vizet és mosószert kérek a mulatsághoz.",
+    "A végén gyorsan megpörgetem a tiszta ruhákat."
+   ],
+   "explanation": "A mosógép dobjában a ruhák úgy forognak, mintha táncolnának.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "ruha",
+    "mosás",
+    "hab"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0036",
+   "question": "Két fülem van, lábam egy se, pedig a nevem mást ígér. A tűzhelyen rotyog bennem a paprikás. Mi vagyok?",
+   "answer": "a lábas",
+   "accept": [
+    "lábos"
+   ],
+   "hints": [
+    "Fedőt szoktak tenni rám.",
+    "Olyan vagyok, mint egy fazék, csak alacsonyabb és szélesebb."
+   ],
+   "explanation": "Régen a lábas lábakon állt a tűz fölött, ma a tűzhelyen áll, lábak nélkül.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "edény",
+    "szójáték"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0037",
+   "question": "A fazék kalapja vagyok. Ha odabent nagyon forr a leves, táncolni kezdek. Mi vagyok?",
+   "answer": "a fedő",
+   "accept": [
+    "fedél",
+    "lábasfedő",
+    "fazékfedő"
+   ],
+   "hints": [
+    "Többnyire kerek vagyok, középen kis fogantyúval.",
+    "Leemelnek a fazék tetejéről, ha meg akarják keverni a levest."
+   ],
+   "explanation": "A forró gőz megemelgeti a fedőt, ettől úgy látszik, mintha táncolna.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "fazék",
+    "gőz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0038",
+   "question": "A fogaimon föl-le szánkázik a sajt. Közben egyre csak havazik a spagettire. Mi vagyok?",
+   "answer": "a reszelő",
+   "accept": [
+    "sajtreszelő",
+    "konyhai reszelő"
+   ],
+   "hints": [
+    "Az alma és a répa is jár nálam.",
+    "Az oldalamon sok apró, éles szélű lyuk sorakozik."
+   ],
+   "explanation": "A reszelő fogai vékony forgácsokat vágnak le a sajtból.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "sajt",
+    "fogak"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0039",
+   "question": "A vizet elengedem, a tésztát megfogom. Pedig az egész hasam csupa lyuk. Mi vagyok?",
+   "answer": "a szűrő",
+   "accept": [
+    "tésztaszűrő",
+    "szűrőkanál",
+    "szűrőtál",
+    "szűrőedény"
+   ],
+   "hints": [
+    "A mosogató fölé szoktak tartani.",
+    "A kifőtt spagettit a fazékból belém öntik."
+   ],
+   "explanation": "A szűrő lyukain átfolyik a víz, a tészta viszont fennakad.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "tészta",
+    "víz"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0040",
+   "question": "Drótból van a szoknyám, tejszínben táncolok. Mire elfárad a kezed, fehér felhőt hagyok a tálban. Mi vagyok?",
+   "answer": "a habverő",
+   "accept": [
+    "kézi habverő",
+    "elektromos habverő",
+    "kézi mixer",
+    "kézimixer"
+   ],
+   "hints": [
+    "Süteménykészítéskor kerülök elő.",
+    "A tojásfehérjéből is kemény habot tudok csinálni."
+   ],
+   "explanation": "A habverő levegőt kever a tejszínbe, ettől lesz belőle könnyű hab.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "sütés",
+    "hab"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0041",
+   "question": "Négy fogam van, mégsem rágok. A spagettiből gombolyagot csinálok. Mi vagyok?",
+   "answer": "a villa",
+   "accept": [
+    "evővilla"
+   ],
+   "hints": [
+    "A vacsoraasztalnál van a helyem.",
+    "A tányér mellett a késsel és a kanállal várok rád."
+   ],
+   "explanation": "A villa ágaira fel tudod tekerni a hosszú spagettiszálakat.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "evés",
+    "tészta",
+    "terítés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0042",
+   "question": "Fürdés után megölellek. Te egyre szárazabb leszel, én meg egyre vizesebb. Mi vagyok?",
+   "answer": "a törölköző",
+   "accept": [
+    "törülköző",
+    "fürdőlepedő",
+    "kéztörlő"
+   ],
+   "hints": [
+    "Puha vagyok, és gyakran egy kampón lógok.",
+    "A vizes hajadat is belém csavarhatod."
+   ],
+   "explanation": "A törölköző magába szívja a bőrödön maradt vizet.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "fürdés",
+    "víz",
+    "szárítás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0043",
+   "question": "Csupa lyuk vagyok, mégis rengeteg vizet tartok magamban. Egyetlen szorítás, és elered belőlem az eső. Mi vagyok?",
+   "answer": "a szivacs",
+   "accept": [
+    "mosogatószivacs",
+    "fürdőszivacs"
+   ],
+   "hints": [
+    "Puhán összenyomódom, aztán visszanyerem az alakomat.",
+    "A mosogatóban tányérokat súrolnak velem."
+   ],
+   "explanation": "A szivacs apró üregeibe víz kerül, amit egy mozdulattal kinyomhatsz.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "víz",
+    "mosogatás",
+    "lyukak"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0044",
+   "question": "Reggel, este sorra járom a szádban a fehér kis házakat. Mindnek megsikálom az elejét, a tetejét meg a hátulját. Mi vagyok?",
+   "answer": "a fogkefe",
+   "accept": [
+    "elektromos fogkefe"
+   ],
+   "hints": [
+    "A fürdőszobában lakom, gyakran egy pohárban.",
+    "Pici fejem sörtéire mentás krémet nyomsz."
+   ],
+   "explanation": "A fogkefe a két sor fehér kis házat, vagyis a fogaidat tisztítja meg.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "fürdőszoba",
+    "fogak",
+    "tisztaság"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0045",
+   "question": "Minél többet mosakszol velem, annál kisebb leszek. Vizesen úgy kicsusszanok a kezedből, mint egy halacska. Mi vagyok?",
+   "answer": "a szappan",
+   "accept": [
+    "kézmosó szappan"
+   ],
+   "hints": [
+    "Saját kis tartóm van a mosdó szélén.",
+    "Ha a két tenyered között dörzsölsz, illatos habom lesz."
+   ],
+   "explanation": "A szappan minden mosakodáskor egy kicsit feloldódik a vízben.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "kézmosás",
+    "hab",
+    "víz"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0046",
+   "question": "Sok fogam van egy sorban, mind a hajad közt szalad. Ahol egyszer végigjárok, ott egy gubanc sem marad. Mi vagyok?",
+   "answer": "a fésű",
+   "accept": [],
+   "hints": [
+    "Tükör előtt szoktál használni.",
+    "A fogaim között hajszálak maradnak, amikor rendbe teszed velem a frizurádat."
+   ],
+   "explanation": "A fésű fogai szétválasztják az összegubancolódott hajszálakat.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "haj",
+    "fogak",
+    "reggel"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0047",
+   "question": "Meleg szelet tartasz a kezedben. Zúg a vihar a fürdőszobában, de csak a hajad lobog. Mi az?",
+   "answer": "a hajszárító",
+   "accept": [
+    "hajszárítógép"
+   ],
+   "hints": [
+    "Hajmosás után szoktál elővenni.",
+    "Addig fújom a levegőt a fejedre, amíg eltűnik a hajadból a víz."
+   ],
+   "explanation": "A hajszárító meleg levegője gyorsan megszárítja a vizes hajat.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "haj",
+    "szél",
+    "fürdőszoba"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0048",
+   "question": "Két testvér ugyanott alszik, mégsem egymás mellett. Egyikük létrán mászik fel a meséhez. Milyen bútoruk van?",
+   "answer": "az emeletes ágy",
+   "accept": [
+    "emeletes gyerekágy"
+   ],
+   "hints": [
+    "Az egyikük az alsó szinten bújik a takaró alá.",
+    "A két matrac egymás fölött van."
+   ],
+   "explanation": "Az emeletes ágyon az egyik fekhely a másik fölé kerül.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "bútor",
+    "alvás",
+    "testvérek"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0049",
+   "question": "Egész éjjel a fejedet tartom. Reggel, ha felkelsz, még egy darabig őrzöm a helyét. Mi vagyok?",
+   "answer": "a párna",
+   "accept": [
+    "fejpárna",
+    "kispárna",
+    "nagypárna",
+    "vánkos"
+   ],
+   "hints": [
+    "Puha vagyok, és huzatot húznak rám.",
+    "Elalvás előtt megigazgatsz a fejed alatt."
+   ],
+   "explanation": "A puha párnán kis mélyedést hagy a fejed.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "alvás",
+    "ágy",
+    "fej"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0050",
+   "question": "Sok fokom van, mégsem mérhetsz velem lázat. Ha sorban végiglépkedsz rajtuk, feljutsz az emeletre. Mi vagyok?",
+   "answer": "a lépcső",
+   "accept": [
+    "lépcsősor",
+    "lépcsőfokok"
+   ],
+   "hints": [
+    "A házban felfelé és lefelé is járnak rajtam.",
+    "Gyakran korlát fut mellettem, a lift helyett is választhatsz."
+   ],
+   "explanation": "A lépcső fokaira rálépünk, a lázmérő fokait pedig leolvassuk.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "ház",
+    "fok",
+    "szójáték"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0051",
+   "question": "Kicsi vagyok, fogas vagyok, zsebben csörgök, zárban forgok. Mi vagyok?",
+   "answer": "a kulcs",
+   "accept": [
+    "ajtókulcs",
+    "lakáskulcs"
+   ],
+   "hints": [
+    "Sokszor egy karikán utazom a társaimmal.",
+    "Ha elfordítasz a zárban, már nyílik is az ajtó."
+   ],
+   "explanation": "A kulcs fogai éppen a hozzá való zárba illenek.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "ajtó",
+    "zár",
+    "zseb"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0052",
+   "question": "Van egy madaram, amelyik sose téveszti el, hány óra van. Délben tizenkétszer szól ki az ajtón. Mi vagyok?",
+   "answer": "a kakukkos óra",
+   "accept": [
+    "kakukkos falióra"
+   ],
+   "hints": [
+    "A falon lógok, és két mutatóm körbejár.",
+    "Minden egész órában kinyílik egy kis ajtó az óralap fölött, és előbújik a madár."
+   ],
+   "explanation": "A kakukkos órán a madár annyit kakukkol, ahány óra van.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "idő",
+    "madár",
+    "számolás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0053",
+   "question": "Egy billentés, nappal van a szobában. Még egy billentés, és visszajött az éjszaka. Mi vagyok?",
+   "answer": "a villanykapcsoló",
+   "accept": [
+    "kapcsoló",
+    "lámpakapcsoló"
+   ],
+   "hints": [
+    "A falon találsz, többnyire az ajtó mellett.",
+    "Lefekvéskor velem oltod el a lámpát."
+   ],
+   "explanation": "A kapcsolóval egy pillanat alatt felkapcsolhatod vagy leolthatod a villanyt.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "fény",
+    "szoba",
+    "lámpa"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0054",
+   "question": "Kétfelé húzol, előbújik a kert. Összehúzol, eltűnik. Közben egyetlen fa se mozdult. Mi vagyok?",
+   "answer": "a függöny",
+   "accept": [
+    "sötétítő",
+    "sötétítőfüggöny"
+   ],
+   "hints": [
+    "Hosszú redőkben lógok a szobában.",
+    "Az ablak előtt függök egy rúdon vagy sínen."
+   ],
+   "explanation": "A függöny eltakarja az ablakot, így a kertet sem látod mögötte.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "ablak",
+    "szoba",
+    "kert"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0055",
+   "question": "Két kis csónak összeborul, ráncos utas ül belül. Melyik kemény héjú őszi csemege ez?",
+   "answer": "a dió",
+   "accept": [
+    "dióbél",
+    "diószem"
+   ],
+   "hints": [
+    "A mókus nagyon örül, ha a fa alatt talál egyet.",
+    "A belét ledarálják, és bejglit töltenek vele, akárcsak a mákkal."
+   ],
+   "explanation": "A dió két félhéja úgy fogja körül a ráncos dióbelet, mint két összefordított csónak.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 3,
+   "topics": [
+    "termés",
+    "mókus",
+    "ősz"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0056",
+   "question": "Száz ruhám van egymás alatt. Te vetkőztetsz engem, mégis te sírsz. Mi vagyok?",
+   "answer": "a hagyma",
+   "accept": [
+    "vöröshagyma",
+    "lilahagyma"
+   ],
+   "hints": [
+    "A föld alatt növesztem a réteges ruháimat.",
+    "Ha apróra vágsz, a szemedet csípi a belőlem felszálló pára."
+   ],
+   "explanation": "A hagyma rétegei olyanok, mint a ruhák, és felvágáskor könnyet csal a szemedbe.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "konyha",
+    "rétegek",
+    "könny"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0057",
+   "question": "Zöld kabátban, selyemhajjal állok egy lábon. Száz sárga fogamat egy csövön kínálom. Mi vagyok?",
+   "answer": "a kukorica",
+   "accept": [
+    "csemegekukorica",
+    "főtt kukorica",
+    "tengeri",
+    "kukoricacső"
+   ],
+   "hints": [
+    "Nyáron a strandon is árulnak megfőzve.",
+    "A csövemről soronként haraphatod le az édes szemeket."
+   ],
+   "explanation": "A kukorica csövén sorban ülnek a sárga szemek, a végén pedig selymes szálak lógnak.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "nyár",
+    "zöldség",
+    "cső"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0058",
+   "question": "Zöld csónakban zöld golyók, szépen sorban üldögélnek. Ha a csónak kettényílik, szerteszét gurulnak. Mik azok?",
+   "answer": "a borsószemek",
+   "accept": [
+    "borsó",
+    "zöldborsó",
+    "borsószem",
+    "cukorborsó"
+   ],
+   "hints": [
+    "A kertben kúszó növényen nőnek.",
+    "A hüvelyből kifejtett kis szemekből levest vagy főzeléket főzünk."
+   ],
+   "explanation": "A borsószemek egy hosszúkás zöld hüvelyben sorakoznak.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "kert",
+    "zöldség",
+    "golyó"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0059",
+   "question": "Zöld üstököm fönt lobog, narancssárga orrom a földben lapul. Télen a hóembernek is kölcsönadom. Mi vagyok?",
+   "answer": "a sárgarépa",
+   "accept": [
+    "répa",
+    "murok"
+   ],
+   "hints": [
+    "Ha kihúzol a földből, le kell mosni rólam a sarat.",
+    "Nyersen ropogok, a húslevesben puhára főznek."
+   ],
+   "explanation": "A sárgarépa hosszúkás gyökere éppen jó a hóember orrának.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "kert",
+    "zöldség",
+    "hóember"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0060",
+   "question": "Kertben nőtt kis fehér felhő, zöld levél a takarója. Rózsákra szedik, pedig tövise sincs. Mi az?",
+   "answer": "a karfiol",
+   "accept": [
+    "kelvirág"
+   ],
+   "hints": [
+    "Egy nagy fejben sok apró, fodros rész bújik össze.",
+    "A brokkoli fehér rokona, gyakran rántva esszük."
+   ],
+   "explanation": "A karfiol fehér, felhőforma fejének kisebb részeit rózsáknak hívjuk.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "kert",
+    "zöldség",
+    "rózsa"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0061",
+   "question": "Barna kabátban alszom a kamrában. Ha tavaszig ott felejtesz, a szememből hajtás bújik elő. Mi vagyok?",
+   "answer": "a krumpli",
+   "accept": [
+    "burgonya",
+    "kolompér",
+    "pityóka"
+   ],
+   "hints": [
+    "A föld alól ásnak ki, és zsákba raknak.",
+    "Hasábokra vágva megsüthetsz, főve püré is lehetek."
+   ],
+   "explanation": "A krumpli héján a kis mélyedéseket szemeknek hívjuk, ezekből nőnek a hajtások.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "zöldség",
+    "kamra",
+    "szem"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0062",
+   "question": "Ha a derekamnál vágnak ketté, ötágú csillagot találsz a közepemben. A közmondás szerint nem esem messze a fámtól. Mi vagyok?",
+   "answer": "az alma",
+   "accept": [
+    "piros alma"
+   ],
+   "hints": [
+    "Fán termek, piros, sárga vagy zöld is lehetek.",
+    "Ha körberágsz, csak a csutkám marad."
+   ],
+   "explanation": "Az alma magháza keresztben kettévágva ötágú csillagra hasonlít.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "gyümölcs",
+    "csillag",
+    "mag"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0063",
+   "question": "Két piros golyóbis, összenőtt a száruk. A füledre akasztod, aztán jóízűen megeszed az édes fülbevalót. Mi az?",
+   "answer": "a cseresznye",
+   "accept": [
+    "cseresznyepár"
+   ],
+   "hints": [
+    "Nyár elején érik a fán.",
+    "A meggy közeli rokona, de általában nagyobb szemű és édesebb."
+   ],
+   "explanation": "Két összenőtt szárú cseresznyét fülbevalóként a füledre akaszthatsz.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "gyümölcs",
+    "nyár",
+    "fül"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0064",
+   "question": "Zöld labdába piros nyarat zártak, fekete magokkal teleszórták. Ha beleharapsz egy szeletbe, fülig ér a mosolyod. Mi az?",
+   "answer": "a görögdinnye",
+   "accept": [
+    "dinnye",
+    "piros dinnye"
+   ],
+   "hints": [
+    "Jó nehéz hazacipelni a piacról.",
+    "A piros húsát egészen a zöld héjáig harapdálhatod."
+   ],
+   "explanation": "A görögdinnye íves szelete olyan széles, hogy evés közben szinte fülig ér.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "gyümölcs",
+    "nyár",
+    "labda"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0065",
+   "question": "Piros szív vagyok, apró sárga pöttyökkel. Zöld kis sapkát hordok a fejem búbján. Melyik gyümölcs vagyok?",
+   "answer": "az eper",
+   "accept": [
+    "szamóca",
+    "földieper",
+    "kerti szamóca"
+   ],
+   "hints": [
+    "Már májusban érni kezdek a kertben.",
+    "A földhöz közel bújok meg a levelek alatt, és tejszínhabbal is finom vagyok."
+   ],
+   "explanation": "Az eper piros húsán kívül ülnek az apró sárgás pöttyök.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "gyümölcs",
+    "kert",
+    "piros"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0066",
+   "question": "Barna bundás tojás vagyok. Ha kettévágsz, zöld a húsom, a közepén fekete magokból font koszorú. Melyik gyümölcs vagyok?",
+   "answer": "a kivi",
+   "accept": [
+    "kivigyümölcs"
+   ],
+   "hints": [
+    "Egy madarat is ugyanúgy hívnak, mint engem.",
+    "Ha kettévágsz, kiskanállal is ehetsz belőlem."
+   ],
+   "explanation": "A kivi barna héja alatt a zöld húsban körben sorakoznak az apró fekete magok.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "gyümölcs",
+    "mag",
+    "színek"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0067",
+   "question": "Zöld koronás király vagyok, pikkelyes a palástom. Ha meghámozol, aranysárga, édes a húsom. Melyik gyümölcs vagyok?",
+   "answer": "az ananász",
+   "accept": [],
+   "hints": [
+    "Meleg vidéken termek, a föld közelében.",
+    "A konzervdobozban gyakran lyukas közepű karikákra vágva találsz."
+   ],
+   "explanation": "Az ananász tetején a hegyes levelek úgy állnak, mint egy korona.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "gyümölcs",
+    "korona",
+    "levelek"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0068",
+   "question": "Barna, szőrös kobakomon három kis gödör. Fehér a falam, odabent víz lötyög. Melyik gyümölcs vagyok?",
+   "answer": "a kókuszdió",
+   "accept": [
+    "kókusz"
+   ],
+   "hints": [
+    "Magas pálmafán növök.",
+    "Fehér húsomból reszelék készül, ebbe forgatják a csokis kockát."
+   ],
+   "explanation": "A kókuszdióban a kemény héj alatt fehér hús van, belül pedig kókuszvíz.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "gyümölcs",
+    "pálma",
+    "víz"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0069",
+   "question": "Törékeny kis házikó, se ajtaja, se ablaka. Ha feltöröd, arany napocska ül a közepén. Mi az?",
+   "answer": "a tojás",
+   "accept": [
+    "tyúktojás"
+   ],
+   "hints": [
+    "Óvatosan tegyél a kosárba, mert könnyen megreped a falam.",
+    "A tyúkólban egy szalmaszálakkal bélelt fészekben találhatsz rám."
+   ],
+   "explanation": "A tojás sárgája olyan kerek és sárga, mint a nap.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "reggeli",
+    "tyúk",
+    "nap"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0070",
+   "question": "Serpenyőben kerek vagyok, levegőben fordulok. Ha lekvárral megkennek, a tányérodon feltekernek. Mi vagyok?",
+   "answer": "a palacsinta",
+   "accept": [
+    "lekváros palacsinta",
+    "kakaós palacsinta"
+   ],
+   "hints": [
+    "Olyan vékony vagyok, hogy tíz is elfér belőlem egymásra rakva egy tányéron.",
+    "Kakaóval, túróval vagy fahéjjal töltenek meg."
+   ],
+   "explanation": "A palacsintát sütés közben megfordítják, töltés után pedig feltekerik.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "sütés",
+    "tészta",
+    "lekvár"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0071",
+   "question": "Holdsarló ül a kosárban, két csücske ropog. Frissen megvajazod, szikkadtan mákos guba lehet belőle. Mi az?",
+   "answer": "a kifli",
+   "accept": [
+    "vajas kifli",
+    "sós kifli"
+   ],
+   "hints": [
+    "A pékségben a zsemlék mellett találod.",
+    "Szendvicshez hosszában vágod ketté, a gubához karikákra."
+   ],
+   "explanation": "A kifli két vége úgy hajlik egymás felé, mint a holdsarló két csücske.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "pékség",
+    "reggeli",
+    "hold"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0072",
+   "question": "A pék csomót kötött, de nem madzagra. Ropogósra sütötte, sóval megszórta. Melyik csomót eheted meg?",
+   "answer": "a perecet",
+   "accept": [
+    "perec",
+    "perecet",
+    "sós perec",
+    "sós perecet"
+   ],
+   "hints": [
+    "A pék hosszú rúddá sodorja hozzá a tésztát.",
+    "A tészta két nagy hurkot alkot, és a két vége középen keresztezi egymást."
+   ],
+   "explanation": "A perec formája olyan, mintha laza csomót kötöttek volna a tésztára.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "pékség",
+    "só",
+    "csomó"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0073",
+   "question": "Barna úton, puha úton körbejárok, míg a közepére érek. Melyik péksüteményen követem a kakaócsíkot?",
+   "answer": "a kakaós csigán",
+   "accept": [
+    "kakaós csiga",
+    "csokis csiga",
+    "kakaós tekercs",
+    "csokis csigán",
+    "kakaós csigán"
+   ],
+   "hints": [
+    "A tetején sokszor porcukor fehérlik.",
+    "Úgy tekeredik a tésztája, mint egy kerti állatka háza."
+   ],
+   "explanation": "A kakaós csiga feltekert tésztáját sütés után is szépen körbe lehet bontani.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "pékség",
+    "kakaó",
+    "tekercs"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0074",
+   "question": "Gombóc ül a tölcséren, csöppen egyet a kezemre. Ha a nap gyorsabb nálam, elfolyik az uzsonnám. Mi az?",
+   "answer": "a fagylalt",
+   "accept": [
+    "fagyi",
+    "tölcséres fagyi",
+    "tölcséres fagylalt"
+   ],
+   "hints": [
+    "Sokféle íz közül választhatsz a pultnál.",
+    "Jéghideg, és nyalogatni szoktad."
+   ],
+   "explanation": "A fagylalt a melegben megolvad, és lecsoroghat a tölcséren.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "nyár",
+    "édesség",
+    "hideg"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0075",
+   "question": "Sárga szemként ugrom egyet, fehér felhőként érek földet. Nagy a lárma, míg elkészül a moziban a csemege. Mi az?",
+   "answer": "a pattogatott kukorica",
+   "accept": [
+    "popcorn",
+    "pattogtatott kukorica",
+    "pattogatott tengeri"
+   ],
+   "hints": [
+    "Egy csövön sok száz társammal együtt növök.",
+    "A forróságban nagyot pukkanok, aztán vödörből ropogtatnak."
+   ],
+   "explanation": "A forró kukoricaszem kipukkan, puha belseje fehér pamaccsá duzzad.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "mozi",
+    "kukorica",
+    "ropogás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0076",
+   "question": "Sütőbe ment egy hosszú copf, aranybarnán jött ki. Reggel levágok belőle egy szeletet, és megkenem vajjal meg mézzel. Mi az?",
+   "answer": "a fonott kalács",
+   "accept": [
+    "kalács",
+    "húsvéti kalács"
+   ],
+   "hints": [
+    "A pék több hosszú tésztaszálból készíti.",
+    "Úgy fonják, mint a hajat, és húsvétkor gyakran kerül az asztalra."
+   ],
+   "explanation": "A fonott kalács tésztáját sütés előtt összefonják, akár egy copfot.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "sütés",
+    "reggeli",
+    "fonás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0077",
+   "question": "Virágról indultam, üvegbe kerültem. Ha felemeled a kanalat, aranyfonálon ereszkedem vissza. Mi vagyok?",
+   "answer": "a méz",
+   "accept": [
+    "virágméz",
+    "akácméz"
+   ],
+   "hints": [
+    "Édes vagyok, a teádban elkeveredem.",
+    "A kaptárban hatszögletű kis sejtekben gyűlök."
+   ],
+   "explanation": "A méhek virágok nektárjából készítik a mézet, amely sűrű szálban csorog a kanálról.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "édesség",
+    "virág",
+    "méhek"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0078",
+   "question": "Néha két szarvam van, néha kerek az arcom. Ha este sétálni indulsz, követlek az égen. Mi vagyok?",
+   "answer": "a hold",
+   "accept": [
+    "holdacska"
+   ],
+   "hints": [
+    "Fentről világítok, mégis a Naptól kapom a fényemet.",
+    "A csillagok között hol vékony sarlónak, hol fényes korongnak látsz."
+   ],
+   "explanation": "A Hold mindig gömbölyű, de a napsütötte feléből hol többet látunk, hol kevesebbet.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "égbolt",
+    "éjszaka",
+    "alak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0079",
+   "question": "Sötét bársonyon sok apró fény, hunyorognak az ég tetején. Mire felkel a nap, eltűnnek a szemed elől. Mik azok?",
+   "answer": "a csillagok",
+   "accept": [
+    "csillag",
+    "csillagocska",
+    "csillagocskák"
+   ],
+   "hints": [
+    "Ha éjjel messze vagy a város fényeitől, sokkal többet látsz belőlük.",
+    "Ha képzeletben összekötöd őket, az égen még egy szekeret is találsz."
+   ],
+   "explanation": "A távoli csillagok fényét nappal elnyomja az égbolt világossága.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "égbolt",
+    "éjszaka",
+    "fény"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0080",
+   "question": "Négy csillag a négy kerekem, három csillag a rudam. Lovam nincsen, mégis körbejárom az eget. Mi vagyok?",
+   "answer": "a Göncölszekér",
+   "accept": [
+    "göncöl",
+    "nagy göncöl",
+    "göncölszekér csillagkép",
+    "nagy göncölszekér"
+   ],
+   "hints": [
+    "Derült éjszakán észak felé keresd a hét fényes pontot.",
+    "A Nagy Medve csillagai között bújik meg ez az égi jármű."
+   ],
+   "explanation": "A Göncölszekér hét fényes csillaga egy rudas szekeret rajzol az égre.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 3,
+   "topics": [
+    "csillagok",
+    "éjszaka",
+    "szekér"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0081",
+   "question": "Reggel óriás vagyok, délben a lábadhoz bújok. Ha ugrálsz, én is ugrálok, de sose dobban a lábam. Ki vagyok?",
+   "answer": "az árnyék",
+   "accept": [
+    "árnyékom",
+    "árnyékod",
+    "saját árnyékom"
+   ],
+   "hints": [
+    "Néha előtted megyek, néha mögötted.",
+    "Ha a nap a hátadat süti, sötét alakomat magad előtt látod a földön."
+   ],
+   "explanation": "Az árnyékod követi a mozdulataidat, és annál rövidebb, minél magasabban jár a Nap.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "nap",
+    "fény",
+    "mozgás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0082",
+   "question": "Folyó ér a szikla szélére, ott elfogy alóla a föld. Nagy robajjal fehér függöny zúdul a mélybe. Mi az?",
+   "answer": "a vízesés",
+   "accept": [
+    "zuhatag"
+   ],
+   "hints": [
+    "A szikla lábánál habzik és fröcsköl a víz.",
+    "Itt a patak is nagyot zuhan, mielőtt továbbcsobog."
+   ],
+   "explanation": "A magasból lezúduló víz széles, habos függönynek látszik.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "víz",
+    "szikla",
+    "patak"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0083",
+   "question": "A hegynek van szája, de nem beszél. Ha belépsz rajta, kőcsapok lógnak föléd. Mi ez a hely?",
+   "answer": "a barlang",
+   "accept": [
+    "cseppkőbarlang"
+   ],
+   "hints": [
+    "Sötét van odabent, és hűvös még nyáron is.",
+    "Denevérek is alhatnak a föld alatti üreg mennyezetén."
+   ],
+   "explanation": "A barlang bejáratát a szájának nevezzük, odabent pedig cseppkövek lóghatnak.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "hegy",
+    "kő",
+    "sötét"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0084",
+   "question": "Szalad a vízen egy domb, fehér hab a kalapja. Partot ér, és elsimul a homokon. Mi az?",
+   "answer": "a hullám",
+   "accept": [
+    "tengerhullám",
+    "hullámok"
+   ],
+   "hints": [
+    "A szél nagyobbra tudja növeszteni.",
+    "Ha csónakban ülsz, felemel, aztán leenged."
+   ],
+   "explanation": "A hullám a parton megtörik, és a víz szétterül a homokon.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "víz",
+    "part",
+    "szél"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0085",
+   "question": "Sárga fejem megőszül, egyetlen fújásra száz kis ejtőernyő repül. Melyik virág vagyok?",
+   "answer": "a pitypang",
+   "accept": [
+    "gyermekláncfű",
+    "láncfű",
+    "pitypangbóbita",
+    "gyermekláncfű bóbitája"
+   ],
+   "hints": [
+    "A füves réten keress, a száramból fehér nedv csordul.",
+    "Ha elfújod a fehér bóbitám, csak a kopasz fejem marad."
+   ],
+   "explanation": "A pitypang fehér bóbitái kis ejtőernyőként repítik a terméseket.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "virág",
+    "rét",
+    "szél"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0086",
+   "question": "Kicsi fehér harang bólogat, olvadó hó alól kandikál. Hangja sincsen, mégis azt hirdeti, jön a tavasz. Mi az?",
+   "answer": "a hóvirág",
+   "accept": [
+    "kikeleti hóvirág"
+   ],
+   "hints": [
+    "Az erdőben már tél végén találkozhatsz vele.",
+    "Lehajtott fehér virágfején apró zöld foltok vannak."
+   ],
+   "explanation": "A hóvirág harang alakú fehér virága már a hóolvadás idején kinyílhat.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "virág",
+    "tavasz",
+    "hó"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0087",
+   "question": "A tó partján állok, hosszú zöld hajamat a vízbe lógatom. Pedig nincs is semmi bánatom. Melyik fa vagyok?",
+   "answer": "a szomorúfűz",
+   "accept": [
+    "fűzfa",
+    "fűz",
+    "szomorúfűzfa"
+   ],
+   "hints": [
+    "Vékony, hajlékony vesszőim egészen a földig érhetnek.",
+    "Úgy hajtom le az ágaimat, mint aki éppen sírni készül."
+   ],
+   "explanation": "A szomorúfűz hosszú ágai úgy csüngenek lefelé, mintha a fa búslakodna.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "fa",
+    "tó",
+    "ágak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0088",
+   "question": "Téli erdő zöld szabója, ezer tűm van, egy se varr. Ágaimon toboz ring. Melyik fa vagyok?",
+   "answer": "a fenyő",
+   "accept": [
+    "fenyőfa",
+    "lucfenyő",
+    "karácsonyfa",
+    "erdeifenyő"
+   ],
+   "hints": [
+    "Akkor is zöld vagyok, amikor a tölgy már rég lehullatta a levelét.",
+    "Karácsonykor sokan gömböket akasztanak az ágaimra."
+   ],
+   "explanation": "A fenyő keskeny, hegyes levelei olyanok, mint a varrótűk.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "fa",
+    "erdő",
+    "tél"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0089",
+   "question": "Pici barna legény vagyok, ferde sapkát hordok. Ha jó földbe bújok, egyszer még óriás tölgyfa lehetek. Mi vagyok?",
+   "answer": "a makk",
+   "accept": [
+    "tölgymakk"
+   ],
+   "hints": [
+    "A vaddisznó szívesen keresgél utánam az avarban.",
+    "A tölgyfa ágán nőttem, sapkámat kupacsnak hívják."
+   ],
+   "explanation": "A makk a tölgy termése, a tetején ülő kis kupacs olyan, mint egy sapka.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "erdő",
+    "termés",
+    "tölgy"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0090",
+   "question": "Zöld, tüskés kabátból fényes barna golyó gurul ki. Ha apró gallyakból lábat kap, máris kész a kis őzike. Mi az?",
+   "answer": "a gesztenye",
+   "accept": [
+    "vadgesztenye",
+    "gesztenyeszem"
+   ],
+   "hints": [
+    "Ősszel a parkban is gyűjtheted.",
+    "Az egyik oldalán nagy, világos folt van, és bábukat készítetek belőle."
+   ],
+   "explanation": "A vadgesztenye fényes barna magjából kis gallyakkal állatfigurákat lehet készíteni.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "ősz",
+    "termés",
+    "barkácsolás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0091",
+   "question": "Kalapom van, fejem nincsen, egy lábon állok az erdei tisztáson. Eső után sok társam bújik elő. Mi vagyok?",
+   "answer": "a gomba",
+   "accept": [
+    "kalapos gomba",
+    "erdei gomba"
+   ],
+   "hints": [
+    "A kalapom alatt lemezek vagy apró lyukak lehetnek.",
+    "Az egyetlen lábamat tönknek hívják."
+   ],
+   "explanation": "A kalapos gomba kalapját a tönkje tartja, akár egy ernyőt a nyele.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "erdő",
+    "eső",
+    "kalap"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0092",
+   "question": "Zöld vagyok és szúrós, teletöltöm magam vízzel. A sivatagban én vagyok a kétkarú tüskés kulacs. Mi vagyok?",
+   "answer": "a kaktusz",
+   "accept": [
+    "fügekaktusz"
+   ],
+   "hints": [
+    "Sokáig kibírom eső nélkül.",
+    "Ablakpárkányon, cserépben is tarthatsz, de a töviseim miatt ne simogass."
+   ],
+   "explanation": "A kaktusz vastag szárában vizet raktároz, kívül pedig tövisek védik.",
+   "category": "nature",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "növény",
+    "sivatag",
+    "víz"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0093",
+   "question": "Tavasszal kibújok, nyáron susogok, ősszel a lábad alatt zörgök. Engem a szél visz, sosem a postás. Mi vagyok?",
+   "answer": "a falevél",
+   "accept": [
+    "levél",
+    "lomb",
+    "falevelek",
+    "levelek"
+   ],
+   "hints": [
+    "Sok társammal együtt a fa koronáját díszítem.",
+    "Kis nyéllel kapaszkodom az ágba, amíg le nem hullok."
+   ],
+   "explanation": "A falevél is levél, mégis a szél kézbesíti a kertedbe.",
+   "category": "wordplay",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "fa",
+    "ősz",
+    "szójáték"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0094",
+   "question": "Ezernyi apró dobos kopog a háztetőn. Az ablakon versenyt futnak, a járdán tócsává bújnak össze. Mi az?",
+   "answer": "az eső",
+   "accept": [
+    "esőcsepp",
+    "zápor",
+    "esőcseppek"
+   ],
+   "hints": [
+    "Felhőből érkezik a sok apró dobos.",
+    "Gumicsizmát húzol, és ernyőt nyitsz, ha rákezd."
+   ],
+   "explanation": "Az eső cseppjei kopognak a tetőn, az ablakon pedig végiggurulnak.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "víz",
+    "felhő",
+    "hang"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0095",
+   "question": "Az imént még bárány voltam, most már inkább sárkány. Fenn úszom a kékben, a szél formáz kedvére. Mi vagyok?",
+   "answer": "a felhő",
+   "accept": [
+    "felleg",
+    "bárányfelhő",
+    "felhők"
+   ],
+   "hints": [
+    "Néha eltakarom a napot.",
+    "Ha sötétszürkére hízom, eső is hullhat belőlem."
+   ],
+   "explanation": "A felhők alakja változik, ezért annyiféle figurát láthatsz bennük.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "égbolt",
+    "szél",
+    "alak"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0096",
+   "question": "Nem látsz engem, mégis látod, hogy fésülöm a fákat. Ha elfutok melletted, a sapkádat is viszem. Ki vagyok?",
+   "answer": "a szél",
+   "accept": [
+    "szellő",
+    "fuvallat"
+   ],
+   "hints": [
+    "A zászlót is én lobogtatom.",
+    "Ha jó erősen fújok, magasan repül a papírsárkányod."
+   ],
+   "explanation": "A szél láthatatlan, a hajladozó ágak mégis elárulják, merre fúj.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "levegő",
+    "fa",
+    "sapka"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0097",
+   "question": "Hatágú kis csillag száll a kabátodra. Ha a tenyeredbe teszed, egy csepp víz marad belőle. Mi az?",
+   "answer": "a hópehely",
+   "accept": [
+    "hópihe",
+    "hó",
+    "hópelyhek"
+   ],
+   "hints": [
+    "Sok társammal együtt hangtalanul hullok a földre.",
+    "Ha elég sokan összegyűlünk, hógolyót gyúrhatsz belőlünk."
+   ],
+   "explanation": "A hópehely apró jégkristályai a meleg tenyeredben megolvadnak.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "tél",
+    "hó",
+    "csillag"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0098",
+   "question": "Hét színből van a híd az égen, mégsem jár át rajta senki. Az eső meg a napsugár építette. Mi az?",
+   "answer": "a szivárvány",
+   "accept": [],
+   "hints": [
+    "Eső után akkor láthatod jól, ha a nap a hátad mögött van.",
+    "A színes ív külső széle piros, a belső ibolyaszínű."
+   ],
+   "explanation": "A napsugár az esőcseppeken áthaladva színekre bomlik, így látjuk a szivárványt.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "eső",
+    "nap",
+    "színek"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0099",
+   "question": "Nyár közepén borsószemek kopognak a párkányon. Hidegek, kemények, és hamarosan csak víz marad utánuk. Mi hullik az égből?",
+   "answer": "a jégeső",
+   "accept": [
+    "jég",
+    "jégverés",
+    "jégdara"
+   ],
+   "hints": [
+    "Zivatarfelhőből potyognak a kis golyók.",
+    "Az esőcseppek szétfröccsennek, ezek a kis golyók viszont pattognak a járdán."
+   ],
+   "explanation": "Jégesőben apróbb vagy nagyobb jégdarabok hullanak a felhőből.",
+   "category": "weather_seasons",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "nyár",
+    "zivatar",
+    "jég"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0100",
+   "question": "Fényes ceruza cikcakkot rajzol a viharfelhők közé. Mire pislogsz egyet, már el is tűnt a rajz. Mi az?",
+   "answer": "a villám",
+   "accept": [
+    "villámlás",
+    "villámcsapás"
+   ],
+   "hints": [
+    "Éjjel egy pillanatra az egész kertet bevilágíthatja.",
+    "Zivatar idején nagy dörgés követi a fényét."
+   ],
+   "explanation": "A villám rövid, erős fénye gyakran cikcakkos vonalként szeli át az eget.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "vihar",
+    "fény",
+    "égbolt"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0101",
+   "question": "A villám fénye már rég a szemedhez ért, én még mindig úton vagyok a füledig. Ha odaérek, megrezzenhet az ablak. Mi vagyok?",
+   "answer": "a mennydörgés",
+   "accept": [
+    "dörgés",
+    "égzengés",
+    "mennydörgések",
+    "égdörgés"
+   ],
+   "hints": [
+    "Hol nagyot csattanok, hol hosszan morgok.",
+    "Zivatar idején engem hallasz a villámlás után."
+   ],
+   "explanation": "A mennydörgés hangja lassabban terjed, mint a villám fénye.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "vihar",
+    "hang",
+    "égbolt"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0102",
+   "question": "Nálam a legrövidebb az éjszaka, mégis én adom a leghosszabb iskolai szünetet. Melyik évszak vagyok?",
+   "answer": "a nyár",
+   "accept": [],
+   "hints": [
+    "Ilyenkor sokan a vízparton vakációznak.",
+    "Június, július és augusztus az én három hónapom."
+   ],
+   "explanation": "Nyáron rövidek az éjszakák, az iskolai szünet viszont több hétig tart.",
+   "category": "weather_seasons",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "évszak",
+    "szünet",
+    "napsütés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0103",
+   "question": "Színesre festem az erdőt, aztán lesöpröm a képet az ágakról. Mire végzek, bokáig jársz a festményemben. Melyik évszak vagyok?",
+   "answer": "az ősz",
+   "accept": [],
+   "hints": [
+    "Érik a szőlő, indul a szüret.",
+    "Szeptemberben kezdődöm, a tél jön utánam."
+   ],
+   "explanation": "Ősszel a színes levelek lehullanak, és tarka szőnyeg lesz belőlük a lábad alatt.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "évszak",
+    "erdő",
+    "szüret"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0104",
+   "question": "Egyik évben érkezem, a másikban búcsúzom. Az összes évszak közül csak én ünneplem az újévet. Melyik évszak vagyok?",
+   "answer": "a tél",
+   "accept": [],
+   "hints": [
+    "Ilyenkor a legrövidebbek a nappalok.",
+    "Decemberben érkezem, és még februárban is veled vagyok."
+   ],
+   "explanation": "A tél decemberben kezdődik, január és február pedig már a következő évhez tartozik.",
+   "category": "weather_seasons",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "évszak",
+    "hideg",
+    "hó"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0105",
+   "question": "Reggel még egy darab ég hevert az úton. Beleugrottam páros lábbal, s a felhők szétfröccsentek. Mibe ugrottam?",
+   "answer": "egy tócsába",
+   "accept": [
+    "tócsa",
+    "tócsába",
+    "pocsolya",
+    "pocsolyába",
+    "víztócsa",
+    "víztócsába"
+   ],
+   "hints": [
+    "Eső után találod a járda mélyedéseiben.",
+    "A gumicsizmád nyomán szertefröccsen belőle a víz."
+   ],
+   "explanation": "A tócsában az ég tükröződik, ezért olyan, mintha a felhők közé ugranál.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "eső",
+    "ugrás",
+    "tükörkép"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0106",
+   "question": "Kertész járt az ablakon, ezüst páfrányt ültetett. Egy kis meleg lehelet, és máris oda a kert. Mi az?",
+   "answer": "a jégvirág",
+   "accept": [
+    "jégvirágok",
+    "fagyvirág"
+   ],
+   "hints": [
+    "Fagyos reggelen a hideg üvegen találod.",
+    "A levelek és szirmok apró jégkristályokból állnak."
+   ],
+   "explanation": "A jégvirág a hideg üvegen növekvő jégkristályokból rajzolódik ki.",
+   "category": "weather_seasons",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "tél",
+    "ablak",
+    "jég"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0107",
+   "question": "Két kis ablak az arcodon, nappal nyitod, éjjel zárod. Ha egyszerre csukod be őket, délben is sötét lesz. Mik azok?",
+   "answer": "a szemeid",
+   "accept": [
+    "szem",
+    "szemek",
+    "szemem",
+    "szempár",
+    "szemeim",
+    "szemed",
+    "szemeid"
+   ],
+   "hints": [
+    "Lehetnek barnák, kékek vagy zöldek is.",
+    "Az egyikkel kacsintasz, mindkettővel pislogsz."
+   ],
+   "explanation": "A szemünkön át látjuk a világot, és a szemhéjunkkal zárjuk el a fényt.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "arc",
+    "látás",
+    "pislogás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0108",
+   "question": "Apró seprűk sorakoznak a szemhéjad szélén. Ha pislogsz, a felső sor puszit ad az alsónak. Mik azok?",
+   "answer": "a szempillák",
+   "accept": [
+    "szempilla",
+    "pilla",
+    "pillák",
+    "szempilláid"
+   ],
+   "hints": [
+    "Reggel, amikor kinyitod a szemed, a felső sor felemelkedik.",
+    "Pici, hajlott szőrszálak, amelyek a portól is védik a szemedet."
+   ],
+   "explanation": "A felső és az alsó szempillák pislogáskor összeérhetnek.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "arc",
+    "szem",
+    "pislogás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0109",
+   "question": "Két kagylót hordasz, pedig lehet, hogy még sose jártál a tengerparton. Mik azok?",
+   "answer": "a füleid",
+   "accept": [
+    "fül",
+    "fülek",
+    "fülem",
+    "füleim",
+    "füled",
+    "fülkagyló",
+    "fülkagylók"
+   ],
+   "hints": [
+    "A szemüveged két szára rajtuk pihen.",
+    "A fejed két oldalán vannak, velük hallod, amit mondok."
+   ],
+   "explanation": "A füled külső részét a formája miatt fülkagylónak hívjuk.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "hallás",
+    "fej",
+    "kagyló"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0110",
+   "question": "A süti még a sütőben van, te meg a szobádban. Melyik testrészed súgja meg, hogy fahéjas lesz az uzsonna?",
+   "answer": "az orrod",
+   "accept": [
+    "orr",
+    "orrom",
+    "orrod",
+    "orrocska"
+   ],
+   "hints": [
+    "Az arcod közepén lakom.",
+    "Két lyukamon át szívod be a sütemény illatát."
+   ],
+   "explanation": "Az orroddal már messziről megérzed a fahéj illatát.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "szaglás",
+    "arc",
+    "sütemény"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0111",
+   "question": "A szádban lakom, de néha kidugsz. Megmondom, hogy sós-e a leves, aztán segítek neked is kimondani. Mi vagyok?",
+   "answer": "a nyelv",
+   "accept": [
+    "nyelvem"
+   ],
+   "hints": [
+    "Meg tudod érinteni velem a szájpadlásodat.",
+    "A fagyit is velem nyalod, és az ízét is én érzem."
+   ],
+   "explanation": "A nyelveddel ízeket érzel és beszédhangokat formálsz.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "száj",
+    "ízlelés",
+    "beszéd"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0112",
+   "question": "A fejed búbján nő a rét, olló nyírja, fésű járja. Ha hosszúra hagyod, még be is fonhatod. Mi az?",
+   "answer": "a haj",
+   "accept": [
+    "hajam",
+    "hajszálak",
+    "hajszál"
+   ],
+   "hints": [
+    "Reggelre néha összekócolódik.",
+    "A fodrász rövidebbre vágja, de aztán újra megnő."
+   ],
+   "explanation": "A hajad szálai úgy nőnek a fejeden, mint a fűszálak a réten.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "fej",
+    "fodrász",
+    "fésű"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0113",
+   "question": "A mellkasomban lakik egy kis dobos. Ha futok, ő is belehúz, ha alszom, akkor sem pihen. Ki az?",
+   "answer": "a szív",
+   "accept": [
+    "szívem",
+    "szíved"
+   ],
+   "hints": [
+    "Ha a mellkasodra teszed a kezed, érezheted a dobbanásait.",
+    "Ő pumpálja körbe a vért a testedben."
+   ],
+   "explanation": "A szív éjjel is dobog, futáskor pedig gyorsabban ver.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "mellkas",
+    "mozgás",
+    "dobogás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0114",
+   "question": "Csupa út a térképem, még sincs rajta város. Ha két ilyen térképet összecsapok, tapsolok. Mi az?",
+   "answer": "a tenyér",
+   "accept": [
+    "tenyerem",
+    "tenyerek",
+    "tenyered"
+   ],
+   "hints": [
+    "Ha ökölbe szorítod a kezed, elbújik.",
+    "A kezed belső fele, ebbe rajzolnak kört az egyik mondókában."
+   ],
+   "explanation": "A tenyér vonalai olyanok, mint az utak, és tapsoláskor a két tenyered ér össze.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "kéz",
+    "taps",
+    "térkép"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0115",
+   "question": "Öt testvér közül négyen egy sorban állnak, én kicsit félrehúzódom. Ha egyedül mutatok fölfelé, azt jelenti, hogy remek. Ki vagyok?",
+   "answer": "a hüvelykujj",
+   "accept": [
+    "nagyujj",
+    "hüvelyk",
+    "hüvelykujjam"
+   ],
+   "hints": [
+    "A négy testvérem közül mindegyiknek meg tudom érinteni a hegyét.",
+    "Az egyujjas kesztyűben egyedül én kapok külön helyet."
+   ],
+   "explanation": "A hüvelykujj külön áll a többi négy ujjtól, és felfelé tartva dicséretet jelez.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "kéz",
+    "ujjak",
+    "mutatás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0116",
+   "question": "Tíz kis pajzs van a két kezed végén. Akkor is nőnek, amikor alszol, ezért néha rövidebbre vágják őket. Mik azok?",
+   "answer": "a körmeid",
+   "accept": [
+    "köröm",
+    "körmök",
+    "körmöm",
+    "körmeim",
+    "kézköröm",
+    "kézkörmök"
+   ],
+   "hints": [
+    "Kemények és simák, aprókat kopognak az asztalon.",
+    "Minden ujjad hegyén van egy, a lábujjaidon is."
+   ],
+   "explanation": "A körmök kemény lemezként védik az ujjaid végét.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "kéz",
+    "ujjak",
+    "növekedés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0117",
+   "question": "Ha a kezedet a válladra teszed, a karod sarkot fordít. Melyik testrészednél van a kanyar?",
+   "answer": "a könyöködnél",
+   "accept": [
+    "könyök",
+    "könyököm",
+    "könyököd",
+    "könyöknél",
+    "könyökömnél",
+    "könyöködnél"
+   ],
+   "hints": [
+    "Az inged ujja itt szokott meggyűrődni.",
+    "Erre támaszkodsz az asztalon, amikor a tenyeredbe hajtod az állad."
+   ],
+   "explanation": "A könyöködnél hajlik be a karod, amikor a válladhoz emeled a kezed.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "kar",
+    "mozgás",
+    "kanyar"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0118",
+   "question": "Egész nap rajtam állsz, mégsem látsz, ha lenézel. A vizes lábnyomodban viszont ott a képem. Mi vagyok?",
+   "answer": "a talp",
+   "accept": [
+    "talpam",
+    "talpak",
+    "lábtalp"
+   ],
+   "hints": [
+    "Ha mezítláb jársz, én érzem a füvet.",
+    "A lábfejed alsó részén vagyok, sokan csiklandósak itt."
+   ],
+   "explanation": "A talpad ér a földhöz, és ha vizes, lépéskor nyomot hagy a kövön.",
+   "category": "body",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "láb",
+    "nyom",
+    "járás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0119",
+   "question": "Az ujjam hegyén van egy rajzom. Festék nélkül is rányomhatom a tiszta ablakra. Mi marad az üvegen?",
+   "answer": "az ujjlenyomat",
+   "accept": [
+    "ujjnyom",
+    "ujjlenyomatom"
+   ],
+   "hints": [
+    "Nagyítóval még jobban látod a kanyargó vonalakat.",
+    "Azt is meg lehet állapítani belőle, hogy ki ért az üveghez."
+   ],
+   "explanation": "Az ujjbegy finom mintázata érintéskor nyomot hagy az üvegen.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 3,
+   "topics": [
+    "kéz",
+    "minta",
+    "nyom"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0120",
+   "question": "Föl a felhőkig, vissza a földig! Két kötél tart, a lábam a levegőben jár. Min ülök a játszótéren?",
+   "answer": "a hintán",
+   "accept": [
+    "hinta",
+    "hintán",
+    "laphinta",
+    "kötélhinta",
+    "kötélhintán"
+   ],
+   "hints": [
+    "Egy kis lökés hátulról, és máris magasabbra lendülök.",
+    "Előrenyújtom, aztán behúzom a lábam, hogy előre-hátra lendüljek."
+   ],
+   "explanation": "A hinta két kötélen vagy láncon függ, és előre-hátra lendül.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "játszótér",
+    "lendület",
+    "játék"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0121",
+   "question": "Ha én az égbe emelkedem, te földet érsz. Ha én földet érek, te repülsz föl. Min játszunk ketten?",
+   "answer": "a mérleghintán",
+   "accept": [
+    "mérleghinta",
+    "mérleghintán",
+    "libikóka",
+    "libikókán",
+    "hintamérleg",
+    "hintamérlegen"
+   ],
+   "hints": [
+    "A játszótéren mindig egymással szemben ülünk rajta.",
+    "Egy középen alátámasztott deszka két végén ülünk."
+   ],
+   "explanation": "A mérleghinta egyik vége lesüllyed, amikor a másik felemelkedik.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "játszótér",
+    "egyensúly",
+    "páros"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0122",
+   "question": "Felfelé sok apró lépés, lefelé egyetlen suhanás. Melyik játszótéri játék az, amelyiken ülve érsz vissza a földre?",
+   "answer": "a csúszda",
+   "accept": [],
+   "hints": [
+    "A tetejére létrán is felmászhatsz.",
+    "Leülsz a lejtő tetején, és már siklasz is lefelé."
+   ],
+   "explanation": "A csúszdára felmászol, a sima lejtőn pedig ülve csúszol le.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "játszótér",
+    "mozgás",
+    "lejtő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0123",
+   "question": "Pórázon sétáltatom az égen. Farka van, de sose csóválja örömében. Ha eláll a szél, leszáll a rétre. Mi az?",
+   "answer": "a papírsárkány",
+   "accept": [
+    "sárkány",
+    "eregethető sárkány"
+   ],
+   "hints": [
+    "A réten futva segítek neki felszállni.",
+    "Könnyű papír és két pálca is elég hozzá, hosszú zsinórját a kezemben tartom."
+   ],
+   "explanation": "A papírsárkányt a szél tartja a levegőben, a zsinórja pedig hozzád köti.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "játék",
+    "szél",
+    "égbolt"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0124",
+   "question": "Minél többet fújsz belém, annál gömbölyűbb leszek. Ha elengeded a számat, fütyülve körberepülöm a szobát. Mi vagyok?",
+   "answer": "a lufi",
+   "accept": [
+    "léggömb",
+    "gumilufi",
+    "gumiléggömb"
+   ],
+   "hints": [
+    "Születésnapon színes társaimmal díszítem a szobát.",
+    "A végemre csomót kötsz, hogy bent maradjon a levegő."
+   ],
+   "explanation": "A kiáramló levegő ide-oda röpíti az elengedett lufit.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "születésnap",
+    "levegő",
+    "játék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0125",
+   "question": "Karikából születtem, szivárványszínben lebegtem. Mire elkaptál volna, egy pukkanással eltűntem. Mi vagyok?",
+   "answer": "a szappanbuborék",
+   "accept": [
+    "buborék",
+    "bubi",
+    "szappanbubi"
+   ],
+   "hints": [
+    "Könnyű, gömbölyű és átlátszó vagyok.",
+    "Habos vízbe mártott karikán fújsz keresztül, hogy megszülessek."
+   ],
+   "explanation": "A szappanbuborék vékony hártyája színesen csillog, de könnyen kipukkan.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "játék",
+    "víz",
+    "levegő"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0126",
+   "question": "Erdő, tenger, palota, mind elfér két fedél között. Ha új tájra vágysz, elég egyet lapoznod. Mi az?",
+   "answer": "a könyv",
+   "accept": [
+    "mesekönyv"
+   ],
+   "hints": [
+    "A polcon sok társam áll egymás mellett.",
+    "Ha kinyitsz, lapjaimon képek és mesék várnak."
+   ],
+   "explanation": "A könyv két fedele közé egy egész mesebeli világ is belefér.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "mese",
+    "olvasás",
+    "utazás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0127",
+   "question": "Fából van a kabátom, a hegyemmel rajzolok. Minél többször faragnak, annál rövidebb vagyok. Mi vagyok?",
+   "answer": "a ceruza",
+   "accept": [
+    "grafitceruza",
+    "színes ceruza",
+    "színesceruza"
+   ],
+   "hints": [
+    "A tolltartóban lakom.",
+    "A rólam lefaragott vékony faforgács a hegyezőből kunkorodik elő."
+   ],
+   "explanation": "A ceruzából hegyezéskor egy kis darabot mindig lefaragnak.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "rajz",
+    "iskola",
+    "fa"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0128",
+   "question": "Hibát eszem, morzsát hagyok. Ha hat lábat rajzolsz a nyuszinak, rám bízod a fölösleges kettőt. Mi vagyok?",
+   "answer": "a radír",
+   "accept": [
+    "radírgumi"
+   ],
+   "hints": [
+    "A tolltartóban van a helyem.",
+    "A papírhoz dörzsölsz, és eltűnik a ceruzavonal."
+   ],
+   "explanation": "A radír ledörzsöli a ceruzanyomot, közben maga is morzsolódik.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "iskola",
+    "rajz",
+    "javítás"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "r0129",
+   "question": "Két sor fogam összebújik, ha a kiskocsim fölfelé fut. Ha lefelé indul, a kabátod szétnyílik. Mi vagyok?",
+   "answer": "a cipzár",
+   "accept": [
+    "húzózár",
+    "villámzár"
+   ],
+   "hints": [
+    "Iskolatáskán és nadrágon is megtalálsz.",
+    "Egy kis füllel húzod össze a két fogsort."
+   ],
+   "explanation": "A cipzár kocsija az egyik irányban összekapcsolja, a másikban szétválasztja a fogakat.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 3,
+   "topics": [
+    "ruha",
+    "kabát",
+    "fogak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0130",
+   "question": "Öt kis szoba egymás mellett, mindegyikben egy ujj melegszik. Kézmosás előtt mind az öt szoba egyszerre kiürül. Mi az?",
+   "answer": "a kesztyű",
+   "accept": [
+    "ötujjas kesztyű",
+    "ujjas kesztyű"
+   ],
+   "hints": [
+    "A kabátzsebedben is elfér egy pár.",
+    "Télen a kezedre húzod, hogy ne fázzon."
+   ],
+   "explanation": "Az ötujjas kesztyűben minden ujjadnak külön helye van.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "tél",
+    "ruha",
+    "kéz"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0131",
+   "question": "Sétál velem egy kis tető, ha kopog rajta az eső. Ha kisüt a nap, összecsukom, és máris olyan, mint egy sétapálca. Mi az?",
+   "answer": "az esernyő",
+   "accept": [
+    "ernyő"
+   ],
+   "hints": [
+    "A szél néha kifordítja a tetejét.",
+    "Nyelénél fogod, az eső pedig kopog a kifeszített vásznon."
+   ],
+   "explanation": "A kinyitott esernyő tetőként tartja távol tőled az esőt.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "eső",
+    "nyél",
+    "tető"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0132",
+   "question": "Két kis csónak van a lábamon. Páros lábbal ugrom a pocsolyába, mégis száraz marad a zoknim. Mit húztam fel?",
+   "answer": "gumicsizmát",
+   "accept": [
+    "gumicsizma",
+    "csizma",
+    "csizmát",
+    "esőcsizma",
+    "esőcsizmát",
+    "gumicsizmák",
+    "gumicsizmákat"
+   ],
+   "hints": [
+    "A bokámnál jóval magasabb a szára.",
+    "Vízálló gumiból van, esős időben hordom."
+   ],
+   "explanation": "A gumicsizma magas szárú és vízálló, ezért száraz marad benne a lábad.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "eső",
+    "ruha",
+    "láb"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0133",
+   "question": "Két keréken fut a lovam, nyerge van és csengője. Ha a lábam körbejár, ő előremegy. Mi az?",
+   "answer": "a bicikli",
+   "accept": [
+    "kerékpár",
+    "bringa",
+    "bicaj",
+    "bicó"
+   ],
+   "hints": [
+    "A kormányát két kézzel fogom.",
+    "A pedálját felváltva hajtom a két lábammal."
+   ],
+   "explanation": "A bicikli pedálját felváltva nyomod a két lábaddal, így hajtod meg a hátsó kereket.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "kerék",
+    "mozgás",
+    "pedál"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0134",
+   "question": "Sok szoba fut egymás után két hosszú vascsíkon. Egyikben alszol, másikban ebédelsz, pedig mind ugyanoda tart. Mi az?",
+   "answer": "a vonat",
+   "accept": [
+    "szerelvény",
+    "személyvonat",
+    "vasúti szerelvény",
+    "gyorsvonat"
+   ],
+   "hints": [
+    "Az állomáson vársz rá a peronon.",
+    "A kocsikat gyakran egy mozdony húzza."
+   ],
+   "explanation": "A vonat sínpáron halad, és hálókocsi meg étkezőkocsi is lehet benne.",
+   "category": "objects",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "utazás",
+    "sín",
+    "állomás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0135",
+   "question": "Milyen füle nőhet a könyvemnek, ha nincs kéznél a könyvjelzőm?",
+   "answer": "szamárfüle",
+   "accept": [
+    "szamárfül",
+    "szamárfület",
+    "behajtott lapsarok",
+    "behajtott sarok"
+   ],
+   "hints": [
+    "Ott nő, ahol abbahagytad az olvasást.",
+    "Elég hozzá egyetlen sarkot behajtani."
+   ],
+   "explanation": "A könyvlap behajtott sarkát hívjuk szamárfülnek.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "könyv",
+    "iskola",
+    "állat"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0136",
+   "question": "Almában is előfordulok, de ha levelet írsz a gépeden, a cím közepén tekergek. Mi vagyok?",
+   "answer": "a kukac",
+   "accept": [
+    "kukacjel"
+   ],
+   "hints": [
+    "A postásnak nincs rám szüksége.",
+    "Ha bediktálod valakinek az elektronikus levélcímedet, engem is kimondasz."
+   ],
+   "explanation": "Az elektronikus levélcím két részét a kukac választja el egymástól.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 1,
+   "topics": [
+    "levelezés",
+    "állat",
+    "írás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0137",
+   "question": "Melyik állat hátán sétálhat át az egész osztály a túloldali járdára?",
+   "answer": "a zebrán",
+   "accept": [
+    "zebra",
+    "zebrán",
+    "gyalogátkelőhely",
+    "gyalogátkelőhelyen",
+    "gyalogos-átkelőhely",
+    "gyalogos-átkelőhelyen"
+   ],
+   "hints": [
+    "A járda szélénél találod.",
+    "A hátán széles fehér csíkok sorakoznak."
+   ],
+   "explanation": "Az útra festett fehér csíkok miatt hívjuk zebrának a gyalogátkelőhelyet.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "közlekedés",
+    "állat"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0138",
+   "question": "Miféle lázam lehet, ha a hőmérőm szerint kutya bajom, és az első taps rendszerint meggyógyít?",
+   "answer": "lámpalázam",
+   "accept": [
+    "lámpaláz",
+    "lámpalázam",
+    "színpadi láz"
+   ],
+   "hints": [
+    "Az előadás kezdete előtt szokott elkapni.",
+    "Leginkább attól izgulok, hogy mindjárt ki kell állnom a közönség elé."
+   ],
+   "explanation": "Lámpaláznak hívjuk a szereplés előtti izgalmat.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 1,
+   "topics": [
+    "színház",
+    "izgalom"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0139",
+   "question": "Melyik tejet kérhetem desszertnek, ha azt szeretném, hogy még a felhőket is megehessem róla?",
+   "answer": "madártejet",
+   "accept": [
+    "madártej",
+    "madártejet"
+   ],
+   "hints": [
+    "Vaníliás, és kanállal eszed.",
+    "A felhők felvert tojásfehérjéből készülnek."
+   ],
+   "explanation": "A madártej tetején habgaluskák úsznak.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "étel",
+    "állat"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0140",
+   "question": "Miféle rend van még a legzajosabb osztályban is, ha hétfőn rajzzal kezdenek és énekkel végeznek?",
+   "answer": "az órarend",
+   "accept": [
+    "iskolai órarend"
+   ],
+   "hints": [
+    "Gyakran kint van a tanterem falán.",
+    "Ebből tudod, melyik füzetet pakold be holnapra."
+   ],
+   "explanation": "Az órarend a tanórák sorrendjét mutatja.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "iskola",
+    "idő"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0141",
+   "question": "Próbáld meg gyorsan kimondani! Csenge csíkos csészébe csorgat cseresznyeszörpöt. Hogy hívják az ilyen nehezen kimondható mondókát?",
+   "answer": "a nyelvtörő",
+   "accept": [
+    "nyelvgyötrő"
+   ],
+   "hints": [
+    "A sok hasonló hangba könnyű belezavarodni.",
+    "A szó elején azt a testrészedet keresd, amellyel a fagyit nyalod."
+   ],
+   "explanation": "A sok hasonló hangba szinte beletörik a nyelved.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "beszéd",
+    "hangzás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0142",
+   "question": "Melyik az a ház, amelyik még az eget is meg tudná karmolni, pedig egyetlen körme sincs?",
+   "answer": "a felhőkarcoló",
+   "accept": [],
+   "hints": [
+    "A liftje rengeteg emeleten állhat meg.",
+    "Ködös időben a tetejét néha elnyeli egy felhő."
+   ],
+   "explanation": "A felhőkarcoló olyan magas ház, mintha a felhőket karcolná.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "város",
+    "épület"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0143",
+   "question": "Mit tesz a tanító néni a vita végére, te pedig a kijelentő mondat végére?",
+   "answer": "pontot",
+   "accept": [
+    "pont",
+    "pontot tesz"
+   ],
+   "hints": [
+    "A tanító néni is lezár valamit, és te is.",
+    "A füzetedben ehhez elég egyetlen apró pötty."
+   ],
+   "explanation": "A pont lezárja a mondatot, és aki pontot tesz a vita végére, az a vitát is lezárja.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "beszéd",
+    "szólás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0144",
+   "question": "Egy kezeden öt van belőlem, a kabátodon összesen kettő, mégis átfér rajtuk mind a tíz. Mi vagyok?",
+   "answer": "az ujj",
+   "accept": [
+    "kabátujj",
+    "kabát ujja",
+    "ruhaujj"
+   ],
+   "hints": [
+    "A kabátodon néha könyökfolt is van rajtam.",
+    "A kesztyűn is van belőlem."
+   ],
+   "explanation": "A kabát egyetlen ujján átfér a kezed mind az öt ujja.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "test",
+    "ruha"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0145",
+   "question": "Mit viszek szívesen a piacra, de mit nem szeretnék kapni, amikor valakit felkérek táncolni?",
+   "answer": "kosarat",
+   "accept": [
+    "kosár",
+    "bevásárlókosár",
+    "bevásárlókosarat"
+   ],
+   "hints": [
+    "Az egyiket fonhatják is.",
+    "A másikat az kapja, akinek nemet mondanak a felkérésére."
+   ],
+   "explanation": "A kosár a piacon jól jön, a táncparketten viszont visszautasítást jelent.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "szólás",
+    "tánc",
+    "piac"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0146",
+   "question": "Melyik utcának akkora a szája, hogy egy teherautó is befér rajta, mégis ugyanott kell kijönnie?",
+   "answer": "a zsákutcának",
+   "accept": [
+    "zsákutca",
+    "zsákutcának"
+   ],
+   "hints": [
+    "A túlsó végén nem tudsz továbbhajtani.",
+    "A neve olyan holmit rejt, amibe krumplit is töltenek."
+   ],
+   "explanation": "A zsákutcának a zsákhoz hasonlóan csak az egyik vége nyitott.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "út",
+    "nyelv"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0147",
+   "question": "Tegnap még holnap volt, holnap már tegnap lesz. Melyik nap ez? Mondd ki a választ kétszer egymás után! Melyik rokont hívtad?",
+   "answer": "a mamát",
+   "accept": [
+    "mama",
+    "mamát",
+    "mamámat",
+    "mamám"
+   ],
+   "hints": [
+    "Először egyetlen szótagot keresel.",
+    "Melyik nap van éppen tegnap és holnap között?"
+   ],
+   "explanation": "A mai napra gondoltam, és ha kétszer mondod, hogy ma, máris a mamát hívod.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "idő",
+    "rokonság",
+    "hangzás"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "r0148",
+   "question": "A konyhában csempét raknak rá. Ugyanez a szó mondja meg, mit csinál az, aki nagyon gyorsan eszik. Melyik szó ez?",
+   "answer": "a fal",
+   "accept": [],
+   "hints": [
+    "Lehet téglából.",
+    "Keress egy rövid szót arra, hogy habzsol!"
+   ],
+   "explanation": "A konyhában csempés a fal, aki meg habzsol, az fal.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "hangzás",
+    "étel"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0149",
+   "question": "Egy szóval felelj mindkét kérdésre! Mi van tele táncoló párokkal a bálon, és mit csinál a barackfa, ha jó éve van?",
+   "answer": "a terem",
+   "accept": [],
+   "hints": [
+    "A bálhoz jó nagy helyiség kell.",
+    "A fa ilyenkor sok gyümölcsöt hoz."
+   ],
+   "explanation": "Tele a terem, a barackfa meg bőven terem.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "tánc",
+    "gyümölcs"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0150",
+   "question": "Derült időben kék, naplementekor néha vörös. Ugyanez a szó mondja meg, mit csinál a gyertya, amíg el nem fújod. Mi az?",
+   "answer": "az ég",
+   "accept": [],
+   "hints": [
+    "Borús is lehet.",
+    "A kanóc végén kis láng táncol."
+   ],
+   "explanation": "Fölöttünk az ég, a gyertya pedig ég.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "jelentés",
+    "tűz",
+    "természet"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0151",
+   "question": "Egyetlen szóval felelj! Mi áll a hegytetőn bástyákkal körülvéve, és mit csinál benne a király, ha késnek a vendégei?",
+   "answer": "a vár",
+   "accept": [],
+   "hints": [
+    "A buszmegállóban te is ezt csinálod.",
+    "Az épületnek felvonóhídja is lehet."
+   ],
+   "explanation": "A király a várban vár.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "jelentés",
+    "épület",
+    "idő"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0152",
+   "question": "Két pizzaszeletet széthúzok. Ha egyetlen szóval elmondod, mit csinál köztük az olvadt sajt, egy állatot is megnevezel. Melyik állat ez?",
+   "answer": "a nyúl",
+   "accept": [
+    "nyulat"
+   ],
+   "hints": [
+    "A pizzaszeleteket még összeköti valami.",
+    "A sajt hosszabb lesz, a keresett állatnak meg a füle hosszú."
+   ],
+   "explanation": "A sajt nyúl, a hosszú fülű állat meg a nyúl.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "hangzás",
+    "állat"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0153",
+   "question": "Ugyanaz a szó ijeszti meg a boltban a vevőt, mint a folyónál a gátőrt. Mindketten azt mondják, hogy túl magas. Mi az?",
+   "answer": "az ár",
+   "accept": [],
+   "hints": [
+    "Az egyik forintban mérhető.",
+    "A másik levonul a folyón."
+   ],
+   "explanation": "Magas lehet az áru ára és a folyón levonuló ár is.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "pénz",
+    "folyó"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0154",
+   "question": "A kapus mögött kifeszítenek, a halász kivet, a lakásban viszont ágyat tesznek belém. Mi vagyok?",
+   "answer": "a háló",
+   "accept": [],
+   "hints": [
+    "Az első kettő csupa lyuk.",
+    "A harmadik egy szoba rövid neve."
+   ],
+   "explanation": "A háló a hálószoba rövid neve is.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "hangzás",
+    "sport"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0155",
+   "question": "Kettő van belőlem az arcodon, egyetlen fürt szőlőn meg akár száz is. Mi vagyok?",
+   "answer": "a szem",
+   "accept": [],
+   "hints": [
+    "A fürtön mindegyiknek vékony héja van.",
+    "Az arcodon lévő kettő közül az egyikkel kacsintani is tudsz."
+   ],
+   "explanation": "Szemmel látunk, és a szőlő egyes bogyóit is szemnek hívjuk.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "jelentés",
+    "test",
+    "növény"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0156",
+   "question": "Mit csinál a vonat a piros jelző előtt? Ha egy szóval felelsz, egy testrészt is megnevezel. Melyik szó ez?",
+   "answer": "az áll",
+   "accept": [],
+   "hints": [
+    "Most épp nem halad.",
+    "A szád alatt keresd."
+   ],
+   "explanation": "A vonat áll, a szád alatt pedig ott az áll.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "hangzás",
+    "közlekedés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0157",
+   "question": "Melyik gyümölcsöt csavarja be a mesebeli villanyszerelő, ha szeretné látni, mit eszik?",
+   "answer": "a körtét",
+   "accept": [
+    "körte",
+    "villanykörte",
+    "körtét",
+    "villanykörtét"
+   ],
+   "hints": [
+    "Keskeny a nyaka, gömbölyű a hasa.",
+    "Az egyik a fán érik, a másik a lámpában világít."
+   ],
+   "explanation": "A villanykörte alakja a gyümölcsre hasonlít.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "gyümölcs",
+    "világítás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0158",
+   "question": "Minél többet hordok el belőle, annál nagyobb lesz. Mire végzek, akár bele is állhatok, és csak a fejem látszik ki. Mi az?",
+   "answer": "a gödör",
+   "accept": [
+    "gödör a földben",
+    "lyuk",
+    "verem"
+   ],
+   "hints": [
+    "Az alja egyre mélyebbre kerül.",
+    "Ha fát ültetsz, először ezt ásod ki."
+   ],
+   "explanation": "Minden lapát földdel nagyobb lesz a gödör.",
+   "category": "logic",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "föld",
+    "ásás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0159",
+   "question": "Azt kértem, hogy legyen. Lett is. Aztán hangosan megköszöntem, és ezzel meg is törtem. Mit?",
+   "answer": "a csendet",
+   "accept": [
+    "csend",
+    "csönd",
+    "csendet",
+    "csöndet"
+   ],
+   "hints": [
+    "Az osztályban néha nehéz megteremteni.",
+    "Már egy halk koppanás is elég, hogy vége legyen."
+   ],
+   "explanation": "Amint megszólalok, megtöröm a csendet.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "csend",
+    "hang"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "r0160",
+   "question": "A tiéd, mégis mások mondják ki a legtöbbször. Ha messziről meghallod, gyakran megfordulsz. Mi az?",
+   "answer": "a neved",
+   "accept": [
+    "neved",
+    "név",
+    "nevem",
+    "keresztnév",
+    "keresztnevem",
+    "keresztneved",
+    "utónév",
+    "utóneved"
+   ],
+   "hints": [
+    "Másnak is lehet ugyanilyen.",
+    "Amikor bemutatkozol, ezt mondod meg magadról először."
+   ],
+   "explanation": "A saját neveden többnyire mások szólítanak meg.",
+   "category": "logic",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "név",
+    "család"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0161",
+   "question": "A célegyenesben megelőzöd a második helyen futó versenyzőt. Senkit sem köröztek le. Hányadik vagy abban a pillanatban?",
+   "answer": "a második",
+   "accept": [
+    "második helyen",
+    "második hely",
+    "másodikként"
+   ],
+   "hints": [
+    "Csak egyetlen futóval cseréltél helyet.",
+    "Aki addig vezetett, még mindig előtted van."
+   ],
+   "explanation": "Akit megelőztél, annak a második helyét vetted át.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "hely",
+    "futás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0162",
+   "question": "Panni és Bence ugyanarról a pontról egymásnak háttal indulnak el. Mindketten dél felé lépnek. Hol álltak induláskor?",
+   "answer": "az Északi-sarkon",
+   "accept": [
+    "északi-sark",
+    "északi sark",
+    "északi sarkon",
+    "földrajzi északi-sarkon",
+    "földrajzi északi-sark"
+   ],
+   "hints": [
+    "Képzeld el, hogy egy földgömbön állnak!",
+    "Onnan már egy lépést sem lehet észak felé tenni."
+   ],
+   "explanation": "Az Északi-sarkról minden irány délre vezet.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "földrajz",
+    "irány"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0163",
+   "question": "Egy kislány fényképét mutatom neked. Nő vagyok, testvérem nincs. A képen édesanyám egyetlen lányának a lánya látható. Ki nekem ez a kislány?",
+   "answer": "a lányom",
+   "accept": [
+    "gyerekem",
+    "gyermekem",
+    "kislányom",
+    "saját lányom",
+    "lánya",
+    "lányod",
+    "kislányod"
+   ],
+   "hints": [
+    "Először csak azt találd ki, ki az a bizonyos egyetlen lány!",
+    "Édesanyámnak egyetlen gyereke van, mégpedig én."
+   ],
+   "explanation": "Édesanyám egyetlen lánya én vagyok, így a képen a saját lányom van.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "család",
+    "fénykép"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0164",
+   "question": "Egy autó elgurul előttem. Van egy ép, felfújt kereke, amelyik egyet sem fordul. Melyik az?",
+   "answer": "a pótkerék",
+   "accept": [
+    "tartalékkerék"
+   ],
+   "hints": [
+    "Ez a kerék nem hagy nyomot az úton.",
+    "Ha kilyukad egy gumi, előveszik a csomagtartóból."
+   ],
+   "explanation": "A pótkerék az autóval utazik, de nem gurul.",
+   "category": "logic",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "autó",
+    "kerék"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0165",
+   "question": "Emelkedik a víz a kikötőben. A vízen úszó csónak oldalára festett csíkot mégsem éri el, pedig csak egy hajszál hiányzik. Miért?",
+   "answer": "Mert a csónak is emelkedik a vízzel.",
+   "accept": [
+    "a csónak is emelkedik",
+    "csónakkal együtt emelkedik",
+    "úszik a csónak",
+    "együtt emelkedik a vízzel",
+    "feljebb kerül a csónak",
+    "vízzel együtt emelkedik",
+    "csónak úszik",
+    "csónak is felemelkedik",
+    "mert a csónak úszik"
+   ],
+   "hints": [
+    "A parton álló oszlopból egyre kevesebb látszik ki.",
+    "Mihez van rögzítve a csík, a parthoz vagy a csónakhoz?"
+   ],
+   "explanation": "A csónakkal együtt a festett csík is feljebb kerül.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "csónak",
+    "víz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0166",
+   "question": "Egy biciklit végigtolnak a frissen gereblyézett homokban. Az első kerék pontosan a hátsó nyomában gurul. Merre tolják a biciklit?",
+   "answer": "hátrafelé",
+   "accept": [
+    "hátrafelé tolta",
+    "fordítva",
+    "hátrafelé tolva",
+    "hátrafelé gurította",
+    "hátrafelé tolják",
+    "hátra",
+    "tolatva"
+   ],
+   "hints": [
+    "Egyenes az út, kanyarodni sem kell.",
+    "Az első kerék most másodikként ér oda."
+   ],
+   "explanation": "Ha hátrafelé tolják a biciklit, a hátsó kereke hagy először nyomot.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "út",
+    "kerékpár"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0167",
+   "question": "Telt ház előtt hadonászom, a közönségnek még hátat is fordítok, és ha jól csinálom, megtapsolnak. Ki vagyok?",
+   "answer": "a karmester",
+   "accept": [
+    "karnagy",
+    "dirigens"
+   ],
+   "hints": [
+    "Néha egyetlen intésemre százan is elhallgatnak.",
+    "Pálcámat a zenészek figyelik."
+   ],
+   "explanation": "A karmester a zenekarral szemben állva irányítja a játékot.",
+   "category": "people_jobs",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "zene",
+    "zenekar"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0168",
+   "question": "A vendég franciául szól a pincérhez. Én magyarul azt mondom, hogy éhes vagyok. Mégis csak a vendégnek hoznak ebédet. Mi a foglalkozásom?",
+   "answer": "a tolmács",
+   "accept": [
+    "szinkrontolmács"
+   ],
+   "hints": [
+    "Nem a saját gyomromról beszélek.",
+    "A pincér csak magyarul ért, a vendég csak franciául."
+   ],
+   "explanation": "A tolmács a vendég szavait mondja el egy másik nyelven.",
+   "category": "people_jobs",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "nyelv",
+    "beszéd"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0169",
+   "question": "Ha elakad a színész, én mondom meg, mi következik. Akkor dolgozom jól, ha a nézők egy szavamat sem hallják. Ki vagyok?",
+   "answer": "a súgó",
+   "accept": [
+    "színházi súgó"
+   ],
+   "hints": [
+    "Az előadás alatt a színpad közelében rejtőzöm.",
+    "Előttem a darab szövege, és néha elég belőle egy szót a színész fülébe suttognom."
+   ],
+   "explanation": "A súgó halkan kisegíti a színészt, ha elfelejti a szövegét.",
+   "category": "people_jobs",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "színház",
+    "beszéd"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0170",
+   "question": "A külföldi mesefilmben a sárkány az én hangomon beszél magyarul. Engem mégsem látsz a vásznon. Mi a foglalkozásom?",
+   "answer": "a szinkronszínész",
+   "accept": [
+    "szinkronhang",
+    "szinkronizáló színész",
+    "szinkronizáló művész"
+   ],
+   "hints": [
+    "A sárkány egy másik országban más hangon beszél.",
+    "A stúdióban a figura szájmozgásához igazodom."
+   ],
+   "explanation": "A szinkronszínész a hangját kölcsönzi a film szereplőjének.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "film",
+    "hang"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0171",
+   "question": "Mire elkészülök, két jelenet közt harminc évet öregszik a főhős, egy ásításból meg fél másodperc marad. Mi a munkám a forgatás után?",
+   "answer": "a filmvágó",
+   "accept": [
+    "vágó",
+    "filmes vágó"
+   ],
+   "hints": [
+    "Sokkal több felvételt kapok, mint amennyit te végül látsz.",
+    "Én döntöm el, hol érjen véget az egyik képsor, és hol kezdődjön a másik."
+   ],
+   "explanation": "A vágó a felvételek összeillesztésével akár éveket is átugorhat.",
+   "category": "people_jobs",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "film",
+    "vágás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0172",
+   "question": "A vendégem két ujjal mutatja, mennyit kér. Én épp annyit veszek el, és a végén összesöpröm. Ki vagyok?",
+   "answer": "a fodrász",
+   "accept": [
+    "borbély",
+    "hajvágó"
+   ],
+   "hints": [
+    "A vendég közben végig tükörbe nézhet.",
+    "A füle körül különösen óvatosan jár az ollóm."
+   ],
+   "explanation": "A fodrász a vendég levágott haját söpri össze.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "haj",
+    "munka"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0173",
+   "question": "Egész délelőtt egy törött bögrét ástam ki a földből. Amikor kiderült, hogy kétezer éves, még jobban örültem neki. Mi a foglalkozásom?",
+   "answer": "a régész",
+   "accept": [
+    "archeológus"
+   ],
+   "hints": [
+    "Kis ecsettel is szoktam földet söpörni.",
+    "Az egykor itt élők életét kutatom a tárgyaik alapján."
+   ],
+   "explanation": "A régésznek egy cserépdarab is sokat mesél a múltról.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "múlt",
+    "tudomány"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0174",
+   "question": "Mire te felkelsz, nálam már három adag tészta is megkelt. Olyan jó illat száll ki az ajtómon, hogy a fél utca betér hozzám. Ki vagyok?",
+   "answer": "a pék",
+   "accept": [
+    "pékmester"
+   ],
+   "hints": [
+    "Lisztes lehet a kötényem.",
+    "A friss kiflit én szedem ki a kemencéből."
+   ],
+   "explanation": "Amíg te alszol, a péknél már kel a tészta.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "tészta",
+    "éjszaka"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0175",
+   "question": "A király meghajol, ha megmozdítom a kisujjam. Ha összegabalyodnak a zsinórjaim, még táncolni sem tud. Ki vagyok?",
+   "answer": "a bábos",
+   "accept": [
+    "bábművész",
+    "bábszínész",
+    "bábjátékos",
+    "marionettjátékos"
+   ],
+   "hints": [
+    "Az egész udvart elviszem egy ládában.",
+    "A király fából van, fölötte én állok."
+   ],
+   "explanation": "A bábos zsinórokkal mozgatja a királyt a színpadon.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "színpad",
+    "báb"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0176",
+   "question": "A zongorista minden hangot jól játszik, a zongora mégis hamisan szól. Kit hívnak, hogy megint szépen szóljon?",
+   "answer": "a zongorahangolót",
+   "accept": [
+    "zongorahangoló",
+    "hangoló",
+    "hangolót",
+    "hangszerhangoló",
+    "hangszerhangolót"
+   ],
+   "hints": [
+    "A zongora fedelét felnyitva lát munkához.",
+    "Egy különleges kulccsal állít a húrok feszességén."
+   ],
+   "explanation": "A zongorahangoló addig feszít vagy lazít a húrokon, amíg tisztán szólnak.",
+   "category": "people_jobs",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "zene",
+    "munka"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0177",
+   "question": "A labdát egyszer sem kapom meg, a szó mégis szinte végig nálam van a rádiós meccsközvetítésben. Ki vagyok?",
+   "answer": "a sportkommentátor",
+   "accept": [
+    "kommentátor",
+    "sportriporter",
+    "rádióriporter",
+    "sportközvetítő"
+   ],
+   "hints": [
+    "Az egész pályát belátom a magasból.",
+    "Az én szavaimból látod magad előtt a gólt."
+   ],
+   "explanation": "A sportkommentátor elmeséli, mi történik a pályán.",
+   "category": "people_jobs",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "sport",
+    "rádió"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0178",
+   "question": "Az a dolgom, hogy minél több könyvet vigyenek el tőlem. Pár hét múlva mégis szólok, hogy kérem vissza mindet. Ki vagyok?",
+   "answer": "a könyvtáros",
+   "accept": [],
+   "hints": [
+    "A könyvekért nem fizetsz a pultnál.",
+    "Olvasójeggyel jöhetsz hozzám kölcsönözni."
+   ],
+   "explanation": "A könyvtáros csak kölcsönadja a könyveket.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "könyv",
+    "kölcsönzés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0179",
+   "question": "Sorba állítok egy egész osztályt. Aztán azt kérem, hogy egyszerre harmincan mosolyogjanak, de senki se pislogjon. Ki vagyok?",
+   "answer": "a fotós",
+   "accept": [
+    "fényképész",
+    "fotográfus",
+    "iskolai fotós"
+   ],
+   "hints": [
+    "Utána rögtön megmutathatom, ki hunyta be mégis a szemét.",
+    "Egy állvány mögül számolok háromig, aztán kattan valami."
+   ],
+   "explanation": "A fotós azt szeretné, hogy az osztályképen mindenkinek nyitva legyen a szeme.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "iskola",
+    "fénykép"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0180",
+   "question": "A két hasam közt olyan vékony a derekam, hogy egyszerre csak pár szem fér át rajta. Ha lejár az időm, fejre állítanak. Mi vagyok?",
+   "answer": "a homokóra",
+   "accept": [],
+   "hints": [
+    "Mindig az alsó hasam telik meg.",
+    "Ugyanazok a szemcsék peregnek le bennem újra meg újra."
+   ],
+   "explanation": "A homokórát megfordítva a homok újra lepereg.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "idő",
+    "homok"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0181",
+   "question": "Aki betér hozzám, annak rövidebb lesz a teste, de hegyesebb az orra. A szép, göndör fafürtjeit nálam hagyja. Mi vagyok?",
+   "answer": "a hegyező",
+   "accept": [
+    "ceruzahegyező",
+    "faragó",
+    "ceruzafaragó"
+   ],
+   "hints": [
+    "A tolltartóban lakom.",
+    "A vendégemnek fából van a kabátja, a közepén pedig grafit van."
+   ],
+   "explanation": "A hegyező forgácsot farag le a ceruzáról, így lesz hegyes a vége.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "iskola",
+    "ceruza"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0182",
+   "question": "Egyetlen sarokban ragadtam, mégis eljutottam Budapestről egészen Tokióig. Mi vagyok?",
+   "answer": "a bélyeg",
+   "accept": [
+    "postabélyeg"
+   ],
+   "hints": [
+    "Egy levéllel utaztam.",
+    "A postán pecsétet ütöttek rám."
+   ],
+   "explanation": "A bélyeg a boríték sarkán utazik a levéllel.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "posta",
+    "utazás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0183",
+   "question": "Egyszer harapok, két kerek falatot nyelek. A papírt visszaadom, a konfettit megtartom. Mi vagyok?",
+   "answer": "a lyukasztó",
+   "accept": [
+    "papírlyukasztó",
+    "irodai lyukasztó"
+   ],
+   "hints": [
+    "Időnként ki kell üríteni a hasamat.",
+    "A lapot utána be lehet fűzni a gyűrűs mappába."
+   ],
+   "explanation": "A lyukasztó két kis papírkorongot vág ki a lapból.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "papír",
+    "iroda"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0184",
+   "question": "Egyetlen hajtással egymásra borítom a Mátrát meg a Balatont. Kisimítasz, és megint a helyükre kerülnek. Mi vagyok?",
+   "answer": "a térkép",
+   "accept": [
+    "földrajzi térkép",
+    "papírtérkép",
+    "magyarország térképe",
+    "országtérkép"
+   ],
+   "hints": [
+    "A valóság nálam jóval kisebb helyen elfér.",
+    "Van rajtam méretarány és jelmagyarázat is."
+   ],
+   "explanation": "Az összehajtott térképen távoli vidékek is egymásra kerülhetnek.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "térkép",
+    "utazás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0185",
+   "question": "Két lap közé bújok éjszakára. Reggel azonnal tudom, hol tartottál, pedig egy sort sem olvastam. Mi vagyok?",
+   "answer": "a könyvjelző",
+   "accept": [
+    "könyvszalag",
+    "jelzőszalag",
+    "olvasószalag"
+   ],
+   "hints": [
+    "Néha egy régi buszjegy helyettesít.",
+    "A végem gyakran kilóg a becsukott könyvből."
+   ],
+   "explanation": "A könyvjelző megmutatja, hol hagytad abba az olvasást.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "könyv",
+    "olvasás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0186",
+   "question": "Ha a zongorista elsieti a darabot, én nem sietek vele. Akkor is tartom a tempót, ha ő megáll. Mi vagyok?",
+   "answer": "a metronóm",
+   "accept": [
+    "ütemmérő",
+    "ütemjelző"
+   ],
+   "hints": [
+    "Gyakorlás előtt beállítják, milyen gyors legyek.",
+    "Egyenletesen kattogok, így segítek a zenésznek tartani a tempót."
+   ],
+   "explanation": "A metronóm egyenletes ütésekkel jelzi a választott tempót.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "zene",
+    "ritmus"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0187",
+   "question": "Egyedül is játszhatsz velem adogatóst a réten. Ha ügyesen hajítasz el, a visszadobást is én intézem. Mi vagyok?",
+   "answer": "a bumeráng",
+   "accept": [
+    "visszatérő bumeráng"
+   ],
+   "hints": [
+    "Nincs szükség falra, és nem pattanok a földön.",
+    "Görbe vagyok, és pörögve repülök."
+   ],
+   "explanation": "A visszatérő bumeráng jól eldobva nagy ívben visszarepül hozzád.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "játék",
+    "mozgás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0188",
+   "question": "A parton állok, és egész éjjel a hajósokra kacsintok. Aki ismeri a pislogásom ritmusát, a térképen is megtalál. Mi vagyok?",
+   "answer": "a világítótorony",
+   "accept": [
+    "parti világítótorony"
+   ],
+   "hints": [
+    "Messziről is látni a fényemet.",
+    "Magas tornyomból jellegzetes ritmusban villan fel a fény."
+   ],
+   "explanation": "A hajósok a világítótorony fényének ritmusáról ismerhetik fel a helyet.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "hajó",
+    "fény"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0189",
+   "question": "A mutatómat még senki sem tudta megfogni. Ha egy felhő eltakarja a napot, szabadságra megyek. Mi vagyok?",
+   "answer": "a napóra",
+   "accept": [
+    "árnyékóra"
+   ],
+   "hints": [
+    "Egy kertben vagy egy régi ház falán is találkozhatsz velem.",
+    "Számok sorakoznak rajtam, de csak napsütésben mutatom az időt."
+   ],
+   "explanation": "A napórán a vetett árnyék mutatja az időt.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "idő",
+    "napfény"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0190",
+   "question": "Két fogsor között járok körbe. Ha leesem, hiába tekersz. Ha visszateszel, olajos lesz a kezed. Mi vagyok?",
+   "answer": "a kerékpárlánc",
+   "accept": [
+    "biciklilánc",
+    "lánc",
+    "hajtólánc"
+   ],
+   "hints": [
+    "Az egyik fogsor a pedálnál van.",
+    "A másik a bicikli hátsó kerekénél forog."
+   ],
+   "explanation": "A kerékpárlánc viszi át a pedál forgását a hátsó kerékre.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "kerékpár",
+    "utazás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0191",
+   "question": "Miféle zsák az, amelyiknek mindkét vége nyitva van, és a repülőtéren mégis rögtön látni rajta, ha tele van?",
+   "answer": "a szélzsák",
+   "accept": [
+    "széljelző zsák"
+   ],
+   "hints": [
+    "Egy magas rúdra erősítik.",
+    "Ha megmozdul a levegő, a csíkos vászoncső megmutatja, merre áramlik."
+   ],
+   "explanation": "A szélzsákot átjárja és kifeszíti a szél.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "szél",
+    "repülés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0192",
+   "question": "Két óra alatt átvágtat rajtam egy ménes, elönt a tenger, végül kigyúlnak a fények, és megint hófehér vagyok. Mi vagyok?",
+   "answer": "a vetítővászon",
+   "accept": [
+    "mozivászon",
+    "filmvászon",
+    "vászon"
+   ],
+   "hints": [
+    "Te közben egy sötét teremben ülsz.",
+    "A hátad mögül vetítik rám a képeket."
+   ],
+   "explanation": "A mozivásznon a film fénye kelti életre a jeleneteket.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "fény",
+    "film"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0193",
+   "question": "Minden meghajlásom után ugyanaz a név kerül a papírra. A párnám csupa tinta. Mi vagyok?",
+   "answer": "a bélyegző",
+   "accept": [
+    "pecsét",
+    "gumibélyegző",
+    "pecsétnyomó",
+    "pecsételő"
+   ],
+   "hints": [
+    "Tollat sosem fogok.",
+    "Mindig ugyanazt a mintát nyomom a lapra."
+   ],
+   "explanation": "A bélyegző egyetlen nyomással ugyanazt a feliratot hagyja a papíron.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "nyom",
+    "iroda"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0194",
+   "question": "Ha összenyomod a fülemet, kinyitom a számat. Ha elengeded, úgy ráharapok a zoknidra, hogy a szél sem viszi el. Mi vagyok?",
+   "answer": "a ruhacsipesz",
+   "accept": [
+    "csipesz",
+    "teregetőcsipesz"
+   ],
+   "hints": [
+    "Mindig akad társam a szárítókötélen.",
+    "Rugó szorítja össze a két felemet."
+   ],
+   "explanation": "A ruhacsipesz a kötélhez fogja a száradó zoknit.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "ruha",
+    "mosás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0195",
+   "question": "Forró a talpam, ingeken sétálok, és amerre járok, eltűnnek a ráncok. Mi vagyok?",
+   "answer": "a vasaló",
+   "accept": [
+    "gőzölős vasaló",
+    "gőzvasaló"
+   ],
+   "hints": [
+    "Gőzt is fújhatok.",
+    "Külön deszkám van a munkához."
+   ],
+   "explanation": "A vasaló forró talpa kisimítja a gyűrődéseket.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "ruha",
+    "hő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0196",
+   "question": "Egyetlen apró szem vagyok az ajtón. Ha a vendég túl közel hajol hozzám, odabentről óriásinak látszik az orra. Mi vagyok?",
+   "answer": "az ajtó kukucskálója",
+   "accept": [
+    "kukucskáló",
+    "ajtókukucskáló",
+    "kémlelőnyílás",
+    "kukucskálólyuk",
+    "kémlelőlyuk",
+    "ajtókitekintő",
+    "ajtó kémlelőnyílása",
+    "kémlelő"
+   ],
+   "hints": [
+    "Az ajtó kinyitása nélkül is láthatod a vendéget.",
+    "Az ajtólapba épített pici lencsén nézel át."
+   ],
+   "explanation": "Az ajtó kémlelőnyílásán át a közeli orr óriásinak tűnhet.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "ajtó",
+    "nézés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0197",
+   "question": "Van vállam, de fejem helyett egy kampó nőtt a nyakamra. Az inged rajtam is úgy áll, mintha felvetted volna. Mi vagyok?",
+   "answer": "a vállfa",
+   "accept": [
+    "ruhaakasztó",
+    "ruhafogas"
+   ],
+   "hints": [
+    "A szekrényben lógok.",
+    "Egyszerre bújok az inged mindkét vállába."
+   ],
+   "explanation": "A vállfa a váll formáját utánozza, így tartja az inget.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "ruha",
+    "szekrény"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0198",
+   "question": "Minden belépő kezet fog velem, én pedig meghajolok előtte. Ha elenged, máris kiegyenesedem. Mi vagyok?",
+   "answer": "a kilincs",
+   "accept": [
+    "ajtókilincs"
+   ],
+   "hints": [
+    "Általában van egy párom a túloldalon.",
+    "Ha lenyomsz, az ajtó már nyitható is."
+   ],
+   "explanation": "A kilincs lenyomáskor meghajol, aztán visszaugrik a helyére.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "ajtó",
+    "kézfogás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0199",
+   "question": "A sajt nálam sötétben lakik. De ahányszor csak ránézel, mindig ég nála a villany. Mi vagyok?",
+   "answer": "a hűtőszekrény",
+   "accept": [
+    "hűtő",
+    "fridzsider",
+    "jégszekrény",
+    "hűtőgép"
+   ],
+   "hints": [
+    "Mindig hűvös van bennem.",
+    "Az ajtóm nyitásakor magától felgyullad a lámpa."
+   ],
+   "explanation": "Amikor kinyitod a hűtő ajtaját, kigyullad a lámpa, amikor becsukod, kialszik.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "hűtés"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0200",
+   "question": "Este lecsukódom, mint az ablak szemhéja. Reggel feltekeredem, és besüt a nap. Mi vagyok?",
+   "answer": "a redőny",
+   "accept": [
+    "ablakredőny"
+   ],
+   "hints": [
+    "Odabent húzod a hevedert, én meg odakint mozgok.",
+    "Sok keskeny lécből állok, és az ablak fölötti tokban bújok meg."
+   ],
+   "explanation": "A redőny egymáshoz kapcsolt lécei feltekerhetők.",
+   "category": "household",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "lakás",
+    "ablak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0201",
+   "question": "Forró fürdőt veszek, a papírkabátom rajtam marad, a színem és az illatom mégis kiúszik belőle. Mi vagyok?",
+   "answer": "a teafilter",
+   "accept": [
+    "teafűfilter",
+    "teafüves tasak",
+    "filter",
+    "teatasak"
+   ],
+   "hints": [
+    "Sokszor kis címke lóg a zsinórom végén.",
+    "A bögréből kiemelnek, mielőtt belekortyolnál az italba."
+   ],
+   "explanation": "A víz átjárja a teafiltert, a levelek pedig bent maradnak.",
+   "category": "household",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "konyha",
+    "tea"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0202",
+   "question": "Apa este bekukkant a szobámba, és kérdez valamit. Amíg ébren vagyok, csak nemmel felelhetek igazat. Mire igent mondhatnék, már nem válaszolok. Mit kérdezett apa?",
+   "answer": "Alszol már?",
+   "accept": [
+    "alszol",
+    "elaludtál már",
+    "elaludtál",
+    "alszol-e már",
+    "alszol már"
+   ],
+   "hints": [
+    "Már lekapcsolta a villanyt.",
+    "Ha nem válaszolok, lábujjhegyen megy ki."
+   ],
+   "explanation": "Aki már alszik, az nem tud szándékosan igennel felelni.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "alvás",
+    "kérdés"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0203",
+   "question": "Három doboz közül az egyikben csak alma van, a másikban csak körte, a harmadikban mindkettő. A három címke felirata alma, körte és vegyes. Mindhárom címke rossz helyen van. Melyik dobozból elég egyetlen gyümölcsöt kihúznod, hogy mindhárom címkét a helyére tudd tenni?",
+   "answer": "a vegyes feliratúból",
+   "accept": [
+    "vegyes",
+    "vegyesből",
+    "vegyes feliratú",
+    "vegyes dobozból",
+    "vegyes címkéjűből",
+    "vegyes feliratú dobozból"
+   ],
+   "hints": [
+    "A kihúzott gyümölcsből biztosan tudnod kell, mi van még a dobozban.",
+    "Melyik dobozról tudod már húzás előtt, hogy csak egyféle gyümölcs van benne?"
+   ],
+   "explanation": "Ha a vegyes feliratúból almát húzol, abban csak alma van, így a körte feliratúban van a keverék, az alma feliratúban pedig a körte.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "gyümölcs",
+    "címke"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0204",
+   "question": "Dóri azt mondja, hogy Lili közvetlenül előtte áll. Lili szerint meg Dóri áll közvetlenül előtte. Hogyan állnak, ha mindketten igazat mondanak?",
+   "answer": "egymással szemben",
+   "accept": [
+    "szemben",
+    "szemtől szemben",
+    "egymás felé fordulva",
+    "szembe fordulva"
+   ],
+   "hints": [
+    "Gondold végig, merre néznek!",
+    "Mindketten látják a másik orrát."
+   ],
+   "explanation": "Ha egymás felé fordulnak, mindkettőjük előtt ott áll a másik.",
+   "category": "logic",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "helyzet",
+    "irány"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0205",
+   "question": "A kertben ebédeltünk. Az üres tálat kint hagytam a napon, és délutánra már csak egy tócsa volt a helyén. Miből volt a tál?",
+   "answer": "jégből",
+   "accept": [
+    "jég",
+    "megfagyott vízből",
+    "fagyott vízből"
+   ],
+   "hints": [
+    "Hideg gyümölcslevest ettünk belőle.",
+    "Egy formában készítettem a mélyhűtőben."
+   ],
+   "explanation": "A jégből készült tál a napon vízzé olvadt.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "olvadás",
+    "víz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0206",
+   "question": "Amíg csak én tudom, az enyém. Ha neked is elmondom, közös lesz. Ha mindenkinek elmondjuk, megszűnik annak lenni, ami volt. Mi az?",
+   "answer": "a titok",
+   "accept": [
+    "közös titok",
+    "titkom"
+   ],
+   "hints": [
+    "Egy barátra rá lehet bízni.",
+    "Aki kifecsegi, az már nem őrzi."
+   ],
+   "explanation": "Amit mindenki tud, az már nem titok.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "bizalom",
+    "beszéd"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0207",
+   "question": "A kulcs vagy a zsebemben van, vagy a táskámban, vagy az asztalon. Panni és Bence is a zsebemre tippel. Lili szerint nincs az asztalon. Csak egyiküknek van igaza. Hol a kulcs?",
+   "answer": "a táskámban",
+   "accept": [
+    "táska",
+    "táskájában",
+    "táskában",
+    "táskádban"
+   ],
+   "hints": [
+    "Ketten ugyanarra a helyre tippeltek.",
+    "Lehet igazuk azoknak, akik ugyanazt mondták, ha csak egyvalaki találta el?"
+   ],
+   "explanation": "A két egyforma tipp biztosan téves, így a zsebem kiesik, Lili kizárja az asztalt, tehát marad a táskám.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "kulcs",
+    "következtetés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0208",
+   "question": "Egyedül álltam a nagy, üres teremben. Tapsoltam egyet, és valaki rögtön visszatapsolt, csak kicsit halkabban. Mi válaszolt?",
+   "answer": "a visszhang",
+   "accept": [
+    "visszaverődő hang"
+   ],
+   "hints": [
+    "A vastag függöny zavarná a mutatványt.",
+    "A távoli fal felől érkezett a második taps."
+   ],
+   "explanation": "A falról visszaverődő tapsot hallottam még egyszer.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "szoba",
+    "hang"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0209",
+   "question": "Dani és Zsófi egész délután sakkoztak a klubban. Mindketten minden játszmájukat megnyerték. Hogyan lehetséges ez?",
+   "answer": "Nem egymás ellen játszottak.",
+   "accept": [
+    "más ellenfelekkel játszottak",
+    "nem egymás ellen",
+    "mások ellen",
+    "más ellen",
+    "más ellenféllel",
+    "külön játszottak",
+    "külön asztalnál",
+    "külön táblán",
+    "más volt az ellenfelük",
+    "nem egymással játszottak",
+    "nem egymás ellen játszottak"
+   ],
+   "hints": [
+    "Egyetlen mérkőzésüknek sem volt két győztese.",
+    "Más gyerekek is játszottak a teremben."
+   ],
+   "explanation": "Mindketten megnyerhették az összes játszmájukat, ha egyszer sem ültek le egymás ellen.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "sakk",
+    "játék"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0210",
+   "question": "A bicikli sima, vízszintes úton gurul. A kerék melyik pontja marad mindig ugyanolyan magasan az út fölött, miközben a többi hol feljebb, hol lejjebb kerül?",
+   "answer": "a kerék közepe",
+   "accept": [
+    "kerékagy",
+    "tengely",
+    "kerék tengelye",
+    "középpont",
+    "kerék középpontja",
+    "agy"
+   ],
+   "hints": [
+    "Képzeld el, hogyan mozog a szelepsapka az út fölött!",
+    "A többi pont e körül forog."
+   ],
+   "explanation": "A kerék közepének a talajtól mért távolsága mindig a kerék sugara.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "távolság",
+    "kerékpár"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0211",
+   "question": "Nálam összeérni látszik az ég és a föld. Egész nap gyalogolhatsz felém a pusztán, estére sem érsz utol. Mi vagyok?",
+   "answer": "a látóhatár",
+   "accept": [
+    "horizont",
+    "láthatár",
+    "szemhatár"
+   ],
+   "hints": [
+    "Egy domb tetejéről messzebbre kerülök.",
+    "A tengeren is látsz engem, ott az ég és a víz között húzódom."
+   ],
+   "explanation": "A látóhatár mindig ott van, ameddig éppen ellátsz, ezért ha elindulsz felé, az is odébb kerül.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "táj",
+    "utazás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0212",
+   "question": "A fa minden születésnapjára kap egyet, de felpróbálni nem tudja. A tuskón megszámolhatod az összeset. Mi az?",
+   "answer": "az évgyűrű",
+   "accept": [
+    "évgyűrűk",
+    "fa évgyűrűje",
+    "fa évgyűrűi"
+   ],
+   "hints": [
+    "A törzs belsejében egymást ölelik.",
+    "Karikákban mesélnek a fa koráról."
+   ],
+   "explanation": "A fa törzse nálunk minden évben újabb gyűrűvel vastagszik.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "erdő",
+    "idő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0213",
+   "question": "A tetőről lógok, és egyre lejjebb ér a hegyem. Ha kisüt a nap és melegem lesz, elsírom magam. Mi vagyok?",
+   "answer": "a jégcsap",
+   "accept": [],
+   "hints": [
+    "Fagyos téli napokon láthatsz az eresz alatt.",
+    "A hegyemen megfagy egy vízcsepp, aztán még egy."
+   ],
+   "explanation": "A jégcsap lefelé nő, olvadáskor pedig csöpög.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "tél",
+    "jég"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0214",
+   "question": "Éjjel nem esett, reggel mégis gyöngysor csillogott minden fűszálon. Mire a nap felmelegítette a rétet, egy szem sem maradt. Miből volt a gyöngysor?",
+   "answer": "harmatcseppekből",
+   "accept": [
+    "harmat",
+    "harmatcsepp",
+    "reggeli harmat",
+    "harmatból",
+    "harmatcseppek",
+    "vízcseppekből"
+   ],
+   "hints": [
+    "A gyöngyök benedvesítik a cipődet.",
+    "A levegő párájából csapódnak ki a hűvös fűre."
+   ],
+   "explanation": "A harmat apró vízcseppjei a napsütésben elpárolognak.",
+   "category": "weather_seasons",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "reggel",
+    "víz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0215",
+   "question": "Fényes nappal úgy látszik, mintha valaki kiharapott volna egy darabot a Napból. A tettes éppen a Nap előtt jár, de csak a sötét körvonala látszik. Mi történik?",
+   "answer": "a napfogyatkozás",
+   "accept": [
+    "részleges napfogyatkozás",
+    "napfogyatkozás van"
+   ],
+   "hints": [
+    "A tettes máskor éjszaka világít.",
+    "A Hold árnyéka éppen a Földre vetül."
+   ],
+   "explanation": "Napfogyatkozáskor a Hold a Föld és a Nap közé kerül.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "égbolt",
+    "hold"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0216",
+   "question": "Egész éjszaka körhintázik körülöttem a csillagos ég. Én szinte meg sem moccanok. Melyik csillag vagyok?",
+   "answer": "a Sarkcsillag",
+   "accept": [
+    "északi sarkcsillag",
+    "polaris"
+   ],
+   "hints": [
+    "Régen a hajósok is igazodtak hozzám.",
+    "Ha velem szemben állsz, észak felé nézel."
+   ],
+   "explanation": "A Sarkcsillag majdnem pontosan a Föld forgástengelyének irányában látszik.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "égbolt",
+    "irány"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0217",
+   "question": "Reggel száraz lábbal körbejártam a tengerparti sziklát. Délután már a halak jártak körülötte, estére megint én. Mi jött délután?",
+   "answer": "a dagály",
+   "accept": [
+    "dagálykor",
+    "tengeri dagály"
+   ],
+   "hints": [
+    "Sem eső, sem vihar nem volt.",
+    "A tengervíz néhány órán át egyre magasabbra ért a sziklán."
+   ],
+   "explanation": "Dagálykor a tenger szintje megemelkedik, apálykor újra lecsökken.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "tenger",
+    "víz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0218",
+   "question": "Évezredekig építenek a vízcseppek. A barlang mennyezetéről nyújtózom a lentről növekvő testvérem felé. Ha összeérünk, oszlop leszünk. Mi vagyok?",
+   "answer": "a cseppkő",
+   "accept": [
+    "függőcseppkő",
+    "sztalaktit",
+    "függő cseppkő"
+   ],
+   "hints": [
+    "Olyan az alakom, mint télen az ereszről lógó jégcsapnak.",
+    "Minden csepp egy kis meszet hagyhat a hegyemen."
+   ],
+   "explanation": "A barlang mennyezetéről lefelé növő cseppkő idővel összeérhet az alulról növekvő párjával.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "barlang",
+    "víz"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0219",
+   "question": "Kívánni szoktál, ha elsuhanok. A nevem szerint csillag vagyok, de akár egy porszem is elég hozzá, hogy felvillanjak. Mi vagyok?",
+   "answer": "a hullócsillag",
+   "accept": [
+    "meteor",
+    "csillaghullás"
+   ],
+   "hints": [
+    "Augusztusi éjszakákon sok társamat láthatod.",
+    "Vékony fénycsíkot húzok az égen."
+   ],
+   "explanation": "A hullócsillag fénye akkor keletkezik, amikor egy apró égi szemcse a légkörbe száguld.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "égbolt",
+    "fény"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0220",
+   "question": "Reggelre lenyeltem a falu végét, aztán a szomszéd házat is. Mire kisütött a nap, mindkettőt épségben visszaadtam. Mi vagyok?",
+   "answer": "a köd",
+   "accept": [
+    "sűrű köd"
+   ],
+   "hints": [
+    "Tejfehér vagyok, és át lehet sétálni rajtam.",
+    "Olyan vagyok, mint egy földig ereszkedett felhő."
+   ],
+   "explanation": "A köd apró vízcseppjei eltakarják a távoli tárgyakat.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "időjárás",
+    "látás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0221",
+   "question": "Melyik hegy épít magának új kabátot abból a forró kőlevesből, amit időnként a saját vállára önt?",
+   "answer": "a vulkán",
+   "accept": [
+    "tűzhányó"
+   ],
+   "hints": [
+    "A tetején gyakran nagy, kerek mélyedés van.",
+    "A kőleves neve láva."
+   ],
+   "explanation": "A vulkán oldalán megszilárduló lávából új kőzetréteg lesz.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "föld",
+    "hegy"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0222",
+   "question": "Melyik madár az, amelyik más fészkébe rejti a tojását, a nevét meg erdőszerte világgá kiáltja?",
+   "answer": "a kakukk",
+   "accept": [
+    "kakukkmadár"
+   ],
+   "hints": [
+    "A fiókáját más madár neveli fel.",
+    "Egy faliórából is kiszólhat óránként."
+   ],
+   "explanation": "A kakukk tojója más madár fészkébe tojik, a hím meg azt kiáltja, hogy kakukk!",
+   "category": "animals",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "madár",
+    "tojás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0223",
+   "question": "Ha jó helyet találok ebédre, hazasietek, és eltáncolom a többieknek, merre menjenek és milyen messzire. Ki vagyok?",
+   "answer": "a méh",
+   "accept": [
+    "méhecske",
+    "háziméh",
+    "mézelő méh",
+    "dolgozó méh"
+   ],
+   "hints": [
+    "Az ebédlő egy virágos rét is lehet.",
+    "A táncparkettem a kaptárban van."
+   ],
+   "explanation": "A méhek tánca a táplálék irányát és távolságát is jelzi.",
+   "category": "animals",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "rovar",
+    "tánc"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0224",
+   "question": "Sötétben repülök az erdőben. Kiáltok egyet, és a fülemmel mérem le, milyen messze van előttem a fa. Ki vagyok?",
+   "answer": "a denevér",
+   "accept": [
+    "bőregér"
+   ],
+   "hints": [
+    "Alkonyatkor indulok röpködni.",
+    "Azt figyelem, milyen hamar ér vissza hozzám a hangom."
+   ],
+   "explanation": "A denevér a visszaverődő hang alapján tájékozódik.",
+   "category": "animals",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "állat",
+    "hang"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0225",
+   "question": "A fogam a fejszém, a patak a műhelyem. Ha végeztem az építkezéssel, a házam előtt jókora tó terül el. Ki vagyok?",
+   "answer": "a hód",
+   "accept": [
+    "eurázsiai hód"
+   ],
+   "hints": [
+    "Lapos, széles farkam van.",
+    "Megrágott ágakból gátat rakok a patakra."
+   ],
+   "explanation": "A hód gátja felduzzasztja a vizet.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "víz",
+    "építés"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0226",
+   "question": "Egész délelőtt kopogok a házam falán. Mire végzek, kész a bejárat. Melyik madár vagyok?",
+   "answer": "a harkály",
+   "accept": [
+    "fakopáncs",
+    "kopáncs"
+   ],
+   "hints": [
+    "A házam egy fatörzsben van.",
+    "Ácsmunka közben a csőröm a szerszámom."
+   ],
+   "explanation": "A harkály a csőrével vájja ki a fa odúját.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "madár",
+    "fa"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0227",
+   "question": "Nyári estéken apró lámpások gyúlnak a fűben. Ha egyet közelről megnézel, kiderül, hogy a lámpásnak hat lába van. Mi az?",
+   "answer": "a szentjánosbogár",
+   "accept": [
+    "szentjánosbogárka"
+   ],
+   "hints": [
+    "A fényével csalogatja a párját.",
+    "A potroha végén világít."
+   ],
+   "explanation": "A szentjánosbogár a testében termelt fénnyel jelez a párjának.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "rovar",
+    "fény"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0228",
+   "question": "Fekete ablak vagyok. Sötétben tágra nyílok, erős fényben apró pontra húzódom. Mi vagyok?",
+   "answer": "a pupilla",
+   "accept": [
+    "szembogár",
+    "pupillám"
+   ],
+   "hints": [
+    "Ha a tükörbe nézel, kettőt látsz belőlem.",
+    "A szemed színes részének közepén látszom."
+   ],
+   "explanation": "A pupilla sötétben kitágul, erős fényben összeszűkül.",
+   "category": "body",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "szem",
+    "fény"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0229",
+   "question": "Elég egy hűvös szellő vagy egy gyönyörű dallam, és máris csupa apró domb a karom. Miféle bőr ez?",
+   "answer": "a libabőr",
+   "accept": [
+    "libabőrösség",
+    "libabőrös leszek"
+   ],
+   "hints": [
+    "A karomon a szőrszálak is felállnak ilyenkor.",
+    "A nevében egy hosszú nyakú, tollas baromfi bújik meg."
+   ],
+   "explanation": "Amikor a szőrszálak felemelkednek, a tövüknél apró dudorok jelennek meg.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "test",
+    "hideg"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0230",
+   "question": "Elég, ha a padtársam nagyra nyitja a száját, máris rám ragadhat. Néha még attól is, hogy beszélünk róla. Mi az?",
+   "answer": "az ásítás",
+   "accept": [
+    "ásításom",
+    "ásítok"
+   ],
+   "hints": [
+    "Álmosság is kiválthatja.",
+    "Jó nagy levegőt veszel közben, és illik a szád elé tenni a kezed."
+   ],
+   "explanation": "Már attól is ásíthatsz, hogy mást látsz ásítani.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "test",
+    "alvás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0231",
+   "question": "Kiskorodban még örültek, amikor kibújtam, később annak is, amikor kiestem. A helyemet valaki más vette át. Mi vagyok?",
+   "answer": "a tejfog",
+   "accept": [
+    "tejfogam",
+    "tejfogak"
+   ],
+   "hints": [
+    "Mielőtt elmentem, sokáig mozogtam.",
+    "Az utódom már felnőttkorodban is ott lesz a szádban."
+   ],
+   "explanation": "A tejfog helyére maradó fog nő.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "test",
+    "gyerek"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0232",
+   "question": "Megakaszt egy mondat közepén, aztán akkor is újra meg újra megszólal, ha én már rég becsuktam a számat. Mi ez?",
+   "answer": "a csuklás",
+   "accept": [
+    "csuklok"
+   ],
+   "hints": [
+    "Akkor is előfordulhat, ha túl gyorsan eszel.",
+    "Egy rövid, önkéntelen hikk a hangja."
+   ],
+   "explanation": "A kis hikket akkor hallod, amikor a rekeszizmod hirtelen összerándul, és a hangszálaid összezáródnak.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "test",
+    "hang"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0233",
+   "question": "Csillogó kabátban lógok a fán. Ha ügyesen eszel meg, az üres kabátom ott marad, és senki sem sejt semmit. Mi vagyok?",
+   "answer": "a szaloncukor",
+   "accept": [],
+   "hints": [
+    "A fát decemberben viszik be a szobába.",
+    "Csokiréteg alatt sokféle töltelékem lehet."
+   ],
+   "explanation": "A szaloncukor papírját üresen is vissza lehet csavarni.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "édesség",
+    "karácsony"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0234",
+   "question": "A vásárban rózsaszín felhőt tekertek egy pálcika köré. Mire az első falatot megrághattam volna, már el is olvadt a számban. Mi volt az?",
+   "answer": "a vattacukor",
+   "accept": [
+    "cukorvatta"
+   ],
+   "hints": [
+    "A felhő vékony, édes szálakból áll.",
+    "Egy forgó gép cukorból készíti."
+   ],
+   "explanation": "A vattacukor hajszálvékony cukorszálai rögtön feloldódnak a szádban.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "édesség",
+    "levegő"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0235",
+   "question": "A pék befőttesüvegben tart, etet és itat, pedig se szám, se gyomrom. Ha jóllaktam, buborékokat fújok, és megkelesztem a kenyértésztát. Mi vagyok?",
+   "answer": "a kovász",
+   "accept": [
+    "anyakovász",
+    "természetes kovász"
+   ],
+   "hints": [
+    "Lisztet és vizet kapok vacsorára.",
+    "Egy részem a kenyértésztába kerül, a többit tovább etetik."
+   ],
+   "explanation": "A kovászban az élesztőgombák gázt termelnek, ettől emelkedik meg a tészta.",
+   "category": "food",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "sütés",
+    "kenyér"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0236",
+   "question": "Fahengerre tekernek, parázs fölött forgatnak, és amikor lehúznak róla, egy egész alagút marad a közepemben. Mi vagyok?",
+   "answer": "a kürtőskalács",
+   "accept": [
+    "kürtős",
+    "kürtős kalács"
+   ],
+   "hints": [
+    "Vásárban messziről érezni az illatomat.",
+    "Kívül ropogós a cukor, belül üres a henger."
+   ],
+   "explanation": "A kürtőskalács tésztája a sütőfa körül sül meg, ezért lyukas a közepe.",
+   "category": "food",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "sütemény",
+    "parázs"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0237",
+   "question": "Apu ma Lacit várja. Melyik nagymacska és melyik kis háziállat neve bújt el ebben a mondatban?",
+   "answer": "a puma és a malac",
+   "accept": [
+    "puma és malac",
+    "malac és a puma",
+    "malac és puma",
+    "puma meg a malac",
+    "puma malac",
+    "malac puma"
+   ],
+   "hints": [
+    "Figyelj arra, hol ér véget az egyik szó, és hol kezdődik a másik!",
+    "A ma szó a nagymacska nevének a vége, a röfögő kicsi nevének pedig az eleje."
+   ],
+   "explanation": "Ha azt mondod, hogy apu ma, a végén ott a puma, ha pedig azt, hogy ma Lacit, az elején ott a malac.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "hangzás",
+    "állat",
+    "beszéd"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0238",
+   "question": "Melyik apró kék virág súgja a saját nevével azt, hogy akkor is gondolj rám, amikor már messze járok?",
+   "answer": "a nefelejcs",
+   "accept": [
+    "ne felejts",
+    "kék nefelejcs"
+   ],
+   "hints": [
+    "Búcsúzáskor kérhetné ezt egy jó barát.",
+    "Azt kéri, hogy emlékezz rá, és úgy kezdi, hogy ne."
+   ],
+   "explanation": "A nefelejcs neve éppen úgy hangzik, mint a kérés, hogy ne felejts.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "hangzás",
+    "virág"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0239",
+   "question": "Vajon min pirította meg a szakács a gombát? A válasz már elhangzott a kérdésben. Mi az?",
+   "answer": "vajon",
+   "accept": [
+    "vajon sült",
+    "vajon pirította",
+    "vajon pirult"
+   ],
+   "hints": [
+    "A keresett szóval töprengeni is szoktunk.",
+    "Tejszínből köpülik azt, amin a gomba pirult."
+   ],
+   "explanation": "A kérdés úgy kezdődött, hogy vajon, a gomba meg vajon pirult.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "hangzás",
+    "konyha"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0240",
+   "question": "Belefér egy falat kifli. Ott van a mezem hátán. Fel is hívhatsz rajta. Melyik egyetlen szóval nevezhetem meg mindhármat?",
+   "answer": "a szám",
+   "accept": [],
+   "hints": [
+    "Az elsőhöz ajkak tartoznak.",
+    "A második a pályán azonosít, a harmadikat tárcsázod."
+   ],
+   "explanation": "A szám lehet a szájam, a mezen látható szám vagy a telefonszám.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "jelentés",
+    "telefon",
+    "test"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0241",
+   "question": "Az egyik gyerek egy szót sem szól. A másik épp egy izgalmas mesére figyel a rádióban. Mit csinál mindkettő, ha ugyanazzal az igével felelsz?",
+   "answer": "hallgat",
+   "accept": [
+    "hallgatnak",
+    "mindkettő hallgat"
+   ],
+   "hints": [
+    "Az egyik csendben marad, a másik a fülét használja.",
+    "A második gyerek akkor is ezt tenné, ha mese helyett zene szólna."
+   ],
+   "explanation": "Az egyik gyerek hallgat, a másik mesét hallgat.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "beszéd",
+    "figyelem"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0242",
+   "question": "A postán ezt teszem a levéllel. Egy nehéz találós kérdésnél meg ezt mondom, ha már sehogy sem jut eszembe a megoldás. Mi ez az egy szó?",
+   "answer": "feladom",
+   "accept": [
+    "felad"
+   ],
+   "hints": [
+    "A postán útnak indítok valamit.",
+    "A rejtvénynél ezzel jelzem, hogy jöhet a megfejtés."
+   ],
+   "explanation": "A postán feladom a levelet, a nehéz rejtvénynél meg egyszerűen feladom.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "jelentés",
+    "levél",
+    "játék"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0243",
+   "question": "A terítőn körbefutok. Ha nyitva az ablak, még fel is kaphatom az egész terítőt. Mi vagyok?",
+   "answer": "a szél",
+   "accept": [],
+   "hints": [
+    "Egyszer az anyag legkülső részét jelentem.",
+    "Máskor én dagasztom a vitorlát."
+   ],
+   "explanation": "A terítő szélét felkaphatja a szél.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "terítő",
+    "időjárás"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0244",
+   "question": "Reggel a tónál hosszú lábú madarat láttam, délben a városban egy gépet, amely téglát emelt a magasba. Mi a közös nevük?",
+   "answer": "a daru",
+   "accept": [
+    "darumadár",
+    "toronydaru"
+   ],
+   "hints": [
+    "A madár ősszel nagy csapatokban vonul.",
+    "A gép kampója jóval a háztetők fölé is emelheti a terhet."
+   ],
+   "explanation": "A daru egy madár és egy emelőgép neve is.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "állat",
+    "építkezés"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0245",
+   "question": "Egy igét keresek. Az iskolában a tanár kérdésére, otthon pedig az öcsémért, ha rám bízzák. Mit csinálok?",
+   "answer": "felelek",
+   "accept": [
+    "felel"
+   ],
+   "hints": [
+    "Az órán a táblánál is állhatok.",
+    "Otthon nekem kell vigyáznom az öcsémre."
+   ],
+   "explanation": "Az órán felelek, otthon meg az öcsémért felelek.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "iskola",
+    "felelősség"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0246",
+   "question": "Énekórán megkérdezték, melyik hang következik a ré után. Rosszul hallottam, ezért visszakérdeztem. Melyik egyetlen szóval találtam el mégis a választ?",
+   "answer": "Mi?",
+   "accept": [
+    "mi",
+    "mi hang",
+    "mi szolmizációs hang"
+   ],
+   "hints": [
+    "Egyetlen szótagot mondtam kérdő hangsúllyal.",
+    "Énekeld magadban, hogy dó, ré, aztán folytasd!"
+   ],
+   "explanation": "Amikor azt kérdeztem, hogy mi, kimondtam a ré után következő hangot.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "zene",
+    "nyelv"
+   ],
+   "quality": 10
+  },
+  {
+   "id": "r0247",
+   "question": "Amikor megtörik, a tavon reccsen, a társaságban viszont gyakran mindenki felnevet. Mi az?",
+   "answer": "a jég",
+   "accept": [],
+   "hints": [
+    "Az egyik hideg, a másikat egy jó vicc is megtörheti.",
+    "A feszengő vendégek utána könnyebben szóba elegyednek."
+   ],
+   "explanation": "Ha megtörik a jég, a társaságban feloldódik a feszültség.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "jelentés",
+    "szólás",
+    "tél"
+   ],
+   "quality": 9
+  },
+  {
+   "id": "r0248",
+   "question": "A madár egy egész kabátra valót hord belőlem. Neked elég egy is, hogy megírd vele, milyen szép a kabátja. Mi az?",
+   "answer": "a toll",
+   "accept": [],
+   "hints": [
+    "A libától régen tényleg kölcsönvettek egyet az íráshoz.",
+    "A te példányodból tinta folyik."
+   ],
+   "explanation": "Toll borítja a madarat, és tollal írjuk le a nevét.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "jelentés",
+    "madár",
+    "írás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0249",
+   "question": "Mit veszít el a mesélő, ha már nem tudja, hol tartott, és mit talál meg a cica a kötőkosárban?",
+   "answer": "a fonalat",
+   "accept": [
+    "fonal"
+   ],
+   "hints": [
+    "Az egyik csak képletesen gabalyodott össze.",
+    "A másikat gombolyagba tekerik."
+   ],
+   "explanation": "Aki elveszti a fonalat, nem tudja, hogyan folytassa a történetet.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "beszéd",
+    "szólás"
+   ],
+   "quality": 8
+  },
+  {
+   "id": "r0250",
+   "question": "Melyik sütemény nevében hallod a zenekar legütősebb tagját, a tetején pedig roppanós cukorlapot találsz?",
+   "answer": "a dobostorta",
+   "accept": [
+    "dobos torta",
+    "dobos"
+   ],
+   "hints": [
+    "A zenész két verővel játszik.",
+    "A sütemény sok vékony piskótalapja között csokikrém van."
+   ],
+   "explanation": "A dobostorta nevének elején a dobost hallod.",
+   "category": "wordplay",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "hangzás",
+    "zene",
+    "étel"
+   ],
+   "quality": 7
+  }
+ ]
 }

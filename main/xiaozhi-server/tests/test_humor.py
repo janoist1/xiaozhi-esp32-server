@@ -37,12 +37,18 @@ RIDDLES = [
 
 
 class CatalogTests(unittest.TestCase):
-    def test_shipped_topics_match_word_starts(self):
-        jokes = humor._catalog("jokes")
-        self.assertTrue(humor._pool(jokes, None, None, "ló", None)[1])
-        hits, relaxed = humor._pool(jokes, None, None, "GÓLLÖV", None)
+    def test_topics_match_word_starts(self):
+        items = [dict(JOKES[0], id="j0005", setup="A góllövők edzenek.", topics=["foci"]),
+                 dict(JOKES[1], id="j0006", punchline="Fut a ló.", topics=["állat"])]
+        for item in items:
+            item["_search"] = "\n".join(map(humor.fold, [*item["topics"], item["setup"], item["punchline"]]))
+        hits, relaxed = humor._pool(items, None, None, "ló", None)
+        self.assertFalse(relaxed)
+        self.assertEqual([item["id"] for item in hits], ["j0006"])
+        hits, relaxed = humor._pool(items, None, None, "GÓLLÖV", None)
         self.assertFalse(relaxed)
         self.assertEqual([item["id"] for item in hits], ["j0005"])
+        self.assertTrue(humor._pool(items[:1], None, None, "ló", None)[1])
 
     def test_shipped_schema(self):
         for kind in ("jokes", "riddles"):
