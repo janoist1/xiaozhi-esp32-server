@@ -117,6 +117,7 @@ demo:
   llm: null  # Selected profile, named entry under LLM, or dedicated mapping below
   azure: null  # Selected speech settings unless overridden
   model_name: null  # Optional model override on that gateway
+  voice: null  # Inherit the selected Azure voice, or set a public Neural voice
   max_sessions: 3
   ticket_s: 10
   hello_s: 2
@@ -151,14 +152,17 @@ demo:
 
 `enabled:false` returns 404 for mint and rejects demo upgrades. On disable or shutdown cancel active demos and release leases. No new tasks when disabled. Reserve the demo namespace even then. All tunable demo limits live here. Protocol sizes below are fixed validation bounds.
 
+When `selected_module.TTS` points to a `type: multi` entry, the demo checks `default` first (or the first configured engine if no default matches), then `fallback` in order. It uses the first Azure engine's `api_key`, `region`, `voice`, `rate`, `pitch` and `robot_fx`, with the same validation and defaults as a plain Azure entry. The demo reads the configured public voice and falls back to `hu-HU-NoemiNeural` when no `voice` is set. If the chain has no Azure engine, set both `demo.azure` and `demo.voice`.
+
 ### Deployment checks
 
+- If the enabled demo's settings fail validation or admission fails to start, mint returns 503 and startup emits one warning or error with the affected configuration or component. The robot listeners continue starting.
 - The base server requirements and the add-on image pin `azure-cognitiveservices-speech==1.53.2`. Rebuild the base image for requirements changes. Even with robot REST ASR, the demo needs the SDK. An enabled demo that cannot load it logs one startup error, starts no sweeper and returns 503. Check the target architecture and native libraries before enabling.
 - Replace the old `trusted_proxy_cidrs` setting with `demo.trusted_proxies`. Configure it with the actual immediate TCP peers for **both** HTTP and WebSocket ingress. For a verified loopback-only cloudflared connection, use `["127.0.0.1"]` or the observed IPv6 loopback address. In Docker, verify whether the server sees the tunnel container or bridge gateway, then use that IP or the narrowest dedicated proxy CIDR. Every host in a trusted network can supply the header. Leave the list empty if the proxy does not overwrite client-supplied values. In that case all visitors behind one proxy share its source limits.
 - Apply upgrade rate limits at the edge. Origin validation is a browser check. Connections still waiting to send their first frame can fill the aggregate read limit across multiple source IPs.
 - The demo inherits **shared** Azure and gateway quotas unless configured separately. Prefer dedicated resources with provider-side concurrency, generation and spend limits. The local token debit is an estimate when a stream ends before usage arrives. It cannot guarantee a bill or protect robot capacity upstream.
 
-For dedicated providers, replace the `llm` and `azure` entries inside `demo` with these mappings. A named `llm` entry remains supported. The Azure override covers both speech directions while the public voice settings still come from the selected TTS entry.
+For dedicated providers, replace the `llm` and `azure` entries inside `demo` with these mappings. A named `llm` entry remains supported. `demo.azure` takes precedence for both speech directions. `demo.voice` takes precedence for the voice, and prosody and timbre still come from the selected TTS entry or Azure engine when available.
 
 ```yaml
   llm:
