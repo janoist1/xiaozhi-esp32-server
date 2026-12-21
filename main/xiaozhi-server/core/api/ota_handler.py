@@ -183,7 +183,7 @@ class OTAHandler(BaseHandler):
                 response = web.json_response({"success": False, "message": "unknown device"}, status=403)
                 return response
 
-            decision = device_auth.check(self.config, "ota", request.headers, device_id, request.remote)
+            decision = device_auth.check(self.config, "ota", request.headers, device_id, getattr(request, "remote", None))
             if decision.status not in (None, 200):
                 response = web.json_response(decision.payload, status=decision.status)
                 response.headers["Cache-Control"] = "no-store"

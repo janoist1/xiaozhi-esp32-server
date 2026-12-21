@@ -241,7 +241,7 @@ class WebSocketServer:
                 self.logger.bind(tag=TAG).warning(f"WS: unknown device {redact(device_id)}, refused")
                 raise AuthenticationError("Unknown device")
         decision = device_auth.check(
-            self.config, "ws", headers, device_id, websocket.remote_address, from_headers=from_headers
+            self.config, "ws", headers, device_id, getattr(websocket, "remote_address", None), from_headers=from_headers
         )
         # Keep proof headers out of the connection handler and its diagnostics.
         for name in ("Device-Auth", "Device-Auth-Version"):
@@ -263,12 +263,12 @@ class WebSocketServer:
                 if token.startswith("Bearer "):
                     token = token[7:]  # 移除'Bearer '前缀
                 else:
-                    device_auth.legacy_failure(self.config, "ws", headers, device_id, websocket.remote_address)
+                    device_auth.legacy_failure(self.config, "ws", headers, device_id, getattr(websocket, "remote_address", None))
                     raise AuthenticationError("Missing or invalid Authorization header")
                 # 进行认证
                 auth_success = self.auth.verify_token(
                     token, client_id=client_id, username=device_id
                 )
                 if not auth_success:
-                    device_auth.legacy_failure(self.config, "ws", headers, device_id, websocket.remote_address)
+                    device_auth.legacy_failure(self.config, "ws", headers, device_id, getattr(websocket, "remote_address", None))
                     raise AuthenticationError("Invalid token")
