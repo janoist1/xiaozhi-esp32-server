@@ -148,3 +148,13 @@ def test_caps_and_damaged_households_on_read(store):
     assert len(json.loads(store.path.read_text())["households"][HOME]["progress"]) == 100
     assert len(store.children(HOME)) == 12 and store.progress(HOME)[-1]["topic"] == "szavak 1"
     assert store.children("a") == store.progress("a") == []
+
+
+def test_unwritable_text_elsewhere_does_not_break_a_read(store):
+    row = dict(id="a", child="", subject="angol", topic="színek", status="new")
+    before = json.dumps({"households": {
+        HOME: {"children": [], "progress": [dict(row, day="2020-01-01"), dict(row, day=date.today().isoformat())]},
+        "other": {"children": [{"name": "\ud800"}], "progress": []}}})
+    store.path.write_text(before)
+    assert len(store.progress(HOME)) == 1
+    assert store.path.read_text() == before and [p.name for p in store.path.parent.iterdir()] == ["learning.json"]

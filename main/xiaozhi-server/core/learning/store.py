@@ -145,7 +145,7 @@ class LearningStore:
         if expired:
             try:
                 atomic_json(self.path, data)
-            except OSError:
+            except (OSError, UnicodeError):  # A lone surrogate elsewhere in the file must not cost a read.
                 log.warning("Expired practice notes stay on disk for now")
         return data
 
@@ -168,7 +168,10 @@ class LearningStore:
 
     def children(self, household):
         with self.lock:
-            return _valid_children(self._load()["households"].get(household, {}).get("children", []))[:MAX_CHILDREN]
+            children = _valid_children(self._load()["households"].get(household, {}).get("children", []))
+        if len(children) > MAX_CHILDREN:  # Added by hand. Never deleted here: the owner decides which to drop.
+            log.warning("%d child profiles, only the first %d are used", len(children), MAX_CHILDREN)
+        return children[:MAX_CHILDREN]
 
     def child(self, household, name):
         return self._find(self.children(household), name)

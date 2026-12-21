@@ -54,7 +54,7 @@ def test_starts(text):
 
 @pytest.mark.parametrize("text", [
     "Mesélj egy mesét!", "Ne tanuljunk!", "Nem akarok tanulni.", "Ma az iskolában tanultunk a vulkánokról.",
-    "Holnap tanulni fogunk az iskolában.", "Segíts, természetesen!", "Mikor jön a hetes busz?", "Mennyi kettő meg kettő?",
+    "Holnap tanulni fogunk az iskolában.", "Holnap az iskolában gyakorolnánk.", "Tanulnánk?", "Segíts, természetesen!", "Mikor jön a hetes busz?", "Mennyi kettő meg kettő?",
     "Fordítsd angolra: „Tanuljunk együtt!”", "Fordítsd angolra, tanuljunk együtt!", "Mit jelent az, hogy „kérdezz ki”?",
     "„Tanuljunk együtt!”", "Hogyan mondják angolul, hogy tanuljunk együtt?", "Azt írta: \"Gyakoroljunk holnap!\"",
     "Segíts lefordítani ezt angolra!", "Segíts egy magyar nevet találni!", "Taníts meg egy viccre!", "Hogy mondják ezt angolul?",
@@ -571,3 +571,10 @@ def test_abort_before_the_first_output_leaves_no_lesson(tool, robot, conn):  # n
     asyncio.run(check())
     real.dialogue.put.assert_not_called()
     assert getattr(real, "lesson", None) is None
+
+
+def test_a_rejected_stop_leaves_the_story_alone(conn):
+    say(conn, "Tanuljunk!")
+    conn.story_active, conn._turn_cancelled = True, lambda sid: True
+    say(conn, "Nem szeretnék tovább tanulni.")
+    assert conn.story_active is True and not conn.lesson.ending

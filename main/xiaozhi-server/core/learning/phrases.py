@@ -7,7 +7,7 @@ _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legy
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
 _START = re.compile(
-    r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk|nal velem|nank)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
+    r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk|nal velem|nank veled)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
     r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni|matekozni|kvizezni)|matekozzunk|kvizezzunk"
     r"|kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)|kerdeznel ki"
     r"|(?:jatsszunk|csinalj\w*|kerek|johet|legyen) (?:\w+ ){0,3}kviz\w*|kviz\w* (?:kerek|johet|legyen)"

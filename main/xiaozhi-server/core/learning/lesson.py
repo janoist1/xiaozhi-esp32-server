@@ -194,7 +194,7 @@ def _other_child(conn, services, lesson, text, speaker):
     return bool(name) and family_core._key(name) != family_core._key(lesson.child or "")
 
 
-def _next(conn, services, old, text, speaker, sid):
+def _next(conn, services, old, text, speaker, sid, story):
     """(state for this turn, the lesson that ends now). Reads files, so it runs outside the turn lock."""
     idle = float(_options(conn).get("idle_minutes", IDLE_MINUTES)) * 60
     if old and (old.ending or time.monotonic() - old.last > idle):
@@ -203,10 +203,7 @@ def _next(conn, services, old, text, speaker, sid):
         ended = None
     if old and leaves(text):  # Before story and command routing, which do not know about lessons.
         return None, replace(old, log=_collect(conn, old))
-    story, command = getattr(conn, "story_active", False), aside(text)
-    # "Kérdezz ki a meséből!" "Nem szeretnék tovább tanulni." ("tovább" alone goes on with a story)
-    if story and (asks_quiz(text) or (old and stops(text))):
-        conn.story_active = story = False
+    command = aside(text)
     if story or (command and not starts(text)):  # Not a teaching turn. Commands do not keep a lesson alive.
         if not old:
             return None, ended
@@ -254,6 +251,7 @@ class Turn:
     old: Lesson | None
     current: Lesson | None
     ended: Lesson | None
+    leave_story: bool = False
 
 
 def on_user_turn(conn, text, speaker=None, sid=None):
@@ -267,7 +265,10 @@ def on_user_turn(conn, text, speaker=None, sid=None):
         if old is None and not starts(text):
             return None
         try:
-            return Turn(old, *_next(conn, services, old, text, speaker, sid))
+            story = getattr(conn, "story_active", False)
+            # "Kérdezz ki a meséből!" "Nem szeretnék tovább tanulni." ("tovább" alone goes on with a story)
+            leave = bool(story and (asks_quiz(text) or (old and stops(text))))
+            return Turn(old, *_next(conn, services, old, text, speaker, sid, story and not leave), leave)
         except Exception as exc:
             log.warning("Learning mode skipped (%s)", type(exc).__name__)
             return Turn(old, None, None)  # Teaching is optional. An unreadable store must never cost the child a reply.
@@ -282,6 +283,8 @@ def commit(conn, turn, sid, message):
             or conn._turn_cancelled(sid) or getattr(conn, "lesson", None) is not turn.old):
         return False
     conn.lesson = turn.current
+    if turn.leave_story:
+        conn.story_active = False
     if turn.current:
         turn.current.question = message
     return True
