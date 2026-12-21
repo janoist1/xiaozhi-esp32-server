@@ -119,7 +119,7 @@ async def _call(conn, tool, args):
 
 async def _target(device, scope=None, session_id=None):
     """(conn, status) for a live connection of this device whose MCP session is up."""
-    conn = turn_record.live_connection(device, scope, session_id)
+    conn = await asyncio.to_thread(turn_record.live_connection, device, scope, session_id)
     if conn is None:
         return None, {"connected": False}
     if scope and not scope.policy.allows("device_mcp", GET_TOOL):

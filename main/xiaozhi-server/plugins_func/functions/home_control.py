@@ -85,7 +85,7 @@ async def _request(method, url, token, payload=None):
         )
 
 
-async def run(config, device_id, device, action, value=None, *, scope=None) -> str:
+def _prepare_request(config, device_id, device, action, value, scope):
     if scope and not scope.current():
         return core.UNAVAILABLE
     setup = household_setup(config, device_id)
@@ -110,6 +110,14 @@ async def run(config, device_id, device, action, value=None, *, scope=None) -> s
         logger.bind(tag=TAG).warning(f"No HA token for household {hh_name}")
         return core.UNAVAILABLE
     _check_url(cfg.url)
+    return cfg, p, token
+
+
+async def run(config, device_id, device, action, value=None, *, scope=None) -> str:
+    prepared = await asyncio.to_thread(_prepare_request, config, device_id, device, action, value, scope)
+    if isinstance(prepared, str):
+        return prepared
+    cfg, p, token = prepared
 
     entity = quote(p.device.entity, safe="._")
     if p.action in ("turn_on", "turn_off"):
@@ -124,7 +132,7 @@ async def run(config, device_id, device, action, value=None, *, scope=None) -> s
                     return question
         except (asyncio.TimeoutError, httpx.HTTPError, ValueError) as exc:
             logger.bind(tag=TAG).warning(f"HA pre-check failed ({type(exc).__name__}), switching anyway")
-    if scope and not scope.current():
+    if scope and not await asyncio.to_thread(scope.current):
         return core.UNAVAILABLE
     try:
         if p.service is None:

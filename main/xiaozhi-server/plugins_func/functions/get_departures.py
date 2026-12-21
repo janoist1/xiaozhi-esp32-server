@@ -91,28 +91,35 @@ async def _lookup_board(base_url, token, namespace=None):
     return snapshot
 
 
-async def _load_board(config, device_id):
+def _board_settings(config, device_id):
     settings = (config.get("plugins") or {}).get("get_departures") or {}
     info = households.device_info(config, device_id)
     name, household = (info[1], info[2]) if info else ("", {})
     root = config.get("_scope_root")
     if root:
         if not household.get("homestop_token_env") or "get_departures" not in info[0].get("grants", []):
-            return core.NO_TOKEN
+            return None
         from core.device_scope import store_path
         settings = {"tokens_file": str(store_path(config, "homestop.env"))}
     try:
         tokens = _tokens.read(settings.get("tokens_file", "data/homestop.env"))
     except (OSError, UnicodeError) as exc:
         logger.bind(tag=TAG).warning(f"HomeStop token file unavailable ({type(exc).__name__})")
-        return core.NO_TOKEN
+        return None
 
     token = core.resolve_token(tokens, name, household)
     if not token:
         logger.bind(tag=TAG).warning("No HomeStop display configured")
-        return core.NO_TOKEN
+        return None
     base_url = settings.get("base_url", "https://homestop.dev").rstrip("/")
-    return await _lookup_board(base_url, token, root)
+    return base_url, token, root
+
+
+async def _load_board(config, device_id):
+    settings = await asyncio.to_thread(_board_settings, config, device_id)
+    if settings is None:
+        return core.NO_TOKEN
+    return await _lookup_board(*settings)
 
 
 async def _departures(conn, stop, route, count):
