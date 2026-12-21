@@ -6,6 +6,7 @@ import sys
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
+from core.ota import workers
 from tests.ai_robot_paths import load_module
 
 f = load_module("demo_fakes", "a1_fakes")
@@ -41,6 +42,7 @@ class Compatibility(f.Case):
             "plugins_func.functions.get_departures")}
         stubs.update({
             "core": NS(households=self.known), "core.auth": auth,
+            "core.ota.workers": workers,
             "core.utils": NS(turn_record=self.observer),
             "core.utils.util": Mock(get_local_ip=lambda: "192.0.2.1",
                                     get_vision_url=lambda cfg: "https://example.invalid/mcp/vision/explain"),
@@ -51,7 +53,7 @@ class Compatibility(f.Case):
             "core.device_auth": NS(
                 device_auth=Mock(check=Mock(return_value=NS(status=None, payload=None, retry_after=0)),
                                  legacy_failure=Mock(return_value=0)),
-                mode=lambda config: "off", single_header=_single_header),
+                mode=lambda config: "off", single_header=_single_header, has_ota_proof_shape=Mock()),
         })
         with patch.dict(sys.modules, stubs), patch.object(logging.Logger, "addFilter"):
             self.ota = load_module("ota_handler", "a1_ota")
@@ -73,7 +75,7 @@ class Compatibility(f.Case):
         self.headers = {"device-id": "Fake-ROBOT", "client-id": "Client-A"}
 
     async def test_robot_activation_and_session_unchanged(self):
-        req = NS(headers=self.headers, text=AsyncMock(return_value="{}"), method="POST")
+        req = NS(headers={**self.headers, "device-version": "1"}, text=AsyncMock(return_value="{}"), method="POST")
         for state in ("off", "enabled", "full"):
             self.server.demo = None if state == "off" else self.service
             if state == "full":

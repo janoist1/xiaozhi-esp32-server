@@ -100,6 +100,15 @@ def single_header(headers, name):
     return values[0] if len(values) == 1 else None
 
 
+def has_ota_proof_shape(headers):
+    """Classify retries for worker admission only. check() still verifies the proof."""
+    proof = single_header(headers, "Device-Auth")
+    if not proof or len(proof) > 512 or not (fields := _PROOF.fullmatch(proof)):
+        return False
+    challenge = _CHALLENGE.fullmatch(fields[2])
+    return challenge is not None and challenge[1] == fields[1]
+
+
 def _unsupported(config):
     if config.get("read_config_from_api"):
         return "manager-api mode uses legacy Java OTA tokens"
@@ -269,6 +278,10 @@ class DeviceAuth:
         valid_ids = (from_headers and single_header(headers, "Device-Id") and device_id
                      and not _INVALID_ID_CHARACTERS.search(device_id)
                      and client_id and client_id.strip() and not _INVALID_ID_CHARACTERS.search(client_id))
+        if not valid_ids and (scope == "ota" or scope.startswith("http:")):
+            # A request without usable IDs must not reveal or spend the IP failure budget.
+            logger.debug(f"device auth: bad_format {log_scope} {log_id}")
+            return Decision(401, {"success": False, "error": "device_auth_required"})
         with self._lock:
             now = time.time()
             auth_key = config["server"]["auth_key"] if scope == "ota" else None

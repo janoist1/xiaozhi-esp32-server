@@ -17,8 +17,9 @@ from aiohttp import web
 
 from core.auth import AuthManager
 from core.demo import reserved_identity
-from core.device_auth import device_auth, mode
+from core.device_auth import device_auth, has_ota_proof_shape, mode
 from core.device_keys import b64url
+from core.ota.workers import OtaBusy, OtaWorkers
 from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
@@ -42,6 +43,21 @@ def _parse_version(ver: str) -> Tuple[int, ...]:
     return tuple(int(p) for p in parts) if parts else (0,)
 
 
+def _legacy_version(version):
+    """Match r35b's dotted ASCII decimals parsed into signed 32-bit ints."""
+    if not isinstance(version, str) or not version.isascii():
+        return None
+    parts = []
+    for part in version.split("."):
+        if not part.isdigit():
+            return None
+        digits = part.lstrip("0") or "0"
+        if len(digits) > 10 or (value := int(digits)) > 2147483647:
+            return None
+        parts.append(value)
+    return tuple(parts)
+
+
 def _is_higher_version(a: str, b: str) -> bool:
     """Return True if version string a > b (semver-like numeric compare)."""
     ta = _parse_version(a)
@@ -63,6 +79,10 @@ class OTAHandler(BaseHandler):
         self.ota = ota
         self.signed_ota_enabled = ota is not None or (config.get("ota") or {}).get("enabled") is True
         self.scopes = scopes
+        # Independent bounded pools keep proof-less and malformed traffic off both
+        # the default executor and the workers reserved for well-formed OTA retries.
+        self._preauth = OtaWorkers()
+        self._proof_preauth = OtaWorkers()
         super().__init__(config)
         auth_config = config["server"].get("auth", {})
         self.auth_enable = auth_config.get("enabled", False)
@@ -190,6 +210,21 @@ class OTAHandler(BaseHandler):
                 and time.time() < int(exp)
                 and hmac.compare_digest(signature, self._download_signature(filename, exp)))
 
+    def _resolve_ota(self, device_id, active):
+        from core.device_scope import private_logs
+
+        scope, private = self.scopes.resolve_ota(device_id)
+        # Use one admission for both known and unknown IDs. A second queue check
+        # only for known IDs could reveal membership via a 503 under load.
+        if active and scope:
+            token = private_logs.set(private)
+            try:
+                if not scope.current():
+                    scope = None
+            finally:
+                private_logs.reset(token)
+        return scope, private
+
     async def handle_post(self, request):
         """处理 OTA POST 请求
 
@@ -204,22 +239,27 @@ class OTAHandler(BaseHandler):
             self._add_cors_headers(response)
             return response
         observation = self.ota.next_observation() if self.ota is not None else None
+        active = mode(self.config) != "off"
+        workers = self._proof_preauth if active and has_ota_proof_shape(request.headers) else self._preauth
         scope = None
-        if self.scopes:
-            from core.device_scope import private_logs
-            scope, private = await asyncio.to_thread(self.scopes.resolve_ota, request.headers.get("device-id", ""))
-            token = private_logs.set(private)
+        token = None
         try:
-            response = await self._robot_post(request, scope, observation=observation)
-            self._add_cors_headers(response)
-            return response
-        finally:
             if self.scopes:
+                from core.device_scope import private_logs
+                scope, private = await workers.run(self._resolve_ota, request.headers.get("device-id", ""), active)
+                token = private_logs.set(private)
+            response = await self._robot_post(request, scope, workers, active, observation=observation)
+        except OtaBusy:
+            response = web.json_response({"success": False, "error": "busy"}, status=503,
+                                         headers={"Retry-After": "1", "Cache-Control": "no-store"})
+        finally:
+            if token is not None:
                 private_logs.reset(token)
+        self._add_cors_headers(response)
+        return response
 
-    async def _robot_post(self, request, scope, *, observation=None):
+    async def _robot_post(self, request, scope, workers, active, *, observation=None):
         try:
-            active = mode(self.config) != "off"
             if not active:
                 data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
@@ -238,9 +278,10 @@ class OTAHandler(BaseHandler):
                 raise Exception("OTA请求ClientID为空")
 
             if self.scopes:
-                allowed = bool(scope and await asyncio.to_thread(scope.current))
+                # Off mode retains the original recheck after reading the body.
+                allowed = bool(scope and (active or await workers.run(scope.current)))
             else:
-                allowed = await asyncio.to_thread(known_devices.is_known, self.config, device_id)
+                allowed = await workers.run(known_devices.is_known, self.config, device_id)
             if not active and not allowed:
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 return web.json_response({"success": False, "message": "unknown device"}, status=403)
@@ -290,7 +331,7 @@ class OTAHandler(BaseHandler):
                 device_model = "default"
 
             # Determine device current version (prefer headers)
-            device_version = ""
+            version_header = ""
             for h in (
                 "device-version",
                 "device_version",
@@ -299,8 +340,9 @@ class OTAHandler(BaseHandler):
                 "application-version",
             ):
                 if h in request.headers:
-                    device_version = request.headers.get(h, "").strip()
+                    version_header = request.headers.get(h, "")
                     break
+            device_version = version_header.strip()
             if not device_version:
                 try:
                     device_version = data_json.get("application", {}).get("version", "")
@@ -409,7 +451,7 @@ class OTAHandler(BaseHandler):
                 # Only proof-authenticated OTA requests can receive updates in active modes.
                 offer_firmware = not active or decision.status == 200
                 await self._legacy_firmware(
-                    return_json, device_model, device_version, log_device_id, active,
+                    return_json, device_model, version_header or reported_version, log_device_id, active,
                     offer_firmware, local_ip, http_port,
                 )
 
@@ -421,6 +463,8 @@ class OTAHandler(BaseHandler):
                 response.headers["Cache-Control"] = "no-store"
             elif active and return_json["firmware"].get("url"):
                 response.headers["Cache-Control"] = "private, no-store"
+        except OtaBusy:
+            raise
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"OTA POST处理异常: {e}")
             return_json = {"success": False, "message": "request error."}
@@ -433,6 +477,10 @@ class OTAHandler(BaseHandler):
     async def _legacy_firmware(self, return_json, device_model, device_version, log_device_id, active,
                                offer_firmware, local_ip, http_port):
         try:
+            current = _legacy_version(device_version)
+            if current is None:
+                self.logger.bind(tag=TAG).info(f"No usable legacy firmware version reported by {log_device_id}")
+                return
             if offer_firmware:
                 await asyncio.to_thread(self._refresh_bin_cache_if_needed)
             files_by_model = self._bin_cache.get("files_by_model", {})
@@ -445,9 +493,10 @@ class OTAHandler(BaseHandler):
             chosen_url = ""
             chosen_version = device_version
 
-            # candidates are sorted descending by version
+            # Tuple order matches r35b: an equal prefix wins only with more segments.
             for ver, fname in candidates:
-                if not _is_higher_version(ver, device_version):
+                newer = _legacy_version(ver)
+                if newer is None or newer <= current:
                     continue
                 if active:
                     if not _FIRMWARE_NAME.fullmatch(fname):
@@ -468,7 +517,7 @@ class OTAHandler(BaseHandler):
                 )
             elif offer_firmware:
                 self.logger.bind(tag=TAG).info(
-                    f"设备 {log_device_id} 固件已是最新: {redact(device_version)}"
+                    f"No newer compatible legacy firmware for {log_device_id}"
                 )
 
         except Exception as e:

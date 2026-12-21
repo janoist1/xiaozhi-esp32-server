@@ -420,6 +420,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     directory.mkdir()
     name = BOARD + "_2.6.36.bin"
     (directory / name).write_bytes(files["app.bin"])
+    (directory / (BOARD + "_2.6.99-rc1.bin")).write_bytes(files["app.bin"])
     enabled.bin_dir = disabled.bin_dir = str(directory)
     app = web.Application()
     app.router.add_post("/enabled", enabled.handle_post)
@@ -444,12 +445,16 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
         assert response.status == 200
         return response
 
-    # With device auth active, legacy firmware is offered only after a verified OTA proof,
-    # as a short-lived signed download URL.
-    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
+    # r35b cannot act on a legacy offer with a suffixed current version, even after proof.
+    response = await verified_post(payload, "/disabled")
+    assert json.loads(response.text)["firmware"] == {"version": "2.6.0-r35b", "url": ""}
+    numeric = {**payload, "application": {"version": "2.6.0"}}
+    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=numeric)
     assert json.loads(response.text)["firmware"]["url"] == ""
-    signed_url = json.loads((await verified_post(payload, "/disabled")).text)["firmware"]["url"]
-    assert urlsplit(signed_url).path.endswith(name)
+    firmware = json.loads((await verified_post(numeric, "/disabled")).text)["firmware"]
+    assert firmware["version"] == "2.6.36"
+    signed_url = urlsplit(firmware["url"])
+    assert signed_url.path.endswith(name) and "sig=" in signed_url.query
     assert environment.store.view()["devices"][DEVICE].get("running") is None
 
     await verified_post(payload)
@@ -467,7 +472,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert environment.store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", "/enabled/" + name)).status == 404
     assert (await request(app, "GET", "/disabled/" + name)).status == 404
-    signed = await request(app, "GET", f"/disabled/{name}?{urlsplit(signed_url).query}")
+    signed = await request(app, "GET", f"/disabled/{name}?{signed_url.query}")
     assert isinstance(signed, web.FileResponse)
 
 
