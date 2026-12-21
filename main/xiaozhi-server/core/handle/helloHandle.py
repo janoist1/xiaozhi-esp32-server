@@ -14,6 +14,7 @@ from core.utils.dialogue import Message
 from core.providers.tts.dto.dto import SentenceType
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils.wakeup_word import WakeupWordsConfig
+from core.ota import consent
 from core.handle.sendAudioHandle import finish_abandoned_playback, sendAudioMessage, send_tts_message
 from core.handle.reportHandle import pcm_to_wav
 from core.providers.tools.device_mcp import (
@@ -164,7 +165,10 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     conn.logger.bind(tag=TAG).info(f"播放唤醒词回复: {response.get('text')}")
 
     await sendAudioMessage(conn, SentenceType.FIRST, audio_packets, response.get("text"))
-    asyncio.create_task(_finish_wakeup_reply(conn, conn.sentence_id, getattr(conn, "_playback_token", None)))
+    if consent.enabled(conn):
+        asyncio.create_task(_finish_wakeup_reply(conn, conn.sentence_id, getattr(conn, "_playback_token", None)))
+    else:
+        asyncio.create_task(_finish_wakeup_reply(conn, conn.sentence_id))
 
     # 检查是否需要更新唤醒词回复
     if time.time() - response.get("time", 0) > WAKEUP_CONFIG["refresh_time"]:

@@ -105,7 +105,8 @@ def register(app, store, body_key):
         action = request.match_info["action"]
         if action == "policy":
             await asyncio.to_thread(
-                store.policy, device_id, body["enabled"], body["channel"], release_sha(body["pin"]), body.get("board", BOARD)
+                store.policy, device_id, body["enabled"], body["channel"], release_sha(body["pin"]),
+                body.get("board", BOARD), body.get("allow_downgrade", False),
             )
         elif action == "offer-now":
             await asyncio.to_thread(store.offer_now, device_id)

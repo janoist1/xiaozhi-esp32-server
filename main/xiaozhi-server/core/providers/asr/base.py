@@ -114,7 +114,7 @@ class ASRProviderBase(ABC):
             turn = consent.turn_for(conn, asr_audio_task)
             if consent.stale(conn, turn):
                 return
-            if turn.reply:
+            if turn is not None and turn.reply:
                 context = consent.recognizing_reply.set(True)
                 try:
                     raw_text, _ = await self.speech_to_text_wrapper(asr_audio_task, conn.session_id)
@@ -388,7 +388,7 @@ class ASRProviderBase(ABC):
                 if temp_path and os.path.exists(temp_path):
                     os.unlink(temp_path)
                 if (
-                    (ota_reply or getattr(self, "delete_audio_file", False))
+                    (ota_reply or (hasattr(self, "delete_audio_file") and self.delete_audio_file))
                     and file_path
                     and os.path.exists(file_path)
                 ):

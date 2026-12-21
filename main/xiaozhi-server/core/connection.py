@@ -479,7 +479,7 @@ class ConnectionHandler:
                 except queue.Empty:
                     break
                 self._pending_audio_bytes = max(
-                    0, self._pending_audio_bytes - (len(dropped) if isinstance(dropped, bytes) else 0)
+                    0, self._pending_audio_bytes - (0 if isinstance(dropped, consent.Consent) else len(dropped))
                 )
             self.asr_audio_queue.put(pcm_frame)
             self._pending_audio_bytes += len(pcm_frame)
@@ -523,9 +523,8 @@ class ConnectionHandler:
         audio = voiceid.capture(self)
         self.reset_audio_states()
         if audio:
-            frames = consent.TurnFrames(audio, consent.snapshot(self))
             asyncio.run_coroutine_threadsafe(
-                self.asr.handle_voice_stop(self, frames), self.loop
+                self.asr.handle_voice_stop(self, audio), self.loop
             )
 
     async def finish_ota_listen(self, reply):

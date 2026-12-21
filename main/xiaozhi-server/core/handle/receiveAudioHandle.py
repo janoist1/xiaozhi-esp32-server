@@ -21,14 +21,12 @@ TAG = __name__
 
 
 async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
-    turn = consent.snapshot(conn)
-    reply = turn.reply
-    cleanup = getattr(getattr(conn, "asr", None), "ota_cleanup_task", None)
-    if asyncio.isfuture(cleanup) and not cleanup.done():
-        return
-    if reply or consent.blocked(conn):
-        if reply and reply.listening and not consent.stale(conn, turn):
-            await conn.asr.receive_audio(conn, pcm_frame, conn.vad.is_vad(conn, pcm_frame))
+    turn = consent.watch(conn)
+    if turn is not None and (turn.reply or consent.blocked(conn)):
+        if turn.reply and turn.reply.listening and not consent.stale(conn, turn):
+            cleanup = getattr(getattr(conn, "asr", None), "ota_cleanup_task", None)
+            if not asyncio.isfuture(cleanup) or cleanup.done():
+                await conn.asr.receive_audio(conn, pcm_frame, conn.vad.is_vad(conn, pcm_frame))
         return
     # 当前片段是否有人说话
     have_voice = conn.vad.is_vad(conn, pcm_frame)
@@ -62,7 +60,7 @@ async def resume_vad_detection(conn: "ConnectionHandler"):
 
 async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     """speaker: 本轮声纹身份快照，随调用链传递。"""
-    owner = consent.snapshot(conn)
+    owner = consent.watch(conn)
     if consent.blocked(conn):
         return
     voiceid.new_user_turn(conn)  # Includes questions from listen/detect.

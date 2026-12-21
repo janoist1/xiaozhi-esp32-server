@@ -8,7 +8,9 @@ import os
 import re
 import stat
 import tarfile
+import threading
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -19,6 +21,7 @@ from core.ota.esp_image import application_version
 
 BOARD = "ai-chatbot-t25s"
 MAX_IMAGE = 0x400000
+IMAGE_CHUNK = 64 * 1024
 MAX_BUNDLE = MAX_IMAGE + 32 * 1024
 KEY_ID = re.compile(r"[a-z0-9-]{1,32}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -56,24 +59,89 @@ def unique_object(pairs):
     return result
 
 
-def read_verified_image(path: Path, size: int, sha256: str) -> bytes:
-    if not 0 < size <= MAX_IMAGE:
-        raise ValueError("Invalid stored image size")
-    # Open relative to a real images directory, without following a symlink.
-    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        # Nonblocking open also keeps a substituted FIFO from stalling a worker.
-        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-        with os.fdopen(fd, "rb") as file:
-            info = os.fstat(file.fileno())
+def _file_stamp(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+class VerifiedImage:
+    """Hold the same descriptor for hashing and streaming."""
+
+    def __init__(self, path: Path, size: int, sha256: str):
+        if not 0 < size <= MAX_IMAGE:
+            raise ValueError("Invalid stored image size")
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        finally:
+            os.close(directory)
+        self._file = os.fdopen(fd, "rb")
+        self._lock = threading.Lock()
+        self.size = size
+        self.remaining = size
+        try:
+            info = os.fstat(self._file.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size != size:
                 raise ValueError("Invalid stored image")
-            contents = file.read(size + 1)
-    finally:
-        os.close(directory)
-    if len(contents) != size or hashlib.sha256(contents).hexdigest() != sha256:
-        raise ValueError("Stored image does not match manifest")
-    return contents
+            self._stamp = _file_stamp(info)
+            digest = hashlib.sha256()
+            while self.remaining:
+                digest.update(self.read_chunk())
+            if digest.hexdigest() != sha256:
+                raise ValueError("Stored image does not match manifest")
+            self._file.seek(0)
+            self.remaining = size
+        except BaseException:
+            self.close()
+            raise
+
+    def read_chunk(self):
+        with self._lock:
+            if _file_stamp(os.fstat(self._file.fileno())) != self._stamp:
+                raise ValueError("Stored image changed")
+            length = min(IMAGE_CHUNK, self.remaining)
+            chunk = self._file.read(length)
+            if len(chunk) != length or _file_stamp(os.fstat(self._file.fileno())) != self._stamp:
+                raise ValueError("Stored image changed")
+            self.remaining -= length
+            return chunk
+
+    def close(self):
+        with self._lock:
+            self._file.close()
+
+
+@lru_cache(maxsize=256)
+def _verify_signature(path, stamp, manifest, signature):
+    # The caller stats the current key on every lookup, including on a cache hit.
+    if not SIGNATURE.fullmatch(signature):
+        raise ValueError("Invalid signature encoding")
+    raw = base64.urlsafe_b64decode(signature + b"==")
+    if base64.urlsafe_b64encode(raw).rstrip(b"=") != signature:
+        raise ValueError("Noncanonical signature encoding")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as public_file:
+        if _file_stamp(os.fstat(public_file.fileno())) != stamp:
+            raise ValueError("Signing key changed")
+        public = serialization.load_pem_public_key(public_file.read(8192))
+        if _file_stamp(os.fstat(public_file.fileno())) != stamp:
+            raise ValueError("Signing key changed")
+    if not isinstance(public, ec.EllipticCurvePublicKey) or not isinstance(public.curve, ec.SECP256R1):
+        raise ValueError("Expected a P-256 public key")
+    der = utils.encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
+    public.verify(der, manifest, ec.ECDSA(hashes.SHA256()))
+
+
+def verify_release_signature(public_keys_dir, key_id, manifest, signature):
+    if not KEY_ID.fullmatch(key_id):
+        raise ValueError("Invalid key ID")
+    path = public_keys_dir / f"{key_id}.pem"
+    try:
+        info = path.stat()
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 8192:
+            raise ValueError("Invalid public key file")
+        _verify_signature(path, _file_stamp(info), manifest, signature)
+    except (OSError, InvalidSignature, UnsupportedAlgorithm) as exc:
+        raise ValueError("Signing key unavailable or signature invalid") from exc
 
 
 def verify_bundle(blob: bytes, public_keys_dir: Path):
@@ -108,20 +176,7 @@ def verify_bundle(blob: bytes, public_keys_dir: Path):
     if size != len(image) or hashlib.sha256(image).hexdigest() != sha256:
         raise ValueError("Image does not match manifest")
     signature = members["signature.b64u"].removesuffix(b"\n")
-    if not SIGNATURE.fullmatch(signature):
-        raise ValueError("Invalid signature encoding")
-    raw = base64.urlsafe_b64decode(signature + b"==")
-    if base64.urlsafe_b64encode(raw).rstrip(b"=") != signature:
-        raise ValueError("Noncanonical signature encoding")
-    try:
-        with (public_keys_dir / f"{key_id}.pem").open("rb") as public_file:
-            public = serialization.load_pem_public_key(public_file.read(8192))
-        if not isinstance(public, ec.EllipticCurvePublicKey) or not isinstance(public.curve, ec.SECP256R1):
-            raise ValueError("Expected a P-256 public key")
-        der = utils.encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
-        public.verify(der, manifest, ec.ECDSA(hashes.SHA256()))
-    except (OSError, InvalidSignature, UnsupportedAlgorithm) as exc:
-        raise ValueError("Signing key unavailable or signature invalid") from exc
+    verify_release_signature(public_keys_dir, key_id, manifest, signature)
     if application_version(image) != version:
         raise ValueError("Application descriptor version does not match the manifest")
     metadata = dict(key_id=key_id, board=board, version=version, size=size, sha256=sha256,

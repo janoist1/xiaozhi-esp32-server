@@ -56,12 +56,58 @@ class ASRProvider(ASRProviderBase):
         return True
 
     async def speech_to_text(self, opus_data: List[bytes], session_id: str, artifacts=None) -> Tuple[Optional[str], Optional[str]]:
-        if artifacts is None:
-            return "", None
-        path = artifacts.file_path
-        return await asyncio.to_thread(self._transcribe, path, consent.recognizing_reply.get())
+        if artifacts is not None and consent.recognizing_reply.get():
+            return await asyncio.to_thread(self._transcribe_consent, artifacts.file_path)
 
-    def _transcribe(self, path, private):
+        file_path = None
+        try:
+            if artifacts is None:
+                return "", None
+            file_path = artifacts.file_path
+
+            logger.bind(tag=TAG).info(f"file path: {file_path}")
+            headers = {
+                "Authorization": f"Bearer {self.api_key}",
+            }
+
+            # 使用data参数传递模型名称
+            data = {
+                "model": self.model
+            }
+            if self.language:
+                data["language"] = self.language
+            if self.prompt:
+                data["prompt"] = self.prompt
+
+
+            upload_path = _normalize_wav(file_path)
+            with open(upload_path, "rb") as audio_file:  # 使用with语句确保文件关闭
+                files = {
+                    "file": audio_file
+                }
+
+                start_time = time.time()
+                response = requests.post(
+                    self.api_url,
+                    files=files,
+                    data=data,
+                    headers=headers
+                )
+                logger.bind(tag=TAG).debug(
+                    f"语音识别耗时: {time.time() - start_time:.3f}s | 结果: {response.text}"
+                )
+
+            if response.status_code == 200:
+                text = response.json().get("text", "")
+                return text, file_path
+            else:
+                raise Exception(f"API请求失败: {response.status_code} - {response.text}")
+
+        except Exception as e:
+            logger.bind(tag=TAG).error(f"语音识别失败: {e}")
+            return "", None
+
+    def _transcribe_consent(self, path):
         normalized_path = path[:-4] + "_norm.wav"
         try:
             headers = {"Authorization": f"Bearer {self.api_key}"}
@@ -71,16 +117,12 @@ class ASRProvider(ASRProviderBase):
             if self.prompt:
                 data["prompt"] = self.prompt
             with open(_normalize_wav(path), "rb") as audio_file:
-                start_time = time.monotonic()
                 response = requests.post(self.api_url, files={"file": audio_file}, data=data,
                                          headers=headers, timeout=(3, 8))
-            if not private:
-                logger.bind(tag=TAG).debug(f"语音识别耗时: {time.monotonic() - start_time:.3f}s | 结果: {response.text}")
             response.raise_for_status()
             return response.json().get("text", ""), path
         except Exception as exc:
-            detail = type(exc).__name__ if private else str(exc)
-            logger.bind(tag=TAG).error(f"语音识别失败: {detail}")
+            logger.bind(tag=TAG).error(f"OTA ASR failed: {type(exc).__name__}")
             return "", None
         finally:
             try:

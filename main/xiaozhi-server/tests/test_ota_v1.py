@@ -9,6 +9,7 @@ import secrets
 import struct
 import sys
 import tarfile
+import threading
 import time
 import unicodedata
 import uuid
@@ -29,7 +30,7 @@ from core.admin.server import create_app
 from core.ota import consent, create_ota
 from core.ota.http import OtaHttp, PREFIX
 from core.ota.release import BOARD, MAX_BUNDLE, verify_bundle
-from core.ota.store import BOOTSTRAP_TTL, HISTORY_LIMIT, IMAGE_GRACE, OtaStore
+from core.ota.store import BOOTSTRAP_TTL, DEDUPE_LIMIT, DEDUPE_TTL, HISTORY_LIMIT, IMAGE_GRACE, OtaStore
 
 DEVICE = "aa:bb:cc:dd:ee:ff"
 OTHER = "aa:bb:cc:dd:ee:01"
@@ -167,7 +168,7 @@ def test_bundle_contents_and_immutability(environment):
     other_files, _ = environment.signed(image=app_image(suffix=b"different!!!"))
     with pytest.raises(ValueError):
         store.upload(tar(other_files))
-    assert OtaStore(environment.config).view()["releases"] == [release]
+    assert OtaStore(environment.config).view()["releases"] == [{**release, "key_revoked": False}]
     assert store.assignment(DEVICE) is None
 
 
@@ -199,11 +200,16 @@ async def request(app, method, path, *, headers=None, raw=None, data=None, remot
     stream = StreamReader(mock.protocol, limit=MAX_BUNDLE + 8192)
     stream.feed_data(raw or b"")
     stream.feed_eof()
-    req = make_mocked_request(method, path, headers=headers, payload=stream, app=app).clone(remote=remote)
+    writer = Mock(write=AsyncMock(), write_headers=AsyncMock(), write_eof=AsyncMock())
+    req = make_mocked_request(method, path, headers=headers, payload=stream, app=app,
+                              writer=writer).clone(remote=remote)
     try:
-        return await app._handle(req)
+        response = await app._handle(req)
     except web.HTTPException as exc:
         return exc
+    if not isinstance(response, web.Response):
+        response.test_chunks = [call.args[0] for call in writer.write.await_args_list]
+    return response
 
 
 def public_app(environment):
@@ -247,10 +253,10 @@ async def test_auth_assignment_and_report(environment):
                           "manifest": files["manifest.txt"].decode(), "offer_now": True,
                           "signature": files["signature.b64u"].decode().strip()}
     response = await request(app, "GET", path, headers=headers(path))
-    assert response.body == files["app.bin"]
+    assert b"".join(response.test_chunks) == files["app.bin"]
     assert response.content_type == "application/octet-stream"
     assert response.headers["Cache-Control"] == "no-store"
-    assert response.content_length == len(response.body)
+    assert response.content_length == len(files["app.bin"])
     assert (await request(app, "GET", path, headers={**headers(path), "Range": "bytes=0-1"})).status == 416
     wrong = PREFIX + "/images/" + "f" * 64 + ".bin"
     assert (await request(app, "GET", wrong, headers=headers(wrong))).status == 404
@@ -303,8 +309,8 @@ async def test_bootstrap_lifecycle(environment, monkeypatch):
     store.upload(tar(files))
     store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1")
     app, handler = public_app(environment)
-    send = AsyncMock()
-    monkeypatch.setattr(handler, "_send_bootstrap", send)
+    send = AsyncMock(wraps=handler._send_image)
+    monkeypatch.setattr(handler, "_send_image", send)
 
     def arm():
         store.bootstrap(DEVICE, sha)
@@ -317,7 +323,7 @@ async def test_bootstrap_lifecycle(environment, monkeypatch):
     for _ in range(3):
         response = await request(app, "GET", path)
         assert response.status == 200 and response.content_length == len(files["app.bin"])
-        assert send.await_args.args[-1] == files["app.bin"]
+        assert b"".join(response.test_chunks) == files["app.bin"]
     assert (await request(app, "GET", path)).status == 404
     assert store.view()["devices"][DEVICE]["bootstrap"] is None
     path = arm()
@@ -333,7 +339,7 @@ async def test_bootstrap_lifecycle(environment, monkeypatch):
     path = arm()
     assert store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0") is None
     assert store.view()["devices"][DEVICE]["bootstrap"] is None
-    assert (await request(app, "GET", path)).status == 404
+    assert (await request(app, "GET", path, remote="198.51.100.2")).status == 404
 
 
 def multipart(blob):
@@ -651,7 +657,7 @@ async def test_image_and_bootstrap_recheck_bytes_before_serving(environment, tmp
     path = PREFIX + f"/images/{sha}.bin"
     app, handler = public_app(environment)
     send = AsyncMock()
-    monkeypatch.setattr(handler, "_send_bootstrap", send)
+    monkeypatch.setattr(handler, "_send_image", send)
     image = store.images / f"{sha}.bin"
     good = tmp_path / "good.bin"
     good.write_bytes(files["app.bin"])
@@ -682,7 +688,7 @@ async def test_cancelled_bootstrap_reservation_is_released(environment, monkeypa
     store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
     store.bootstrap(DEVICE, sha)
     path = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
-    app, _ = public_app(environment)
+    app, handler = public_app(environment)
     loop = asyncio.get_running_loop()
     started, finished = asyncio.Event(), asyncio.Event()
     proceed = threading.Event()
@@ -707,8 +713,11 @@ async def test_cancelled_bootstrap_reservation_is_released(environment, monkeypa
         with pytest.raises(asyncio.CancelledError):
             await task
     finally:
+        shutdown = asyncio.create_task(handler._close(app))
         proceed.set()
     await asyncio.wait_for(finished.wait(), 2)
+    await asyncio.wait_for(shutdown, 2)
+    assert handler._transfers == 0
     assert store._inflight == {}
     assert store.view()["devices"][DEVICE]["bootstrap"]["downloads"] == 0
 
@@ -732,7 +741,7 @@ def test_observed_board_and_allowlist_changes_do_not_assign(environment):
     assert preview["affected"] == [DEVICE]
     store.set_channel(BOARD, "stable", sha_second, preview)
     allowlist.write_text(f"{DEVICE}\n{OTHER}\n")
-    store.legacy_post(OTHER, BOARD, "2.6.36", "ota_0")
+    store.legacy_post(OTHER, BOARD, "2.6.35", "ota_0")
     assert store.assignment(OTHER) == old
     status = store.view()["devices"][DEVICE]
     assert status["board"] is None and status["enrollment_board"] == BOARD and status["sha"] == sha_second
@@ -811,7 +820,8 @@ async def test_cached_playback_stays_busy_through_drain(monkeypatch, offline_log
 
     monkeypatch.setattr(playback, "_wait_for_audio_completion", drain)
     conn = SimpleNamespace(config={}, session_id="playback", sentence_id="wake", logger=Mock(),
-                           websocket=SimpleNamespace(send=AsyncMock()), clearSpeakStatus=Mock())
+                           websocket=SimpleNamespace(send=AsyncMock()), clearSpeakStatus=Mock(),
+                           ota_store=object(), ota_verified=True)
     await playback.send_tts_message(conn, "start")
     task = asyncio.create_task(playback.send_tts_message(conn, "stop"))
     await asyncio.wait_for(draining.wait(), 2)
@@ -895,3 +905,269 @@ async def test_openai_removes_normalized_consent_recording(tmp_path, monkeypatch
     assert text == ("" if fails else "transcript-canary")
     assert source.exists() and not normalized.exists()
     assert "transcript-canary" not in str(log.mock_calls)
+
+
+def test_disabled_http_never_registers_v1_routes(environment):
+    app = web.Application()
+    settings = {**environment.config, "ota": {"enabled": False}}
+    handler = OtaHttp(settings, environment.store)
+    handler.register(app)
+    assert not list(app.router.routes())
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_limits_admission_before_database(environment, monkeypatch):
+    app, handler = public_app(environment)
+    entered, release = asyncio.Event(), threading.Event()
+
+    def reserve(token):
+        loop.call_soon_threadsafe(entered.set)
+        release.wait(5)
+        return None
+
+    loop = asyncio.get_running_loop()
+    lookup = Mock(side_effect=reserve)
+    monkeypatch.setattr(environment.store, "reserve_bootstrap", lookup)
+    endpoint = PREFIX + "/bootstrap/"
+    assert (await request(app, "GET", endpoint + "invalid.bin")).status == 404
+    lookup.assert_not_called()
+    token = "A" * 43 + ".bin"
+    pending = asyncio.create_task(request(app, "GET", endpoint + token))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        assert (await request(app, "GET", endpoint + token)).status == 429
+        lookup.assert_called_once()
+    finally:
+        release.set()
+        result = await pending
+        assert result.status == 404
+    lookup.side_effect = None
+    lookup.return_value = None
+    for _ in range(8):
+        assert (await request(app, "GET", endpoint + token)).status == 404
+    assert (await request(app, "GET", endpoint + token)).status == 429
+    assert lookup.call_count == 9
+    assert len(handler._active_sources) == 0
+
+
+@pytest.mark.asyncio
+async def test_transfer_limit_shared_by_images_and_bootstrap(environment, monkeypatch):
+    store = environment.store
+    image = app_image(suffix=b"x" * (140 * 1024))
+    files, sha = environment.signed(image=image)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
+    store.policy(DEVICE, True, "stable", sha)
+    store.bootstrap(DEVICE, sha)
+    path1 = PREFIX + f"/images/{sha}.bin"
+    path2 = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    app, handler = public_app(environment)
+    original_send = handler._send_image
+    both_entered, release = asyncio.Event(), asyncio.Event()
+    entered = 0
+
+    async def hold(request, response, file):
+        nonlocal entered
+        entered += 1
+        if entered == 2:
+            both_entered.set()
+        await release.wait()
+        await original_send(request, response, file)
+
+    monkeypatch.setattr(handler, "_send_image", hold)
+    requests = [asyncio.create_task(request(app, "GET", path1, headers=headers(path1))),
+                asyncio.create_task(request(app, "GET", path2, remote="198.51.100.1"))]
+    try:
+        await asyncio.wait_for(both_entered.wait(), 2)
+        assert (await request(app, "GET", path2, remote="198.51.100.2")).status == 429
+    finally:
+        release.set()
+        responses = await asyncio.gather(*requests)
+    for response in responses:
+        assert response.status == 200 and len(response.test_chunks) >= 3
+        assert max(map(len, response.test_chunks)) <= 64 * 1024
+        assert b"".join(response.test_chunks) == image
+    assert handler._transfers == 0
+
+
+@pytest.mark.asyncio
+async def test_current_key_directory_controls_existing_release_and_bootstrap(environment):
+    store = environment.store
+    files, sha = environment.signed()
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
+    store.policy(DEVICE, True, "stable", sha)
+    store.bootstrap(DEVICE, sha)
+    check = PREFIX + "/check"
+    image = PREFIX + f"/images/{sha}.bin"
+    bootstrap = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    app, _ = public_app(environment)
+    key = environment.public / "release-1.pem"
+    original = key.read_bytes()
+    assert store.assignment(DEVICE)
+    key.unlink()
+    assert json.loads((await request(app, "GET", check, headers=headers(check))).text)["assignment"] is None
+    assert (await request(app, "GET", image, headers=headers(image))).status == 404
+    assert (await request(app, "GET", bootstrap)).status == 404
+    assert store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0") is None
+    assert store.view()["releases"][0]["key_revoked"]
+    with pytest.raises(ValueError):
+        store.offer_now(DEVICE)
+
+    other_pem = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    key.write_bytes(other_pem)
+    assert store.assignment(DEVICE) is None
+    key.write_bytes(original)
+    assert store.assignment(DEVICE)
+    assert not store.view()["releases"][0]["key_revoked"]
+
+
+def test_downgrade_override_is_explicit_and_release_specific(environment):
+    store = environment.store
+    old, older_sha = environment.signed("2.6.36")
+    equal, equal_sha = environment.signed("2.6.37")
+    store.upload(tar(old))
+    store.upload(tar(equal))
+    store.legacy_post(DEVICE, BOARD, "2.6.37", "ota_0")
+    for sha in (older_sha, equal_sha):
+        store.policy(DEVICE, True, "stable", sha)
+        assert store.assignment(DEVICE) is None
+        with pytest.raises(ValueError):
+            store.offer_now(DEVICE)
+        store.policy(DEVICE, True, "stable", sha, allow_downgrade=True)
+        assert store.assignment(DEVICE)["url"].endswith(sha + ".bin")
+    exposed = store.channel_preview(BOARD, "stable", equal_sha)
+    store.set_channel(BOARD, "stable", equal_sha, exposed)
+    store.policy(DEVICE, True, "stable", None, allow_downgrade=True)
+    assert store.assignment(DEVICE)["channel"] == "stable"
+    exposed = store.channel_preview(BOARD, "stable", older_sha)
+    store.set_channel(BOARD, "stable", older_sha, exposed)
+    assert store.assignment(DEVICE) is None
+    assert store.image_for(DEVICE, equal_sha) is None
+    store.legacy_post(OTHER, BOARD, "2.6.35", "ota_0")
+    store.policy(OTHER, True, "stable", older_sha)
+    store.report(OTHER, report(running="2.6.36"))
+    store.legacy_post(OTHER, BOARD, "", "ota_0")
+    assert store.assignment(OTHER) is None
+    assert store.image_for(OTHER, older_sha) is None
+
+
+@pytest.mark.parametrize(("label", "eligible"), [
+    ("2.6.0-r35b", True), ("2.6.0-r1", True), ("2.6.36", True), ("2.6.37", False),
+    ("2.6.38", False), ("2.6.0-beta", False), ("2.6.0-rXYZ", False), ("garbage", False),
+])
+def test_bootstrap_force_requires_supported_legacy_or_lower_strict_version(environment, label, eligible):
+    store = environment.store
+    files, sha = environment.signed()
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, label, "ota_0")
+    if eligible:
+        assert store.legacy_post(DEVICE, BOARD, label, "ota_0") is None
+        store.bootstrap(DEVICE, sha)
+        assert store.legacy_post(DEVICE, BOARD, label, "ota_0")["force"] == 1
+    else:
+        with pytest.raises(ValueError):
+            store.bootstrap(DEVICE, sha)
+        store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
+        store.bootstrap(DEVICE, sha)
+        token = store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")["url"].split("/")[-1].removesuffix(".bin")
+        assert store.legacy_post(DEVICE, BOARD, label, "ota_0") is None
+        assert store.reserve_bootstrap(token) is None
+
+
+def test_report_id_retention_by_device_and_age(environment):
+    store = environment.store
+    old = report(state="downloading")
+    store.report(DEVICE, old)
+    for _ in range(DEDUPE_LIMIT):
+        store.report(DEVICE, report(state="healthy"))
+    with store._db() as db:
+        assert db.execute("SELECT COUNT(*) FROM event_id WHERE device = ?", (DEVICE,)).fetchone()[0] == DEDUPE_LIMIT
+        assert db.execute("SELECT 1 FROM event_id WHERE device = ? AND id = ?", (DEVICE, old["event_id"])).fetchone() is None
+    environment.clock.now += DEDUPE_TTL
+    store.report(OTHER, report())
+    with store._db() as db:
+        assert db.execute("SELECT COUNT(*) FROM event_id").fetchone()[0] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_azure_normal_finalization_keeps_original_wait(monkeypatch, offline_logging, enabled):
+    from core.providers.asr import azure_stream
+
+    provider = object.__new__(azure_stream.ASRProvider)
+    provider.final_wait = 0.4
+    provider._closed = False
+    provider._close_input = Mock()
+    provider._deliver = AsyncMock()
+    conn = SimpleNamespace(asr_audio=[b"pcm"], reset_audio_states=Mock(), stop_event=asyncio.Event(),
+                           ota_store=object() if enabled else None, ota_verified=enabled)
+    turn = azure_stream._Turn(conn)
+    turn.result.failed = False
+    provider._turn = turn
+    waits = []
+
+    async def finalize(callback, timeout):
+        callback.close()
+        waits.append(timeout)
+
+    monkeypatch.setattr(azure_stream.asyncio, "wait_for", finalize)
+    await provider._finish(turn, "stop", 0)
+    assert waits == [0.4]
+    provider._deliver.assert_awaited_once()
+    assert not turn.result.ota
+
+
+@pytest.mark.asyncio
+async def test_openai_normal_path_keeps_existing_http_and_file_behavior(tmp_path, monkeypatch, offline_logging):
+    from core.providers.asr import openai
+
+    source = tmp_path / "input.wav"
+    normalized = tmp_path / "input_norm.wav"
+    normalized.write_bytes(b"fixture")
+    provider = openai.ASRProvider({"output_dir": str(tmp_path), "base_url": "https://example.invalid"}, True)
+    main_thread = threading.get_ident()
+
+    def send(url, *, files, data, headers):
+        assert threading.get_ident() == main_thread
+        assert files["file"].read() == b"fixture"
+        return SimpleNamespace(status_code=200, text="word", json=lambda: {"text": "word"})
+
+    monkeypatch.setattr(openai, "_normalize_wav", lambda path: str(normalized))
+    monkeypatch.setattr(openai.requests, "post", send)
+    assert await provider.speech_to_text([], "session", SimpleNamespace(file_path=str(source))) == ("word", str(source))
+    assert normalized.exists()
+
+
+def test_migration_retains_replay_protection_for_dated_history(environment):
+    store = environment.store
+    event = report()
+    store.report(DEVICE, event)
+    with store._db() as db:
+        db.execute("DROP TABLE event_id")
+        db.execute("CREATE TABLE event_id (device TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (device, id)) WITHOUT ROWID")
+        db.execute("INSERT INTO event_id VALUES (?, ?)", (DEVICE, event["event_id"]))
+        db.execute("INSERT INTO event_id VALUES (?, ?)", (DEVICE, str(uuid.uuid4())))
+    migrated = OtaStore(environment.config, clock=lambda: environment.clock.now)
+    migrated.report(DEVICE, {**event, "running": "2.6.37"})
+    assert migrated.view()["devices"][DEVICE]["running"] == "2.6.36"
+    with migrated._db() as db:
+        assert db.execute("SELECT COUNT(*) FROM event_id").fetchone()[0] == 1
+
+
+@pytest.mark.asyncio
+async def test_normal_audio_resumes_after_consent_guard(monkeypatch, offline_logging):
+    from core.handle import receiveAudioHandle as receive
+
+    cleanup = asyncio.get_running_loop().create_future()
+    asr = SimpleNamespace(ota_cleanup_task=cleanup, receive_audio=AsyncMock())
+    conn = SimpleNamespace(asr=asr, vad=SimpleNamespace(is_vad=Mock(return_value=False)),
+                           ota_store=object(), ota_verified=True, client_aec=False,
+                           ota_quiet_until=time.monotonic() - 0.1)
+    monkeypatch.setattr(receive.barge_in, "intercept", Mock(return_value=False))
+    monkeypatch.setattr(receive, "no_voice_close_connect", AsyncMock())
+    monkeypatch.setattr(receive.follow_up, "check", AsyncMock())
+    await receive.handleAudioMessage(conn, b"normal")
+    asr.receive_audio.assert_awaited_once_with(conn, b"normal", False)
+    cleanup.cancel()

@@ -171,12 +171,12 @@ class _Turn:
 
     def __post_init__(self):
         if self.owner is None:
-            self.owner = consent.snapshot(self.conn)
-        self.result.ota = self.owner.reply is not None
+            self.owner = consent.watch(self.conn)
+        self.result.ota = self.ota_reply is not None
 
     @property
     def ota_reply(self):
-        return self.owner.reply
+        return self.owner.reply if self.owner else None
 
     def normalize(self, frame):
         samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
@@ -344,7 +344,7 @@ class ASRProvider(ASRProviderBase):
         asyncio.get_running_loop().run_in_executor(None, _wait_for_start, future, result)
 
     async def receive_audio(self, conn, pcm_frame, audio_have_voice):
-        owner = consent.snapshot(conn)
+        owner = consent.watch(conn)
         if self._turn and self._turn.finishing:
             # Backpressure the base audio consumer until metering/chat returns.
             await self._turn.delivered.wait()
@@ -618,7 +618,8 @@ class ASRProvider(ASRProviderBase):
         if fixed != text:
             logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
         turn.raw_text, turn.fixed_text = text, fixed
-        await self.handle_voice_stop(conn, consent.TurnFrames(frames, turn.owner))
+        if not consent.stale(conn, turn.owner):
+            await self.handle_voice_stop(conn, frames)
 
     async def speech_to_text(self, opus_data, session_id, artifacts=None):
         turn = self._turn
@@ -665,7 +666,7 @@ class ASRProvider(ASRProviderBase):
 
     async def close(self):
         self._closed = True
-        self.discard_ota_audio()
+        self.stop_ws_connection()
         try:
             self.rest.http.close()
         except Exception as exc:

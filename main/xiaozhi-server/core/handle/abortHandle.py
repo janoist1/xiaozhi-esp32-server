@@ -1,4 +1,5 @@
 from core import voiceid
+from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: history keeps only what was said
 import json
@@ -22,8 +23,9 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     await conn.websocket.send(
         json.dumps({"type": "tts", "state": "stop", "session_id": conn.session_id})
     )
-    from core.handle.sendAudioHandle import stop_playback
+    if consent.enabled(conn):
+        from core.handle.sendAudioHandle import stop_playback
 
-    stop_playback(conn, aborted=True)
+        stop_playback(conn, aborted=True)
     conn.clearSpeakStatus()
     conn.logger.bind(tag=TAG).info("Abort message received-end")

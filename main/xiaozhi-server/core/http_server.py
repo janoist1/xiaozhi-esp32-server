@@ -10,12 +10,15 @@ from core.log_privacy import private_logs
 from core.ota import BOOTSTRAP_PREFIX, create_ota
 
 TAG = __name__
+OTA_ROUTES = web.AppKey("ota_routes", bool)
 PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
 
 
 class AccessLogger(DemoAccessLogger):
     def log(self, request, response, time):
-        if not request.get(PRIVATE_ROBOT) and not request.path.startswith(BOOTSTRAP_PREFIX):
+        if not request.get(PRIVATE_ROBOT) and not (
+            request.app.get(OTA_ROUTES, False) and request.path.startswith(BOOTSTRAP_PREFIX)
+        ):
             super().log(request, response, time)
 
 
@@ -25,7 +28,9 @@ class SimpleHttpServer:
         self.demo = demo
         self.config = config
         self.logger = setup_logging()
-        self.ota = ota if ota is not None else create_ota(config, scopes)
+        self.ota = None
+        if (config.get("ota") or {}).get("enabled") is True:
+            self.ota = ota if ota is not None else create_ota(config, scopes)
         if self.ota is not None:
             self.ota_handler = OTAHandler(config, scopes, ota=self.ota)
         else:
@@ -52,7 +57,7 @@ class SimpleHttpServer:
 
     @web.middleware
     async def _robot_privacy(self, request, handler):
-        if request.path == MINT_PATH:
+        if request.path == MINT_PATH or self.ota is not None and request.path.startswith(BOOTSTRAP_PREFIX):
             return await handler(request)
         if not reserved_identity(request):
             device = request.headers.get("device-id") or request.query.get("device-id")
@@ -80,6 +85,7 @@ class SimpleHttpServer:
                 if self.ota is not None:
                     from core.ota.http import OtaHttp
 
+                    app[OTA_ROUTES] = True
                     OtaHttp(self.config, self.ota).register(app)
 
                 if read_config_from_api:
@@ -131,11 +137,15 @@ class SimpleHttpServer:
                 runner = web.AppRunner(app, access_log_class=AccessLogger)
                 await runner.setup()
                 site = web.TCPSite(runner, host, port)
-                await site.start()
+                try:
+                    await site.start()
 
-                # 保持服务运行
-                while True:
-                    await asyncio.sleep(3600)  # 每隔 1 小时检查一次
+                    # 保持服务运行
+                    while True:
+                        await asyncio.sleep(3600)  # 每隔 1 小时检查一次
+                finally:
+                    if self.ota is not None:
+                        await runner.cleanup()
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"HTTP服务器启动失败: {e}")
             import traceback

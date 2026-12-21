@@ -58,6 +58,10 @@ class TurnFrames(list):
             self.tracker = frames.tracker
 
 
+def enabled(conn):
+    return getattr(conn, "ota_verified", False) is True and getattr(conn, "ota_store", None) is not None
+
+
 def reply_for(conn):
     value = getattr(conn, "ota_reply", None)
     return value if isinstance(value, Consent) else None
@@ -70,7 +74,7 @@ def current(conn):
 
 def quiet(conn):
     until = getattr(conn, "ota_quiet_until", 0)
-    return isinstance(until, (int, float)) and time.monotonic() < until
+    return isinstance(until, (int, float)) and until > 0 and time.monotonic() < until
 
 
 def blocked(conn):
@@ -85,11 +89,18 @@ def snapshot(conn):
 def turn_for(conn, frames):
     if isinstance(frames, TurnFrames):
         return frames.turn
-    return recognition_turn.get() or snapshot(conn)
+    return recognition_turn.get() or watch(conn)
+
+
+def watch(conn):
+    # A verified OTA connection may open a session while ordinary ASR is awaiting a result.
+    return snapshot(conn) if enabled(conn) or reply_for(conn) else None
 
 
 def stale(conn, turn):
-    if turn.epoch != snapshot(conn).epoch:
+    if turn is None:
+        return blocked(conn)
+    if snapshot(conn).epoch != turn.epoch:
         return True
     if turn.reply is None:
         return blocked(conn)

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
+from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import barge_in  # ai-robot
 from core.utils import spoken_history  # ai-robot
@@ -51,7 +52,7 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
     if sentence_id is not None and sentence_id != conn.sentence_id:
         return
 
-    if audios is not None and len(audios):
+    if consent.enabled(conn) and audios is not None and len(audios):
         _begin_playback(conn)
 
     if conn.tts.tts_audio_first_sentence:
@@ -168,7 +169,8 @@ async def sendAudio(
     if audios is None or len(audios) == 0:
         return
 
-    _begin_playback(conn)
+    if consent.enabled(conn):
+        _begin_playback(conn)
     send_delay_ms = conn.config.get("tts_audio_send_delay", 0)
     is_single_packet = isinstance(audios, bytes)
 
@@ -325,7 +327,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
     """发送 TTS 状态消息"""
     if text is None and state == "sentence_start":
         return
-    if state == "start":
+    if state == "start" and consent.enabled(conn):
         _begin_playback(conn)
     message = {"type": "tts", "state": state, "session_id": conn.session_id}
     if text is not None:
@@ -344,7 +346,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
             audios = await audio_to_conn_data(conn, stop_tts_notify_voice)
             await sendAudio(conn, audios)
         # 等待所有音频包发送完成
-        playback = getattr(conn, "_playback_token", None)
+        playback = getattr(conn, "_playback_token", None) if consent.enabled(conn) else None
         await _wait_for_audio_completion(conn)
 
         # 检查是否是当前轮次
@@ -365,7 +367,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
         turn_record.finish(conn, current_sentence_id)
     # 发送消息到客户端
     await conn.websocket.send(json.dumps(message))
-    if state == "stop" and getattr(conn, "_playback_token", None) is playback:
+    if state == "stop" and playback is not None and getattr(conn, "_playback_token", None) is playback:
         stop_playback(conn)
 
 

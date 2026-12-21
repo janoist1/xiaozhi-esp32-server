@@ -154,7 +154,8 @@ class ListenTextMessageHandler(TextMessageHandler):
                 f"客户端拾音模式：{conn.client_listen_mode}"
             )
         if msg_json["state"] == "start":
-            consent.listen_start(conn, msg_json.get("mode"))
+            if consent.reply_for(conn):
+                consent.listen_start(conn, msg_json.get("mode"))
             # 设备从播放模式切回录音模式,清除所有音频状态和缓冲区
             conn.discard_queued_audio()
             if getattr(conn, "client_listen_mode", None) == "manual":

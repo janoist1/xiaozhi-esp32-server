@@ -19,6 +19,30 @@ The keys directory holds one P-256 public PEM per signing key, named `<key_id>.p
 
 The server stores metadata in `firmware/ota.sqlite3` and immutable images in `firmware/images/<sha256>.bin` under `log.data_dir`, which defaults to `data`. The OTA state is shared by the public listener, WebSocket server, and private admin panel.
 
+## Hooks outside OTA
+
+The OTA store is created only with `ota.enabled: true`. Audio hooks are restricted to OTA consent or its three-second guard. Verified OTA sockets track playback before a consent request so the server can answer `busy` while sound drains.
+
+| File under `main/xiaozhi-server/` | Purpose | Gate |
+| --- | --- | --- |
+| `app.py` | Share one OTA store across listeners. | `ota.enabled` |
+| `config.yaml`, `requirements.txt` | Declare the disabled default and the signing library dependency. | The OTA store imports signing code when enabled. |
+| `core/http_server.py` | Register v1 routes and omit bootstrap bearer URLs from access logs. | `ota.enabled` |
+| `core/api/ota_handler.py` | Attach an eligible legacy bootstrap URL. | `ota.enabled` and a verified OTA device proof |
+| `core/websocket_server.py` | Bind the store and device-proof status to a robot connection. | `ota.enabled` |
+| `core/admin/server.py`, `core/admin/static/app.js` | Register and show the private OTA panel. | The shared OTA store is present. |
+| `core/handle/textMessageType.py`, `core/handle/textMessageHandlerRegistry.py`, `core/handle/textMessageProcessor.py` | Dispatch OTA control messages. | The OTA handler requires an enabled store and a verified device for consent. |
+| `core/connection.py` | Deliver the OTA stop marker and end consent during socket cleanup. | An OTA marker, session, or guard is present. |
+| `core/handle/textHandler/listenMessageHandler.py` | Bind manual listen to consent and bypass normal text handling. | An OTA session, its guarded tail, or a late OTA recording is present. |
+| `core/handle/receiveAudioHandle.py` | Route consent audio and keep stale results away from chat. | Consent, its guarded tail, or a consent session opened during an awaited operation. |
+| `core/handle/reportHandle.py` | Suppress ASR reporting. | Consent or its three-second guard. |
+| `core/handle/sendAudioHandle.py`, `core/handle/helloHandle.py`, `core/handle/abortHandle.py` | Track regular and cached playback through drain or abort. | A verified OTA connection. The playback flag is consulted by the OTA begin handler. |
+| `core/providers/asr/base.py` | Carry the OTA turn and classify its transcript before chat. | Consent, its guarded tail, or a session opened while recognition was awaiting a result. |
+| `core/providers/asr/azure_stream.py` | Latch the first completed OTA recognition and use the consent deadline. | The streaming turn belongs to consent. Regular streaming uses its configured finalization wait. |
+| `core/providers/asr/azure.py` | Use raw Azure recognition for consent and drop stale results. | Consent recognition or its guard. |
+| `core/providers/asr/openai.py` | Use the bounded worker path and clean up its temporary normalized audio. | Consent recognition. Regular recognition uses the original request path. |
+| `core/providers/asr/aliyun_stream.py`, `core/providers/asr/aliyunbl_stream.py`, `core/providers/asr/doubao_stream.py`, `core/providers/asr/xunfei_stream.py` | Bind consent callbacks to their session and discard stale results. | A consent turn or the guard. On verified OTA sockets, a turn snapshot also detects consent opening during provider connection setup. |
+
 ## Release tool
 
 On the Mac, run the standalone tool with Python 3 and `cryptography`:
@@ -41,11 +65,15 @@ The public OTA listener on port 8003 serves these routes:
 | Method | Path | Response |
 | --- | --- | --- |
 | GET | `/xiaozhi/ota/v1/check` | Schema 1 and the current assignment, or `assignment: null`. |
-| GET | `/xiaozhi/ota/v1/images/{sha256}.bin` | Raw application bytes with exact length and `Cache-Control: no-store`. The device must hold the assignment or have lost it within the last 24 hours. The server checks the stored image digest before sending any bytes. Range requests receive 416. |
-| POST | `/xiaozhi/ota/v1/report` | Validates schema 1 and returns `{"ok":true}`. Repeated event IDs for the same device receive the same acknowledgement and leave stored status unchanged. The panel displays the most recent 100 events per device. |
-| GET | `/xiaozhi/ota/v1/bootstrap/{token}.bin` | Raw bytes for one armed legacy bootstrap. This route uses a bearer URL because the legacy downloader sends a plain GET. The server checks the stored image digest before sending any bytes. |
+| GET | `/xiaozhi/ota/v1/images/{sha256}.bin` | Raw application bytes with exact length and `Cache-Control: no-store`. The device must hold the assignment or have lost it within the last 24 hours. The server verifies the stored image digest before sending headers, then streams from the verified descriptor. Range requests receive 416. |
+| POST | `/xiaozhi/ota/v1/report` | Validates schema 1 and returns `{"ok":true}`. Repeated event IDs for the same device receive the same acknowledgement and leave stored status unchanged. Deduplication retains up to 500 IDs per device for up to 30 days. The panel displays the most recent 100 events per device. |
+| GET | `/xiaozhi/ota/v1/bootstrap/{token}.bin` | Raw bytes for one armed legacy bootstrap. This route uses a bearer URL because the legacy downloader sends a plain GET. The server verifies the stored image digest before sending headers, then streams from the verified descriptor. |
 
 The check, image and report routes require a fresh, verified `Device-Auth` proof. Use the existing HTTP scope with the path, such as `http:/xiaozhi/ota/v1/check`. Supply `Device-Id` and `Client-Id`, and exclude the query from the signed path. Check responses contain a relative image URL, exact manifest text, detached signature, assignment ID, channel, and `offer_now` flag.
+
+Image and bootstrap downloads share two transfer slots. Before any database lookup, the bootstrap route checks the 43-character base64url token shape and limits each source to ten requests per minute and one concurrent download. Source addresses use the server's trusted proxy settings.
+
+The server checks release signatures against the current public PEM. Removing or replacing a key with an incompatible key makes the release unavailable for assignments, signed downloads, and outstanding bootstrap URLs. The release list labels it **kulcs visszavonva**.
 
 On the existing authenticated WebSocket, the robot opens a consent session with `ota/begin`. The server replies `busy` during playback or a story and when an install request no longer matches the assigned version. It classifies the first final ASR utterance using the fixed Hungarian phrase list and emits `yes`, `no`, or `unclear`. The robot has 20 seconds from `ota/begin` to begin listening. Its first manual `listen start` begins a 12-second reply window. Either timeout yields `unclear`. ASR stays out of normal conversation throughout the session and for three seconds after it ends. A button click is handled by the device. Consent speech stays out of normal chat, conversation history, and ASR reports.
 
@@ -66,7 +94,7 @@ The panel takes a single uncompressed tar via multipart form upload. Each app im
 
 1. Upload the signed `2.6.36` bundle. Check that the intended robot has made a device-authenticated legacy OTA POST since OTA was enabled and appears under **Robotok** with board `ai-chatbot-t25s` and its legacy version, such as `2.6.0-r35b`.
 2. In that robot's **Egyszeri átállás régi firmware-ről** section, choose `2.6.36` under **Átállási kiadás**, click **Élesítés**, and confirm the displayed robot ID and version.
-3. On its next normal boot check over Wi-Fi, that robot receives the forced bootstrap URL. After the update, check for `2.6.36` under **Futó verzió**. **Hatástalanítás** revokes the URL. The arm expires after two hours and automatically disarms after the target version is reported or the server completes three downloads.
+3. On its next normal boot check over Wi-Fi, that robot receives the forced bootstrap URL. After the update, check for `2.6.36` under **Futó verzió**. **Hatástalanítás** revokes the URL. The arm expires after two hours and automatically disarms after the target version is reported or the server completes three downloads. Only an observed `2.6.0-r…` legacy label or a strict running version older than the target can receive a forced URL.
 
 The server treats the bootstrap URL as a temporary credential and omits it from its access log and admin response. Keep it out of proxy logs and operator messages.
 
@@ -76,4 +104,4 @@ The server treats the bootstrap URL as a temporary credential and omits it from 
 2. Select `ai-chatbot-t25s` under **Célhardver**, tick **Aláírt frissítések engedélyezése**, choose `2.6.37` under **Rögzített verzió**, and click **Mentés**.
 3. Confirm **Kijelölt verzió** shows `2.6.37`, then click **Felajánlás most**. The server asks a connected robot to check immediately over its verified WebSocket. A disconnected robot gets the request at its next poll. The flag clears when the device reports that assignment as offered. The robot still applies its idle, local-time, once-per-day and consent gates. Reported status and progress appear under **Frissítési előzmények**.
 
-To change a board's cohort instead, choose a release under **Csatornák** for **Stabil** or **Béta**, click **Kiadás kijelölése**, and confirm the list of affected device IDs. A device's pinned release takes precedence over its channel selection. Devices start with signed-update enrollment disabled.
+To change a board's cohort instead, choose a release under **Csatornák** for **Stabil** or **Béta**, click **Kiadás kijelölése**, and confirm the list of affected device IDs. A device's pinned release takes precedence over its channel selection. Devices start with signed-update enrollment disabled. If the reported running version is strict semver, the release must be newer. **Korábbi vagy azonos verzió felajánlása ehhez a kiadáshoz** allows an admin to override this check for the selected release on one device. The device still applies its own upgrade policy.
