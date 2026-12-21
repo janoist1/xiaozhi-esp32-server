@@ -39,6 +39,7 @@ from core.ota.store import (
     BOOTSTRAP_TTL, BOOTSTRAP_VERSION, BOOT_VERSION_TTL, DEDUPE_LIMIT, DEDUPE_TTL,
     HISTORY_LIMIT, IMAGE_GRACE, OtaStore,
 )
+from core.ota.workers import MAX_PENDING
 
 DEVICE = "aa:bb:cc:dd:ee:ff"
 OTHER = "aa:bb:cc:dd:ee:01"
@@ -498,6 +499,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     directory.mkdir()
     name = BOARD + "_2.6.36.bin"
     (directory / name).write_bytes(files["app.bin"])
+    (directory / (BOARD + "_2.6.99-rc1.bin")).write_bytes(files["app.bin"])
     enabled.bin_dir = disabled.bin_dir = str(directory)
     app = web.Application()
     app.router.add_post("/enabled", enabled.handle_post)
@@ -522,13 +524,37 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
         assert response.status == 200
         return response
 
-    # With device auth active, legacy firmware is offered only after a verified OTA proof,
-    # as a short-lived signed download URL.
-    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
+    # r35b cannot act on a legacy offer with a suffixed current version, even after proof.
+    response = await verified_post(payload, "/disabled")
+    assert json.loads(response.text)["firmware"] == {"version": "2.6.0-r35b", "url": ""}
+    numeric = {**payload, "application": {"version": "2.6.0"}}
+    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=numeric)
     assert json.loads(response.text)["firmware"]["url"] == ""
-    signed_url = json.loads((await verified_post(payload, "/disabled")).text)["firmware"]["url"]
-    assert urlsplit(signed_url).path.endswith(name)
+    firmware = json.loads((await verified_post(numeric, "/disabled")).text)["firmware"]
+    assert firmware["version"] == "2.6.36"
+    signed_url = urlsplit(firmware["url"])
+    assert signed_url.path.endswith(name) and "sig=" in signed_url.query
     assert environment.store.view()["devices"][DEVICE].get("running") is None
+
+    # A slow optional observation must not hold up the boot configuration.
+    release_order = threading.Event()
+    started = threading.Event()
+    next_order = environment.store.next_observation
+
+    def slow_order():
+        started.set()
+        release_order.wait(5)
+        return next_order()
+
+    with patch.object(environment.store, "next_observation", slow_order):
+        try:
+            response = await asyncio.wait_for(verified_post(payload), 1)
+            assert started.is_set()
+            boot = json.loads(response.text)
+            assert "websocket" in boot and "server_time" in boot
+            assert not boot["firmware"]["url"]
+        finally:
+            release_order.set()
 
     await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
@@ -537,7 +563,21 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert json.loads(response.text)["firmware"] == {"version": "2.6.37", "url": ""}
     status = environment.store.view()["devices"][DEVICE]
     assert status["running"] == "2.6.0-r35b" and status["board"] == BOARD and status["bootstrap"]
-    response = await verified_post(payload)
+    # Unverified requests on the public v1 routes share the store queue.
+    # Even a full queue cannot hold up an authenticated boot.
+    release = threading.Event()
+    blocked = [environment.store.workers.submit(release.wait, 5) for _ in range(MAX_PENDING)]
+    try:
+        with patch.object(enabled._verified, "submit", wraps=enabled._verified.submit) as submit:
+            response = await asyncio.wait_for(verified_post(payload), 1)
+            jobs = [call.args[0] for call in submit.call_args_list]
+            assert environment.store.legacy_post in jobs
+            assert environment.store.next_observation in jobs
+            assert all(call.kwargs.get("essential") for call in submit.call_args_list)
+        assert not any(job.done() for job in blocked)
+    finally:
+        release.set()
+        await asyncio.gather(*blocked)
     assert json.loads(response.text)["firmware"]["force"] == 1
     assert response.headers["Cache-Control"] == "no-store"
     assert environment.store.view()["devices"][DEVICE]["slot"] == "ota_1"
@@ -545,7 +585,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert environment.store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", "/enabled/" + name)).status == 404
     assert (await request(app, "GET", "/disabled/" + name)).status == 404
-    signed = await request(app, "GET", f"/disabled/{name}?{urlsplit(signed_url).query}")
+    signed = await request(app, "GET", f"/disabled/{name}?{signed_url.query}")
     assert isinstance(signed, web.FileResponse)
 
 

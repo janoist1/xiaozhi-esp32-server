@@ -268,6 +268,13 @@ class PluginTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.call(device="álló lámpa", action="turn_off"), "Az álló lámpa lekapcsolva.")
         self.assertEqual([c.args[0] for c in self.client.request.call_args_list], ["GET", "POST"])
 
+    async def test_revoked_during_token_read_blocks_preliminary_get(self):
+        scope = self.conn.scope = Mock()
+        scope.current.side_effect = lambda: not self.plugin._tokens.read.called
+        self.assertEqual(await self.call(device="álló lámpa", action="turn_on"), core.UNAVAILABLE)
+        self.plugin._tokens.read.assert_called_once()
+        self.client.request.assert_not_awaited()
+
     async def test_pre_check_failure_still_switches(self):
         ok = Mock(status_code=200)
         self.client.request.side_effect = [OSError("state read failed"), ok]

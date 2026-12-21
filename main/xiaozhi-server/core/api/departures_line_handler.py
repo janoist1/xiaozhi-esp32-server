@@ -5,8 +5,9 @@ import asyncio
 from aiohttp import web
 
 from core import households
+from core.api.robot_privacy import allow_public_logs
 from core.auth import AuthManager
-from core.device_auth import device_auth, mode
+from core.device_auth import device_auth, mode, valid_ids
 from plugins_func.functions.departures_core import departure_info_line
 from plugins_func.functions.get_departures import get_scheduled_departures
 
@@ -34,18 +35,16 @@ class DeparturesLineHandler:
     async def handle_get(self, request):
         from core.demo import reserved_identity
 
-        if reserved_identity(request):
-            return self._response(401)
         device_id = request.headers.get("Device-Id", "")
         client_id = request.headers.get("Client-Id", "")
         active = mode(self.config) != "off"
-        if not active and (not device_id or not client_id):
+        if not device_id or not client_id or (active and not valid_ids(request.headers)):
             return self._response(401)
-        # Household data always requires an allowlist entry.
-        allowed = not active or await asyncio.to_thread(self._is_known, device_id)
+        if reserved_identity(request):
+            return self._response(401)
         decision = device_auth.check(
             self.config, "http:/xiaozhi/departures/line", request.headers, device_id,
-            request.remote if active else None, allowed=allowed,
+            request.remote if active else None,
         )
         if decision.status not in (None, 200):
             return self._response(decision.status, retry_after=decision.retry_after)
@@ -57,16 +56,26 @@ class DeparturesLineHandler:
                     self.config, "http", request.headers, device_id, request.remote if active else None
                 )
                 return self._response(429 if retry else 401, retry_after=retry)
-        if not active and not await asyncio.to_thread(self._is_known, device_id):
-            return self._response(403)
 
+        # Both signed requests and grace/off bearer requests must authenticate
+        # before doing any household I/O. Departures always requires an allowlist.
+        denied = 401 if active else 403
+        if not households.enabled(self.config):
+            return self._response(denied)
         config = self.config
+        scope = None
         if self.scopes:
             from core.device_scope import project_config
-            scope = await asyncio.to_thread(self.scopes.resolve_robot, device_id)
-            if not scope or not scope.policy.allows("http", "departures"):
+            scope, private = await asyncio.to_thread(self.scopes.resolve_ota, device_id)
+            if not scope:
+                return self._response(denied)
+            if decision.status == 200 and not private:
+                allow_public_logs(request)
+            if not scope.policy.allows("http", "departures"):
                 return self._response(403)
             config = await asyncio.to_thread(project_config, config, scope)
+        elif not await asyncio.to_thread(households.is_known, config, device_id):
+            return self._response(denied)
         filters = {}
         for key, value in request.query.items():
             if key not in ("stop", "route") or key in filters or not value or not value.isprintable():
@@ -76,11 +85,11 @@ class DeparturesLineHandler:
             return self._response(400)
 
         from core.device_scope import private_logs
-        token = private_logs.set(bool(config.get("_scope_root")))
+        token = private_logs.set(private_logs.get() or bool(config.get("_scope_root")))
         try:
             if self.scopes and not await asyncio.to_thread(scope.current):
-                return self._response(403)
-            result = await get_scheduled_departures(config, device_id, **filters)
+                return self._response(denied)
+            result = await get_scheduled_departures(config, device_id, scope=scope, **filters)
         finally:
             private_logs.reset(token)
         if result is None:
@@ -88,6 +97,3 @@ class DeparturesLineHandler:
         stale, rows = result
         line = departure_info_line(rows)
         return self._response(200, line, stale) if line else self._response(204)
-
-    def _is_known(self, device_id):
-        return households.enabled(self.config) and households.is_known(self.config, device_id)
