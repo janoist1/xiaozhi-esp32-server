@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from core.admin import audio, diagnostics, voices
+from core.admin import audio, diagnostics, tts, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
 
@@ -157,6 +157,20 @@ def create_app(services):
             await asyncio.to_thread(story_mode.set_overrides, {})
         return web.json_response(await asyncio.to_thread(story_view))
 
+    async def tts_voice(request):
+        if request.method != "GET":
+            await asyncio.to_thread(tts.change, services, request.method, request[BODY])
+            body = request[BODY]
+            log.info("TTS voice changed: %s", {k: body.get(k) for k in ("engine", "voice")})
+        return web.json_response(await asyncio.to_thread(tts.view, services))
+
+    async def tts_preview(request):
+        audio_bytes = await asyncio.to_thread(tts.preview, services, dict(request.query))
+        return web.Response(body=audio_bytes, content_type="audio/wav")
+
+    for method in ("GET", "PUT", "DELETE"):
+        app.router.add_route(method, "/api/tts", tts_voice)
+    app.router.add_get("/api/tts/preview", tts_preview)
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/story", story)
     app.router.add_get("/api/audio", tuning)
