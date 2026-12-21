@@ -1,0 +1,179 @@
+"""Public-only inputs, inert provider output and no conversation sinks."""
+
+import asyncio
+import builtins
+import io
+import logging
+import sqlite3
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, closing, redirect_stderr
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, Mock, patch
+
+from tests.ai_robot_paths import load_module
+
+f = load_module("demo_fakes", "a1_fakes")
+CANARY = "never-forward-this-fixture"
+
+
+class Privacy(f.Case):
+    async def test_no_private_imports_calls_logs_or_recordings(self):
+        private = ("core.connection", "core.households", "core.auth", "core.admin", "core.voiceid",
+                   "core.handle", "core.providers", "core.utils", "config.manage_api_client",
+                   "plugins_func", "plugins_func.functions.family_memory",
+                   "plugins_func.functions.home_control", "plugins_func.functions.get_departures",
+                   "core.utils.turn_record", "core.utils.history_store", "core.utils.phrase_learning",
+                   "core.utils.story_mode", "core.utils.auth", "core.providers.tools")
+        traps = {name: Mock(side_effect=AssertionError) for name in private}
+        imports, writes = [], []
+        real_import, real_open = builtins.__import__, builtins.open
+
+        def watch(name, *args, **kwargs):
+            if name.startswith(private):
+                imports.append(name)
+            return real_import(name, *args, **kwargs)
+
+        def watch_file(path, mode="r", *args, **kwargs):
+            if set(mode) & set("wax+"):
+                writes.append(path)
+            return real_open(path, mode, *args, **kwargs)
+
+        cfg = f.profile(max_turns=1)
+        for key in ("prompt", "prompt_template", "memory", "family", "voiceprint", "history",
+                    "tools", "admin", "wake_short_replies", "coordinates", "stops", "report"):
+            cfg[key] = {"enabled": True, "value": CANARY}
+        cfg["ASR"]["asr"].update(phrases=[CANARY], corrections=CANARY, output_dir=CANARY)
+        cfg["TTS"]["tts"].update(private_voice=CANARY, output_dir=CANARY)
+        cfg["LLM"]["chat"].update(prompt=CANARY, tools=[CANARY], user=CANARY)
+        stderr = io.StringIO()
+        with (patch.dict(sys.modules, traps), patch.object(builtins, "__import__", watch),
+              patch.object(builtins, "open", watch_file), patch.object(io, "open", watch_file),
+              redirect_stderr(stderr), self.assertNoLogs(level=logging.DEBUG)):
+            for name in ("config", "admission", "providers", "budget", "session"):
+                load_module("demo_" + name, "a1_privacy_" + name)
+            settings = f.config.DemoSettings.from_config(cfg)
+            self.assertTrue(settings.available)
+            self.service.settings = settings
+            self.media.text = '{"type":"iot"}'
+            ws = await self.drive(lambda sock: sock.turn(b"packet"))
+        self.assertEqual(ws.closed, (1000, "turns"))
+        self.assertFalse(imports or writes or stderr.getvalue())
+        for trap in traps.values():
+            self.assertFalse(trap.mock_calls)
+        self.assertEqual(self.media.messages[0], [{"role": "system", "content": settings.prompt},
+                                                  {"role": "user", "content": self.media.text}])
+        self.assertNotIn(CANARY, repr((settings, self.media.messages, self.media.spoken, ws.out)))
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+        with closing(sqlite3.connect(self.path)) as db:
+            row, = db.execute("SELECT * FROM usage")
+            self.assertTrue(all(type(value) is int for value in row))
+        self.assertNotIn(self.media.text.encode(), self.path.read_bytes())
+
+    async def test_no_model_tool_output_on_wire_or_in_audio(self):
+        self.setup_service(max_turns=1)
+        for payload in ({"function_call": {"name": CANARY}}, {"tool_calls": [{"name": CANARY}]},
+                        {"content": "<tool_call>" + CANARY}, {"content": [{"text": CANARY}]},
+                        {"content": CANARY * 100}):
+            self.media = f.Media()
+            self.media.answer["choices"][0]["message"].update(payload)
+            ws = await self.drive(lambda sock: sock.turn(b"packet"))
+            self.assertEqual(" ".join(self.media.spoken[:-1]), f.config.FALLBACK)
+            self.assertNotIn(CANARY, str(ws.out))
+
+    async def test_concurrent_tab_context_and_window(self):
+        self.setup_service(max_turns=5)
+        media, tasks, sockets = [], [], []
+        def create():
+            item = f.Media()
+            item.text = "tab-" + str(len(media))
+            item.answer["choices"][0]["message"]["content"] = "Szia!"
+            media.append(item)
+            return item
+        self.service.providers = create
+        for _ in range(3):
+            ws = f.Socket(self.service)
+            sockets.append(ws)
+            ws.push(ws.hello)
+            def advance(sock, msg):
+                if (msg["type"] == "mcp" and msg["payload"]["id"] == 2 or msg.get("state") == "stop"):
+                    self.clock.advance(1.1)
+                    sock.turn(b"packet")
+            ws.on_send = advance
+            tasks.append(f.session.DemoSession(self.service).run(ws))
+        await asyncio.wait_for(asyncio.gather(*tasks), 2)
+        self.assertEqual(len({sock.sid for sock in sockets}), 3)
+        for tab in media:
+            self.assertEqual([len(turn) for turn in tab.messages], [2, 4, 6, 8, 8])
+            for turn in tab.messages:
+                self.assertEqual({m["content"] for m in turn if m["role"] == "user"}, {tab.text})
+        self.assertFalse(self.service.active or self.ledger.held)
+
+    async def test_positive_gateway_fields_and_ssml(self):
+        pool = NS(settings=self.settings, opus=Mock())
+        media = f.providers.Providers(pool)
+        messages = [{"role": "system", "content": self.settings.prompt}]
+        post = AsyncMock(return_value={})
+        with patch.object(f.providers, "post_json", post):
+            await media.complete(messages)
+        self.assertEqual(post.await_args.args, ("http://example.invalid/v1/chat/completions",))
+        self.assertEqual(post.await_args.kwargs["json"],
+                         dict(model="test", messages=messages, max_tokens=128, stream=False))
+        captured = {}
+        @asynccontextmanager
+        async def fake_post(url, timeout, headers, data):
+            captured.update(headers=headers, body=data.decode())
+            async def chunks(size):
+                yield b"pcm"
+            yield NS(iter_chunked=chunks)
+        with patch.object(f.providers, "_post", fake_post):
+            self.assertEqual([part async for part in media.synthesize("<tag>&")], [b"pcm"])
+        self.assertIn("&lt;tag&gt;&amp;", captured["body"])
+        self.assertIn("hu-HU-NoemiNeural", captured["body"])
+        self.assertEqual(captured["headers"]["X-Microsoft-OutputFormat"], "raw-24khz-16bit-mono-pcm")
+
+    async def test_push_stream_only_and_late_callback(self):
+        sdk, rec, stream = Mock(), Mock(), Mock()
+        sdk.SpeechRecognizer.return_value = rec
+        sdk.audio.PushAudioInputStream.return_value = stream
+        def finish():
+            rec.recognized.connect.call_args.args[0](NS(result=NS(reason=sdk.ResultReason.RecognizedSpeech,
+                                                                 text="Szia!")))
+            rec.session_stopped.connect.call_args.args[0](None)
+        stream.close.side_effect = finish
+        with ThreadPoolExecutor(1) as workers:
+            pool = NS(settings=self.settings, sdk=sdk, opus=Mock(), workers=workers,
+                      permits=threading.BoundedSemaphore(1))
+            media = f.providers.Providers(pool)
+            turn = media.recognize(False)
+            turn.write(bytes(640))
+            with self.assertRaises(f.providers.Overloaded):
+                media.recognize(False)
+            self.assertEqual(await asyncio.wait_for(turn.finish(), 1), "Szia!")
+            turn.close()
+            rec.recognized.connect.call_args.args[0](NS(result=NS(text=CANARY)))
+        sdk.SpeechConfig.assert_called_once_with(subscription="fake", region="test")
+        self.assertEqual(sdk.SpeechConfig.return_value.speech_recognition_language, "hu-HU")
+        self.assertFalse(sdk.SpeechConfig.return_value.mock_calls or sdk.PhraseListGrammar.mock_calls)
+        stream.write.assert_called_once_with(bytes(640))
+        stream.close.assert_called_once()
+        rec.stop_continuous_recognition_async.assert_called_once()
+
+    async def test_log_filters_before_bridge(self):
+        with patch.dict(sys.modules, {k: Mock() for k in (
+                "loguru", "config.config_loader", "config.settings", "core.utils.cache.manager")}), \
+                patch.object(logging, "getLogger", return_value=Mock(handlers=[])):
+            logger = load_module("server_logger", "a1_logger")
+        check = logger._PublicSocketFilter()
+        ws = NS()
+        self.assertFalse(check.filter(NS(websocket=ws, msg="< GET %s HTTP/1.1", args=(f.common.WS_PATH,))))
+        self.assertFalse(check.filter(NS(websocket=ws, msg=CANARY)))
+        self.assertTrue(check.filter(NS(websocket=NS(), msg=CANARY)))
+        marker = f.common.private_logs.set(True)
+        try:
+            logger._StdlibLogBridge().emit(NS())
+        finally:
+            f.common.private_logs.reset(marker)
+        logger.logger.bind.assert_not_called()
+        f.handler.AccessLogger().log(NS(path=f.common.MINT_PATH), None, 0)

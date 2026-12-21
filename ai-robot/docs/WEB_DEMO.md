@@ -366,3 +366,19 @@ Update `scripts/check.mjs:18–53,86–109` to resolve the directory index in li
 
 - Is the proposed four-minute, 12-turn experience and daily allowance appropriate for the first promotion? Start with these ceilings and review anonymous totals before raising them.
 - Can the public notice and provider retention terms be approved for children? Keep Turnstile off unless abuse justifies its external widget and the site exception.
+
+## Running the A1 checks
+
+Run the offline tests from `main/xiaozhi-server`. They use synthetic inputs, fake providers and temporary SQLite files. The unittest command avoids the general pytest configuration loader.
+
+```sh
+python -m unittest tests.test_demo_admission tests.test_demo_budget tests.test_demo_protocol tests.test_demo_privacy tests.test_demo_e2e tests.test_robot_compat
+```
+
+For the separate client check, use an isolated staging server with a three-slot cap, Turnstile off and fake providers. Install `aiohttp`, `websockets` 14.2 and `opuslib_next` with libopus in the client environment. From the repository root, supply a short, synthetic 16 kHz mono signed 16-bit PCM WAV. The example uses a placeholder host.
+
+```sh
+python ai-robot/tools/web_demo_e2e.py https://demo.example.invalid synthetic.wav --frame-ms 20
+```
+
+The client opens three sessions, checks the fourth mint, prints captions and checks a forged call is denied. Use `--frame-ms 40` or `60` for the other uplink durations. For separate HTTP and WS listeners, set `--origin` to the configured HTTPS origin and `--ws-base` to the staging socket base URL. Use `-n` and `--cap` for other limits. Only `--save reply.wav` writes the first decoded answer on the client. Never use personal recordings.

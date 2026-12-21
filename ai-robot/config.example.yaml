@@ -7,6 +7,40 @@ server:
   vision_explain: http://192.168.0.150:8003/mcp/vision/explain
   timezone_offset: +1
 
+# Optional public demo. Requires file allowlisting, bearer auth, vision test bypass off,
+# selected Azure speech entries (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION fallback),
+# and a stateless OpenAI-compatible gateway. Restart to apply changes.
+demo:
+  enabled: true
+  origin: https://mikrobi.istvan.io
+  llm: null  # Optional key under LLM, otherwise selected_module.LLM
+  voice: hu-HU-NoemiNeural
+  max_sessions: 3
+  ticket_s: 30
+  hello_s: 5
+  session_s: 240
+  idle_s: 45
+  goodbye_grace_s: 5
+  utterance_s: 15
+  max_turns: 12
+  auto_vad: false
+  mint_per_ip: 6
+  mint_window_s: 600
+  trusted_proxy_cidrs: []  # Exclusive tunnel only. On shared listeners list the tunnel peer networks.
+  turnstile:
+    enabled: false
+    site_key: null
+    secret_env: DEMO_TURNSTILE_SECRET
+  input_bytes: 3072
+  output_tokens: 128
+  reply_chars: 220
+  daily:
+    timezone: Europe/Budapest
+    stt_seconds: 900
+    tts_chars: 16000
+    llm_tokens: 150000
+    llm_turns: 120
+
 # Goes into <identity> of prompts/agent-prompt.txt. Mikrobi's name, personality and backstory live in the template;
 # keep this to household-level notes. Style rules (emojis, length) belong to the template, not here.
 prompt: |

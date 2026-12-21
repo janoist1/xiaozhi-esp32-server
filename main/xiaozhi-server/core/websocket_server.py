@@ -5,6 +5,8 @@ import asyncio
 import logging
 
 import websockets
+from core.demo import demo_selector, reserved_identity
+from core.demo.session import check_upgrade, serve_demo
 from config.logger import setup_logging
 
 
@@ -46,7 +48,8 @@ TAG = __name__
 
 
 class WebSocketServer:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, demo=None):
+        self.demo = demo
         self.config = config
         self.logger = setup_logging(config)
         self.config_lock = asyncio.Lock()
@@ -91,6 +94,11 @@ class WebSocketServer:
             await asyncio.Future()
 
     async def _handle_connection(self, websocket: websockets.ServerConnection):
+        if demo_selector(websocket.request.path):
+            return await serve_demo(websocket, self.demo)
+        if reserved_identity(websocket.request):
+            return await websocket.close(4401, "unauthorized")
+
         headers = dict(websocket.request.headers)
         if headers.get("device-id", None) is None:
             # 尝试从 URL 的查询参数中获取 device-id
@@ -158,6 +166,8 @@ class WebSocketServer:
             turn_record.disconnected(handler, websocket)  # ai-robot: close side and any unfinished turn
 
     async def _http_response(self, websocket, request_headers):
+        if demo_selector(request_headers.path):
+            return check_upgrade(websocket, request_headers, self.demo)
         # 检查是否为 WebSocket 升级请求
         if request_headers.headers.get("connection", "").lower() == "upgrade":
             # 如果是 WebSocket 请求，返回 None 允许握手继续
@@ -219,6 +229,8 @@ class WebSocketServer:
             return False
 
     async def _handle_auth(self, websocket: websockets.ServerConnection):
+        if reserved_identity(websocket.request):
+            raise AuthenticationError("Reserved identity")
         # 先认证，后建立连接
         if known_devices.enabled(self.config):
             device_id = dict(websocket.request.headers).get("device-id", None)

@@ -26,6 +26,10 @@ class DeparturesLineHandler:
         return web.Response(text=line, content_type="text/plain", headers=headers)
 
     async def handle_get(self, request):
+        from core.demo import reserved_identity
+
+        if reserved_identity(request):
+            return self._response(401)
         device_id = request.headers.get("Device-Id", "")
         client_id = request.headers.get("Client-Id", "")
         authorization = request.headers.get("Authorization", "")

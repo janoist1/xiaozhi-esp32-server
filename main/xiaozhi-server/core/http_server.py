@@ -2,6 +2,7 @@ import asyncio
 from aiohttp import web
 from config.logger import setup_logging
 from core.api.departures_line_handler import DeparturesLineHandler  # ai-robot
+from core.api.demo_handler import AccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 
@@ -9,7 +10,8 @@ TAG = __name__
 
 
 class SimpleHttpServer:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, demo=None):
+        self.demo = demo
         self.config = config
         self.logger = setup_logging()
         self.ota_handler = OTAHandler(config)
@@ -42,6 +44,8 @@ class SimpleHttpServer:
 
             if port:
                 app = web.Application()
+                if self.demo is not None:
+                    DemoHandler(self.demo).register(app)
 
                 if read_config_from_api:
                     from core.api.shared_mcp_handler import SharedMcpHandler
@@ -89,7 +93,7 @@ class SimpleHttpServer:
                 )
 
                 # 运行服务
-                runner = web.AppRunner(app)
+                runner = web.AppRunner(app, access_log_class=AccessLogger)
                 await runner.setup()
                 site = web.TCPSite(runner, host, port)
                 await site.start()
