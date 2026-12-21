@@ -36,6 +36,9 @@ DOWNLOAD_PATH = "/xiaozhi/ota/download/"
 DOWNLOAD_TTL = 15 * 60
 VERIFIED_ELIGIBILITY_BUDGET = 5.0
 VERIFIED_BOOT_BUDGET = 6.5
+# The store refuses to commit this long before the response cutoff, so an
+# answered boot can never change OTA state afterwards.
+STORE_COMMIT_MARGIN = 0.1
 MAX_VERIFIED_PENDING = 32
 
 
@@ -355,16 +358,16 @@ class OTAHandler(BaseHandler):
         self._add_cors_headers(response)
         return response
 
-    async def _run_verified(self, func, *args, deadline, **kwargs):
+    async def _run_verified(self, func, *args, until, **kwargs):
         # Check and submit on the listener loop without yielding between them.
         if self._verified._pending >= MAX_VERIFIED_PENDING:
             raise _VerifiedBusy()
-        remaining = deadline - asyncio.get_running_loop().time()
+        remaining = until - asyncio.get_running_loop().time()
         if remaining <= 0:
             raise asyncio.TimeoutError
         job = self._verified.submit(_start_before, monotonic() + remaining, func, *args,
                                     essential=True, **kwargs)
-        return await _wait_until(job, deadline)
+        return await _wait_until(job, until)
 
     def _eligibility(self, device_id):
         if not self.scopes:
@@ -460,7 +463,7 @@ class OTAHandler(BaseHandler):
                     return self._refusal(decision)
                 verified = decision.status == 200
 
-            run = partial(self._run_verified, deadline=boot_deadline) if verified else self._legacy.run
+            run = partial(self._run_verified, until=boot_deadline) if verified else self._legacy.run
             # Reserve v1 report ordering before a slow body can be overtaken by
             # another report.
             observation = None
@@ -649,14 +652,15 @@ class OTAHandler(BaseHandler):
             if self.ota is not None and verified:
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
+                remaining = boot_deadline - asyncio.get_running_loop().time()
                 try:
                     bootstrap = await run(
                         self.ota.legacy_post, device, device_model, reported_version, slot,
-                        observation=observation,
+                        observation=observation, deadline=monotonic() + remaining - STORE_COMMIT_MARGIN,
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
-                except asyncio.TimeoutError:
+                except (asyncio.TimeoutError, TimeoutError):  # OtaDeadline; distinct types before Python 3.11.
                     self._offer_timeout()
                 except _VerifiedBusy:
                     self._boot_warning("OTA legacy offer skipped (verified pool full)")

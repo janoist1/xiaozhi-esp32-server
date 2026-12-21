@@ -1035,7 +1035,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(error.call_args.args[0], r"^OTA observation failed for device #[0-9a-f]{10}: ValueError$")
         self.assertNotIn("private message", str(error.call_args))
 
-    async def test_store_lock_only_gets_remaining_boot_budget(self):
+    async def test_blocked_store_expires_with_the_boot_and_never_writes(self):
         from core.ota.store import OtaStore
 
         handler = self.ota_handler
@@ -1045,45 +1045,23 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         handler.signed_ota_enabled = True
         handler.logger = Mock()
         loop = asyncio.get_running_loop()
-        finished = asyncio.Event()
-        original = store.legacy_post
-
-        def late_offer(*args, **kwargs):
-            original(*args, **kwargs)  # Blocks in the real store._db.
-            loop.call_soon_threadsafe(finished.set)
-            return {"version": "2", "force": 1, "url": "late"}
-
-        async def body():
-            # Let the observation finish and spend part of the budget before lookup.
-            ready = asyncio.Event()
-            loop.call_later(0.2, ready.set)
-            await ready.wait()
-            return "{}"
-
         nonce = await self.ota_challenge()
-        headers = CIMultiDict({**self.headers, "Device-Auth-Version": "1", "Device-Version": "1",
-                               "Device-Auth": proof("ota", TS, nonce)})
-        request = SimpleNamespace(headers=headers, method="POST", remote=self.peer, text=body)
-        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 0.4), \
-                patch.object(store, "legacy_post", side_effect=late_offer) as lookup, store._lock:
+        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 0.4), store._lock:
             start = loop.time()
-            response = await asyncio.wait_for(handler.handle_post(request), 1)
-            elapsed = loop.time() - start
-            lookup.assert_called_once()
-            self.assertFalse(finished.is_set())
-            self.assertEqual(handler._verified._pending, 1)
-            self.assertGreaterEqual(elapsed, 0.38)
-            self.assertLess(elapsed, 0.55)
+            response, payload = await asyncio.wait_for(self.retry(nonce, **{"Device-Version": "1"}), 1)
+            self.assertLess(loop.time() - start, 0.55)
             self.assertEqual(response.status, 200)
-            payload = json.loads(response.text)
             self.assertIn("server_time", payload)
             self.assertIn("websocket", payload)
             self.assertEqual(payload["firmware"], {"version": "1", "url": ""})
             handler.logger.bind.return_value.warning.assert_called_once_with(
                 "Verified OTA firmware lookup timed out, offer omitted")
-        await asyncio.wait_for(finished.wait(), 1)
-        _, payload = await self.retry(await self.ota_challenge(), **{"Device-Version": "1"})
-        self.assertEqual(payload["firmware"], {"version": "1", "url": ""})
+            # The worker gives up by itself, even though the lock is still held.
+            self.assertEqual(handler._verified._pending, 0)
+        self.assertIsNone(store.view()["devices"][DEVICE].get("running"))
+        response, _ = await self.retry(await self.ota_challenge(), **{"Device-Version": "1"})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(store.view()["devices"][DEVICE]["running"], "1")
 
     async def test_timed_out_firmware_scan_cannot_populate_next_boot(self):
         handler = self.ota_handler
