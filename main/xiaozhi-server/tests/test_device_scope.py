@@ -302,6 +302,12 @@ class DeviceScopes(Fixture):
         with patch.dict(sys.modules, imports), patch("logging.getLogger", return_value=Mock(handlers=[])):
             logger = load_module("logger", "a2_logger")
 
+        from core import demo
+        from core.device_scope import private_logs
+        self.assertIs(demo.private_logs, logger.private_logs)
+        self.assertIs(private_logs, logger.private_logs)
+        self.assertIs(scope_module.private_logs, logger.private_logs)
+
         async def run(private):
             token = logger.private_logs.set(private)
             try:
@@ -343,12 +349,12 @@ class DeviceScopes(Fixture):
         app = server.create_app(legacy, registry)
         app.freeze()
 
-        async def request(path, body=None, guard=True, remote="127.0.0.1"):
+        async def request(path, body=None, guard=True, remote="127.0.0.1", method=None):
             headers = {"Content-Type": "application/json"}
             if guard:
                 headers["X-Robi-Admin"] = "1"
             payload = Mock(readany=AsyncMock(side_effect=[json.dumps(body).encode(), b""]))
-            req = make_mocked_request("PUT" if body else "GET", "/api/" + path,
+            req = make_mocked_request(method or ("PUT" if body else "GET"), "/api/" + path,
                                       app=app, headers=headers, payload=payload).clone(remote=remote)
             try:
                 return await app._handle(req)
@@ -381,6 +387,49 @@ class DeviceScopes(Fixture):
             settings = (await request("settings" + query)).text
             self.assertNotIn("away", settings)
             self.assertNotIn("old-hint", settings)
+        asyncio.run(check())
+
+    def test_multi_tts_defaults_without_legacy_admin_or_metrics(self):
+        from core.admin import tts
+        self.config["TTS"]["voice"] = {
+            "type": "multi", "default": "first", "fallback": ["second"],
+            "cache": {"dir": "data/legacy-cache"}, "correct_words": ["old-hint"],
+            "engines": {"first": {"type": "azure", "voice": "default-voice", "private_voice": "private"},
+                        "second": {"type": "openai", "instructions": "legacy prompt"}},
+        }
+        b, _ = self.add_devices()
+        legacy = self.registry.services_for(self.registry.resolve_robot(A))
+        scoped = self.registry.services_for(b)
+        section = scoped.config["TTS"]["voice"]
+        self.assertEqual(section["default"], "first")
+        self.assertEqual(section["fallback"], ["second"])
+        self.assertEqual(section["engines"]["first"], {"type": "azure", "voice": "default-voice"})
+        self.assertNotIn("instructions", section["engines"]["second"])
+        self.assertNotIn("cache", section)
+        self.assertNotIn("correct_words", section)
+        self.assertTrue(section["isolated"])
+        self.assertEqual(legacy.config["TTS"], self.config["TTS"])
+        self.assertFalse(tts.view(scoped)["enabled"])
+        request = self._admin_requests(legacy, self.registry)
+
+        async def check():
+            query = "?scope=" + b.key
+            self.assertTrue(json.loads((await request("settings")).text)["tts_voice_enabled"])
+            self.assertNotIn("tts_voice_enabled", json.loads((await request("settings" + query)).text))
+            with patch.object(tts, "view", return_value={"enabled": True}) as view, patch.object(
+                    tts, "preview") as preview, patch.object(tts, "change") as change:
+                self.assertEqual((await request("tts" + query)).status, 404)
+                body = {"device": B, "engine": "first"}
+                for method in ("PUT", "DELETE"):
+                    self.assertEqual((await request("tts" + query, body, method=method)).status, 404)
+                self.assertEqual((await request("tts/preview" + query, body, method="POST")).status, 404)
+                self.assertEqual((await request("tts", body)).status, 400)
+                view.assert_not_called()
+                preview.assert_not_called()
+                change.assert_not_called()
+                self.assertEqual((await request("tts", dict(body, device=A))).status, 200)
+                change.assert_called_once_with(legacy, "PUT", dict(body, device=A))
+                view.assert_called_once_with(legacy)
         asyncio.run(check())
 
     def test_owner_follows_device_across_list_household_and_profile_changes(self):

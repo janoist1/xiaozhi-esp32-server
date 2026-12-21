@@ -65,3 +65,6 @@ progress { accent-color: var(--accent); width: min(10rem, 100%); height: .6rem }
   main { padding-top: 1rem }
   article, .filters { padding: .8rem }
 }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; display: block; overflow-x: auto }
+th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); white-space: nowrap }
+article section + section { border-top: 1px solid var(--line); padding-top: .6rem }

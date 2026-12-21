@@ -2,15 +2,26 @@ import asyncio
 from aiohttp import web
 from config.logger import setup_logging
 from core.api.departures_line_handler import DeparturesLineHandler  # ai-robot
+from core.api.demo_handler import AccessLogger as DemoAccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
+from core.demo import MINT_PATH, reserved_identity
+from core.log_privacy import private_logs
 
 TAG = __name__
+PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
+
+
+class AccessLogger(DemoAccessLogger):
+    def log(self, request, response, time):
+        if not request.get(PRIVATE_ROBOT):
+            super().log(request, response, time)
 
 
 class SimpleHttpServer:
-    def __init__(self, config: dict, scopes=None):
+    def __init__(self, config: dict, scopes=None, *, demo=None):
         self.scopes = scopes
+        self.demo = demo
         self.config = config
         self.logger = setup_logging()
         self.ota_handler = OTAHandler(config, scopes)
@@ -34,6 +45,21 @@ class SimpleHttpServer:
         else:
             return f"ws://{local_ip}:{port}/xiaozhi/v1/"
 
+    @web.middleware
+    async def _robot_privacy(self, request, handler):
+        if request.path == MINT_PATH:
+            return await handler(request)
+        if not reserved_identity(request):
+            device = request.headers.get("device-id") or request.query.get("device-id")
+            if not device or not self.scopes.private_device(device):
+                return await handler(request)
+        request[PRIVATE_ROBOT] = True  # The access logger runs after middleware returns.
+        token = private_logs.set(True)
+        try:
+            return await handler(request)
+        finally:
+            private_logs.reset(token)
+
     async def start(self):
         try:
             server_config = self.config["server"]
@@ -42,7 +68,9 @@ class SimpleHttpServer:
             port = int(server_config.get("http_port", 8003))
 
             if port:
-                app = web.Application()
+                app = web.Application(middlewares=[self._robot_privacy] if self.scopes else [])
+                if self.demo is not None:
+                    DemoHandler(self.demo).register(app)
 
                 if read_config_from_api:
                     from core.api.shared_mcp_handler import SharedMcpHandler
@@ -90,7 +118,7 @@ class SimpleHttpServer:
                 )
 
                 # 运行服务
-                runner = web.AppRunner(app)
+                runner = web.AppRunner(app, access_log_class=AccessLogger)
                 await runner.setup()
                 site = web.TCPSite(runner, host, port)
                 await site.start()

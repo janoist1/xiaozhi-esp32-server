@@ -32,7 +32,7 @@ class ServerPluginExecutor(ToolExecutor):
         if not allowed(conn, ToolType.SERVER_PLUGIN, tool_name):
             return ActionResponse(action=Action.NOTFOUND)
         func_item = all_function_registry.get(tool_name)
-        if not func_item:
+        if not func_item or (tool_name == "tts_voice" and not self._tts_voice_enabled(conn)):
             return ActionResponse(
                 action=Action.NOTFOUND, response=f"插件函数 {tool_name} 不存在"
             )
@@ -109,6 +109,9 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 获取必要的函数
         necessary_functions = ["handle_exit_intent", "get_lunar", "story_tempo"]  # ai-robot: story_tempo
+        tts_voice_enabled = self._tts_voice_enabled(self.conn)
+        if tts_voice_enabled:
+            necessary_functions.append("tts_voice")  # ai-robot: per-device voice by voice (multi.py)
 
         # 获取配置中的函数
         config_functions = self.config["Intent"][
@@ -123,6 +126,8 @@ class ServerPluginExecutor(ToolExecutor):
 
         for func_name in all_required_functions:
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):
+                continue
+            if func_name == "tts_voice" and not tts_voice_enabled:
                 continue
             func_item = all_function_registry.get(func_name)
             if func_item:
@@ -165,7 +170,16 @@ class ServerPluginExecutor(ToolExecutor):
 
     def has_tool(self, tool_name: str) -> bool:
         """检查是否有指定的服务端插件工具"""
-        return allowed(self.conn, ToolType.SERVER_PLUGIN, tool_name) and tool_name in all_function_registry
+        return allowed(self.conn, ToolType.SERVER_PLUGIN, tool_name) and tool_name in all_function_registry and (
+            tool_name != "tts_voice" or self._tts_voice_enabled(self.conn)
+        )
+
+    @staticmethod
+    def _tts_voice_enabled(conn):
+        config = conn.config
+        name = (config.get("selected_module") or {}).get("TTS")
+        section = (config.get("TTS") or {}).get(name) or {}
+        return section.get("type") == "multi" and getattr(getattr(conn, "tts", None), "supports_tts_voice", False)
 
     def _init_news_source_description(self, description, func_name):
         """根据连接配置初始化新闻工具的参数描述"""

@@ -7,6 +7,56 @@ server:
   vision_explain: http://192.168.0.150:8003/mcp/vision/explain
   timezone_offset: +1
 
+# Optional public demo. Requires file allowlisting, bearer auth, vision test bypass off,
+# selected Azure speech entries (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION fallback),
+# and a stateless OpenAI-compatible gateway. Restart to apply changes.
+demo:
+  enabled: false  # Explicitly opt in only after checking proxy trust and provider quotas
+  origin: https://mikrobi.istvan.io
+  llm: null  # Use a named LLM entry or replace this line with the dedicated gateway block below
+  # llm:
+  #   base_url_env: DEMO_LLM_BASE_URL
+  #   api_key_env: DEMO_LLM_API_KEY
+  #   model_name: <DEMO_MODEL>
+  # azure:  # Optional dedicated Speech resource for both recognition and synthesis
+  #   api_key_env: DEMO_AZURE_SPEECH_KEY
+  #   region_env: DEMO_AZURE_SPEECH_REGION
+  #   asr_endpoint_env: DEMO_AZURE_ASR_ENDPOINT  # Optional full wss:// endpoint
+  #   tts_endpoint_env: DEMO_AZURE_TTS_ENDPOINT  # Optional full https:// synthesis URL
+  model_name: null  # Optional demo-only model override, e.g. a faster model on the same gateway
+  voice: hu-HU-NoemiNeural
+  max_sessions: 3
+  ticket_s: 10  # At most one unclaimed ticket per source
+  hello_s: 2
+  max_pending_hellos: 6  # General waits, separate from one reserved wait per pending source
+  max_mints: 6
+  body_timeout_s: 3
+  session_s: 240
+  idle_s: 45  # Socket inactivity
+  listen_idle_s: 10  # Sleep quietly if no speech follows an auto listen start
+  goodbye_grace_s: 5
+  utterance_s: 15
+  max_turns: 12
+  auto_vad: true  # Server ends each turn using Silero and streaming Azure recognition
+  mint_per_ip: 20
+  mint_window_s: 600
+  # Trust CF-Connecting-IP only from the actual cloudflared peer on both listeners.
+  # Use ["127.0.0.1"] only for verified loopback ingress, or the verified Docker peer IP/CIDR.
+  trusted_proxies: []  # Empty uses the TCP peer, ignoring forwarded headers
+  turnstile:
+    enabled: false
+    site_key: null
+    secret_env: DEMO_TURNSTILE_SECRET
+  input_bytes: 9216
+  output_tokens: 220
+  reply_chars: 360
+  daily:
+    timezone: Europe/Budapest
+    stt_seconds: 900
+    tts_chars: 16000
+    llm_tokens: 1500000
+    llm_turns: 120
+
 # Goes into <identity> of prompts/agent-prompt.txt. Mikrobi's name, personality and backstory live in the template;
 # keep this to household-level notes. Style rules (emojis, length) belong to the template, not here.
 prompt: |
@@ -136,6 +186,34 @@ TTS:
     voice: hu-HU-NoemiNeural
     language: Hungarian
     output_dir: tmp/
+  # Per-device voices (ai-robot/TTS.md). To switch on: selected_module.TTS: MultiTTS. Keys stay in env/.config.yaml.
+  MultiTTS:
+    type: multi
+    language: Hungarian
+    output_dir: tmp/
+    first_segment_min_chars: 14
+    first_segment_force_chars: 48
+    default: azure                 # devices without a selection
+    fallback: [piper]              # selected engine fails or is slow -> these, in order (logged)
+    cooldown_seconds: 60           # skip a failed engine this long
+    cache: {enabled: true, max_chars: 60, max_files: 400}   # short fixed phrases, data/tts_cache
+    engines:
+      azure:                       # AZURE_SPEECH_KEY / AZURE_SPEECH_REGION from the environment
+        type: azure
+        rate: 0
+        voices: {hu-HU-NoemiNeural: Noémi, hu-HU-TamasNeural: Tamás}
+      piper:                       # free, CPU, on the Pi; model from k2-fsa sherpa-onnx tts-models
+        type: piper
+        model_dir: data/tts/vits-piper-hu_HU-imre-medium
+        voices: {hu_HU-imre-medium: Imre}
+      # zonos:                     # ZONOS3-Mini on the local TTS service (ai-robot/tools/tts_server)
+      #   type: zonos
+      #   url: http://<mac-ip>:8766  # token: MIKROBI_TTS_TOKEN env
+      #   voices: {ginevra: Ginevra, liesel: Liesel}
+      # google:                    # GOOGLE_TTS_API_KEY env (paid; WaveNet 4 USD, Chirp3-HD 30 USD / 1M chars)
+      #   type: google
+      #   voices: {hu-HU-Wavenet-B: WaveNet B, hu-HU-Chirp3-HD-Kore: Kore}
+      # edge: {type: edge}         # dev only: no commercial license
 
 log:
   log_level: DEBUG

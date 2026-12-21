@@ -11,18 +11,17 @@ import stat
 import tempfile
 import threading
 import time
-from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
 from core import households
+from core.log_privacy import private_logs
 from core.agent_policy import AgentPolicy, LOCAL_TOOLS
 
 log = logging.getLogger(__name__)
 SERVICE_RETRY_SECONDS = 5
-private_logs = ContextVar("private_robot_logs", default=False)
 
 REPIN = "python3 -m core.device_scope --pin-legacy-owner ORIGINAL_DEVICE_ID"
 PROMPT = Path(__file__).resolve().parents[1] / "prompts/isolated-robot-hu.txt"
@@ -256,12 +255,17 @@ class ScopeRegistry:
     def resolve_robot(self, device_id):
         return self._resolve(self._allowlist(), households.normalize(device_id))
 
+    def _private_device(self, data, device):
+        return data is not None and device in data["devices"] and device != self.owner
+
+    def private_device(self, device_id):
+        return self._private_device(self._allowlist(), households.normalize(device_id))
+
     def resolve_ota(self, device_id):
         """Decide privacy from the same allowlist snapshot, even for an invalid profile."""
         data = self._allowlist()
         device = households.normalize(device_id)
-        private = data is not None and device in data["devices"] and device != self.owner
-        return self._resolve(data, device), private
+        return self._resolve(data, device), self._private_device(data, device)
 
     def _resolve(self, data, device):
         if data is None:
@@ -288,7 +292,7 @@ class ScopeRegistry:
                 for kind, name in modules.items():
                     if kind not in households.MODULE_KINDS or name not in self.config.get(kind, {}):
                         return None
-                for kind, supported in (("ASR", ("azure", "azure_stream")), ("TTS", ("azure",)),
+                for kind, supported in (("ASR", ("azure", "azure_stream")), ("TTS", ("azure", "multi")),
                                         ("LLM", ("openai",)), ("VAD", ("silero",))):
                     name = selected.get(kind)
                     if name and self.config[kind][name].get("type", name) not in supported:
@@ -352,6 +356,19 @@ def services_for(scope):
         return None
 
 
+def _multi_tts_defaults(section):
+    """Project synthesis defaults only. No private instructions, overrides or cache paths."""
+    fields = ("type", "default", "fallback", "cooldown_seconds", "robot_fx",
+              "first_segment_min_chars", "first_segment_force_chars", "soft_segment_max_chars")
+    result = {k: deepcopy(section[k]) for k in fields if k in section}
+    engine_fields = ("type", "voice", "voices", "rate", "pitch", "normalize", "first_audio_timeout",
+                     "api_key", "region", "speak_lang", "backend", "model_dir", "num_threads",
+                     "url", "token", "engine", "read_timeout", "base_url", "model")
+    result["engines"] = {name: {k: deepcopy(cfg[k]) for k in engine_fields if k in (cfg or {})}
+                         for name, cfg in (section.get("engines") or {}).items()}
+    return result
+
+
 def project_config(config, scope):
     """A plain, independently copyable connection config. Never copy a service into it."""
     if scope.legacy:
@@ -389,7 +406,7 @@ def project_config(config, scope):
         options = config.get(section) or {}
         result.setdefault(section, {}).update({k: options[k] for k in keys if k in options})
     # Explicit projection for the stateless providers supported on the robot server.
-    # No provider-specific account defaults, private prompts, mounted paths or voices.
+    # Keep private prompts, recording paths and per-device overrides out of the projection.
     allowed = {
         "LLM": "type api_key model_name base_url url timeout max_tokens temperature top_p thinking",
         "ASR": "type api_key region language max_turn_s final_wait_ms segmentation_silence_ms",
@@ -400,7 +417,10 @@ def project_config(config, scope):
         if not name:
             continue
         options = config[kind][name]
-        entry = {k: deepcopy(options[k]) for k in fields.split() if k in options}
+        if kind == "TTS" and options.get("type", name) == "multi":
+            entry = _multi_tts_defaults(options)
+        else:
+            entry = {k: deepcopy(options[k]) for k in fields.split() if k in options}
         if kind != "LLM":
             entry.update(output_dir=str(scope.scratch), isolated=True)
         result["selected_module"][kind] = name

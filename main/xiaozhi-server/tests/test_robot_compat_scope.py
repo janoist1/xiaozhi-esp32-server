@@ -63,6 +63,75 @@ class RobotCompatibility(Fixture):
             self.assertEqual(projected["_scope_root"], str(bound.root))
             self.assertNotIn(A, projected["_households"]["devices"])
 
+    def test_demo_dispatch_and_reserved_ota_precede_robot_lookup(self):
+        ota, ws = self._transport()
+        demo, scopes = Mock(), Mock()
+        server = ws.WebSocketServer(self.config, scopes=scopes, demo=demo)
+        request = NS(path="/xiaozhi/v1/?demo=1", headers={"device-id": A}, text=AsyncMock())
+        socket = NS(request=request, close=AsyncMock())
+        with patch.object(ws, "serve_demo", AsyncMock()) as serve, patch.object(
+                server, "_handle_auth", AsyncMock()) as auth:
+            asyncio.run(server._handle_connection(socket))
+            serve.assert_awaited_once_with(socket, demo)
+            auth.assert_not_called()
+        request.path = "/xiaozhi/v1/"
+        request.headers["client-id"] = "demo-reserved"
+        with patch.object(ws.known_devices, "is_known", side_effect=AssertionError("robot lookup")):
+            with self.assertRaises(ws.AuthenticationError):
+                asyncio.run(server._handle_auth(socket))
+            response = asyncio.run(ota.OTAHandler(self.config, scopes).handle_post(request))
+        self.assertEqual(response.status, 403)
+        request.text.assert_not_called()
+        self.assertFalse(scopes.mock_calls)
+
+    def test_http_listener_registers_both_routes_and_hides_private_access_logs(self):
+        from aiohttp import web
+        from aiohttp.test_utils import make_mocked_request
+        from core.demo import MINT_PATH, private_logs
+
+        class RobotAPI:
+            def __init__(self, config, scopes):
+                self.scopes = scopes
+
+            async def handle_post(self, request):
+                return web.Response(text=str(private_logs.get()))
+
+            handle_get = handle_options = handle_download = handle_post
+
+        self.add_devices()
+        imports = {"config.logger": NS(setup_logging=Mock),
+                   "core.api.ota_handler": NS(OTAHandler=RobotAPI),
+                   "core.api.vision_handler": NS(VisionHandler=RobotAPI),
+                   "core.api.departures_line_handler": NS(DeparturesLineHandler=RobotAPI)}
+        with patch.dict(sys.modules, imports):
+            http = load_module("http_server", "a2_http")
+        demo = Mock()
+        server = http.SimpleHttpServer(self.config, scopes=self.registry, demo=demo)
+        self.assertIs(server.ota_handler.scopes, self.registry)
+        self.assertIs(server.vision_handler.scopes, self.registry)
+
+        async def check():
+            with patch.object(web, "AppRunner") as runner, patch.object(web, "TCPSite") as site:
+                runner.return_value.setup = AsyncMock()
+                site.return_value.start = AsyncMock(side_effect=asyncio.CancelledError)
+                with self.assertRaises(asyncio.CancelledError):
+                    await server.start()
+            app = runner.call_args.args[0]
+            app.freeze()
+            paths = {route.resource.canonical for route in app.router.routes()}
+            self.assertTrue({MINT_PATH, "/xiaozhi/ota/", "/mcp/vision/explain", "/xiaozhi/departures/line"} <= paths)
+            access = runner.call_args.kwargs["access_log_class"](Mock(), "%r")
+            with patch.object(web.AccessLogger, "log") as shared:
+                for device, private in ((A, False), (B, True)):
+                    req = make_mocked_request("POST", "/xiaozhi/ota/", headers={"device-id": device}, app=app)
+                    result = await app._handle(req)
+                    self.assertEqual(result.text, str(private))
+                    self.assertFalse(private_logs.get())
+                    access.log(req, result, 0)
+                shared.assert_called_once()
+                self.assertEqual(shared.call_args.args[0].headers["device-id"], A)
+        asyncio.run(check())
+
     def _local_memory(self):
         with patch.dict(sys.modules, {
             "config.logger": NS(setup_logging=Mock),
@@ -197,6 +266,14 @@ class RobotCompatibility(Fixture):
         self.assertEqual(functions["story_tempo"].description["function"]["description"], "original")
         b, _ = self.add_devices()
         conn = NS(scope=b, config=project_config(self.config, b))
+        functions["tts_voice"] = NS(func=Mock(), description={"function": {"name": "tts_voice"}})
+        conn.tts = NS(supports_tts_voice=True)
+        conn.config["TTS"]["voice"]["type"] = "multi"
+        executor = plugin.ServerPluginExecutor(conn)
+        self.assertFalse(executor.has_tool("tts_voice"))
+        self.assertNotIn("tts_voice", executor.get_tools())
+        asyncio.run(executor.execute(conn, "tts_voice", {"action": "default"}))
+        functions["tts_voice"].func.assert_not_called()
         tools = handler.UnifiedToolHandler(conn)
         asyncio.run(tools._initialize())
         forbidden.assert_not_called()

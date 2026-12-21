@@ -2,13 +2,14 @@
 import asyncio
 import logging
 import os
+import threading
 from pathlib import Path
 
 from aiohttp import web
 
 from core import households
 from core.device_scope import private_logs
-from core.admin import audio, diagnostics, voices
+from core.admin import audio, diagnostics, tts, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
 
@@ -17,6 +18,7 @@ STATIC = Path(__file__).parent / "static"
 BODY = web.RequestKey("body", dict)
 SERVICE = web.RequestKey("service", Services)
 TRUSTED = {"172.30.32.2", "127.0.0.1", "::1"}
+TTS_PREVIEW_TIMEOUT = 20.0
 
 
 def selected_service(request, legacy, scopes):
@@ -36,7 +38,7 @@ def selected_service(request, legacy, scopes):
     target = scopes.owner if scopes else None
     if scope:
         target = scope.device_id
-    elif not scopes and legacy and legacy.scope:
+    elif not scopes and getattr(legacy, "scope", None):
         target = legacy.scope.device_id
     # The history UI uses empty optional filters for all rows in the selected store.
     filters = {k: v for k, v in query.items() if v or request.path != "/api/history"}
@@ -55,6 +57,8 @@ def selected_service(request, legacy, scopes):
             if not device or device != target:
                 raise web.HTTPBadRequest()
     if scope:
+        if not scope.legacy and request.path in ("/api/tts", "/api/tts/preview"):
+            raise web.HTTPNotFound()
         return scopes.services_for(scope)
     # A missing allowlist can still expose local history after target validation.
     if configured and not listing and legacy is None:
@@ -84,7 +88,8 @@ def create_app(services, scopes=None):
                 request[BODY] = body
             svc = selected_service(request, services, scopes)
             request[SERVICE] = svc
-            token = private_logs.set(bool(svc and svc.scope and not svc.scope.legacy))
+            scope = getattr(svc, "scope", None)
+            token = private_logs.set(bool(scope and not scope.legacy))
             try:
                 response = await handler(request)
             finally:
@@ -101,10 +106,13 @@ def create_app(services, scopes=None):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'none'; object-src 'none'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; media-src 'self' blob:; base-uri 'none'; object-src 'none'"
+        )
         return response
 
     app = web.Application(middlewares=[protect])
+    preview_slot = asyncio.Semaphore(1)
 
     async def asset(request):
         # HA strips X-Ingress-Path before routing. Relative links retain the browser's
@@ -135,7 +143,14 @@ def create_app(services, scopes=None):
     get("family", lambda s, _: s.families())
     get("voices", lambda s, _: voices.summary(s))
     get("log", lambda s, q: [] if s.scope and not s.scope.legacy else diagnostics.log_tail(q))
-    get("settings", lambda s, _: diagnostics.settings(s.config))
+
+    def settings(services, _):
+        data = diagnostics.settings(services.config)
+        if tts.enabled(services.config):
+            data["tts_voice_enabled"] = True
+        return data
+
+    get("settings", settings)
 
     async def sound(request):
         services = request[SERVICE]
@@ -226,6 +241,39 @@ def create_app(services, scopes=None):
             await asyncio.to_thread(story_mode.set_overrides, {}, services.scope)
         return web.json_response(await asyncio.to_thread(story_view, services))
 
+    async def tts_voice(request):
+        services = request[SERVICE]
+        if request.method != "GET":
+            await asyncio.to_thread(tts.change, services, request.method, request[BODY])
+            log.info("TTS voice settings changed")
+        return web.json_response(await asyncio.to_thread(tts.view, services))
+
+    async def tts_preview(request):
+        services = request[SERVICE]
+        if preview_slot.locked():
+            return web.json_response({"error": "Egy hangminta már készül."}, status=429)
+        await preview_slot.acquire()
+        cancel = threading.Event()
+        job = asyncio.create_task(asyncio.to_thread(tts.preview, services, request[BODY], cancelled=cancel.is_set))
+
+        def release(task):
+            preview_slot.release()
+            if not task.cancelled():
+                task.exception()
+
+        # A timed-out request leaves its worker running until synthesis returns.
+        job.add_done_callback(release)
+        try:
+            audio_bytes = await asyncio.wait_for(asyncio.shield(job), timeout=TTS_PREVIEW_TIMEOUT)
+        except asyncio.TimeoutError:
+            return web.json_response({"error": "A hangminta készítése túllépte az időkorlátot."}, status=504)
+        finally:
+            cancel.set()
+        return web.Response(body=audio_bytes, content_type="audio/wav")
+
+    for method in ("GET", "PUT", "DELETE"):
+        app.router.add_route(method, "/api/tts", tts_voice)
+    app.router.add_post("/api/tts/preview", tts_preview)
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/story", story)
     app.router.add_get("/api/audio", tuning)

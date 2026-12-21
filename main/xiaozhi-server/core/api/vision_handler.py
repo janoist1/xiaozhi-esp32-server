@@ -4,6 +4,7 @@ import json
 import copy
 from aiohttp import web
 from config.logger import setup_logging
+from core.demo import reserved_identity
 from core.api.base_handler import BaseHandler
 from core.utils.util import get_vision_url, is_valid_image_file
 from core.utils.vllm import create_instance
@@ -33,6 +34,8 @@ class VisionHandler(BaseHandler):
     def _verify_auth_token(self, request) -> Tuple[bool, Optional[str]]:
         """验证认证token"""
         # 测试模式：允许特定测试令牌或跳过验证
+        if reserved_identity(request):
+            return False, None
         auth_header = request.headers.get("Authorization", "")
         client_id = request.headers.get("Client-Id", "")
 

@@ -5,6 +5,8 @@ import asyncio
 import logging
 
 import websockets
+from core.demo import demo_selector, reserved_identity
+from core.demo.session import check_upgrade, serve_demo
 from config.logger import setup_logging
 
 
@@ -46,8 +48,9 @@ TAG = __name__
 
 
 class WebSocketServer:
-    def __init__(self, config: dict, scopes=None):
+    def __init__(self, config: dict, scopes=None, *, demo=None):
         self.scopes = scopes
+        self.demo = demo
         self.config = config
         self.logger = setup_logging(config)
         self.config_lock = asyncio.Lock()
@@ -92,6 +95,11 @@ class WebSocketServer:
             await asyncio.Future()
 
     async def _handle_connection(self, websocket: websockets.ServerConnection):
+        if demo_selector(getattr(websocket.request, "path", "")):
+            return await serve_demo(websocket, self.demo)
+        if reserved_identity(websocket.request):
+            return await websocket.close(4401, "unauthorized")
+
         headers = dict(websocket.request.headers)
         if headers.get("device-id", None) is None:
             # 尝试从 URL 的查询参数中获取 device-id
@@ -123,7 +131,7 @@ class WebSocketServer:
         try:
             await self._handle_auth(websocket)
             scope = None
-            if self.scopes:
+            if getattr(self, "scopes", None):
                 scope = self.scopes.resolve_robot(dict(websocket.request.headers)["device-id"])
                 if not scope:
                     raise AuthenticationError("Unknown device")
@@ -133,7 +141,10 @@ class WebSocketServer:
             return
         # 创建ConnectionHandler时传入当前server实例
         from core.device_scope import private_logs, project_config
-        token = private_logs.set(bool(scope and not scope.legacy))
+        private = bool(scope and not scope.legacy)
+        if private:
+            websocket.private_robot = True  # Transport callbacks outlive this task's context.
+        token = private_logs.set(private)
         try:
             await self._serve_robot(websocket, scope, project_config(self.config, scope) if scope else self.config)
         except Exception:
@@ -148,7 +159,7 @@ class WebSocketServer:
         legacy = not scope or scope.legacy
         memory = intent = None
         if legacy:
-            memory, intent = self._startup_providers
+            memory, intent = getattr(self, "_startup_providers", (None, None))
             self._startup_providers = None, None
         handler = ConnectionHandler(
             config,
@@ -183,6 +194,8 @@ class WebSocketServer:
             turn_record.disconnected(handler, websocket)  # ai-robot: close side and any unfinished turn
 
     async def _http_response(self, websocket, request_headers):
+        if demo_selector(request_headers.path):
+            return check_upgrade(websocket, request_headers, self.demo)
         # 检查是否为 WebSocket 升级请求
         if request_headers.headers.get("connection", "").lower() == "upgrade":
             # 如果是 WebSocket 请求，返回 None 允许握手继续
@@ -243,6 +256,8 @@ class WebSocketServer:
             return False
 
     async def _handle_auth(self, websocket: websockets.ServerConnection):
+        if reserved_identity(websocket.request):
+            raise AuthenticationError("Reserved identity")
         # 先认证，后建立连接
         if known_devices.enabled(self.config):
             device_id = dict(websocket.request.headers).get("device-id", None)

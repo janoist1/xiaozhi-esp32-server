@@ -13,6 +13,7 @@ from typing import Dict, List, Tuple
 from aiohttp import web
 
 from core.auth import AuthManager
+from core.demo import reserved_identity
 from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
@@ -156,6 +157,10 @@ class OTAHandler(BaseHandler):
         - check data/bin for newer firmware for that model
         - if found a newer firmware, set firmware.url to the download endpoint
         """
+        if reserved_identity(request):
+            response = web.json_response({"success": False, "message": "unknown device"}, status=403)
+            self._add_cors_headers(response)
+            return response
         scope = None
         if self.scopes:
             from core.device_scope import private_logs

@@ -1,7 +1,10 @@
 "use strict";
 
-const scope = new URLSearchParams(location.search).get("scope") ?? "legacy";
+function currentScope() {
+  return new URLSearchParams(location.search).get("scope") ?? "legacy";
+}
 function scoped(path) {
+  const scope = currentScope();
   if (scope === "legacy") return path;
   return path + (path.includes("?") ? "&" : "?") + new URLSearchParams({scope});
 }
@@ -15,6 +18,7 @@ const tabs = [
 ];
 let active = 0, generation = 0, interval;
 const filters = {};
+const previewUrls = new Set();
 let selectedHousehold;
 
 function el(tag, cls, ...children) {
@@ -55,7 +59,7 @@ function button(label, fn, cls) {
 function showError(error) {
   statusLine.textContent = error.message || "A művelet nem sikerült.";
 }
-async function api(path, method = "GET", data) {
+async function api(path, method = "GET", data, asBlob = false) {
   const opts = {method, cache: "no-store"};
   if (data) {
     opts.headers = {"Content-Type": "application/json", "X-Robi-Admin": "1"};
@@ -66,7 +70,7 @@ async function api(path, method = "GET", data) {
     const message = await response.json().catch(() => ({}));
     throw new Error(message.error || "A kérés sikertelen (" + response.status + ").");
   }
-  return response.json();
+  return asBlob ? response.blob() : response.json();
 }
 async function change(path, method, data) {
   const current = generation;
@@ -80,6 +84,8 @@ function remove(label, question, path, body) {
 }
 async function refresh() {
   clearInterval(interval);
+  for (const url of previewUrls) URL.revokeObjectURL(url);
+  previewUrls.clear();
   const current = ++generation;
   document.querySelector("h1").textContent = tabs[active][0];
   [...nav.children].forEach((b, i) => {
@@ -494,7 +500,7 @@ async function tuning(view) {
   const devices = Object.entries(info.devices);
   if (!devices.length) return view.append(empty());
   const picker = select(devices.map(([id, d]) => [id, d.name || id]));
-  const sessions = (await api("scopes")).find(s => s.key === scope)?.sessions || [];
+  const sessions = (await api("scopes")).find(s => s.key === currentScope())?.sessions || [];
   const session = select([["", "Válassz kapcsolatot"], ...sessions.map(id => [id, id])]);
   const target = () => sessions.length > 1
     ? {device: picker.value, session_id: session.value} : {device: picker.value};
@@ -631,8 +637,81 @@ async function story(view) {
   view.append(card1);
 }
 
+// Per-device voice (TTS router, type: multi): engine + voice, preview, usage/cost per engine.
+async function voiceSettings(view) {
+  const data = await api("tts");
+  if (!data.enabled) return;
+  const engineLabel = e => e.label + (e.dev_only ? " (csak fejlesztéshez)" : "") + (e.available ? "" : " – nem elérhető");
+  const box = card(title("Hang (TTS) eszközönként"),
+    small("A választás a következő mondattól érvényes, újraindítás nélkül."));
+  const ids = Object.keys(data.devices);
+  if (!ids.length) box.append(empty());
+  for (const id of ids) {
+    const d = data.devices[id];
+    const catalog = data.modules[d.module];
+    const engines = Object.fromEntries(catalog.engines.map(e => [e.id, e]));
+    const engine = select(catalog.engines.map(e => [e.id, engineLabel(e)]), d.engine);
+    const voice = el("select");
+    const fillVoices = value => {
+      voice.replaceChildren();
+      const e = engines[engine.value];
+      for (const v of e.voices) voice.add(new Option(v.name, v.id));
+      const defaultVoice = e.voices.some(v => v.id === e.default_voice) ? e.default_voice : "";
+      if (!defaultVoice) voice.add(new Option(e.default_voice || "alapértelmezett", ""));
+      voice.value = e.voices.some(v => v.id === value) ? value : defaultVoice;
+    };
+    fillVoices(d.voice);
+    engine.onchange = () => fillVoices();
+    const player = Object.assign(el("audio"), {controls: true, preload: "none"});
+    let previewUrl;
+    const play = async story => {
+      const blob = await api("tts/preview", "POST", {device: id, engine: engine.value, voice: voice.value || null, story}, true);
+      if (!player.isConnected) return;
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrls.delete(previewUrl);
+      }
+      previewUrl = URL.createObjectURL(blob);
+      previewUrls.add(previewUrl);
+      player.src = previewUrl;
+      return player.play();
+    };
+    const info = () => {
+      const e = engines[engine.value];
+      return small([e.license, e.price_per_m != null ? "≈ $" + e.price_per_m + " / 1M karakter" : "",
+        e.available ? "" : "nem elérhető: " + e.reason].filter(Boolean).join(" · "));
+    };
+    const meta = el("div", "", info());
+    engine.addEventListener("change", () => meta.replaceChildren(info()));
+    box.append(el("section", "",
+      el("h3", "", (d.name || id) + " · most: " + d.voice_name + (d.selection ? " (" + (d.selection.by === "voice" ? "hangparanccsal" : "admin") + ")" : " (alapértelmezett)")),
+      small("Alapértelmezés: " + engines[catalog.default].label + ". Tartalék: " +
+        (catalog.fallback.map(n => engines[n].label).join(", ") || "–") + "."),
+      el("div", "filters", field("Motor", engine), field("Hang", voice)), meta,
+      row(button("Mentés", () => change("tts", "PUT", {device: id, engine: engine.value, voice: voice.value || null}), "primary"),
+        button("Meghallgatás", () => play(false)), button("Mese-minta", () => play(true)),
+        ...(d.selection ? [button("Vissza az alapra", () => change("tts", "DELETE", {device: id}))] : [])),
+      player));
+  }
+  const cards = [box];
+  const m = data.metrics.engines;
+  if (Object.keys(m).length) {
+    const labels = Object.fromEntries(Object.values(data.modules).flatMap(c => c.engines.map(e => [e.id, e.label])));
+    const table = el("table");
+    table.append(el("tr", "", ...["Motor", "Karakter", "Mondat", "Első hang átl.", "max", "Hiba", "Tartalék", "Cache", "Költség"].map(h => el("th", "", h))));
+    for (const [id, r] of Object.entries(m)) {
+      table.append(el("tr", "", ...[labels[id] || id, r.chars.toLocaleString("hu-HU"), r.segments,
+        r.ttfa_ms_avg != null ? r.ttfa_ms_avg + " ms" : "–", r.ttfa_ms_max + " ms", r.errors, r.fallbacks, r.cache_hits,
+        r.cost_usd != null ? "$" + r.cost_usd.toFixed(2) : "–"].map(v => el("td", "", String(v)))));
+    }
+    cards.push(card(title("Hanghasználat (utolsó " + data.metrics.days + " nap)"), table,
+      small("Költség = karakterszám × listaár; becslés, nem számla.")));
+  }
+  view.prepend(...cards);
+}
+
 async function settings(view) {
-  const data = await api("settings");
+  const {tts_voice_enabled, ...data} = await api("settings");
   view.append(small("Csak olvasható · A bizalmas értékeket elrejtettük."));
   const labels = {selected_module: "Aktív modulok", functions: "Bekapcsolt eszközök (szerver)",
     plugins: "Bővítmények beállításai (csak a bekapcsoltak)", limits: "Korlátok",
@@ -640,13 +719,14 @@ async function settings(view) {
     prompt_length: "Alaputasítás hossza (karakter)", usage: "Használat", "households.yaml": "Háztartások és profilok",
     memories: "Emlékek", history: "Előzmények", admin: "Vezérlőpult"};
   for (const [key, value] of Object.entries(data)) view.append(card(title(labels[key] || key), pretty(value)));
+  if (tts_voice_enabled && view.isConnected) await voiceSettings(view);
 }
 
 tabs.forEach(([label], i) => nav.append(button(label, () => { active = i; return refresh(); })));
 document.querySelector("#refresh").onclick = refresh;
 api("scopes").then(items => {
   if (items.length > 1 || (items.length && items[0].key !== "legacy")) {
-    const picker = select(items.map(s => [s.key, s.device + " · " + s.household + " · " + s.profile]), scope);
+    const picker = select(items.map(s => [s.key, s.device + " · " + s.household + " · " + s.profile]), currentScope());
     picker.onchange = () => {
       const url = new URL(location.href);
       url.searchParams.set("scope", picker.value);

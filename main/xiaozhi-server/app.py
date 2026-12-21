@@ -4,8 +4,10 @@ import signal
 import asyncio
 from aioconsole import ainput
 from config.settings import load_config
-from config.logger import setup_logging
+from config.logger import SERVER_VERSION, setup_logging
 from core.utils.util import get_local_ip, validate_mcp_endpoint
+from core.demo.admission import DemoAdmission
+from core.device_scope import ScopeRegistry
 from core.http_server import SimpleHttpServer
 from core.admin.server import serve as serve_admin  # ai-robot: separate ingress site
 from core.websocket_server import WebSocketServer
@@ -74,14 +76,11 @@ async def main():
     await gc_manager.start()
 
     # 启动 WebSocket 服务器
-    from core.device_scope import ScopeRegistry
-    from config.logger import SERVER_VERSION
-
     scopes = ScopeRegistry(config, version=SERVER_VERSION)
-    ws_server = WebSocketServer(config, scopes)
+    demo = DemoAdmission.start(config)
+    ws_server = WebSocketServer(config, scopes=scopes, demo=demo)
     ws_task = asyncio.create_task(ws_server.start())
-    # 启动 Simple http 服务器
-    ota_server = SimpleHttpServer(config, scopes)
+    ota_server = SimpleHttpServer(config, scopes=scopes, demo=demo)
     ota_task = asyncio.create_task(ota_server.start())
     admin_task = asyncio.create_task(serve_admin(config, scopes))  # ai-robot: private port only
 
@@ -138,6 +137,7 @@ async def main():
         print("任务被取消，清理资源中...")
     finally:
         # 停止全局GC管理器
+        await demo.shutdown()
         await gc_manager.stop()
 
         # 取消所有任务（关键修复点）

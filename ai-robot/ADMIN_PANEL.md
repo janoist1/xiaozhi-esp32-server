@@ -95,9 +95,11 @@ credential is used. Voice identification, recordings, MCP including live tuning,
 vision, media, remote memory, manager reports and the shared log viewer are unavailable
 for additional robots.
 
-TODO after `feat/tts-providers` lands: scope `data/admin/tts_voices.json` and
-`data/tts_metrics.json` per physical robot. Keep both original paths for the
-legacy owner and use the same relative paths under each additional scope root.
+With the multi-provider TTS router, `data/admin/tts_voices.json` and
+`data/tts_metrics.json` remain legacy-only. Additional robots use the configured
+default voice and fallback chain for their selected TTS module. They skip both
+files and the shared phrase cache. Voice switching, previews and TTS usage
+reports are available only in the legacy scope.
 
 ## What you can do
 
@@ -111,7 +113,7 @@ legacy owner and use the same relative paths under each additional scope root.
 | Eszközök (HA) | Home control requests and results for the last seven calendar days by default |
 | Táska | Bag tool calls and the latest 30 cloud jobs when configured |
 | Napló | Redacted tail of `tmp/server.log`, 300 lines by default, with text and level filters and optional five-second refresh |
-| Beállítások | Read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
+| Beállítások | TTS engine and voice (legacy scope with the multi router, see TTS.md): dropdowns, preview, back to default, usage/cost per engine. Below it read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
 
 ## Persistence and privacy
 

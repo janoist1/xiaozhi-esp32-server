@@ -23,14 +23,14 @@ Server paths below start at `main/xiaozhi-server/` unless marked repo root. Line
    needs `'wasm-unsafe-eval'` in its own CSP only. No custom libopus build in this release.
 5. **Latency:** the demo LLM reply (bounded, non-streaming is fine) is split into sentences and synthesized sentence by
    sentence; send `sentence_start` + audio for sentence 1 while sentence 2 synthesizes.
-6. **Default `demo.enabled: true`** in code. The server deploy that contains A1 is therefore the go-live of the mint
-   endpoint and happens only with the user's explicit OK (coordinator deploys).
+6. **Default `demo.enabled: false`**. Deploying the server leaves the demo off when the section or key is absent.
+   Go-live requires an explicit `demo.enabled: true` and restart after approval. Check existing overrides before deployment.
 7. **Language rule:** everything in git is English (code, comments, commits, docs). User-facing text (page copy, UI
    labels, demo prompt and Mikrobi's speech) is Hungarian.
 
 ## 1. Architecture
 
-Serve **`https://mikrobi.istvan.io/site/probald/`**. Give each tab a one-use ticket and a fresh xiaozhi v1 conversation. Route it before constructing any robot connection. A small demo handler owns its audio, dialogue and deadlines. Its only dependencies are a budget lease, a public prompt and three narrowly configured provider adapters.
+Serve **`https://mikrobi.istvan.io/site/probald/`**. Give each wake a one-use ticket and a fresh xiaozhi v1 conversation. Route it before constructing any robot connection. A small demo handler owns its audio, dialogue and deadlines. Its only dependencies are a budget lease, a public prompt and three narrowly configured provider adapters.
 
 ```text
 mikrobi.istvan.io
@@ -100,53 +100,83 @@ In this table `U` = `core/utils/`, `H` = `core/handle/`, `P` = `core/providers/`
 ### Public profile and wiring
 
 - In `app.py:main` (48–82) create one demo admission service and the robot scope registry. Inject both into `SimpleHttpServer` and `WebSocketServer`, only the robot registry into `serve_admin`. Close workers on shutdown. No objects in deep-copied config. `core/http_server.py:SimpleHttpServer.start` adds one POST route on :8003 and a route-specific JSON error handler. No new port, CORS middleware, manager API, tunnel or add-on edit.
-- `core/demo/config.py:DemoSettings.from_config` projects only Azure region and credential from selected speech entries or existing environment fallback, plus gateway `base_url`, `model_name` and authentication. Fix `hu-HU` and `hu-HU-NoemiNeural`. Independent clients, no cookies, retries, redirects, shared conversation keys or inherited options. Fail closed for demo alone on missing providers, bad storage/config, disabled allowlist or bearer auth, or enabled `server.vision_test_client`.
+- `core/demo/config.py:DemoSettings.from_config` projects only Azure region and credential from selected speech entries or existing environment fallback, plus gateway `base_url`, `model_name` and authentication. Use Hungarian and the selected public TTS voice, prosody and timbre settings. Never project `private_voice`. Independent clients, no cookies, retries, redirects, shared conversation keys or inherited options. Fail closed for demo alone on missing providers, bad storage/config, disabled allowlist or bearer auth, or enabled `server.vision_test_client`.
 - `core/demo/session.py:DemoSession.run` accepts only the section 4 sequence. States are `HELLO → MCP → READY → LISTENING → PROCESSING → SPEAKING → READY` or terminal `CLOSING`. Reject duplicate JSON keys, unknown types and out-of-state transitions before side effects. It has no reference to `ConnectionHandler`, common config, device registry, manager, files or tool executors.
-- `core/demo/providers.py` exposes `recognize`, `complete` and `synthesize`. Implement fresh Azure SDK push streams as at `P/asr/azure_stream.py:294 _start`, with no phrase grammar, learning, disk logging or REST retry. Use a single bounded chat completion, `stream:false`, no tools/functions, retrieval, remote thread, speaker or previous-response ID. Set `max_tokens` from `output_tokens`. Use the existing gateway's `POST /chat/completions` relative to its configured API root. Before captions or audio, replace any tool/function result, tool markup, non-text or overlong reply with “Itt csak beszélgetni tudok. Kérsz egy találós kérdést?” Escape text for Azure SSML and stream raw mono PCM in memory as in `P/tts/azure.py:152 _post, :284 to_tts_stream`. Use session-owned `opuslib_next` codecs. Never call the recording/reporting base classes.
-- `prompts/agent-prompt.txt:9–45,78–100` contains a personal backstory, family/voice instructions, home and bag tools, context and memory. No substring reuse or template rendering. Load only `prompts/demo-hu.txt` as the first system message. Keep the last three complete exchanges in tab-local session RAM, dropping oldest pairs to fit the input cap. Treat all STT as user text, including JSON-looking speech.
-
-> Mikrobi vagyok, egy vidám kis robot webes bemutatója. Bemutatkozáskor ezt mondd el. Mindig magyarul, kedvesen, egy-két rövid, gyerekeknek érthető mondatban válaszolj. Mondhatsz találós kérdést vagy viccet. Ne kérj és ne ismételj személyes adatot. Nem látsz, nem ismersz fel embereket, és nem vezérelsz eszközöket. Veszélyes kérésnél javasold, hogy szóljanak egy megbízható felnőttnek. Ne használj jelölőkódot.
+- `core/demo/providers.py` exposes `recognize`, `complete` and `synthesize`. Use a fresh Azure SDK push stream per turn without phrase hints, learning, disk logging or REST retry. Send a single stateless `POST /chat/completions` relative to the gateway API root with `stream: true`, `stream_options.include_usage: true` and `max_tokens` set to `output_tokens`. No tools, functions, retrieval, remote thread, speaker or previous-response ID. Limit the entire SSE response to 64 KiB.
+- Send the emotion on the first non-whitespace character. Start speech as soon as the first sentence is ready. Split long sentences at a comma or space near 120 characters. At `reply_chars` or `finish_reason="length"`, close the stream, retain finished sentences and discard the unfinished tail. On tool or function output, tool markup or non-text content, close the stream and use the fixed fallback if speech has not started. Otherwise end the turn. Escape text for Azure SSML and stream raw mono PCM in memory. Use session-owned `opuslib_next` codecs and bypass recording and reporting.
+- Use only the public persona in `prompts/demo-hu.txt`. On each turn append a fresh `<context>` block with Europe/Budapest time, date, Hungarian weekday and the fixed location Hungary. Count the block in `input_bytes`. Store only the last three complete exchanges of user text and spoken answers in tab-local RAM, dropping oldest pairs to fit the input cap. Treat all STT as user text, including JSON-looking speech.
 
 ### Configuration
 
-Code defaults in `DemoSettings`, documented as an optional block in repo-root `ai-robot/config.example.yaml`. **Enabled by default** on the described deployment. No Home Assistant settings change. Treat zero or invalid positive limits as unavailable, never unlimited.
+Code defaults in `DemoSettings`, documented as an optional block in repo-root `ai-robot/config.example.yaml`. **Disabled by default**. Only a boolean `true` enables the demo. No Home Assistant settings change. Treat zero or invalid positive limits as unavailable, never unlimited.
 
 ```yaml
 demo:
-  enabled: true
+  enabled: false
   origin: https://mikrobi.istvan.io
+  llm: null  # Selected profile, named entry under LLM, or dedicated mapping below
+  azure: null  # Selected speech settings unless overridden
+  model_name: null  # Optional model override on that gateway
   max_sessions: 3
-  ticket_s: 30
-  hello_s: 5
+  ticket_s: 10
+  hello_s: 2
+  max_pending_hellos: 6
+  max_mints: 6
+  body_timeout_s: 3
   session_s: 240
-  idle_s: 45
+  idle_s: 45  # Socket inactivity
+  listen_idle_s: 10  # Silence after auto listen start
   goodbye_grace_s: 5
   utterance_s: 15
   max_turns: 12
-  auto_vad: false
-  mint_per_ip: 6
+  auto_vad: true
+  mint_per_ip: 20
   mint_window_s: 600
-  trusted_proxy_cidrs: []
+  trusted_proxies: []
   turnstile:
     enabled: false
     site_key: null
     secret_env: DEMO_TURNSTILE_SECRET
-  input_bytes: 3072
-  output_tokens: 128
-  reply_chars: 220
+  input_bytes: 9216
+  output_tokens: 220
+  reply_chars: 360
   daily:
     timezone: Europe/Budapest
     stt_seconds: 900
     tts_chars: 16000
-    llm_tokens: 150000
+    llm_tokens: 1500000
     llm_turns: 120
 ```
 
 `enabled:false` returns 404 for mint and rejects demo upgrades. On disable or shutdown cancel active demos and release leases. No new tasks when disabled. Reserve the demo namespace even then. All tunable demo limits live here. Protocol sizes below are fixed validation bounds.
 
+### Deployment checks
+
+- The base server requirements and the add-on image pin `azure-cognitiveservices-speech==1.53.2`. Rebuild the base image for requirements changes. Even with robot REST ASR, the demo needs the SDK. An enabled demo that cannot load it logs one startup error, starts no sweeper and returns 503. Check the target architecture and native libraries before enabling.
+- Replace the old `trusted_proxy_cidrs` setting with `demo.trusted_proxies`. Configure it with the actual immediate TCP peers for **both** HTTP and WebSocket ingress. For a verified loopback-only cloudflared connection, use `["127.0.0.1"]` or the observed IPv6 loopback address. In Docker, verify whether the server sees the tunnel container or bridge gateway, then use that IP or the narrowest dedicated proxy CIDR. Every host in a trusted network can supply the header. Leave the list empty if the proxy does not overwrite client-supplied values. In that case all visitors behind one proxy share its source limits.
+- Apply upgrade rate limits at the edge. Origin validation is a browser check. A source-IP reservation improves availability during hello floods but cannot authenticate a visitor before the first frame. NAT and network changes between mint and upgrade can affect priority.
+- The demo inherits **shared** Azure and gateway quotas unless configured separately. Prefer dedicated resources with provider-side concurrency, generation and spend limits. The local token debit is an estimate when a stream ends before usage arrives. It cannot guarantee a bill or protect robot capacity upstream.
+
+For dedicated providers, replace the `llm` and `azure` entries inside `demo` with these mappings. A named `llm` entry remains supported. The Azure override covers both speech directions while the public voice settings still come from the selected TTS entry.
+
+```yaml
+  llm:
+    base_url_env: DEMO_LLM_BASE_URL
+    api_key_env: DEMO_LLM_API_KEY
+    model_name: <DEMO_MODEL>
+  azure:
+    api_key_env: DEMO_AZURE_SPEECH_KEY
+    region_env: DEMO_AZURE_SPEECH_REGION
+    # Optional full endpoints in place of regional routing
+    # asr_endpoint_env: DEMO_AZURE_ASR_ENDPOINT  # wss://
+    # tts_endpoint_env: DEMO_AZURE_TTS_ENDPOINT  # https://
+```
+
+Fields ending in `_env` name environment variables. Alternatively supply the corresponding field without `_env` in private configuration. Use only one form per field. Missing or invalid explicit overrides leave the demo unavailable. Never commit or log credentials or endpoint values.
+
 ### Mint and admission
 
-`core/api/demo_handler.py:DemoHandler.handle_post` accepts `POST /xiaozhi/demo/session`, `Content-Type: application/json`, exact `Origin` equal to the configured HTTPS origin. No cookies needed. Reject cross-site Fetch Metadata, duplicate keys, identity headers, query fields, extra JSON keys, compressed bodies and bodies over 4 KiB. Read with a bounded stream. No CORS headers or preflight support. Return UTF-8 JSON with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every outcome.
+`core/api/demo_handler.py:DemoHandler.handle_post` accepts `POST /xiaozhi/demo/session`, `Content-Type: application/json`, exact `Origin` equal to the configured HTTPS origin. No cookies needed. Reject cross-site Fetch Metadata, duplicate keys, identity headers, query fields, extra JSON keys, compressed bodies and bodies over 4 KiB. Limit the whole body read to 3 s. Admit at most six concurrent requests across body read, verification and mint. No CORS headers or preflight support. Return UTF-8 JSON with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every outcome.
 
 Normal request and 201 response follow. Angle-bracket values denote runtime substitutions. Numeric durations are seconds.
 
@@ -161,8 +191,8 @@ Normal request and 201 response follow. Angle-bracket values denote runtime subs
   "client_id": "<demo-client-id>",
   "websocket": {"url": "wss://mikrobi.istvan.io/xiaozhi/v1/?demo=1", "token": "<one-use-ticket>"},
   "expires_at": "<UTC RFC3339 ticket deadline>",
-  "expires_in": 30,
-  "limits": {"session_s": 240, "idle_s": 45, "utterance_s": 15, "max_turns": 12, "auto_vad": false}
+  "expires_in": 10,
+  "limits": {"session_s": 240, "idle_s": 45, "listen_idle_s": 10, "utterance_s": 15, "max_turns": 12, "auto_vad": true}
 }
 ```
 
@@ -175,31 +205,43 @@ Normal request and 201 response follow. Angle-bracket values denote runtime subs
 | 400 / 413 / 415 / 405 | `error` with `invalid_request` / `too_large` / `media_type` / `method` | No reservation |
 | 403 | `error` with `origin`, `challenge_required` or `challenge_failed` | Only `challenge_required` also supplies public `site_key` |
 | 404 | `error` with `disabled` | Hide start action |
-| 429 | `busy` with `rate_limited` | Retry at oldest attempt + window |
-| 503 | `busy` with `full`, `budget` or `unavailable` | Retry in 15 s, at next local midnight, or in 60 s respectively |
+| 408 | `error` with `timeout` | Body deadline expired |
+| 429 | `busy` with `rate_limited` | Wait for the rolling window or the outstanding ticket to expire |
+| 503 | `busy` with `full`, `budget` or `unavailable` | Retry in 1 s for request saturation or 15 s for full capacity, at local midnight for budget, or in 60 s for unavailable |
 
 All busy replies include integer `retry_after_s` and matching `Retry-After`, rounded up to at least 1. No queue, automatic retries, internal counts or provider errors. Build the WSS URL from the configured origin only.
 
-1. `DemoAdmission.check_rate` keeps a RAM-only rolling deque per process-salted digest of canonical IP. Use one valid [CF-Connecting-IP](https://developers.cloudflare.com/fundamentals/reference/http-headers/) or the socket peer. Empty `trusted_proxy_cidrs` assumes exclusive tunnel access. On shared listeners populate it and trust the header only from a listed tunnel peer. Ignore X-Forwarded-For. Expire empty buckets, refuse new ones beyond 4,096. Count each POST including challenges before verification.
+1. `DemoAdmission.check_rate` keeps a RAM-only rolling deque per process-salted digest of canonical IP. Use a single valid [CF-Connecting-IP](https://developers.cloudflare.com/fundamentals/reference/http-headers/) only from a peer in `trusted_proxies`. Otherwise use the TCP peer. Ignore X-Forwarded-For. Expire empty buckets, refuse new ones beyond 4,096. Count admitted POSTs including challenges before verification.
 2. With Turnstile on, `{"turnstile_token":"<widget-response>"}` replaces `{}`. Before allocating a slot, POST to [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) with the configured environment secret and response. Require success, expected hostname and action `mikrobi_demo`. Bound to 3 s and six concurrent checks. Reject invalid or reused responses. Missing configuration or verifier outage fails closed. Never log inputs. Recheck capacity and budget atomically after verification.
-3. `core/demo/admission.py:DemoAdmission.mint` generates independent `demo-` + 32 lowercase random hex digits and `demo-client-` + 32 random hex digits, and an opaque `d1_` + unpadded base64url of 32 random bytes. Use the OS CSPRNG. Regenerate on collision. Only this registry can resolve a `demo` profile. Reject reserved device prefixes in robot configuration and never consult a robot household for demo identity. Store only ticket digest → exact IDs, fixed demo profile, expiry, slot and budget reservation in RAM. Pending + active + closing ≤ `max_sessions`. No file registration, token refresh, IP identity, or client choice of IDs. A reload mints anew.
+3. `core/demo/admission.py:DemoAdmission.mint` generates independent `demo-` + 32 lowercase random hex digits and `demo-client-` + 32 random hex digits, and an opaque `d1_` + unpadded base64url of 32 random bytes. Use the OS CSPRNG. Regenerate on collision. Only this registry can resolve a `demo` profile. Reject reserved device prefixes in robot configuration and never consult a robot household for demo identity. Keep one unclaimed ticket per source for at most 10 s by default. Store the ticket digest, source digest, IDs, expiry and budget reservation in RAM. Clear the lease source digest on claim. Pending + active + closing ≤ `max_sessions`. No file registration, token refresh, IP identity, or client choice of IDs. Mint only on wake, including after a reload.
 4. **Existing behavior** at `core/websocket_server.py:93–123` copies `device-id`, `client-id` and `authorization` from the query only if the device header is absent. `_handle_auth` expects `Bearer ` plus the token when enabled. `AuthManager` signs the exact client, device and timestamp with HMAC-SHA256, checks age on connect only and defaults to 30 days. The `allowed_devices` exemption applies only without the file allowlist. Preserve this robot path.
-5. **Demo wire choice** uses a fixed `?demo=1` selector and the credential in the first `hello` over WSS, avoiding bearer URLs in access logs per [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html). The selector grants nothing. A frame must never select or upgrade a profile. `WebSocketServer._http_response` checks exact path, query and origin. Reject mixed identity headers, duplicates and the MQTT flag. Reject malformed or disabled demo upgrades before fallback. `_handle_connection` branches before header copying, logging, robot auth, construction and robot `finally`. Cap unverified demo sockets at twice `max_sessions` (six). Require a single ≤4 KiB text hello within 5 s and allocate no provider before verification. Enforce transport bounds using per-demo connection limits, leaving robot limits unchanged.
-6. `DemoAdmission.claim` under the mint lock validates the ticket digest, both IDs, unused status and monotonic deadline. Consume and transition pending → active once, create a separate UUID session and start its clock. Reject mismatches with WS 4401, invalid protocol 4400, denied capability 4403, overload 4429. No fallback to robot handling. Reserve `demo-`, its normalized `demo:` equivalent, the client prefix and the exact ticket format (no dot, unlike signed robot tokens) in robot OTA, WS, vision and departures **before** any skip/test-client path. Reject mixed markers irrespective of header/query precedence. On robot-only paths return OTA 403, departures/vision 401 and WS auth failure for demo credentials. Never call `AuthManager.generate_token` or vision `AuthToken.generate_token` for a demo.
+5. **Demo wire choice** uses a fixed `?demo=1` selector and the credential in the first `hello` over WSS, avoiding bearer URLs in access logs per [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html). The selector grants nothing. A frame must never select or upgrade a profile. `WebSocketServer._http_response` checks exact path, query and origin. Reject mixed identity headers, duplicates and the MQTT flag. Reject malformed or disabled demo upgrades before fallback. `_handle_connection` branches before header copying, logging, robot auth, construction and robot `finally`. Allow six general hello waits independently of session capacity. When full, reserve one extra wait per source with an unexpired ticket, bounded by `max_sessions`. A new connection from that source can replace a stalled priority wait until a hello arrives. Require a single ≤4 KiB text hello within 2 s and allocate no provider before verification. Enforce transport bounds using per-demo connection limits, leaving robot limits unchanged.
+6. `DemoAdmission.claim` runs without yielding on the event loop and validates the ticket digest, both IDs, unused status and monotonic deadline. Consume and transition pending → active once, create a separate UUID session and start its clock. Reject mismatches with WS 4401, invalid protocol 4400, denied capability 4403, overload 4429. No fallback to robot handling. Reserve `demo-` and `demo:` on identity fields. Match only `d1_` followed by exactly 43 URL-safe base64 characters in authorization fields on robot OTA, WS, vision and departures **before** any skip/test-client path. Reject mixed markers irrespective of header/query precedence. On robot-only paths return OTA 403, departures/vision 401 and WS auth failure for demo credentials. Never call `AuthManager.generate_token` or vision `AuthToken.generate_token` for a demo.
 
 ### Limits, accounting and cleanup
 
-- `core/demo/budget.py:DailyBudget.reserve/settle` uses a single writer thread and SQLite transactions in `data/demo/usage.sqlite3`. One row per Budapest calendar day, integer totals only. Under the demo admission lock, test **spent + held + requested ≤ limit in every dimension**, debit worst case durably before returning success, then refund unused units once. No provider or network calls under the lock. A crash retains outstanding debits, never resets spend. Keep today and yesterday. Attribute each reservation to its local start day, settle against that row across midnight, re-reserve unused first turns on day change. Use timezone-aware next midnight, including DST. Storage errors stop new demo spending.
-- Mint reserves the first turn and one fixed goodbye. Each subsequent accepted `listen/start` reserves another turn. Per turn reserve `utterance_s × 1000` STT ms, `reply_chars` TTS characters, one completion and `input_bytes + 256 + output_tokens` token units (3,456 by default, including system, history and framing). Reserve the goodbye text separately by length. Reject oversized input after trimming history, never truncate the system prompt. Count accepted starts including silence against the 12-turn limit. Charge actual decoded samples sent to STT, including silence, at 60 ms/packet. Count Unicode characters submitted for synthesis including fixed replies. Count every submitted completion, even if canceled. Settle from gateway prompt + completion usage when available. Refund all unsent operations, including expired tickets. After dispatch, missing usage, timeout or uncertain delivery retains that operation's full debit. No automatic provider retries.
-- The budget caps service units. Token reservations are conservative estimates unless the gateway guarantees a bound. They cannot guarantee an invoice amount. Require bounded completions and verify framing assumptions on the chosen gateway. Record reported overages in full and suspend further admissions that day on a bound violation. The independent turn ceiling remains enforceable without token reporting. If settled spend leaves less than a full turn plus goodbye at mint, return `busy/budget`. If a later reservation fails, end with the reserved goodbye. The last silent turn also ends with goodbye. If only temporary holds block mint, use `full` and retry in 15 s.
-- Use independent monotonic timers. Idle means 45 s waiting for input after handshake or a completed response. No activity reset from control traffic. After start require audio within 2 s. Seal at `floor(utterance_s / 0.06)` frames (250) or the utterance deadline (15 s). At the limit use the stop/ack handshake in section 4 unless stop already arrived. Bound accepted audio to real time plus four packets of jitter, 1,275 bytes per packet, ten queued packets, 4 KiB/control and ten controls/s. Decode to exactly 960 mono samples per packet. Invalid, out-of-state or overflowing input closes without more spend. Serialize stop behind accepted frames.
-- One turn per socket. Allow 3 s for STT finalization, 12 s for completion and 5 s to first TTS audio. Cap playback at 20 s/turn. Use async I/O and a separate bounded demo executor. With cap N allow N recognizers, completions and syntheses each. Keep worker permits until work actually returns. On saturation shed demo work. Verify shared provider headroom before promotion. Local admission cannot reserve external provider capacity for the robot.
+- `core/demo/budget.py:DailyBudget.reserve/settle` runs off the event loop through `asyncio.to_thread` with one serialized writer and SQLite transactions in `data/demo/usage.sqlite3`. One row per Budapest calendar day, integer totals only. Under the demo admission lock, test **spent + held + requested ≤ limit in every dimension**, debit worst case durably before returning success, then refund unused units once. No provider or network calls under the lock. A crash retains outstanding debits, never resets spend. Keep today and yesterday. Attribute each reservation to its local start day, settle against that row across midnight, re-reserve unused first turns on day change. Use timezone-aware next midnight, including DST. Storage errors stop new demo spending.
+- Mint reserves the first turn and one fixed goodbye. Each subsequent accepted `listen/start` reserves another turn. Per turn reserve `utterance_s × 1000` STT ms, `reply_chars` TTS characters, one completion and `input_bytes + 256 + output_tokens` token units (9,692 by default, including system, context, history and framing). Reserve the goodbye text separately by length. Reject oversized input after trimming history, never truncate the system prompt. Count accepted starts including silence against the 12-turn limit. Charge actual decoded samples sent to STT, including silence, at the negotiated frame duration. Count Unicode characters submitted for synthesis including fixed replies. Count every submitted completion, even if canceled. Settle from gateway prompt + completion usage when available. Refund all unsent operations, including expired tickets. After dispatch, missing usage, timeout or uncertain delivery retains that operation's full debit. No automatic provider retries.
+- The budget caps service units. Token reservations are conservative estimates unless the gateway guarantees a bound. They cannot guarantee an invoice amount. Require bounded completions and verify framing assumptions on the chosen gateway. Record reported overages in full and suspend further admissions that day on a bound violation. The independent turn ceiling remains enforceable without token reporting. If settled spend leaves less than a full turn plus goodbye at mint, return `busy/budget`. If a later reservation fails, end with the reserved goodbye. If only temporary holds block mint, use `full` and retry in 15 s.
+- Use independent monotonic timers. The socket idle limit is 45 s waiting for a start or further input. Manual mode still requires a packet or stop within 2 s. Auto mode also has a 10 s no-speech deadline. Seal on the earlier of `floor(utterance_s × 1000 / frame_duration)` frames or 15 s elapsed. Decode exactly `16 × frame_duration` mono samples per packet.
+- Bound audio to real time plus four packets of jitter. Only the first auto start may additionally send up to 3 s of buffered wake audio. Bound the recognition pipe buffer with room for ten packets, initial wake audio and one second of SDK startup. Limit each packet to 1,275 bytes, each control to 4 KiB and controls to ten per second. Reject invalid or out-of-state input and overload. Serialize stop behind accepted frames.
+- One active turn per socket. Allow 3 s for STT finalization, 8 s for the first text token and 20 s for the entire completion. Require the first audio within 5 s of the first sentence. Cap playback at 30 s per turn (`PLAYBACK_LIMIT_S`). Use async I/O and one isolated `core.demo.speech_worker` process per turn, capped at `max_sessions`. Pass credentials, audio and results through anonymous pipes. On timeout or disconnect kill and reap the worker even if a native SDK call hangs. Release its permit on task completion. On saturation shed demo work. Verify shared provider headroom before promotion. Local admission cannot reserve external provider capacity for the robot.
 - At 240 s stop input and cancel unfinished generation. End idle sessions and sessions after the twelfth reply the same way. Drain or end the current TTS sequence, then send the fixed goodbye in section 4 with at most 5 s total grace. No LLM. If synthesis fails, send the fixed caption and close. A deliberate Stop or transport loss releases immediately without new speech.
-- `DemoAdmission.sweep` prunes unclaimed tickets and rate entries every second and before admission. Rejected hello releases only its pre-auth slot. `DemoSession.close` is idempotent on disconnect, failure and shutdown. Invalidate callbacks, cancel and await owned tasks, stop SDK streams, close transports/codecs, drop PCM, dialogue and token references, settle once and release the lease in `finally`.
+- `DemoAdmission.sweep` prunes unclaimed tickets and rate entries every second. Mint also expires stale tickets. Rejected hello releases only its pre-auth slot. `DemoSession.close` is idempotent on disconnect, failure and shutdown. Invalidate callbacks, cancel and await owned tasks, stop SDK streams, close transports/codecs, drop PCM, dialogue and token references, settle once and release the lease in `finally`.
 - Keep `mint/denied/started/ended` counts by fixed outcome and daily spend only. Suppress demo aiohttp access logs, WS frame/handshake logs, SDK tracing, HTTP client payload logs and exception bodies **before** the stdlib bridge, including rejected requests. No IDs, addresses, headers, close text, transcripts, prompts, audio, traces, analytics or per-session files. Keep legacy logs in place. Route new robot diagnostics by scope, suppress unscoped payloads in worker threads. Require stateless gateway calls without shared conversation, tools, request-body logging or retained recordings. Confirm external processing/retention separately before publication.
 - Scale by replacing the `mint/claim/reserve/settle/release` backend with atomic shared leases and counters before running multiple processes. Use expiring owner leases and unique settlement IDs. HTTP and WS may land on different replicas. Keep media and dialogue on the accepting socket only. Raising the configured cap must follow Pi and provider load checks.
 
 ## 4. Browser protocol
+
+### Contract v2 — wake, conversation and sleep
+
+The protocol still uses hello version 1. The client starts `off`. **Bekapcsolás** enables `sleep` with local wake detection only. The sleeping page sends no audio, mints no ticket and occupies no slot. “Mikrobi” or “Figyelj, Robi” wakes it. Tapping the face or **Ébreszd fel** does the same thing, including when the wake detector is unavailable.
+
+On wake, play the two short wake tones, enter `connecting` and mint once. Hold at most 3 s of audio captured after the wake word in local memory. After hello and MCP, start `listening`, send that buffer first, then stream live audio. The server ends each turn. The tab goes through `thinking` and `speaking`, waits for playback to drain, then starts listening again on the same socket. There is no barge-in. The server never opens the mic itself.
+
+A normal close returns the page to `sleep`. Treat `idle` like `sleep`. For `budget`, show the daily-limit notice and stop wake detection. A full mint shows a brief busy notice and returns to sleep. Honor the retry delay. Admission allows 20 requests per IP over 600 s, with three total slots, 240 s per session and twelve turns by default.
+
+### Wire sequence
 
 Text messages are UTF-8 JSON objects. Binary messages contain one raw Opus packet each. Directions below are **C** for tab and **S** for server. `<sid>` is the UUID from the server hello. Examples use the shapes read in the server. `auth`, the restricted MCP exchange, error closes and server stop notification are demo-specific. Each line in a JSON Lines block is a separate WS message.
 
@@ -227,18 +269,26 @@ Text messages are UTF-8 JSON objects. Binary messages contain one raw Opus packe
 {"type":"mcp","payload":{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}}
 ```
 
-**4. C → S** presses, streams binary packets, then releases. The two JSON lines bracket the audio. `H/textHandler/listenMessageHandler.py:146–183` resets on start, sends stream stop or captures non-stream audio on stop. `P/vad/silero.py:68` returns true in manual mode. `P/asr/azure_stream.py:368 _watch, :398 _send_stop_request` implement automatic ending and explicit stop respectively.
+**4. C → S** sends a start after MCP or after the last reply has drained, followed by continuous binary packets including silence.
 
-```jsonl
-{"type":"listen","state":"start","mode":"manual","session_id":"<sid>"}
+```json
+{"type":"listen","state":"start","mode":"auto","session_id":"<sid>"}
+```
+
+Uplink is 16 kHz mono Opus in the negotiated 20, 40 or 60 ms frames. Downlink is always 24 kHz mono Opus in 60 ms packets (1,440 samples, 2,880 PCM bytes). Pad a final partial frame with zeros. No Ogg, WebM, WAV, base64, RTP or MQTT prefix.
+
+**S → C** sends the following stop before `stt` at turn end or at the hard utterance limit. Gate the mic immediately on stop, `stt` or `tts/start`. Auto mode requires no acknowledgement. The server discards a bounded tail of in-flight audio for up to one second. A new start during processing or speech is a protocol error.
+
+```json
 {"type":"listen","state":"stop","session_id":"<sid>"}
 ```
 
-Uplink is 16 kHz, one channel, 60 ms = 960 samples = 1,920 PCM bytes before encoding (`core/connection.py:667 _decode_opus_packet, :688 _init_connection_state`). Downlink is 24 kHz, one channel, 60 ms = 1,440 samples = 2,880 PCM bytes (`P/tts/base.py:127 _new_encoder`, `U/opus_encoder_utils.py:57 encode_pcm_to_opus_stream`). Pad a final partial frame with zeros. No Ogg, WebM, WAV, base64, RTP or MQTT prefix. `H/sendAudioHandle.py:19 AUDIO_FRAME_DURATION, :265 _do_send_audio` sends plain WS bytes and normally prebuffers two packets then paces at 60 ms.
+- `core/demo/turns.py` ports the public rules from `P/asr/turn_end.py` and `P/asr/azure_stream.py:_watch`. The per-turn Silero detector uses the robot's 0.5/0.2 hysteresis and three of five 32 ms windows. An Azure partial or final can also establish speech. Use the fixed `AzureStreamASR.turn_end` waits from `ai-robot/config.example.yaml`, with no learned phrases or cross-session adaptation.
+- After speech, wait 450 ms for a quick command or short question/exclamation, 800 ms for a complete sentence, 1,800 ms for an unfinished phrase, 2,000 ms for a name or greeting addressed to Mikrobi, or 1,200 ms if recognition is still empty. Allow 150 ms for text coverage, 450 ms of stability, and at most 2,500 ms of silence for lagging results. Azure segments at 600 ms. On seal, allow 400 ms for a final before using the latest partial.
+- Without speech, even a continuous stream of silent frames reaches `listen_idle_s` and causes stop then close 1000 `sleep`. The demo chooses 10 s within its 15 s utterance cap. The robot's `H/receiveAudioHandle.py:no_voice_close_connect` has a 120 s server fallback. The example disables `end_prompt`, so silence ends quietly here too.
+- Compatibility clients can still send `"mode":"manual"` and end the turn with a client stop. Only manual clients acknowledge a server hard-limit stop with a stop within one second. Setting `auto_vad: false` disables the new auto flow.
 
-Optional tap mode sends the same start with `"mode":"auto"` only if advertised. Use connection-local Silero state, end after 720 ms of silence following speech, or 5 s without speech. S sends `{"type":"listen","state":"stop","session_id":"<sid>"}` on automatic end or a hard utterance limit in either mode. C immediately gates capture and acknowledges with the normal stop. Drop in-flight packets until that acknowledgement (1 s maximum) before responding. An already sent stop counts as the acknowledgement. Never send a duplicate. No automatic reopening.
-
-Robot-only example `{"type":"listen","state":"detect","text":"Mikrobi"}` reaches wake/chat or special `[proactive]` and `[device_call]` branches at lines 183–260. **Reject all detect frames on demo** with 4403. The page has a start button. Plain text, IoT, server commands, abort, ping JSON and unrelated MCP also have no demo handlers.
+Robot-only example `{"type":"listen","state":"detect","text":"Mikrobi"}` reaches wake/chat or special `[proactive]` and `[device_call]` branches at lines 183–260. **Reject all detect frames on demo** with 4403. Plain text, IoT, server commands, abort, ping JSON and unrelated MCP also have no demo handlers.
 
 **5. S → C** replies after final STT. `H/sendAudioHandle.py:330 send_stt_message` trims edge punctuation and sends `tts/start` immediately, before the first sound. `U/textUtils.py:84 get_emotion` and `P/tts/azure.py:69` send emotions, sometimes per segment. `H/sendAudioHandle.py:23 sendAudioMessage, :287 send_tts_message` sends captions and drains audio before stop.
 
@@ -249,9 +299,11 @@ Robot-only example `{"type":"listen","state":"detect","text":"Mikrobi"}` reaches
 {"type":"tts","state":"sentence_start","text":"Mi az, aminek sok foga van, mégsem harap?","session_id":"<sid>"}
 ```
 
-Send the corresponding binary packets after each `sentence_start`, repeat emotion/caption/audio as needed, then `{"type":"tts","state":"stop","session_id":"<sid>"}`. `llm.text` carries an emoji. Demo defaults to happy and strips a recognized leading emotion from synthesis. On empty input send `{"type":"llm","text":"","emotion":"dont_understand","session_id":"<sid>"}` as in `P/asr/azure_stream.py:554 _send_not_understood` and return to ready without a completion. Reject a mismatched session ID. Provider failure closes 1011 with fixed reason `unavailable`.
+Send the corresponding binary packets after each `sentence_start`, repeat emotion/caption/audio as needed, then `{"type":"tts","state":"stop","session_id":"<sid>"}`. `llm.text` carries an emoji. Demo defaults to happy and strips a recognized leading emotion from synthesis. On empty input send `{"type":"llm","text":"","emotion":"dont_understand","session_id":"<sid>"}` as in `P/asr/azure_stream.py:554 _send_not_understood` and return to ready without a completion. After this signal or a fully drained reply the client sends another auto start without a new hello. Reject a mismatched session ID. Provider failure closes 1011 with fixed reason `unavailable`.
 
-**6. Goodbye.** There is no `goodbye` type in `H/textMessageType.py`. Follow `H/intentHandler.py:23 handle_user_intent` and `H/sendAudioHandle.py:23 sendAudioMessage` with a final TTS exchange. Send audio between caption and stop, then WS close 1000 with reason `time`, `idle`, `turns` or `budget`. The tab drains already received audio on this normal close.
+**6. Goodbye.** Match standalone final STT requests using the accent-insensitive rules of `core/utils/exit_phrases.py`, `H/intentHandler.py` and robot prompt rule 4. A first “szia” or “csá” is a greeting. A later one, “aludj”, “mondom, hogy ne figyelj” and other clear exits receive the robot's short fixed farewell without a completion. For other conversational endings the model can append the exact terminal marker `[[ALVÁS]]` to its goodbye. Remove it across stream boundaries before captions, speech or history. Either spoken path sends one farewell, then `tts/stop` and close 1000 `sleep`.
+
+For session limits there is no `goodbye` type in `H/textMessageType.py`. Follow `H/intentHandler.py:23 handle_user_intent` and `H/sendAudioHandle.py:23 sendAudioMessage` with a final TTS exchange. Send audio between caption and stop, then WS close 1000 with reason `time`, `idle`, `turns` or `budget`. The tab drains already received audio on this normal close.
 
 ```jsonl
 {"type":"tts","state":"start","session_id":"<sid>"}
@@ -292,12 +344,12 @@ These are API floors from MDN [encoder data](https://github.com/mdn/browser-comp
 
 ### Interaction and audio
 
-1. Show “Mikrobi webes bemutatója” and “A hangodat a válaszhoz online dolgozzuk fel. Ne mondj nevet, címet vagy más személyes adatot!” before **Kezdés**. On the gesture, immediately create/resume `AudioContext` and play a silent buffer for iOS [audio unlock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices#autoplay_policy). Request `getUserMedia` with `video:false` and `audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}`. Stop permission-check tracks immediately. Initialize worklet and codec before mint. On interruption require another gesture. Wake lock optional, visible active page only.
-2. Fetch with credentials omitted, validate the fixed WSS host/path/query, set `binaryType="arraybuffer"`, handshake and forget the ticket. Keep everything in RAM. Show remaining `mm:ss` from a monotonic clock starting at hello, use returned limits, and let the server close authoritatively. Disable duplicate starts.
-3. **Tartsd nyomva, és beszélj!** handles captured pointer down/up and focused Space down/up, ignoring repeats. Reacquire the mic on press. Show **Figyelek** only when ready, then send start. Cancel late permission results after release. Optional **Koppints, és beszélj!** uses advertised auto mode. `capture-worklet.js` downmixes and low-pass resamples from the actual context rate including 44.1/48 kHz, retaining phase across blocks. Transfer 960-sample signed PCM chunks to `codec-worker.js`. No mic monitor. Send one packet/message, stop on a sustained backlog over 10 packets or 32 KiB.
-4. Release, lost capture, blur or the local limit gates input and stops tracks immediately. Flush the last padded packet through an ordered worker barrier before sending stop. Show **Gondolkodom**. Keep the mic closed through synthesis **and** playback. Treat server stop as final even if local input is still held. Decode at the acknowledged rate, prebuffer two packets and schedule gaplessly on the audio clock using the actual sample duration. Unlock talk only after `tts/stop`, decoder flush and final source end, or an empty-turn signal.
+1. Show “Mikrobi webes bemutatója” and “A hangodat a válaszhoz online dolgozzuk fel. Ne mondj nevet, címet vagy más személyes adatot!” before **Bekapcsolás**. On the gesture, immediately create/resume `AudioContext` and play a silent buffer for iOS [audio unlock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices#autoplay_policy). Request `getUserMedia` with `video:false` and `audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}`. Initialize the local wake detector, worklet and codec. Keep sleep audio local. On interruption require another gesture. Wake lock optional, visible active page only.
+2. On wake, fetch with credentials omitted, validate the fixed WSS host/path/query, set `binaryType="arraybuffer"`, handshake and forget the ticket. Keep everything in RAM. Show remaining `mm:ss` from a monotonic clock starting at hello, use returned limits, and let the server close authoritatively. Disable duplicate starts.
+3. Follow contract v2 for wake and auto listening. Show **Figyelek** when ready. `capture-worklet.js` downmixes and low-pass resamples from the actual context rate including 44.1/48 kHz, retaining phase across blocks. Transfer signed PCM at the negotiated duration to `codec-worker.js`. No mic monitor. Send one packet per message.
+4. Gate input on server stop and show **Gondolkodom**. Keep the mic closed through synthesis and playback. Prebuffer two downlink packets and schedule gaplessly on the audio clock using the actual sample duration. Resume only after `tts/stop`, decoder flush and final source end, or an empty-turn signal.
 5. Use `stt.text` for **Te**, append `tts/sentence_start.text` under **Mikrobi** via `textContent` and a polite live region. Load unchanged `/site/eyes-engine.js` before page JS. Follow `public/site/app.js:35,135` and `eyes-engine.js:670,726` with `frame(id,t,p,live,opts,prev)` and SVG `shapes/texts`. Map ready/recording/waiting/audible to `idle/listening/thinking/speaking`. Allow only engine `emo` states, mapping `thinking` → `thinkingEmo`. Handle `dont_understand` separately as `dontUnderstand`. Set `live.talkOn` only while audible. Use static poses for reduced motion, pause offscreen, no filters or blending on eyes or ancestors. Keep visible focus and a 360 px layout.
-6. **Leállítás**, page hide, navigation and errors stop tracks, queued playback, workers, WS, context and wake lock. Clear captions and buffers. Show “Engedélyezd a mikrofont a beszélgetéshez.” on denial, “Most minden hely foglalt. Próbáld meg kicsit később!” on full/rate limit, “Mára elfogyott a beszélgetési idő. Gyere vissza holnap!” on budget, “Megszakadt a kapcsolat. Próbáld újra!” on network loss and “A bemutató most nem elérhető.” when unavailable. Honor retry delay. A new user gesture starts a fresh session.
+6. **Leállítás**, page hide, navigation and errors stop tracks, queued playback, workers, WS, context and wake lock. Clear captions and buffers. Show “Engedélyezd a mikrofont a beszélgetéshez.” on denial, “Most minden hely foglalt. Próbáld meg kicsit később!” on full/rate limit, “Mára elfogyott a beszélgetési idő. Gyere vissza holnap!” on budget, “Megszakadt a kapcsolat. Próbáld újra!” on network loss and “A bemutató most nem elérhető.” when unavailable. Honor retry delay. A new wake starts a fresh session.
 
 ## 6. Security, privacy and verification
 
@@ -318,15 +370,17 @@ Use `tests.ai_robot_paths.load_module` with new flat `_MAP` entries, unique alia
 | `test_device_scope.py` | Pin once, restart, removal, normalization, two profiles on one device, two devices in one home, simultaneous sockets, reload, late saves, target ambiguity, scoped purge and unchanged legacy paths |
 | `test_demo_admission.py` | Mint schema, challenge and trusted-IP cases, 50 racing mints yield at most three leases, single winner on replay, wrong IDs, TTL, full/disabled, stale leases, WS origin and robot route parity |
 | `test_demo_budget.py` | Race the last units, missing usage, failures, duplicate settlement, disk failure, restart, midnight/DST, long silence, forced limits, goodbye reserve and zero leaked slots |
-| `test_demo_protocol.py` | Hello/MCP transcripts, raw packet duration and rate, ordering, auto-stop race, flood/oversize, forbidden messages, empty recognition, late callbacks, timeout without frames and final close |
+| `test_demo_protocol.py` | Hello/MCP transcripts, raw packet duration and rate, wake buffering, auto and manual stop, continuous turns, flood/oversize, forbidden messages, empty recognition, exit phrases, marker stripping and silent sleep |
 | `test_demo_privacy.py` | All checklist canaries, forbidden-call spies, file/log capture, startup caches primed by robot, provider failures, no tool execution even if model returns a call |
 | `test_robot_compat.py` | Fixed-clock OTA and WS fixtures with demo off/on/full, same firmware URLs, token verification, robot hello, vision handshake, prompt, effective tools, audio, story, family, HA, bag and voice behavior |
+
+The offline `test_demo_e2e.py` pairs the client with in-memory demo sockets for the manual and multi-turn auto flows.
 
 **End-to-end plan** for repo-root `ai-robot/tools/web_demo_e2e.py`. Use `aiohttp`, `websockets`, `wave` and `opuslib_next` against an isolated test server with fake providers, generated test auth, synthetic allowlisted hardware and disposable stores. No production MACs or child recordings.
 
 1. Capture the baseline from the unmodified revision with deterministic time and provider fixtures. Repeat on the candidate. Compare response shapes and values, verify tokens in memory, normalize only nondeterministic IDs and times. Never emit credentials.
-2. Mint three sessions with `asyncio.gather` and the configured Origin. Assert distinct device/client/session IDs, a fourth `503 busy/full` and a successful concurrent robot OTA + bearer WS, normal tool list and one complete robot turn.
-3. On each socket send the exact handshake, encode a distinct non-personal 16 kHz mono S16 WAV in paced 960-sample packets and send stop. Decode 1,440-sample replies, verify matching captions/emotions and no cross-tab markers. Force a private model call, assert safe substitution and zero invocations. Send a forged MCP `tools/call` for `home_control` on one connection and expect 4403. The others must continue.
+2. Mint and claim each of three sessions in order with the configured Origin, then run them concurrently. Assert distinct device/client/session IDs, a fourth `503 busy/full` and a successful concurrent robot OTA + bearer WS, normal tool list and one complete robot turn.
+3. On each socket send the exact handshake, encode a distinct non-personal 16 kHz mono S16 WAV in paced packets and stream silence until server stop in auto mode. Decode 1,440-sample replies, verify matching captions/emotions and no cross-tab markers. Force a private model call, assert safe substitution and zero invocations. Send a forged MCP `tools/call` for `home_control` on one connection and expect 4403. The others must continue.
 4. Test replay, immediate replacement, idle, four-minute timeout with goodbye, abrupt loss and exhausted budget. Snapshot stores against a robot-only control run, inspect anonymous totals, zero active slots and success of another robot turn. Repeat with optional staging speech providers only after privacy checks. Report pass/fail and aggregate timings only.
 
 ## 7. Two implementation tickets
@@ -339,13 +393,13 @@ File list relative to the server directory, using the prefixes in section 2. Bra
 
 | Work | Files |
 |---|---|
-| Add policy, admission and media | `core/{device_scope,agent_policy}.py`, `core/demo/{__init__,config,admission,budget,session,providers}.py`, `core/api/demo_handler.py`, `prompts/{demo-hu,isolated-robot-hu}.txt` |
+| Add policy, admission and media | `core/{device_scope,agent_policy}.py`, `core/demo/{__init__,config,admission,budget,turns,session,providers,speech_worker}.py`, `core/api/demo_handler.py`, `prompts/{demo-hu,isolated-robot-hu}.txt` |
 | Wire listeners, reject cross-use, pin scope | `app.py`, `core/{http_server,websocket_server,households,connection,thinking_filler}.py`, `core/api/{ota_handler,vision_handler,departures_line_handler}.py`, `config/logger.py` |
 | Bind observers and physical stores | `A/{server,services,audio,diagnostics,voices}.py`, `A/static/{index.html,app.js}`, `U/{turn_record,history_store,memory_digest,device_status,output_counter,story_mode,phrase_learning,prompt_manager,wakeup_word,barge_in_record}.py`, `V/{__init__,enrollment,service}.py`, `P/memory/mem_local_short/mem_local_short.py` |
 | Pin provider state, prevent inherited hints and gate tools | `P/asr/{azure_stream,phrases}.py`, `P/intent/intent_llm/intent_llm.py`, `P/tts/azure.py`, `H/{helloHandle,intentHandler,receiveAudioHandle,sendAudioHandle}.py`, `H/textHandler/{listenMessageHandler,iotMessageHandler,mcpMessageHandler}.py`, `T/{unified_tool_handler,unified_tool_manager}.py`, `T/server_plugins/plugin_executor.py`, `T/device_mcp/{mcp_client,mcp_handler}.py`, `F/{family_memory,voice_profile,home_control,home_control_core,get_departures,departures_core}.py` |
 | Tests and docs | `tests/ai_robot_paths.py`, the six test files in section 6, repo-root `ai-robot/{config.example.yaml,ADMIN_PANEL.md,tools/web_demo_e2e.py}` |
 
-**Done when** the six suites, existing ai-robot regressions and concurrent E2E pass. With no demo overrides, three tabs converse while the legacy robot completes the same OTA, WS, private tool and recording flows. Demonstrate two isolated real scopes, restart persistence, bounded queues, cleanup and disabled/full/budget behavior. No firmware, allowlist, tunnel, add-on or live data migration.
+**Done when** the six suites, existing ai-robot regressions and concurrent E2E pass. With explicit demo opt-in, three tabs converse while the legacy robot completes the same OTA, WS, private tool and recording flows. Demonstrate two isolated real scopes, restart persistence, bounded queues, cleanup and disabled/full/budget behavior. No firmware, allowlist, tunnel, add-on or live data migration.
 
 ### B — Static website and audio client
 
@@ -367,7 +421,7 @@ Update `scripts/check.mjs:18–53,86–109` to resolve the directory index in li
 - Is the proposed four-minute, 12-turn experience and daily allowance appropriate for the first promotion? Start with these ceilings and review anonymous totals before raising them.
 - Can the public notice and provider retention terms be approved for children? Keep Turnstile off unless abuse justifies its external widget and the site exception.
 
-## Running the A1 checks
+## Running the offline and client checks
 
 Run the offline tests from `main/xiaozhi-server`. They use synthetic inputs, fake providers and temporary SQLite files. The unittest command avoids the general pytest configuration loader.
 
@@ -375,10 +429,18 @@ Run the offline tests from `main/xiaozhi-server`. They use synthetic inputs, fak
 python -m unittest tests.test_demo_admission tests.test_demo_budget tests.test_demo_protocol tests.test_demo_privacy tests.test_demo_e2e tests.test_robot_compat
 ```
 
-For the separate client check, use an isolated staging server with a three-slot cap, Turnstile off and fake providers. Install `aiohttp`, `websockets` 14.2 and `opuslib_next` with libopus in the client environment. From the repository root, supply a short, synthetic 16 kHz mono signed 16-bit PCM WAV. The example uses a placeholder host.
+For the separate client check, use an isolated staging server with `demo.enabled: true`, a three-slot cap, Turnstile off and fake providers. Install `aiohttp`, `websockets` 14.2 and `opuslib_next` with libopus in the client environment. From the repository root, supply a short, synthetic 16 kHz mono signed 16-bit PCM WAV. The example uses a placeholder host.
 
 ```sh
 python ai-robot/tools/web_demo_e2e.py https://demo.example.invalid synthetic.wav --frame-ms 20
 ```
 
 The client opens three sessions, checks the fourth mint, prints captions and checks a forged call is denied. Use `--frame-ms 40` or `60` for the other uplink durations. For separate HTTP and WS listeners, set `--origin` to the configured HTTPS origin and `--ws-base` to the staging socket base URL. Use `-n` and `--cap` for other limits. Only `--save reply.wav` writes the first decoded answer on the client. Never use personal recordings.
+
+To check contract v2, pass a question, optionally a follow-up and a final clip saying “aludj”. The client sends trailing Opus silence until server stop, verifies the order of captions and audio, then verifies close 1000 `sleep`. For a multi-turn sleep run with multiple tabs, one tab tests forged-call rejection after turn one while the others continue.
+
+```sh
+python ai-robot/tools/web_demo_e2e.py --mode auto https://demo.example.invalid question.wav follow-up.wav aludj.wav
+```
+
+A single WAV defaults to a normal reply. Use `--expect-sleep` for a single farewell or `--no-expect-sleep` for multiple questions without a farewell. Manual mode remains the default for the original compatibility check.
