@@ -97,7 +97,7 @@ class ASRProvider(ASRProviderBase):
             f"cognitiveservices/v1?language={self.language}&format=simple&profanity=raw"
         )
         self.http = requests.Session()
-        self.corrections = _build_corrections(config.get("corrections"))
+        self.corrections = [] if config.get("isolated") else _build_corrections(config.get("corrections"))
         self._not_understood = set()
         self._turn_conn = ContextVar("azure_asr_conn", default=None)
         os.makedirs(self.output_dir, exist_ok=True)

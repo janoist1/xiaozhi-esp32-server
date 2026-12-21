@@ -3,6 +3,11 @@ import time
 import json
 import os
 import yaml
+import tempfile
+import threading
+from core.device_scope import private_logs, store_path
+
+_memory_lock = threading.RLock()
 from config.config_loader import get_project_dir
 from config.manage_api_client import generate_and_save_chat_summary
 import asyncio
@@ -86,7 +91,8 @@ def extract_json_data(json_code):
             jsonData = json.loads(json_code)
             return json_code
         except Exception as e:
-            print("Error:", e)
+            if not private_logs.get():
+                print("Error:", e)
         return ""
     jsonData = json_code[start + 7 : end]
     return jsonData
@@ -100,7 +106,8 @@ class MemoryProvider(MemoryProviderBase):
         super().__init__(config)
         self.short_memory = ""
         self.save_to_file = True
-        self.memory_path = get_project_dir() + "data/.memory.yaml"
+        self.memory_path = (str(store_path(config, ".memory.yaml")) if config.get("_scope_root")
+                            else get_project_dir() + "data/.memory.yaml")
         self.load_memory(summary_memory)
 
     def init_memory(
@@ -111,6 +118,12 @@ class MemoryProvider(MemoryProviderBase):
         self.load_memory(summary_memory)
 
     def load_memory(self, summary_memory):
+        with _memory_lock:
+            self._load(summary_memory)
+
+    def _load(self, summary_memory):
+        if self.config.get("_scope_root"):
+            store_path(self.config, ".memory.yaml")
         # api获取到总结记忆后直接返回
         if summary_memory or not self.save_to_file:
             self.short_memory = summary_memory
@@ -124,13 +137,31 @@ class MemoryProvider(MemoryProviderBase):
             self.short_memory = all_memory[self.role_id]
 
     def save_memory_to_file(self):
+        with _memory_lock:
+            if self.config.get("_scope_root"):
+                store_path(self.config, ".memory.yaml")
+            self._save()
+
+    def _save(self):
         all_memory = {}
         if os.path.exists(self.memory_path):
             with open(self.memory_path, "r", encoding="utf-8") as f:
                 all_memory = yaml.safe_load(f) or {}
         all_memory[self.role_id] = self.short_memory
-        with open(self.memory_path, "w", encoding="utf-8") as f:
-            yaml.dump(all_memory, f, allow_unicode=True)
+        if not self.config.get("_scope_root"):
+            with open(self.memory_path, "w", encoding="utf-8") as f:
+                yaml.dump(all_memory, f, allow_unicode=True)
+            return
+        folder = os.path.dirname(self.memory_path)
+        os.makedirs(folder, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=folder, encoding="utf-8", delete=False) as f:
+            try:
+                yaml.dump(all_memory, f, allow_unicode=True)
+                f.close()
+                os.replace(f.name, self.memory_path)
+            finally:
+                if os.path.exists(f.name):
+                    os.unlink(f.name)
 
     async def save_memory(self, msgs, session_id=None):
         # 打印使用的模型信息

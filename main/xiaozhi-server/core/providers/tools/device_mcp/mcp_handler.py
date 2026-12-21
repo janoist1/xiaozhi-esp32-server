@@ -1,6 +1,7 @@
 """设备端MCP客户端支持模块"""
 
 import json
+from core.agent_policy import allowed
 import asyncio
 import re
 from core.utils.util import get_vision_url
@@ -18,6 +19,8 @@ logger = setup_logging()
 
 async def send_mcp_message(conn: "ConnectionHandler", payload: dict):
     """Helper to send MCP messages, encapsulating common logic."""
+    if not allowed(conn, "device_mcp", payload.get("method")):
+        return
     if not conn.features.get("mcp"):
         logger.bind(tag=TAG).warning("客户端不支持MCP，无法发送MCP消息")
         return
@@ -37,6 +40,8 @@ async def handle_mcp_message(
     conn: "ConnectionHandler", mcp_client: MCPClient, payload: dict
 ):
     """处理MCP消息,包括初始化、工具列表和工具调用响应等"""
+    if not allowed(conn, "device_mcp", "receive"):
+        return
     if not isinstance(payload, dict):
         logger.bind(tag=TAG).error("MCP消息缺少payload字段或格式错误")
         return
@@ -153,6 +158,8 @@ async def handle_mcp_message(
 async def send_mcp_initialize_message(conn: "ConnectionHandler"):
     """发送MCP初始化消息"""
 
+    if not allowed(conn, "vision", "initialize"):
+        return
     vision_url = get_vision_url(conn.config)
 
     # 密钥生成token
@@ -218,6 +225,8 @@ async def call_mcp_tool(
     """
     调用指定的工具，并等待响应
     """
+    if not allowed(conn, "device_mcp", tool_name):
+        raise PermissionError()
     if not await mcp_client.is_ready():
         raise RuntimeError("MCP客户端尚未准备就绪")
 

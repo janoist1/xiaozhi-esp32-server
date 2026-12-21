@@ -32,7 +32,7 @@ _TEMPO = re.compile(r"\blassabb|\bgyorsabb|\bszünet|\btempó|\bnormál", re.IGN
 OVERRIDE_PATH = "data/admin/story.json"
 LIMITS = {"pause_ms": (0, 3000), "rate": (-50, 20)}
 DEFAULTS = {"rate": -20, "pause_ms": 1500}
-_lock = threading.Lock()
+_lock = threading.RLock()
 _override = None
 
 # Voice adjustment (story_tempo tool): one step, and how far the shift may go from the base.
@@ -46,20 +46,25 @@ CHANGES = {
 }
 
 
-def overrides():
+def overrides(scope=None):
     global _override
     with _lock:
-        if _override is None:
-            try:
-                with open(OVERRIDE_PATH, encoding="utf-8") as f:
-                    data = json.load(f)
-                _override = {k: int(v) for k, v in data.items() if k in LIMITS and type(v) is int}
-            except (OSError, ValueError, AttributeError):
-                _override = {}
-        return dict(_override)
+        legacy = scope is None or scope.legacy
+        if legacy and _override is not None:
+            return dict(_override)
+        path = OVERRIDE_PATH if legacy else scope.path("admin/story.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            values = {k: int(v) for k, v in data.items() if k in LIMITS and type(v) is int}
+        except (OSError, ValueError, AttributeError):
+            values = {}
+        if legacy:
+            _override = values
+        return dict(values)
 
 
-def set_overrides(values):
+def set_overrides(values, scope=None, *, merge=False):
     """Validate, persist and apply at once. {} = back to the YAML values."""
     clean = {}
     for key, value in values.items():
@@ -69,23 +74,28 @@ def set_overrides(values):
         clean[key] = value
     global _override
     with _lock:
-        os.makedirs(os.path.dirname(OVERRIDE_PATH), exist_ok=True)
-        tmp = OVERRIDE_PATH + ".tmp"
+        if merge:
+            clean = {**overrides(scope), **clean}
+        legacy = scope is None or scope.legacy
+        path = OVERRIDE_PATH if legacy else scope.path("admin/story.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = OVERRIDE_PATH + ".tmp" if legacy else scope.path("admin/story.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(clean, f)
-        os.replace(tmp, OVERRIDE_PATH)
-        _override = clean
+        os.replace(tmp, path)
+        if legacy:
+            _override = clean
     return dict(clean)
 
 
 def _config(conn):
     config = getattr(conn, "config", None) or {}
-    return {**(config.get("story_mode") or {}), **overrides()}
+    return {**(config.get("story_mode") or {}), **overrides(getattr(conn, "scope", None))}
 
 
-def effective(config):
+def effective(config, scope=None):
     """rate/pause_ms from a full server config plus the overrides (for the admin panel)."""
-    merged = {**(config.get("story_mode") or {}), **overrides()}
+    merged = {**(config.get("story_mode") or {}), **overrides(scope)}
     return {k: int(merged.get(k, v)) for k, v in DEFAULTS.items()}
 
 

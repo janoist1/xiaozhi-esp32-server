@@ -13,6 +13,7 @@ Off per household / device with features.thinking_filler = false.
 """
 
 import random
+from contextvars import copy_context
 import threading
 
 from core.utils import turn_record  # ai-robot: local turn observation
@@ -65,7 +66,7 @@ def arm(conn, sentence_id):
                 prev["timer"].cancel()
         st = {"sid": sentence_id, "done": False, "timer": None}
         conn._robot_filler = st
-        timer = threading.Timer(DELAY_S, _fire, args=(conn, st))
+        timer = threading.Timer(DELAY_S, copy_context().run, args=(_fire, conn, st))
         timer.daemon = True
         st["timer"] = timer
         timer.start()

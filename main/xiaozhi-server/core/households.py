@@ -16,12 +16,14 @@ households.yaml:
   households:
     home: {profile: own, limits: {asr_minutes_per_day: 60, asr_minutes_per_month: 240, llm_calls_per_day: 300}}
   devices:                  # Device-Id = robot Wi-Fi MAC
-    "aa:bb:cc:dd:ee:ff": {household: home, name: Robi}
+    "02:00:00:00:00:01": {household: home, name: Robi}
 
 The file is re-read when it changes (no restart). A missing/broken file refuses every device (fail closed).
-Usage is kept in data/usage.json (daily and monthly buckets per device and household).
+Usage buckets are per device and household. The pinned owner keeps data/usage.json.
+Each additional robot has a separate usage.json below its own scope root.
 """
 import json
+import math
 import os
 import threading
 import time
@@ -30,7 +32,7 @@ import yaml
 
 _lock = threading.Lock()
 _cache = {"path": None, "mtime": None, "data": None}
-_usage_lock = threading.Lock()
+_usage_lock = threading.RLock()
 MODULE_KINDS = ("LLM", "ASR", "TTS", "VLLM")
 
 
@@ -48,7 +50,7 @@ def _auth(config):
 
 def enabled(config) -> bool:
     a = _auth(config)
-    return bool(a.get("households_file") or a.get("known_devices_file"))
+    return bool("_households" in config or a.get("households_file") or a.get("known_devices_file"))
 
 
 def _load_txt(path):
@@ -61,14 +63,29 @@ def _load_txt(path):
     return {"profiles": {}, "households": {}, "devices": devices}
 
 
+class _UniqueLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(key) for key, _ in node.value if key.tag != "tag:yaml.org,2002:merge"]
+        if len(set(keys)) != len(keys):
+            raise ValueError("Duplicate allowlist key")
+        return super().construct_mapping(node, deep=deep)
+
+
 def _load_yaml(path):
     with open(path, encoding="utf-8") as f:
-        d = yaml.safe_load(f) or {}
-    return {"profiles": d.get("profiles") or {}, "households": d.get("households") or {},
-            "devices": {normalize(k): (v or {}) for k, v in (d.get("devices") or {}).items()}}
+        d = yaml.load(f, Loader=_UniqueLoader) or {}
+    devices = {}
+    for raw, entry in (d.get("devices") or {}).items():
+        device = normalize(raw)
+        if not device or device in devices:
+            raise ValueError("Conflicting device IDs")
+        devices[device] = entry or {}
+    return {"profiles": d.get("profiles") or {}, "households": d.get("households") or {}, "devices": devices}
 
 
 def _data(config):
+    if "_households" in config:
+        return config["_households"]
     a = _auth(config)
     if a.get("households_file"):
         path, loader = _abs(a["households_file"]), _load_yaml
@@ -78,7 +95,8 @@ def _data(config):
         return None
     with _lock:
         try:
-            mtime = os.stat(path).st_mtime
+            stat = os.stat(path)
+            mtime = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino)
             if _cache["path"] != path or _cache["mtime"] != mtime:
                 _cache.update(path=path, mtime=mtime, data=loader(path))
         except Exception:
@@ -131,15 +149,22 @@ def private_config(common_config, device_id) -> dict:
 
 
 # ---------------------------------------------------------------- usage
-def _usage_path():
+def _usage_path(config=None):
+    if config and config.get("_scope_root"):
+        from core.device_scope import store_path
+        return str(store_path(config, "usage.json"))
     return os.path.join(os.getcwd(), "data", "usage.json")
 
 
-def _read_usage():
+def _read_usage(config=None):
     try:
-        with open(_usage_path(), encoding="utf-8") as f:
+        with open(_usage_path(config), encoding="utf-8") as f:
             return json.load(f)
+    except FileNotFoundError:
+        return {}
     except Exception:
+        if config and config.get("_scope_root"):
+            raise
         return {}
 
 
@@ -148,22 +173,22 @@ def _bucket_keys():
     return time.strftime("%Y-%m-%d", t), time.strftime("%Y-%m", t)
 
 
-def usage(config, device_id):
+def usage(config, device_id, *, buckets=None):
     """Current {day:{...}, month:{...}} counters of the device's household."""
     info = device_info(config, device_id)
     hh = f"household:{info[1]}" if info else "household:?"
-    day, month = _bucket_keys()
-    u = _read_usage()
+    day, month = buckets or _bucket_keys()
+    u = _read_usage(config)
     return {"day": u.get("day", {}).get(day, {}).get(hh, {}), "month": u.get("month", {}).get(month, {}).get(hh, {})}
 
 
-def record(config, device_id, kind: str, amount: float):
+def record(config, device_id, kind: str, amount: float, *, buckets=None):
     """Add `amount` to counter `kind` (asr_seconds, llm_calls) for the device and its household."""
     info = device_info(config, device_id)
     keys = [f"device:{normalize(device_id)}"] + ([f"household:{info[1]}"] if info else [])
-    day, month = _bucket_keys()
+    day, month = buckets or _bucket_keys()
     with _usage_lock:
-        u = _read_usage()
+        u = _read_usage(config)
         for scope, b in (("day", day), ("month", month)):
             buckets = u.setdefault(scope, {})
             for old in sorted(buckets)[:-62]:  # keep ~2 months of days / 5 years of months
@@ -171,46 +196,80 @@ def record(config, device_id, kind: str, amount: float):
             for k in keys:
                 c = buckets.setdefault(b, {}).setdefault(k, {})
                 c[kind] = round(c.get(kind, 0) + amount, 2)
-        tmp = _usage_path() + ".tmp"
+        path = _usage_path(config)
+        if config.get("_scope_root"):
+            from core.device_scope import store_path
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = store_path(config, "usage.json.tmp")
+        else:
+            tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(u, f, separators=(",", ":"))
-        os.replace(tmp, _usage_path())
+        os.replace(tmp, path)
 
 
-def over_limit(config, device_id, kind: str):
+def over_limit(config, device_id, kind: str, amount=0, *, buckets=None):
     """Name of the exceeded limit for `kind` ('asr' or 'llm'), or None."""
     info = device_info(config, device_id)
     if not info:
         return None
     limits = info[2].get("limits") or {}
-    u = usage(config, device_id)
+    u = usage(config, device_id, buckets=buckets)
     checks = {
         "asr": (("asr_minutes_per_day", "day", "asr_seconds", 60), ("asr_minutes_per_month", "month", "asr_seconds", 60)),
         "llm": (("llm_calls_per_day", "day", "llm_calls", 1), ("llm_calls_per_month", "month", "llm_calls", 1)),
     }[kind]
     for name, scope, counter, scale in checks:
         lim = limits.get(name)
-        if lim is not None and u[scope].get(counter, 0) >= float(lim) * scale:
+        if lim is None:
+            continue
+        spent, total = u[scope].get(counter, 0), float(lim) * scale
+        if spent >= total or (amount and (not math.isfinite(total) or not math.isfinite(spent) or spent < 0 or spent + amount > total)):
             return name
     return None
+
+
+def reserve(config, device_id, kind, amount):
+    """Additional scopes reserve before provider work, including retries and empty turns."""
+    with _usage_lock:
+        try:
+            buckets = _bucket_keys()
+            amount = math.ceil(amount * 100) / 100
+            if amount <= 0 or over_limit(config, device_id, kind, amount, buckets=buckets):
+                return False
+            counter = "llm_calls" if kind == "llm" else "asr_seconds"
+            record(config, device_id, counter, amount, buckets=buckets)
+            return True
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+            return False
 
 
 class MeteredLLM:
     """Per-connection proxy around a (possibly shared) LLM provider: counts calls, enforces llm limits."""
 
-    def __init__(self, llm, config, device_id, logger, limit_text):
+    def __init__(self, llm, config, device_id, logger, limit_text, scope=None):
+        self._scope = scope
         self._llm, self._config, self._device_id, self._logger, self._limit_text = llm, config, device_id, logger, limit_text
 
     def __getattr__(self, name):
         return getattr(self._llm, name)
 
     def _gate(self):
+        if self._scope and not self._scope.current():
+            return False
+        if self._config.get("_scope_root"):
+            return reserve(self._config, self._device_id, "llm", 1)
         hit = over_limit(self._config, self._device_id, "llm")
         if hit:
             self._logger.warning(f"usage: {self._device_id} over {hit}, LLM call refused")
             return False
         record(self._config, self._device_id, "llm_calls", 1)
         return True
+
+    def response_no_stream(self, *a, **kw):
+        if self._config.get("_scope_root") and not self._gate():
+            raise ValueError("LLM unavailable")
+        return self._llm.response_no_stream(*a, **kw)
 
     def response(self, *a, **kw):
         if not self._gate():
@@ -227,9 +286,17 @@ def meter_asr(asr, config, device_id, logger):
     """Wrap a per-connection ASR instance's handle_voice_stop: count seconds, drop audio over the limit."""
     if getattr(asr, "_ai_robot_metered", False):
         return asr
+    if config.get("_scope_root") and hasattr(asr, "reserve_stream"):
+        asr.reserve_stream = lambda seconds: reserve(config, device_id, "asr", seconds)
+        asr._ai_robot_metered = True
+        return asr
     orig = asr.handle_voice_stop
 
     async def handle_voice_stop(conn, asr_audio_task):
+        if config.get("_scope_root"):
+            if conn.scope.current() and reserve(config, device_id, "asr", sum(map(len, asr_audio_task)) / 32000):
+                return await orig(conn, asr_audio_task)
+            return
         hit = over_limit(config, device_id, "asr")
         if hit:
             logger.warning(f"usage: {device_id} over {hit}, ASR skipped")

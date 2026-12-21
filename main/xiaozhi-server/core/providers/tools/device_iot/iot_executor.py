@@ -2,6 +2,7 @@
 
 import json
 import asyncio
+from core.agent_policy import allowed
 from typing import Dict, Any
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from plugins_func.register import Action, ActionResponse
@@ -18,6 +19,8 @@ class DeviceIoTExecutor(ToolExecutor):
         self, conn, tool_name: str, arguments: Dict[str, Any], speaker=None
     ) -> ActionResponse:
         """执行设备端IoT工具"""
+        if not allowed(conn, ToolType.DEVICE_IOT, tool_name):
+            return ActionResponse(action=Action.NOTFOUND)
         if not self.has_tool(tool_name):
             return ActionResponse(
                 action=Action.NOTFOUND, response=f"IoT工具 {tool_name} 不存在"

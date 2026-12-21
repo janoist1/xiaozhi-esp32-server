@@ -20,9 +20,9 @@ log = logging.getLogger(__name__)
 log.setLevel(logging.INFO)
 
 
-def get_service():
+def get_service(conn=None):
     from core.utils import turn_record
-    return getattr(turn_record.services, "voice", None)
+    return getattr(getattr(conn, "services", turn_record.services), "voice", None)
 
 
 def enabled(conn):
@@ -120,7 +120,7 @@ def feed(conn, pcm, voice):
         return
     tracker = getattr(conn, "voice_tracker", None)
     if tracker is None:
-        local = get_service()
+        local = get_service(conn)
         if not local or not local.enabled or household(conn, local.config) is None:
             return
         tracker = conn.voice_tracker = local.tracker()
@@ -150,7 +150,7 @@ def begin(conn, frames, pcm):
     """Detach synchronously and overlap embedding inference with ASR."""
     if not enabled(conn):
         return
-    local = get_service()
+    local = get_service(conn)
     if not local or not local.enabled or household(conn, local.config) is None:
         return
     tracker = getattr(frames, "tracker", None)
@@ -182,7 +182,7 @@ async def finish(conn, job, pcm, accepted=True):
             or user_turn != getattr(conn, "voice_user_turn", 0)):
         return STALE
     try:
-        local = get_service()
+        local = get_service(conn)
         if local and turn is not None:
             turn.origin, turn.versions = origin, versions
             local.record(conn, turn, pcm, accepted)

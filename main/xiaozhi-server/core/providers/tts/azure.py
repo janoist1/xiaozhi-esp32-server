@@ -75,8 +75,10 @@ def _install_emotion_hook():
     async def send_tts_message(conn, state, text=None, *args, **kwargs):
         if state == "sentence_start" and text:
             emotions = getattr(conn, "_robot_emotions", None)
-            emoji = emotions.pop(text, None) if emotions else None
             sentence_id = args[0] if args else kwargs.get("sentence_id")
+            turn = sentence_id or getattr(conn, "sentence_id", None)
+            key = (turn, text) if getattr(conn, "scope", None) else text
+            emoji = emotions.pop(key, None) if emotions else None
             current = not conn.client_abort and (sentence_id is None or sentence_id == getattr(conn, "sentence_id", None))
             if emoji and current and (getattr(conn, "features", None) or {}).get("emoji", True):
                 try:
@@ -291,7 +293,8 @@ class TTSProvider(TTSProviderBase):
         if emoji and original_text:
             if getattr(self.conn, "_robot_emotions", None) is None or len(self.conn._robot_emotions) > 50:
                 self.conn._robot_emotions = {}  # entries of aborted replies are never popped
-            self.conn._robot_emotions[original_text] = emoji
+            key = (getattr(self, "current_sentence_id", None), original_text) if getattr(self.conn, "scope", None) else original_text
+            self.conn._robot_emotions[key] = emoji
         sentence_id = getattr(self, "current_sentence_id", None)
         ends = getattr(self, "_sentence_end_texts", None) or set()
         sentence_end = original_text in ends

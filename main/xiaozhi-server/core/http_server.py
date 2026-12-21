@@ -9,11 +9,12 @@ TAG = __name__
 
 
 class SimpleHttpServer:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, scopes=None):
+        self.scopes = scopes
         self.config = config
         self.logger = setup_logging()
-        self.ota_handler = OTAHandler(config)
-        self.vision_handler = VisionHandler(config)
+        self.ota_handler = OTAHandler(config, scopes)
+        self.vision_handler = VisionHandler(config, scopes)
 
     def _get_websocket_url(self, local_ip: str, port: int) -> str:
         """获取websocket地址
@@ -84,7 +85,7 @@ class SimpleHttpServer:
                 # ai-robot: authenticated eyes-display departures.
                 app.router.add_get(
                     "/xiaozhi/departures/line",
-                    DeparturesLineHandler(self.config).handle_get,
+                    DeparturesLineHandler(self.config, self.scopes).handle_get,
                     allow_head=False,
                 )
 

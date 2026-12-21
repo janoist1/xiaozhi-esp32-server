@@ -2,6 +2,9 @@
 
 import asyncio
 import functools
+from copy import deepcopy
+from contextvars import copy_context
+from core.agent_policy import allowed
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -26,6 +29,8 @@ class ServerPluginExecutor(ToolExecutor):
         self, conn: "ConnectionHandler", tool_name: str, arguments: Dict[str, Any], speaker=None
     ) -> ActionResponse:
         """执行服务端插件工具"""
+        if not allowed(conn, ToolType.SERVER_PLUGIN, tool_name):
+            return ActionResponse(action=Action.NOTFOUND)
         func_item = all_function_registry.get(tool_name)
         if not func_item:
             return ActionResponse(
@@ -48,7 +53,7 @@ class ServerPluginExecutor(ToolExecutor):
                 result = await call()
             else:
                 # 同步函数在 loop 线程上直接执行会卡住整个事件循环，放专用线程池。
-                result = await asyncio.get_running_loop().run_in_executor(_PLUGIN_POOL, call)
+                result = await asyncio.get_running_loop().run_in_executor(_PLUGIN_POOL, copy_context().run, call)
                 # 兼容同步函数返回协程的写法
                 if asyncio.iscoroutine(result):
                     result = await result
@@ -117,30 +122,30 @@ class ServerPluginExecutor(ToolExecutor):
         all_required_functions = list(set(necessary_functions + config_functions))
 
         for func_name in all_required_functions:
+            if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):
+                continue
             func_item = all_function_registry.get(func_name)
             if func_item:
                 # 从函数注册中获取描述（支持模块名和函数名的双层查找）
+                description = deepcopy(func_item.description)
                 fun_description = self._get_plugin_description(func_name)
                 if fun_description is not None and len(fun_description) > 0:
-                    if "function" in func_item.description and isinstance(
-                        func_item.description["function"], dict
+                    if "function" in description and isinstance(
+                        description["function"], dict
                     ):
-                        func_item.description["function"][
+                        description["function"][
                             "description"
                         ] = fun_description
 
                 # 新闻插件：根据配置更新新闻源参数描述
                 if func_name == "get_news_from_newsnow":
-                    self._init_news_source_description(func_item, func_name)
+                    self._init_news_source_description(description, func_name)
 
-                description = func_item.description
                 # ai-robot: per-household Home Assistant devices; hidden where the household has none.
                 if not (self.config.get("voiceprint_local") or {}).get("enabled"):
                     if func_name == "voice_profile":
                         continue
                     if func_name == "family_memory":
-                        from copy import deepcopy
-                        description = deepcopy(description)
                         description["function"]["parameters"]["properties"].pop("about_speaker", None)
                 if func_name == "home_control":
                     from plugins_func.functions.home_control import tool_description
@@ -160,9 +165,9 @@ class ServerPluginExecutor(ToolExecutor):
 
     def has_tool(self, tool_name: str) -> bool:
         """检查是否有指定的服务端插件工具"""
-        return tool_name in all_function_registry
+        return allowed(self.conn, ToolType.SERVER_PLUGIN, tool_name) and tool_name in all_function_registry
 
-    def _init_news_source_description(self, func_item, func_name):
+    def _init_news_source_description(self, description, func_name):
         """根据连接配置初始化新闻工具的参数描述"""
         news_sources = (
             self.config.get("plugins", {})
@@ -173,7 +178,7 @@ class ServerPluginExecutor(ToolExecutor):
             news_sources = "澎湃新闻;百度热搜;财联社"
         sources_str = news_sources.replace(";", "、")
         try:
-            func_item.description["function"]["parameters"]["properties"]["source"][
+            description["function"]["parameters"]["properties"]["source"][
                 "description"
             ] = f"新闻源的标准中文名称，例如{sources_str}等。可选参数，如果不提供则使用默认新闻源"
         except (KeyError, TypeError):

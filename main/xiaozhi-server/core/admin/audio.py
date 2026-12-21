@@ -117,19 +117,21 @@ async def _call(conn, tool, args):
     return json.dumps(raw) if isinstance(raw, dict) else str(raw)
 
 
-async def _target(device):
+async def _target(device, scope=None, session_id=None):
     """(conn, status) for a live connection of this device whose MCP session is up."""
-    conn = turn_record.live_connection(device)
+    conn = turn_record.live_connection(device, scope, session_id)
     if conn is None:
         return None, {"connected": False}
+    if scope and not scope.policy.allows("device_mcp", GET_TOOL):
+        return None, {"connected": True, "supported": False}
     client = getattr(conn, "mcp_client", None)
     if client is None or not await client.is_ready():
         return None, {"connected": True, "supported": False}
     return conn, {"connected": True, "supported": True}
 
 
-async def read(device):
-    conn, status = await _target(device)
+async def read(device, scope=None, session_id=None):
+    conn, status = await _target(device, scope, session_id)
     if conn is not None:
         try:
             status["tuning"] = _parse(await _call(conn, GET_TOOL, {}))
@@ -138,9 +140,9 @@ async def read(device):
     return status
 
 
-async def write(device, body):
+async def write(device, body, scope=None, session_id=None):
     changes = validate(body)
-    conn, status = await _target(device)
+    conn, status = await _target(device, scope, session_id)
     if conn is None:
         return status
     log.info("Audio tuning change: %s", ", ".join(f"{k}={v}" for k, v in changes.items()))

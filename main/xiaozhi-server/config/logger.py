@@ -3,6 +3,7 @@ import sys
 import asyncio
 import logging
 from loguru import logger
+from core.device_scope import private_logs
 from config.config_loader import load_config
 from config.settings import check_config_file
 from core.utils.cache.manager import cache_manager, CacheType
@@ -15,6 +16,8 @@ _STDLIB_NOISY_LOGGERS = ("websockets.server",)
 
 class _StdlibLogBridge(logging.Handler):
     def emit(self, record):
+        if private_logs.get():
+            return
         if record.name == "root" and record.levelno < logging.ERROR:
             return
         try:
@@ -72,6 +75,8 @@ def build_module_string(selected_module):
 
 def formatter(record):
     """为没有 tag 的日志添加默认值，并处理动态模块字符串"""
+    if private_logs.get():
+        return False
     record["extra"].setdefault("tag", record["name"])
     # 如果没有设置 selected_module，使用默认值
     record["extra"].setdefault("selected_module", "00000000000000")

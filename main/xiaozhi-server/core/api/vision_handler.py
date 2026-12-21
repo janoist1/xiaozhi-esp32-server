@@ -20,7 +20,8 @@ MAX_FILE_SIZE = 5 * 1024 * 1024
 
 
 class VisionHandler(BaseHandler):
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, scopes=None):
+        self.scopes = scopes
         super().__init__(config)
         # 初始化认证工具
         self.auth = AuthToken(config["server"]["auth_key"])
@@ -69,6 +70,11 @@ class VisionHandler(BaseHandler):
             if device_id != token_device_id:
                 raise ValueError("设备ID与token不匹配")
             # 解析multipart/form-data请求
+            if self.scopes:
+                scope = self.scopes.resolve_robot(device_id)
+                if not scope or not scope.policy.allows("vision", "explain"):
+                    response = web.Response(status=403)
+                    return response
             reader = await request.multipart()
 
             # 读取question字段
@@ -104,6 +110,9 @@ class VisionHandler(BaseHandler):
             image_base64 = base64.b64encode(image_data).decode("utf-8")
 
             # 如果开启了智控台，则从智控台获取模型配置
+            if self.scopes and not scope.current():
+                response = web.Response(status=403)
+                return response
             current_config = copy.deepcopy(self.config)
             read_config_from_api = current_config.get("read_config_from_api", False)
             if read_config_from_api:

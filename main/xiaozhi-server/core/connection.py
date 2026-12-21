@@ -11,12 +11,15 @@ import time
 import queue
 import asyncio
 import threading
+from contextvars import copy_context
 import traceback
 import subprocess
 import websockets
 import opuslib_next
 import numpy as np
 
+from core.agent_policy import isolated
+from core.device_scope import private_logs, services_for
 from core.utils.llm_guard import harden_llm_client, selected_llm_config
 from core.utils.log_redact import redact, safe_headers
 from core.utils.util import (
@@ -104,7 +107,10 @@ class ConnectionHandler:
             _memory,
             _intent,
             server=None,
+            scope=None,
     ):
+        self.scope = scope
+        self.services = services_for(scope) if scope else turn_record.services
         self.common_config = config
         self.config = copy.deepcopy(config)
         self.session_id = str(uuid.uuid4())
@@ -139,7 +145,8 @@ class ConnectionHandler:
         # 线程任务相关
         self.loop = None  # 在 handle_connection 中获取运行中的事件循环
         self.stop_event = threading.Event()
-        self.executor = ThreadPoolExecutor(max_workers=5)
+        self.executor = ThreadPoolExecutor(max_workers=5, initializer=private_logs.set,
+                                           initargs=(isolated(self),))
 
         # 添加上报线程池
         self.report_queue = queue.Queue()
@@ -191,6 +198,7 @@ class ConnectionHandler:
 
         # tts相关变量
         self.sentence_id = None
+        self._phrase_turns = {}
         self.turn_t = {}  # ai-robot: shared with streaming ASR for the lifetime of the connection
         # 处理TTS响应没有文本返回
         self.tts_MessageText = ""
@@ -218,7 +226,9 @@ class ConnectionHandler:
         self.conn_from_mqtt_gateway = False
 
         # 初始化提示词管理器
-        self.prompt_manager = PromptManager(self.config, self.logger)
+        self.prompt_manager = None if isolated(self) else PromptManager(self.config, self.logger)
+        if isolated(self):
+            self.change_system_prompt(self.config["prompt"])
 
         # 初始化通话状态
         self.calling = False
@@ -243,11 +253,11 @@ class ConnectionHandler:
                 f"{redact(self.client_ip)} conn - Headers: {safe_headers(self.headers)}"
             )
 
-            self.device_id = self.headers.get("device-id", None)
+            self.device_id = self.scope.device_id if isolated(self) else self.headers.get("device-id", None)
             if voiceid.enabled(self):
                 voiceid.household(self, self.common_config)
-            if turn_record.services:  # ai-robot: only authenticated sockets reach here
-                turn_record.services.devices.connect(self.device_id, self.client_ip)
+            if self.services:  # Only authenticated sockets reach here.
+                self.services.devices.connect(self.device_id, self.client_ip)
             turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
 
             # 认证通过,继续处理
@@ -255,7 +265,7 @@ class ConnectionHandler:
 
             # 检查是否来自MQTT连接
             request_path = ws.request.path
-            self.conn_from_mqtt_gateway = request_path.endswith("?from=mqtt_gateway")
+            self.conn_from_mqtt_gateway = not isolated(self) and request_path.endswith("?from=mqtt_gateway")
             if self.conn_from_mqtt_gateway:
                 self.logger.bind(tag=TAG).info("连接来自:MQTT网关")
 
@@ -340,15 +350,16 @@ class ConnectionHandler:
             # 守护线程2：走老流程记忆保存（仅记忆，不含标题）
             if self.memory:
                 # 使用线程池异步保存记忆
+                memory, session = self.memory, self.session_id
+                messages = voiceid.memory_messages(self, list(self.dialogue.dialogue))
+
                 def save_memory_task():
                     try:
                         # 创建新事件循环（避免与主循环冲突）
                         loop = asyncio.new_event_loop()
                         asyncio.set_event_loop(loop)
                         loop.run_until_complete(
-                            self.memory.save_memory(
-                                voiceid.memory_messages(self, self.dialogue.dialogue), self.session_id
-                            )
+                            memory.save_memory(messages, session)
                         )
                     except Exception as e:
                         self.logger.bind(tag=TAG).error(f"保存记忆失败: {e}")
@@ -359,7 +370,7 @@ class ConnectionHandler:
                             pass
 
                 # 启动线程保存记忆，不等待完成
-                threading.Thread(target=save_memory_task, daemon=True).start()
+                threading.Thread(target=copy_context().run, args=(save_memory_task,), daemon=True).start()
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"保存记忆失败: {e}")
         finally:
@@ -385,6 +396,10 @@ class ConnectionHandler:
     async def _route_message(self, message):
         """消息路由"""
         # hello 先于绑定门禁放行
+        scope = getattr(self, "scope", None)
+        if scope and not scope.current():
+            await self.websocket.close()
+            return
         if not self.bind_completed_event.is_set() or self.need_bind:
             if isinstance(message, str) and message.lstrip().startswith("{"):
                 try:
@@ -755,7 +770,7 @@ class ConnectionHandler:
             self.logger = create_connection_logger(self.selected_module_str)
 
             """初始化组件"""
-            if self.config.get("prompt") is not None:
+            if not isolated(self) and self.config.get("prompt") is not None:
                 user_prompt = self.config["prompt"]
                 # 使用快速提示词进行初始化
                 prompt = self.prompt_manager.get_quick_prompt(user_prompt)
@@ -796,11 +811,23 @@ class ConnectionHandler:
             """初始化上报线程"""
             self._init_report_threads()
             """更新系统提示词"""
+            if isolated(self):
+                notes = turn_record.memories(self)
+                if self.scope.policy.allows("server_plugin", "family_memory"):
+                    from plugins_func.functions.family_memory import prompt_block
+                    family = prompt_block(self.common_config, self.device_id, self.scope.household)
+                    notes = "\n".join(filter(None, (family, notes)))
+                if notes:
+                    self.change_system_prompt(self.config["prompt"] + "\n" + notes)
+                self.loop.call_soon_threadsafe(self.bind_completed_event.set)
+                return
             self._init_prompt_enhancement()
             """注入工具调用few-shot示例（仅function_call模式）"""
             self._inject_tool_call_fewshot()
 
         except Exception as e:
+            if isolated(self):
+                asyncio.run_coroutine_threadsafe(self.websocket.close(), self.loop)
             self.logger.bind(tag=TAG).error(f"实例化组件失败: {e}")
 
     async def _notice_asr_unavailable(self):
@@ -916,6 +943,8 @@ class ConnectionHandler:
             tts = initialize_tts(self.config)
 
         if tts is None:
+            if isolated(self):
+                raise ValueError("Missing scoped TTS")
             tts = DefaultTTS(self.config, delete_audio_file=True)
 
         return tts
@@ -961,10 +990,28 @@ class ConnectionHandler:
         """在后台初始化配置和组件（完全不阻塞主循环）"""
         try:
             # 异步获取差异化配置
-            await self._initialize_private_config_async()
+            if not isolated(self):
+                await self._initialize_private_config_async()
+            selected = self.config["selected_module"]
+            if isolated(self):
+                self.scope.scratch.mkdir(parents=True, exist_ok=True)
+            modules = await self.loop.run_in_executor(
+                self.executor, initialize_modules, self.logger, self.config,
+                False, False, isolated(self), False,
+                self.memory is None and "Memory" in selected,
+                self.intent is None and "Intent" in selected,
+            )
+            self.memory = modules.get("memory", self.memory)
+            self.intent = modules.get("intent", self.intent)
+            if isolated(self):
+                self.llm = modules["llm"]
+                harden_llm_client(self.llm, selected_llm_config(self.config))
+                self._ai_robot_meter_llm()
             # 在线程池中初始化组件
             self.executor.submit(self._initialize_components)
         except Exception as e:
+            if isolated(self):
+                await self.websocket.close()
             self.logger.bind(tag=TAG).error(f"后台初始化失败: {e}")
 
     async def _initialize_private_config_async(self):
@@ -1162,7 +1209,7 @@ class ConnectionHandler:
             text = self.common_config.get("server", {}).get("auth", {}).get(
                 "limit_text", "Bocsi, mára elfogyott a beszélgetős keretem. Holnap folytassuk!")
             self.llm = households.MeteredLLM(self.llm, self.common_config, self.headers.get("device-id"),
-                                             self.logger.bind(tag=TAG), text)
+                                             self.logger.bind(tag=TAG), text, self.scope)
 
     def _initialize_memory(self):
         if self.memory is None:
@@ -1327,7 +1374,7 @@ class ConnectionHandler:
             functions = list(self.func_handler.get_functions())
             # 仅在第一层调用时注入 direct_answer 虚拟工具
             # 递归调用（depth>0）不注入，避免模型在生成文本回复时再次调 direct_answer 导致循环
-            if functions is not None and depth == 0:
+            if functions is not None and depth == 0 and not isolated(self):
                 functions.append(DIRECT_ANSWER_TOOL)
 
         response_message = []
@@ -1445,7 +1492,7 @@ class ConnectionHandler:
                     # 使用安全缓冲区，防止 JSON 闭合符号泄漏到 TTS
                     _DA_STREAM_BUFFER = 5
                     for tc in tool_calls_list:
-                        if tc["name"] == "direct_answer" and tc.get("arguments"):
+                        if not isolated(self) and tc["name"] == "direct_answer" and tc.get("arguments"):
                             da_text = self._extract_direct_answer_response(tc["arguments"], tags is not None)
                             sent_len = tc.get("_da_sent", 0)
                             if da_text and len(da_text) > sent_len:
@@ -1558,6 +1605,11 @@ class ConnectionHandler:
                     self.logger.bind(tag=TAG).error(
                         f"function call error: {redact(content_arguments)}"
                     )
+
+            if isolated(self) and (bHasError or any(
+                    not self.func_handler.has_tool(call["name"]) for call in tool_calls_list)):
+                queue_llm_error()
+                return True
 
             if not bHasError and len(tool_calls_list) > 0:
                 # 处理 direct_answer 虚拟工具

@@ -24,6 +24,51 @@ It ignores forwarded addresses for authorization. Relative links work under the
 `X-Ingress-Path` prefix. Every POST, PUT and DELETE requires a JSON object,
 `Content-Type: application/json` and `X-Robi-Admin: 1`. There is no separate password.
 
+## Adding physical robots
+
+Start the server with only the original robot in the configured allowlist. Check that
+`data/admin/legacy-owner.json` exists before adding another entry. Back it up with the
+stores. The marker contains `device_id`, `household` and `profile`. The ID is trimmed,
+lowercased and colon-separated. A plain text list uses `default` for both labels.
+The pinned tuple keeps the original files, overrides and keys.
+
+With an unreadable marker or a failed first write, a sole candidate can keep running
+for this process. Additional scopes stay off. If several devices are already present
+without a usable marker, stop the server and restore or select the owner offline.
+Removing the owner from the list does not transfer ownership. Restore the marker
+before starting a restored installation, especially if only a different robot is listed.
+
+Each other tuple starts empty under `data/devices/<key>/` and uses `tmp/devices/<key>/`
+for scratch. The key is the full lowercase SHA-256 of the UTF-8 compact JSON array
+`[device_id,household,profile]`. Renaming a household or profile selects a different
+store. Changed assignments invalidate live connections. Usage limits apply independently
+to each new store. Streaming recognition reserves each started second before sending
+audio and charges a REST retry separately.
+
+The ingress-only `GET /api/scopes` lists current keys and live session IDs. Use the
+robot picker or `?scope=<key>` on admin operations. Omission selects `legacy`.
+When multiple connections are live, select a connection for tuning or provide its
+`session_id` to `/api/audio`. Ambiguous requests return HTTP 409.
+
+Additional robots use local configuration, Silero VAD, Azure speech and an OpenAI-compatible
+LLM. Use stateless backends for their profiles. The initial local tools are exit and story
+tempo. Optional `devices.<id>.grants` in `households.yaml` accepts a list of these names.
+
+* `family_memory` enables the robot's own family tool and family prompt.
+* `home_control` requires household `home_assistant.url`, an allowed `devices` list
+  and `home_assistant.token_env` naming a key in this scope's `home_assistant.env`.
+* `get_departures` also enables display and announcement requests. Set the household
+  `homestop_token_env` to a key in this scope's `homestop.env`.
+
+The token files live directly under the scope's data directory. No default household
+credential is used. Voice identification, recordings, MCP including live tuning, bag,
+vision, media, remote memory, manager reports and the shared log viewer are unavailable
+for additional robots.
+
+TODO after `feat/tts-providers` lands: scope `data/admin/tts_voices.json` and
+`data/tts_metrics.json` per physical robot. Keep both original paths for the
+legacy owner and use the same relative paths under each additional scope root.
+
 ## What you can do
 
 | Tab | Contents |

@@ -5,6 +5,7 @@ import uuid
 import queue
 import asyncio
 import threading
+from contextvars import copy_context
 import traceback
 
 from datetime import datetime
@@ -340,13 +341,13 @@ class TTSProviderBase(ABC):
 
         # tts 消化线程
         self.tts_priority_thread = threading.Thread(
-            target=self.tts_text_priority_thread, daemon=True
+            target=copy_context().run, args=(self.tts_text_priority_thread,), daemon=True
         )
         self.tts_priority_thread.start()
 
         # 音频播放 消化线程
         self.audio_play_priority_thread = threading.Thread(
-            target=self._audio_play_priority_thread, daemon=True
+            target=copy_context().run, args=(self._audio_play_priority_thread,), daemon=True
         )
         self.audio_play_priority_thread.start()
 
@@ -496,7 +497,7 @@ class TTSProviderBase(ABC):
 
                 # 记录输出和报告
                 if self.conn.max_output_size > 0 and text:
-                    add_device_output(self.conn.headers.get("device-id"), len(text))
+                    add_device_output(self.conn.config.get("_scope_root") or self.conn.headers.get("device-id"), len(text))
 
             except Exception as e:
                 logger.bind(tag=TAG).error(f"audio_play_priority_thread: {text} {e}")

@@ -5,18 +5,23 @@ import threading
 import time
 from functools import wraps
 
+from core import households
 from core.utils.history_store import local_ts
 from core.voiceid import output
 
 log = logging.getLogger(__name__)
 _lock = threading.RLock()
-services = None  # Installed once at startup, never copied into per-connection config.
+services = None  # Compatibility fallback for standalone callers without a bound service.
+
+
+def bound(conn):
+    return getattr(conn, "services", services)
 
 
 def observe(func):
     @wraps(func)
     def guarded(*args, **kwargs):
-        if services is None:
+        if bound(args[0]) is None:
             return
         try:
             with _lock:
@@ -106,34 +111,59 @@ def finish(conn, sid=None, aborted=False):
     if not turn["latency"]:
         from core.utils import turn_timing
         turn["latency"] = turn_timing.snapshot(conn, turn["sid"])
-    services.history.append(turn)
+    bound(conn).history.append(turn)
 
 
-# ai-robot: live connections by device, for the admin panel's device MCP calls (audio tuning).
+# Key by scope, normalized device and socket session for ingress audio tuning.
 _live = {}
 
 
+class AmbiguousTarget(ValueError):
+    pass
+
+
+def _key(conn):
+    return (getattr(getattr(conn, "scope", None), "key", "legacy"),
+            households.normalize(getattr(conn, "device_id", None)), getattr(conn, "session_id", None))
+
+
 def connected(conn):
-    device = getattr(conn, "device_id", None)
-    if device:
-        _live[str(device).lower()] = conn
+    key = _key(conn)
+    if key[1]:
+        with _lock:
+            _live[key] = conn
 
 
-def live_connection(device):
-    conn = _live.get(str(device or "").lower())
-    websocket = getattr(conn, "websocket", None)
-    if conn is None or getattr(getattr(websocket, "state", None), "name", "OPEN") != "OPEN":
-        return None
-    return conn
+def live_sessions(device, scope=None):
+    target = (scope.key if scope else "legacy", households.normalize(device))
+    with _lock:
+        matches = [(key[2], c) for key, c in _live.items() if key[:2] == target]
+    return {sid: c for sid, c in matches
+            if getattr(getattr(getattr(c, "websocket", None), "state", None), "name", "OPEN") == "OPEN"
+            and (not getattr(c, "scope", None) or c.scope.current())}
+
+
+def live_connection(device, scope=None, session_id=None):
+    matches = live_sessions(device, scope)
+    if session_id is not None:
+        if session_id not in matches:
+            raise ValueError("Not a live session")
+        return matches[session_id]
+    if len(matches) > 1:
+        raise AmbiguousTarget()
+    return next(iter(matches.values()), None)
 
 
 def disconnected(conn, ws):
-    device = str(getattr(conn, "device_id", None) or "").lower()
-    if _live.get(device) is conn:
-        del _live[device]
+    with _lock:
+        key = _key(conn)
+        if _live.get(key) is conn:
+            del _live[key]
+    conn._phrase_turns = {}
     from core.voiceid import disconnect
     disconnect(conn)
     finish(conn, aborted=True)
+    services = bound(conn)
     if services:
         protocol = getattr(ws, "protocol", None)
         order = getattr(protocol, "close_rcvd_then_sent", None)
@@ -147,6 +177,7 @@ def disconnected(conn, ws):
 
 
 def memories(conn):
+    services = bound(conn)
     if services:
         try:
             from core.utils.history_store import household_of

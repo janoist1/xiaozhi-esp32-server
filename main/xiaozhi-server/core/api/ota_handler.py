@@ -50,7 +50,8 @@ def _is_higher_version(a: str, b: str) -> bool:
 
 
 class OTAHandler(BaseHandler):
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, scopes=None):
+        self.scopes = scopes
         super().__init__(config)
         auth_config = config["server"].get("auth", {})
         self.auth_enable = auth_config.get("enabled", False)
@@ -155,6 +156,18 @@ class OTAHandler(BaseHandler):
         - check data/bin for newer firmware for that model
         - if found a newer firmware, set firmware.url to the download endpoint
         """
+        scope = None
+        if self.scopes:
+            from core.device_scope import private_logs
+            scope = self.scopes.resolve_robot(request.headers.get("device-id", ""))
+            token = private_logs.set(not scope or not scope.legacy)
+        try:
+            return await self._robot_post(request, scope)
+        finally:
+            if self.scopes:
+                private_logs.reset(token)
+
+    async def _robot_post(self, request, scope):
         try:
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
@@ -172,7 +185,8 @@ class OTAHandler(BaseHandler):
             else:
                 raise Exception("OTA请求ClientID为空")
 
-            if not known_devices.is_known(self.config, device_id):
+            known = scope and scope.current() if self.scopes else known_devices.is_known(self.config, device_id)
+            if not known:
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
                 # the `finally` below returns `response`, so set it instead of returning another object
                 response = web.json_response({"success": False, "message": "unknown device"}, status=403)
@@ -232,8 +246,9 @@ class OTAHandler(BaseHandler):
                 device_version = "0.0.0"
 
             # ai-robot: only keep the allowlisted model/version, never the OTA body.
-            if turn_record.services:
-                turn_record.services.devices.ota(device_id, device_version, device_model, request.remote)
+            services = self.scopes.services_for(scope) if scope else turn_record.services
+            if services:
+                services.devices.ota(device_id, device_version, device_model, request.remote)
 
             return_json = {
                 "server_time": {
@@ -247,7 +262,7 @@ class OTAHandler(BaseHandler):
             }
 
             # existing mqtt/websocket logic (unchanged)
-            mqtt_gateway_endpoint = server_config.get("mqtt_gateway")
+            mqtt_gateway_endpoint = server_config.get("mqtt_gateway") if not scope or scope.legacy else None
 
             if mqtt_gateway_endpoint:  # 如果配置了非空字符串
                 # 尝试从请求数据中获取设备型号（已解析 above）

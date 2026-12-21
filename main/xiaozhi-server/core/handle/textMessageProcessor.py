@@ -1,4 +1,5 @@
 import json
+from core.agent_policy import isolated
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -23,6 +24,8 @@ class TextMessageProcessor:
             # 处理JSON消息
             if isinstance(msg_json, dict):
                 message_type = msg_json.get("type")
+                if isolated(conn) and message_type not in ("hello", "listen", "abort", "ping"):
+                    return
 
                 # 记录日志
                 conn.logger.bind(tag=TAG).info(f"收到{message_type}消息：{message}")

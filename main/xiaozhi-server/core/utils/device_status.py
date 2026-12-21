@@ -2,6 +2,7 @@
 import json
 import logging
 import threading
+from contextvars import copy_context
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -75,6 +76,9 @@ class DeviceStatus:
                     self.timer.cancel()
                     self.timer = None
             try:
+                if self.config.get("_scope_root"):
+                    from core.device_scope import store_path
+                    store_path(self.config, "admin/devices.json")
                 atomic_json(self.path, self.snapshot())
             except Exception:
                 log.warning("Cannot persist device snapshot")
@@ -93,7 +97,7 @@ class DeviceStatus:
                     row["turns_today"] = count + 1
                 row.update(fields, household=household, online=max(0, row.get("online", 0) + change))
                 if self.timer is None:
-                    self.timer = threading.Timer(5, self.flush)
+                    self.timer = threading.Timer(5, copy_context().run, args=(self.flush,))
                     self.timer.daemon = True
                     self.timer.start()
         except Exception:

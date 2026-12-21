@@ -10,7 +10,7 @@ pairs, learned_entries for inspection, and add_phrase / forget for manual edits.
 
 PHRASE_LEARNING_FILE defaults to data/learned_phrases.json relative to the
 server cwd (persistent via the data/ symlink to /config on the Pi). Only
-phrase statistics persist. Recent turns stay in memory, separate per device.
+phrase statistics persist. Recent turns stay on their socket when attached to a robot.
 """
 import copy
 import difflib
@@ -277,6 +277,17 @@ _store = _Store()
 _turns = {}
 
 
+@functools.lru_cache(maxsize=128)
+def _scoped_store(path):
+    return _Store(path)
+
+
+def _for(scope):
+    if scope is None or scope.legacy:
+        return _store
+    return _scoped_store(scope.path("learned_phrases.json"))
+
+
 @_guard()
 def configure(path=None, max_entries=None, half_life_days=None):
     global _store
@@ -303,39 +314,40 @@ def reset_for_tests():
 
 
 @_guard(list)
-def learned_entries(device_id=None, limit=50, min_score=0.3, now=None):
+def learned_entries(device_id=None, limit=50, min_score=0.3, now=None, *, scope=None):
     """Snapshot of stored fields plus decayed score_now and device-adjusted priority."""
-    return copy.deepcopy(_store.ranked(_device(device_id), limit, min_score, _timestamp(now)))
+    return copy.deepcopy(_for(scope).ranked(_device(device_id), limit, min_score, _timestamp(now)))
 
 
 @_guard(list)
-def learned_phrases(device_id=None, limit=50, min_score=0.3, now=None):
-    rows = _store.ranked(_device(device_id), limit, min_score, _timestamp(now))
+def learned_phrases(device_id=None, limit=50, min_score=0.3, now=None, *, scope=None):
+    rows = _for(scope).ranked(_device(device_id), limit, min_score, _timestamp(now))
     return [row["text"] for row in rows]
 
 
 @_guard()
-def record_correction(device_id, heard, meant, source="table", now=None):
-    _store.learn(_device(device_id), [(meant, source, heard)], _timestamp(now))
+def record_correction(device_id, heard, meant, source="table", now=None, *, scope=None):
+    _for(scope).learn(_device(device_id), [(meant, source, heard)], _timestamp(now))
 
 
 @_guard()
-def add_phrase(phrase, weight=5.0, device_id=None):
-    _store.learn(_device(device_id), [(phrase, "manual", None)], time.time(), weight)
+def add_phrase(phrase, weight=5.0, device_id=None, *, scope=None):
+    _for(scope).learn(_device(device_id), [(phrase, "manual", None)], time.time(), weight)
 
 
 @_guard()
-def forget(phrase, block=True):
+def forget(phrase, block=True, *, scope=None):
+    store = _for(scope)
     key = _phrase(phrase).lower()
     if not key:
         return
-    _store.load()
-    changed = _store.phrases.pop(key, None) is not None
-    if block and key not in _store.blocked:
-        _store.blocked.add(key)
+    store.load()
+    changed = store.phrases.pop(key, None) is not None
+    if block and key not in store.blocked:
+        store.blocked.add(key)
         changed = True
     if changed:
-        _store.save()
+        store.save()
 
 
 @_guard()
@@ -475,7 +487,7 @@ def _replacements(old, words, source, threshold=0):
 
 
 @_guard(list)
-def record_turn(device_id, text, raw_text=None, bot_reply=None, now=None):
+def record_turn(device_id, text, raw_text=None, bot_reply=None, now=None, *, scope=None, turns=None):
     """Record a final utterance and return the evidence learned on this turn."""
     words = _words(_content(text))
     if not words:
@@ -484,7 +496,8 @@ def record_turn(device_id, text, raw_text=None, bot_reply=None, now=None):
     current = " ".join(words)
     normalized = current.lower()
     bot = bot_reply or ""
-    prev, when, pending = _turns.get(device, ("", now, None))
+    turns = _turns if turns is None else turns
+    prev, when, pending = turns.get(device, ("", now, None))
     age = now - when
     recent = prev if 0 <= age <= 120 else ""
 
@@ -497,7 +510,7 @@ def record_turn(device_id, text, raw_text=None, bot_reply=None, now=None):
     if correction is not None:
         candidates.extend(correction)
     elif len(words) <= 8 and "hanem" not in normalized.split() and _redo.search(normalized):
-        _turns[device] = prev, when, now + 60
+        turns[device] = prev, when, now + 60
         return []
     else:
         if len(words) <= 4 and _yes.match(normalized):
@@ -510,5 +523,5 @@ def record_turn(device_id, text, raw_text=None, bot_reply=None, now=None):
                 candidates.extend(_replacements(recent, words, "redo" if signaled else "repeat",
                                                 0.34 if signaled else 0.5))
 
-    _turns[device] = current, now, None
-    return _store.learn(device, candidates, now) if candidates else []
+    turns[device] = current, now, None
+    return _for(scope).learn(device, candidates, now) if candidates else []

@@ -91,7 +91,7 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     # 如果当日的输出字数大于限定的字数
     if conn.max_output_size > 0:
         if check_device_output_limit(
-            conn.headers.get("device-id"), conn.max_output_size
+            conn.config.get("_scope_root") or conn.headers.get("device-id"), conn.max_output_size
         ):
             await max_out_size(conn)
             return

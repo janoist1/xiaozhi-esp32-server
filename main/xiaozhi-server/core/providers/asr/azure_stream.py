@@ -8,6 +8,7 @@ plus names, fresh_tolerance_ms, stable_ms, max_wait_ms and cutoff_window_ms).
 import asyncio
 import json
 import math
+from contextvars import copy_context
 import threading
 import time
 from collections import deque
@@ -121,7 +122,8 @@ class _Transcript:
                 return
             self.failed = True
             self._notify()
-        logger.warning(f"Azure ASR stream failed, using REST for this turn: {reason}")
+        if not getattr(self, "private", False):
+            logger.warning(f"Azure ASR stream failed, using REST for this turn: {reason}")
 
     def canceled(self, event):
         details = event.cancellation_details
@@ -146,6 +148,7 @@ class _Turn:
     recognizer: object = None
     finishing: bool = False
     audio_bytes: int = 0
+    reserved_bytes: int = 0
     in_silence: bool = False
     last_voice: float = 0.0
     speech_end: float = 0.0
@@ -176,7 +179,8 @@ def _device_id(conn):
 def _learned_phrases(conn):
     if phrase_learning is None:
         return ()
-    phrases = phrase_learning.learned_phrases(_device_id(conn), limit=LEARNED_PHRASE_LIMIT)
+    options = {"scope": conn.scope} if getattr(conn, "scope", None) else {}
+    phrases = phrase_learning.learned_phrases(_device_id(conn), limit=LEARNED_PHRASE_LIMIT, **options)
     return islice(phrases, LEARNED_PHRASE_LIMIT)
 
 
@@ -187,7 +191,8 @@ def _record_phrase_learning(conn, text, raw_text):
         logger.debug(f"phrase learning last_bot_reply failed ({type(exc).__name__})")
         bot_reply = None
     try:
-        events = phrase_learning.record_turn(_device_id(conn), text, raw_text=raw_text, bot_reply=bot_reply)
+        options = {"scope": conn.scope, "turns": conn._phrase_turns} if getattr(conn, "scope", None) else {}
+        events = phrase_learning.record_turn(_device_id(conn), text, raw_text=raw_text, bot_reply=bot_reply, **options)
         if events:
             logger.info(f"phrase learning events: {events}")
     except Exception as exc:
@@ -215,12 +220,16 @@ class ASRProvider(ASRProviderBase):
         self.rest = RestProvider(config, delete_audio_file)
         self.output_dir = self.rest.output_dir
         self.delete_audio_file = delete_audio_file
-        self.corrections = _build_corrections(config.get("corrections"))
+        self.isolated = config.get("isolated", False)
+        self.reserve_stream = None
+        self.corrections = [] if self.isolated else _build_corrections(config.get("corrections"))
         self.misheard = tuple({**DEFAULT_CORRECTIONS, **(config.get("corrections") or {})})
         configured = config.get("phrases") or ()
         if isinstance(configured, str):
             configured = (configured,)
         self.config_phrases = (*configured, *DEFAULT_PHRASES)
+        if self.isolated:
+            self.config_phrases = self.misheard = ()
         limit = config.get("phrase_limit")
         self.phrase_limit = int(limit) if limit is not None else DEFAULT_PHRASE_LIMIT
         self.segmentation_ms = config.get("segmentation_silence_ms", 600)
@@ -240,7 +249,7 @@ class ASRProvider(ASRProviderBase):
         self._last_end = self._last_word_end = -math.inf
         self.names = self.params.get("names")
         if self.names is None:
-            self.names = DEFAULT_NAMES
+            self.names = () if self.isolated else DEFAULT_NAMES
         self.tolerance = float(self.params.get("fresh_tolerance_ms", 150)) / 1000
         self.stable = float(self.params.get("stable_ms", 450)) / 1000
         self.max_wait = float(self.params.get("max_wait_ms", 2500)) / 1000
@@ -279,6 +288,8 @@ class ASRProvider(ASRProviderBase):
             ("households", 10, tuple),
             ("context", 0, lambda: extract_context_phrases(dialogue())),
         )
+        if self.isolated:
+            readers = readers[:1]  # Only this device's learned hints. No prompt LRU or schema extraction.
         sources = []
         for name, priority, read in readers:
             try:
@@ -326,10 +337,23 @@ class ASRProvider(ASRProviderBase):
         await super().receive_audio(conn, pcm_frame, audio_have_voice)
         now = time.monotonic()
         turn = self._turn
+        if self.isolated and (audio_have_voice or turn):
+            # Reserve whole seconds before opening the stream or crossing the
+            # paid boundary. Avoid rewriting the file for every 60 ms frame.
+            size = turn.audio_bytes + len(pcm_frame) if turn else sum(map(len, conn.asr_audio))
+            paid = turn.reserved_bytes if turn else 0
+            if size > paid:
+                seconds = math.ceil((size - paid) / 32000)
+                if not conn.scope.current() or not self.reserve_stream or not self.reserve_stream(seconds):
+                    self.stop_ws_connection()
+                    conn.reset_audio_states()
+                    return
+                paid += seconds * 32000
         if turn is None:
             if not audio_have_voice:
                 return
             self._turn = turn = _Turn(conn, started=now)
+            turn.result.private = self.isolated
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
                 try:
@@ -340,6 +364,8 @@ class ASRProvider(ASRProviderBase):
         else:
             frames = (pcm_frame,)
 
+        if self.isolated:
+            turn.reserved_bytes = paid
         turn.audio_bytes += sum(map(len, frames))
         if audio_have_voice:
             if turn.in_silence and now - turn.last_voice >= 0.250:
@@ -415,7 +441,7 @@ class ASRProvider(ASRProviderBase):
             turn.result.sealed = True
         self._close_input(turn)
         if turn.recognizer is not None:
-            asyncio.get_running_loop().run_in_executor(None, _stop, turn.recognizer)
+            asyncio.get_running_loop().run_in_executor(None, copy_context().run, _stop, turn.recognizer)
             turn.recognizer = None
         if turn.watchdog and turn.watchdog is not asyncio.current_task():
             turn.watchdog.cancel()
@@ -465,6 +491,11 @@ class ASRProvider(ASRProviderBase):
         """(reason, text, fixed, offset, gain) from the REST provider; never raises."""
         # REST speech_to_text merges empty Success and NoMatch. Keep the actual status.
         try:
+            if self.isolated:
+                if not turn.conn.scope.current():
+                    return "Limit", "", "", 0, 0
+                if sdk is not None and not self.reserve_stream(math.ceil(turn.audio_bytes / 32000)):
+                    return "Limit", "", "", 0, 0
             if not self.delete_audio_file and not turn.rest_path:
                 turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, turn.conn.session_id)
             reason, text, fixed, offset, _, gain = await asyncio.to_thread(
@@ -476,7 +507,7 @@ class ASRProvider(ASRProviderBase):
             return "Error", "", "", 0, 0
 
     async def _deliver(self, turn, frames):
-        # handle_voice_stop is metered, so resolve even the REST fallback before entering it.
+        # The legacy meter runs on delivery. Isolated streams paid before sending audio.
         conn, result = turn.conn, turn.result
         session_id = conn.session_id
         clip = turn.audio_bytes / 32000

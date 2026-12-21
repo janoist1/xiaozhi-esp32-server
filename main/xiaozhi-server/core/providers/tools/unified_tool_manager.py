@@ -1,6 +1,7 @@
 """统一工具管理器"""
 
 from typing import Dict, List, Optional, Any
+from core.agent_policy import allowed, isolated
 from config.logger import setup_logging
 from plugins_func.register import Action, ActionResponse
 from .base import ToolType, ToolDefinition, ToolExecutor
@@ -29,20 +30,36 @@ class ToolManager:
 
     def get_all_tools(self) -> Dict[str, ToolDefinition]:
         """获取所有工具定义"""
+        scope = getattr(self.conn, "scope", None)
+        if scope and not scope.current():
+            return {}
         if self._cached_tools is not None:
             return self._cached_tools
 
         all_tools = {}
+        ambiguous = set()
         for tool_type, executor in self.executors.items():
+            if isolated(self.conn) and tool_type != ToolType.SERVER_PLUGIN:
+                continue
             try:
                 tools = executor.get_tools()
                 for name, definition in tools.items():
+                    if isolated(self.conn):
+                        raw = definition.name
+                        if (not allowed(self.conn, tool_type, raw) or name != raw
+                                or definition.tool_type != tool_type
+                                or definition.description["function"]["name"] != raw
+                                or name in all_tools):
+                            ambiguous.add(name)
+                            continue
                     if name in all_tools:
                         self.logger.warning(f"工具名称冲突: {name}")
                     all_tools[name] = definition
             except Exception as e:
                 self.logger.error(f"获取{tool_type.value}工具时出错: {e}")
 
+        for name in ambiguous:
+            all_tools.pop(name, None)
         self._cached_tools = all_tools
         return all_tools
 
@@ -51,6 +68,8 @@ class ToolManager:
 
         返回缓存的浅拷贝，防止调用方就地修改污染缓存。
         """
+        if getattr(self.conn, "scope", None) and not self.conn.scope.current():
+            return []
         if self._cached_function_descriptions is not None:
             return list(self._cached_function_descriptions)
 
@@ -80,6 +99,8 @@ class ToolManager:
         try:
             # 查找工具类型
             tool_type = self.get_tool_type(tool_name)
+            if not allowed(self.conn, tool_type, tool_name):
+                return ActionResponse(action=Action.NOTFOUND)
             if not tool_type:
                 return ActionResponse(
                     action=Action.NOTFOUND,
@@ -118,6 +139,8 @@ class ToolManager:
         """获取工具统计信息"""
         stats = {}
         for tool_type, executor in self.executors.items():
+            if isolated(self.conn) and tool_type != ToolType.SERVER_PLUGIN:
+                continue
             try:
                 tools = executor.get_tools()
                 stats[tool_type.value] = len(tools)

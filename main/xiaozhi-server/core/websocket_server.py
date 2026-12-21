@@ -46,7 +46,8 @@ TAG = __name__
 
 
 class WebSocketServer:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, scopes=None):
+        self.scopes = scopes
         self.config = config
         self.logger = setup_logging(config)
         self.config_lock = asyncio.Lock()
@@ -57,16 +58,14 @@ class WebSocketServer:
             "ASR" in self.config["selected_module"],
             "LLM" in self.config["selected_module"],
             False,
-            "Memory" in self.config["selected_module"],
-            "Intent" in self.config["selected_module"],
+            False,  # Mutable memory and intent are constructed per socket.
+            False,
         )
         self._vad = modules["vad"] if "vad" in modules else None
         self._asr = modules["asr"] if "asr" in modules else None
         self._llm = modules["llm"] if "llm" in modules else None
         if self._llm is not None:
             harden_llm_client(self._llm, selected_llm_config(config))
-        self._intent = modules["intent"] if "intent" in modules else None
-        self._memory = modules["memory"] if "memory" in modules else None
 
         auth_config = self.config["server"].get("auth", {})
         self.auth_enable = auth_config.get("enabled", False)
@@ -121,19 +120,39 @@ class WebSocketServer:
         # 先认证，后建立连接
         try:
             await self._handle_auth(websocket)
+            scope = None
+            if self.scopes:
+                scope = self.scopes.resolve_robot(dict(websocket.request.headers)["device-id"])
+                if not scope:
+                    raise AuthenticationError("Unknown device")
         except AuthenticationError:
             await websocket.send("认证失败")
             await websocket.close()
             return
         # 创建ConnectionHandler时传入当前server实例
+        from core.device_scope import private_logs, project_config
+        token = private_logs.set(bool(scope and not scope.legacy))
+        try:
+            await self._serve_robot(websocket, scope, project_config(self.config, scope) if scope else self.config)
+        except Exception:
+            if not scope or scope.legacy:
+                raise
+            # Keep failures in scoped setup out of the transport's shared log.
+            await websocket.close()
+        finally:
+            private_logs.reset(token)
+
+    async def _serve_robot(self, websocket, scope, config):
+        legacy = not scope or scope.legacy
         handler = ConnectionHandler(
-            self.config,
+            config,
             self._vad,
-            self._asr,
-            self._llm,
-            self._memory,
-            self._intent,
-            self,  # 传入server实例
+            self._asr if legacy else None,
+            self._llm if legacy else None,
+            None,
+            None,
+            self if legacy else None,
+            scope=scope,
         )
         try:
             await handler.handle_connection(websocket)
@@ -188,6 +207,8 @@ class WebSocketServer:
                 )
                 # 更新配置
                 self.config = new_config
+                if self.scopes:
+                    self.scopes.config = new_config
                 # 重新初始化组件
                 modules = initialize_modules(
                     self.logger,
@@ -196,8 +217,8 @@ class WebSocketServer:
                     update_asr,
                     "LLM" in new_config["selected_module"],
                     False,
-                    "Memory" in new_config["selected_module"],
-                    "Intent" in new_config["selected_module"],
+                    False,
+                    False,
                 )
 
                 # 更新组件实例
@@ -208,10 +229,6 @@ class WebSocketServer:
                 if "llm" in modules:
                     harden_llm_client(modules["llm"], selected_llm_config(new_config))
                     self._llm = modules["llm"]
-                if "intent" in modules:
-                    self._intent = modules["intent"]
-                if "memory" in modules:
-                    self._memory = modules["memory"]
                 self.logger.bind(tag=TAG).info(f"更新配置任务执行完毕")
                 return True
         except Exception as e:
@@ -223,7 +240,7 @@ class WebSocketServer:
         if known_devices.enabled(self.config):
             device_id = dict(websocket.request.headers).get("device-id", None)
             if not known_devices.is_known(self.config, device_id):
-                self.logger.bind(tag=TAG).warning(f"WS: unknown device {device_id}, refused")
+                self.logger.bind(tag=TAG).warning("WS: unknown device, refused")
                 raise AuthenticationError("Unknown device")
         if self.auth_enable:
             headers = dict(websocket.request.headers)

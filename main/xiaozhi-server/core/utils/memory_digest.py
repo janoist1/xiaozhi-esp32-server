@@ -105,7 +105,8 @@ def _transcript(turns, limit):
 
 
 class MemoryDigest:
-    def __init__(self, config, history, llm=None, path="data/memories.json"):
+    def __init__(self, config, history, llm=None, path="data/memories.json", scope=None):
+        self.scope = scope
         self.config = config
         self.options = config.get("memories") or {}
         self.enabled = self.options.get("enabled", True)
@@ -117,6 +118,15 @@ class MemoryDigest:
         self.job = threading.Lock()
 
     def _provider(self):
+        # Called under the digest job lock. Only refresh the same store owner.
+        if self.scope and not self.scope.legacy and not self.scope.current():
+            from core.device_scope import project_config
+            registry = self.scope._registry
+            fresh = registry.resolve_robot(self.scope.device_id)
+            if not fresh or fresh.key != self.scope.key:
+                raise ValueError("Inactive robot")
+            self.config = project_config(registry.config, fresh)
+            self.scope, self.llm = fresh, None
         if self.llm is None:
             from core.utils import llm
             from core.utils.llm_guard import harden_llm_client
@@ -124,10 +134,15 @@ class MemoryDigest:
             options = self.config["LLM"][name].copy()
             provider = llm.create_instance(options.get("type", name), options)
             harden_llm_client(provider, options)
+            if self.scope and not self.scope.legacy:
+                from core.households import MeteredLLM
+                provider = MeteredLLM(provider, self.config, self.scope.device_id, log, "", self.scope)
             self.llm = provider
         return self.llm
 
     def _load(self):
+        if self.scope and not self.scope.legacy:
+            self.scope.path("memories.json")
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:

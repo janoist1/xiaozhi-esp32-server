@@ -3,6 +3,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]  # main/xiaozhi-server
 _MAP = {
+    "device_scope": "core/device_scope.py",
+    "logger": "config/logger.py",
+    "isolated_prompt": "prompts/isolated-robot-hu.txt",
+    "memory_local": "core/providers/memory/mem_local_short/mem_local_short.py",
+    "tool_manager": "core/providers/tools/unified_tool_manager.py",
+    "tool_handler": "core/providers/tools/unified_tool_handler.py",
+    "wake_store": "core/utils/wakeup_word.py",
     "admin_voices": "core/admin/voices.py",
     "voice_profile": "plugins_func/functions/voice_profile.py",
     "asr_base": "core/providers/asr/base.py",

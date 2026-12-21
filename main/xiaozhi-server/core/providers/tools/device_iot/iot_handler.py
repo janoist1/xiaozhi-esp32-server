@@ -1,6 +1,7 @@
 """IoT设备支持模块，提供IoT设备描述符和状态处理"""
 
 import asyncio
+from core.agent_policy import allowed
 from config.logger import setup_logging
 from .iot_descriptor import IotDescriptor
 from typing import TYPE_CHECKING
@@ -14,6 +15,8 @@ logger = setup_logging()
 
 async def handleIotDescriptors(conn: "ConnectionHandler", descriptors):
     """处理物联网描述"""
+    if not allowed(conn, "device_iot", "register"):
+        return
     wait_max_time = 5
     while (
         not hasattr(conn, "func_handler")
@@ -67,6 +70,8 @@ async def handleIotDescriptors(conn: "ConnectionHandler", descriptors):
 
 async def handleIotStatus(conn: "ConnectionHandler", states):
     """处理物联网状态"""
+    if not allowed(conn, "device_iot", "status"):
+        return
     for state in states:
         for key, value in conn.iot_descriptors.items():
             if key == state["name"]:

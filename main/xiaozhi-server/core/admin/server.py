@@ -6,6 +6,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from core import households
+from core.device_scope import private_logs
 from core.admin import audio, diagnostics, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
@@ -13,10 +15,41 @@ from core.utils import turn_record
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 BODY = web.RequestKey("body", dict)
+SERVICE = web.RequestKey("service", Services)
 TRUSTED = {"172.30.32.2", "127.0.0.1", "::1"}
 
 
-def create_app(services):
+def selected_service(request, legacy, scopes):
+    if not request.path.startswith("/api/"):
+        return legacy
+    query = request.query
+    if any(len(query.getall(k, [])) > 1 for k in ("scope", "device", "device_id", "household", "session_id")):
+        raise web.HTTPBadRequest()
+    key = query.get("scope", "legacy")
+    if not scopes or not households.enabled(scopes.config):
+        if key != "legacy":
+            raise web.HTTPNotFound()
+        return legacy
+    if request.path == "/api/scopes" and "scope" not in query:
+        if any(name in query for name in ("household", "device", "device_id", "session_id")):
+            raise web.HTTPBadRequest()
+        return legacy
+    scope = scopes.scopes().get(key)
+    if scope is None:
+        raise web.HTTPNotFound()
+    # The history UI uses empty optional filters for all rows in the selected store.
+    filters = {k: v for k, v in query.items() if v or request.path != "/api/history"}
+    for fields in (filters, request.get(BODY, {})):
+        if fields.get("household", scope.household) != scope.household or fields.get("scope", key) != key:
+            raise web.HTTPBadRequest()
+        for name in ("device", "device_id"):
+            value = fields.get(name, scope.device_id)
+            if not isinstance(value, str) or households.normalize(value) != scope.device_id:
+                raise web.HTTPBadRequest()
+    return scopes.services_for(scope)
+
+
+def create_app(services, scopes=None):
     allow_any = os.getenv("AI_ROBOT_ADMIN_ALLOW_ANY") == "1"
     if allow_any:
         log.warning("Robi admin allows ANY remote address. Local development only!")
@@ -36,7 +69,15 @@ def create_app(services):
                 if not isinstance(body, dict):
                     raise web.HTTPBadRequest()
                 request[BODY] = body
-            response = await handler(request)
+            svc = selected_service(request, services, scopes)
+            request[SERVICE] = svc
+            token = private_logs.set(bool(svc and svc.scope and not svc.scope.legacy))
+            try:
+                response = await handler(request)
+            finally:
+                private_logs.reset(token)
+        except turn_record.AmbiguousTarget:
+            response = web.json_response({"error": "Válassz aktív kapcsolatot."}, status=409)
         except web.HTTPException:
             raise
         except (ValueError, KeyError, TypeError, OverflowError):
@@ -51,7 +92,6 @@ def create_app(services):
         return response
 
     app = web.Application(middlewares=[protect])
-    history = services.history
 
     async def asset(request):
         # HA strips X-Ingress-Path before routing. Relative links retain the browser's
@@ -66,19 +106,26 @@ def create_app(services):
 
     def get(path, func):
         async def handler(request):
-            return web.json_response(await asyncio.to_thread(func, dict(request.query)))
+            return web.json_response(await asyncio.to_thread(func, request[SERVICE], dict(request.query)))
         app.router.add_get("/api/" + path, handler)
 
-    get("overview", lambda _: services.overview())
-    get("days", lambda _: history.days())
-    get("history", services.turns)
-    get("memories", lambda _: services.memories.list())
-    get("family", lambda _: services.families())
-    get("voices", lambda _: voices.summary(services))
-    get("log", diagnostics.log_tail)
-    get("settings", lambda _: diagnostics.settings(services.config))
+    def list_scopes(_, query):
+        return [dict(key=s.key, device=s.device_id, household=s.household, profile=s.profile,
+                     sessions=list(turn_record.live_sessions(s.device_id, s)))
+                for s in scopes.scopes().values()] if scopes else []
+
+    get("scopes", list_scopes)
+    get("overview", lambda s, _: s.overview())
+    get("days", lambda s, _: s.history.days())
+    get("history", lambda s, q: s.turns(q))
+    get("memories", lambda s, _: s.memories.list())
+    get("family", lambda s, _: s.families())
+    get("voices", lambda s, _: voices.summary(s))
+    get("log", lambda s, q: [] if s.scope and not s.scope.legacy else diagnostics.log_tail(q))
+    get("settings", lambda s, _: diagnostics.settings(s.config))
 
     async def sound(request):
+        services = request[SERVICE]
         if not services.voice:
             raise web.HTTPNotFound()
         path = await asyncio.to_thread(services.voice.archive.audio_path, request.query["path"])
@@ -89,7 +136,7 @@ def create_app(services):
     async def voice_change(request):
         body = request[BODY]
         action = request.match_info.get("action", "delete")
-        await asyncio.to_thread(voices.change, services, action, household_name(body), body)
+        await asyncio.to_thread(voices.change, request[SERVICE], action, household_name(body), body)
         return web.json_response({"ok": True})
 
     app.router.add_get("/api/voices/audio", sound)
@@ -97,9 +144,13 @@ def create_app(services):
     app.router.add_post("/api/voices/{action:feedback|cluster|assign|dismiss|rebuild}", voice_change)
 
     async def bag(request):
-        return web.json_response(await diagnostics.jobs(services.config))
+        svc = request[SERVICE]
+        if svc.scope and not svc.scope.legacy:
+            return web.json_response({"configured": False, "jobs": []})
+        return web.json_response(await diagnostics.jobs(svc.config))
 
     async def delete_history(request):
+        history = request[SERVICE].history
         body = request[BODY]
         if "id" in body:
             await asyncio.to_thread(history.delete_turn, body["date"], body["id"])
@@ -112,12 +163,12 @@ def create_app(services):
         return web.json_response({"ok": True})
 
     async def member(request):
-        await asyncio.to_thread(services.member, request.method, request[BODY])
+        await asyncio.to_thread(request[SERVICE].member, request.method, request[BODY])
         return web.json_response({"ok": True})
 
     async def memory(request):
         action = request.match_info.get("action", request.method)
-        await asyncio.to_thread(services.memory, action, request[BODY])
+        await asyncio.to_thread(request[SERVICE].memory, action, request[BODY])
         return web.json_response({"ok": True})
 
     async def tuning(request):
@@ -125,15 +176,19 @@ def create_app(services):
         device = request.query.get("device", "") if request.method == "GET" else request[BODY].get("device", "")
         if not isinstance(device, str) or not device or len(device) > 64:
             raise web.HTTPBadRequest()
+        scope = request[SERVICE].scope
+        sid = request.query.get("session_id", request.get(BODY, {}).get("session_id"))
+        if request.get(BODY, {}).get("session_id", sid) != sid:
+            raise web.HTTPBadRequest()
         try:
             if request.method == "GET":
-                return web.json_response(await audio.read(device))
-            return web.json_response(await audio.write(device, request[BODY]))
+                return web.json_response(await audio.read(device, scope, sid))
+            return web.json_response(await audio.write(device, request[BODY], scope, sid))
         except TimeoutError as exc:
             log.warning("Audio tuning call failed (%s)", type(exc).__name__)
             return web.json_response({"connected": True, "error": "A robot nem válaszolt."}, status=504)
 
-    def story_view():
+    def story_view(services):
         from core.utils import story_mode
 
         config = services.config
@@ -141,21 +196,22 @@ def create_app(services):
         base = int(((config.get("TTS") or {}).get(tts) or {}).get("rate") or 0)
         return {"enabled": (config.get("story_mode") or {}).get("enabled", True) is not False,
                 "yaml": {k: (config.get("story_mode") or {}).get(k) for k in story_mode.DEFAULTS},
-                "override": story_mode.overrides(), "effective": story_mode.effective(config),
+                "override": story_mode.overrides(services.scope), "effective": story_mode.effective(config, services.scope),
                 "base_rate": base, "limits": story_mode.LIMITS}
 
     async def story(request):
         from core.utils import story_mode
 
+        services = request[SERVICE]
         if request.method == "PUT":
             body = {k: v for k, v in request[BODY].items() if k in story_mode.LIMITS}
             if not body:
                 raise web.HTTPBadRequest()
-            await asyncio.to_thread(story_mode.set_overrides, {**story_mode.overrides(), **body})
+            await asyncio.to_thread(story_mode.set_overrides, body, services.scope, merge=True)
             log.info("Story settings changed: %s", body)
         elif request.method == "DELETE":
-            await asyncio.to_thread(story_mode.set_overrides, {})
-        return web.json_response(await asyncio.to_thread(story_view))
+            await asyncio.to_thread(story_mode.set_overrides, {}, services.scope)
+        return web.json_response(await asyncio.to_thread(story_view, services))
 
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/story", story)
@@ -178,16 +234,30 @@ def admin_port(config):
     return port
 
 
-async def serve(config):
+async def serve(config, scopes=None):
     from config.logger import SERVER_VERSION
 
     runner = services = None
     try:
-        services = Services(config, SERVER_VERSION)
-        turn_record.services = services
-        services.start()
+        if scopes:
+            if households.enabled(config):
+                for scope in scopes.scopes().values():
+                    try:
+                        svc = scopes.services_for(scope)
+                    except (OSError, ValueError, KeyError):
+                        if scope.legacy:
+                            raise
+                        log.warning("An isolated robot store is unavailable")
+                        continue
+                    if scope.legacy:
+                        services = svc
+            else:
+                services = scopes.services_for(None)
+        else:
+            services = Services(config, SERVER_VERSION)
+            services.start()
         port = admin_port(config)
-        runner = web.AppRunner(create_app(services), access_log=None)
+        runner = web.AppRunner(create_app(services, scopes), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", port).start()
         log.info("Robi admin listening on port %d", port)
@@ -199,6 +269,7 @@ async def serve(config):
     finally:
         if runner:
             await runner.cleanup()
-        turn_record.services = None
-        if services:
+        if scopes:
+            await asyncio.to_thread(scopes.close)
+        elif services:
             await asyncio.to_thread(services.close)

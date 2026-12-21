@@ -1,4 +1,6 @@
 import time
+import os
+from core.agent_policy import allowed, isolated
 import json
 import uuid
 import random
@@ -73,6 +75,8 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
     features = msg_json.get("features")
     if features:
         conn.logger.bind(tag=TAG).debug(f"客户端特性: {features}")
+        if not allowed(conn, "device_mcp", "initialize"):
+            features = {**features, "mcp": False}
         conn.features = features
         if features.get("mcp"):
             conn.logger.bind(tag=TAG).debug("客户端支持MCP")
@@ -88,6 +92,14 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
         asyncio.create_task(send_mcp_initialize_message(conn))
         # 并发预发 tools/list，先于音频流到达
         asyncio.create_task(send_mcp_tools_list_request(conn))
+
+
+def _wake_store(conn):
+    if not isolated(conn):
+        return wakeup_words_config, _wakeup_response_lock
+    if not hasattr(conn.services, "wake"):
+        conn.services.wake = WakeupWordsConfig(conn.scope), asyncio.Lock()
+    return conn.services.wake
 
 
 async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
@@ -111,8 +123,10 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     if filtered_text not in conn.config.get("wakeup_words"):
         return False
 
-    conn.just_woken_up = True
-    await send_tts_message(conn, "start")
+    store, lock = _wake_store(conn)
+    if not isolated(conn):
+        conn.just_woken_up = True
+        await send_tts_message(conn, "start")
 
     # 获取当前音色
     voice = getattr(conn.tts, "voice", "default")
@@ -120,7 +134,14 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
         voice = "default"
 
     # 获取唤醒词回复配置
-    response = wakeup_words_config.get_wakeup_response(voice)
+    response = store.get_wakeup_response(voice)
+    if isolated(conn):
+        if not response or not response.get("file_path"):
+            if not lock.locked():
+                asyncio.create_task(wakeupWordsResponse(conn))
+            return False
+        conn.just_woken_up = True
+        await send_tts_message(conn, "start")
     if not response or not response.get("file_path"):
         response = {
             "voice": "default",
@@ -143,19 +164,20 @@ async def checkWakeupWords(conn: "ConnectionHandler", text, speaker=None):
     conn.logger.bind(tag=TAG).info(f"播放唤醒词回复: {response.get('text')}")
 
     await sendAudioMessage(conn, SentenceType.FIRST, audio_packets, response.get("text"))
-    asyncio.create_task(_finish_wakeup_reply(conn))
+    asyncio.create_task(_finish_wakeup_reply(conn, conn.sentence_id))
 
     # 检查是否需要更新唤醒词回复
     if time.time() - response.get("time", 0) > WAKEUP_CONFIG["refresh_time"]:
-        if not _wakeup_response_lock.locked():
+        if not lock.locked():
             asyncio.create_task(wakeupWordsResponse(conn))
     return True
 
 
-async def _finish_wakeup_reply(conn: "ConnectionHandler"):
+async def _finish_wakeup_reply(conn: "ConnectionHandler", sentence_id):
     """音频发完后补 stop，不阻塞接收循环"""
     try:
-        await sendAudioMessage(conn, SentenceType.LAST, [], None)
+        if not isolated(conn) or conn.sentence_id == sentence_id:
+            await sendAudioMessage(conn, SentenceType.LAST, [], None)
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -165,14 +187,16 @@ async def _finish_wakeup_reply(conn: "ConnectionHandler"):
 async def wakeupWordsResponse(conn: "ConnectionHandler"):
     if not conn.tts:
         return
-
+    store, lock = _wake_store(conn)
+    acquired = False
     try:
         # 尝试获取锁，如果获取不到就返回
-        if not await _wakeup_response_lock.acquire():
+        acquired = await lock.acquire()
+        if not acquired or (isolated(conn) and not conn.scope.current()):
             return
 
         # 从预定义回复列表中随机选择一个回复
-        result = random.choice(WAKEUP_CONFIG["responses"])
+        result = "Hallgatlak!" if isolated(conn) else random.choice(WAKEUP_CONFIG["responses"])
         if not result or len(result) == 0:
             return
 
@@ -196,17 +220,20 @@ async def wakeupWordsResponse(conn: "ConnectionHandler"):
             wav_bytes = opus_datas_to_wav_bytes(
                 tts_result, sample_rate=conn.sample_rate
             )
-        file_path = wakeup_words_config.generate_file_path(voice)
-        with open(file_path, "wb") as f:
+        file_path = store.generate_file_path(voice)
+        target = conn.scope.path("wakeup_words/next.tmp") if isolated(conn) else file_path
+        with open(target, "wb") as f:
             f.write(wav_bytes)
+        if isolated(conn):
+            os.replace(target, file_path)
         # 更新配置
-        wakeup_words_config.update_wakeup_response(voice, file_path, result)
+        store.update_wakeup_response(voice, file_path, result)
         # 预编码新文件，下次唤醒直接命中缓存
         await audio_to_conn_data(conn, file_path)
     finally:
         # 确保在任何情况下都释放锁
-        if _wakeup_response_lock.locked():
-            _wakeup_response_lock.release()
+        if acquired:
+            lock.release()
 
 
 async def preheat_wakeup_audio_cache():

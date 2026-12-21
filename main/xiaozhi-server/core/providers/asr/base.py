@@ -10,6 +10,7 @@ import asyncio
 import tempfile
 import traceback
 import threading
+from contextvars import copy_context
 
 from abc import ABC, abstractmethod
 from core import voiceid
@@ -37,7 +38,7 @@ class ASRProviderBase(ABC):
     # 打开音频通道
     async def open_audio_channels(self, conn: "ConnectionHandler"):
         conn.asr_priority_thread = threading.Thread(
-            target=self.asr_text_priority_thread, args=(conn,), daemon=True
+            target=copy_context().run, args=(self.asr_text_priority_thread, conn), daemon=True
         )
         conn.asr_priority_thread.start()
 

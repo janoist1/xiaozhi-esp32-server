@@ -9,7 +9,8 @@ from plugins_func.functions.get_departures import get_scheduled_departures
 
 
 class DeparturesLineHandler:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, scopes=None):
+        self.scopes = scopes
         self.config = config
         server = config["server"]
         self.auth = AuthManager(
@@ -36,6 +37,13 @@ class DeparturesLineHandler:
         if not households.enabled(self.config) or not households.is_known(self.config, device_id):
             return self._response(403)
 
+        config = self.config
+        if self.scopes:
+            from core.device_scope import project_config
+            scope = self.scopes.resolve_robot(device_id)
+            if not scope or not scope.policy.allows("http", "departures"):
+                return self._response(403)
+            config = project_config(config, scope)
         filters = {}
         for key, value in request.query.items():
             if key not in ("stop", "route") or key in filters or not value or not value.isprintable():
@@ -44,7 +52,14 @@ class DeparturesLineHandler:
         if len(" ".join(f"{key}={value}" for key, value in filters.items()).encode()) > 48:
             return self._response(400)
 
-        result = await get_scheduled_departures(self.config, device_id, **filters)
+        from core.device_scope import private_logs
+        token = private_logs.set(bool(config.get("_scope_root")))
+        try:
+            if self.scopes and not scope.current():
+                return self._response(403)
+            result = await get_scheduled_departures(config, device_id, **filters)
+        finally:
+            private_logs.reset(token)
         if result is None:
             return self._response(503)
         stale, rows = result

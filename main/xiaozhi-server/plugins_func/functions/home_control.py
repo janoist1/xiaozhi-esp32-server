@@ -51,7 +51,10 @@ def household_setup(config, device_id):
     info = households.device_info(config, device_id)
     if not info:
         return None
-    _, hh_name, hh, _ = info
+    dev, hh_name, hh, _ = info
+    if config.get("_scope_root") and ("home_control" not in dev.get("grants", [])
+                                      or not (hh.get("home_assistant") or {}).get("token_env")):
+        return None
     cfg = core.parse_config(hh)
     return (hh_name, cfg) if cfg else None
 
@@ -82,7 +85,9 @@ async def _request(method, url, token, payload=None):
         )
 
 
-async def run(config, device_id, device, action, value=None) -> str:
+async def run(config, device_id, device, action, value=None, *, scope=None) -> str:
+    if scope and not scope.current():
+        return core.UNAVAILABLE
     setup = household_setup(config, device_id)
     if not setup:
         return core.NOT_CONFIGURED
@@ -92,6 +97,9 @@ async def run(config, device_id, device, action, value=None) -> str:
         return p
 
     settings = (config.get("plugins") or {}).get("home_control") or {}
+    if config.get("_scope_root"):
+        from core.device_scope import store_path
+        settings = {"tokens_file": str(store_path(config, "home_assistant.env"))}
     try:
         tokens = _tokens.read(settings.get("tokens_file", "data/home_assistant.env"))
     except (OSError, UnicodeError) as exc:
@@ -116,6 +124,8 @@ async def run(config, device_id, device, action, value=None) -> str:
                     return question
         except (asyncio.TimeoutError, httpx.HTTPError, ValueError) as exc:
             logger.bind(tag=TAG).warning(f"HA pre-check failed ({type(exc).__name__}), switching anyway")
+    if scope and not scope.current():
+        return core.UNAVAILABLE
     try:
         if p.service is None:
             resp = await asyncio.wait_for(
@@ -146,7 +156,8 @@ async def run(config, device_id, device, action, value=None) -> str:
 @register_function("home_control", DESC, ToolType.SYSTEM_CTL)
 async def home_control(conn, device: str = "", action: str = "", value=None):
     try:
-        text = await run(_config(conn), (conn.headers or {}).get("device-id"), device, action, value)
+        text = await run(_config(conn), (conn.headers or {}).get("device-id"), device, action, value,
+                         scope=getattr(conn, "scope", None))
     except Exception as exc:
         # The upstream executor would otherwise speak str(exc).
         logger.bind(tag=TAG).error(f"home_control failed ({type(exc).__name__})")

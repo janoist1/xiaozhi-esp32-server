@@ -55,7 +55,9 @@ def settings(config):
     view["admin"]["port"] = int(os.getenv("AI_ROBOT_ADMIN_PORT") or view["admin"].get("port", 8099))
     view["prompt_length"] = len(config.get("prompt") or "")
     view["households.yaml"] = households._data(config) or {}
-    view["usage"] = households._read_usage()
+    view["usage"] = households._read_usage(config)
+    if config.get("_scope_root"):
+        view["admin"].pop("taska_env", None)
     return mask(view)
 
 

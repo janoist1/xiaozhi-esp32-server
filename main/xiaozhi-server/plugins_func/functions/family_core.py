@@ -58,7 +58,8 @@ def current_age(member, today=None):
 
 
 class FamilyStore:
-    def __init__(self, path=None):
+    def __init__(self, path=None, *, scoped=False):
+        self.scoped = scoped
         self.path = path or os.getenv("FAMILY_MEMORY_FILE") or "data/family.json"
         self._lock = threading.Lock()
         self.on_forget = None
@@ -66,7 +67,12 @@ class FamilyStore:
         self._cache = (None, None)  # (mtime, data)
 
     # --- file ---------------------------------------------------------------
+    def _check_path(self):
+        if self.scoped and os.path.realpath(self.path) != os.path.abspath(self.path):
+            raise ValueError("Symlink in family store")
+
     def _load(self):
+        self._check_path()
         try:
             mtime = os.path.getmtime(self.path)
         except OSError:
@@ -84,6 +90,7 @@ class FamilyStore:
         return data
 
     def _save(self, data):
+        self._check_path()
         folder = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(folder, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".family.", dir=folder)
@@ -298,5 +305,5 @@ def configured_store(config):
     path = ((config.get("plugins") or {}).get("family_memory") or {}).get("file") or None
     with _stores_lock:
         if path not in _stores:
-            _stores[path] = FamilyStore(path)
+            _stores[path] = FamilyStore(path, scoped=bool(config.get('_scope_root')))
         return _stores[path]

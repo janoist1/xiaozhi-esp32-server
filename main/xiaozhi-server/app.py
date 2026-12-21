@@ -74,12 +74,16 @@ async def main():
     await gc_manager.start()
 
     # 启动 WebSocket 服务器
-    ws_server = WebSocketServer(config)
+    from core.device_scope import ScopeRegistry
+    from config.logger import SERVER_VERSION
+
+    scopes = ScopeRegistry(config, version=SERVER_VERSION)
+    ws_server = WebSocketServer(config, scopes)
     ws_task = asyncio.create_task(ws_server.start())
     # 启动 Simple http 服务器
-    ota_server = SimpleHttpServer(config)
+    ota_server = SimpleHttpServer(config, scopes)
     ota_task = asyncio.create_task(ota_server.start())
-    admin_task = asyncio.create_task(serve_admin(config))  # ai-robot: private port only
+    admin_task = asyncio.create_task(serve_admin(config, scopes))  # ai-robot: private port only
 
     read_config_from_api = config.get("read_config_from_api", False)
     port = int(config["server"].get("http_port", 8003))

@@ -54,7 +54,7 @@ async def _fetch(base_url: str, token: str) -> httpx.Response:
         )
 
 
-async def _lookup_board(base_url, token):
+async def _lookup_board(base_url, token, namespace=None):
     # Reject credentials and query strings before HTTP clients can log a URL.
     url = urlsplit(base_url)
     if (
@@ -67,6 +67,8 @@ async def _lookup_board(base_url, token):
         raise ValueError("Invalid HomeStop base URL")
 
     key = hashlib.sha256(f"{base_url}\0{token}".encode()).hexdigest()
+    if namespace:
+        key = (namespace, key)
     snapshot = _cache.get(key)
     if snapshot is None:
         try:
@@ -93,6 +95,12 @@ async def _load_board(config, device_id):
     settings = (config.get("plugins") or {}).get("get_departures") or {}
     info = households.device_info(config, device_id)
     name, household = (info[1], info[2]) if info else ("", {})
+    root = config.get("_scope_root")
+    if root:
+        if not household.get("homestop_token_env") or "get_departures" not in info[0].get("grants", []):
+            return core.NO_TOKEN
+        from core.device_scope import store_path
+        settings = {"tokens_file": str(store_path(config, "homestop.env"))}
     try:
         tokens = _tokens.read(settings.get("tokens_file", "data/homestop.env"))
     except (OSError, UnicodeError) as exc:
@@ -104,7 +112,7 @@ async def _load_board(config, device_id):
         logger.bind(tag=TAG).warning("No HomeStop display configured")
         return core.NO_TOKEN
     base_url = settings.get("base_url", "https://homestop.dev").rstrip("/")
-    return await _lookup_board(base_url, token)
+    return await _lookup_board(base_url, token, root)
 
 
 async def _departures(conn, stop, route, count):

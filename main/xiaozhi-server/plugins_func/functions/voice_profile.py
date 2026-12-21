@@ -25,7 +25,7 @@ DESC = {
 def voice_profile(conn, action="status", name="", _voice=None):
     from core.voiceid.enrollment import start
 
-    svc = voiceid.get_service()
+    svc = voiceid.get_service(conn)
     name = family_core._clean(name, family_core.MAX_NAME)
     if not svc or (not svc.enabled and action != "forget"):
         result = "A hangfelismerés nincs bekapcsolva."

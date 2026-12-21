@@ -1,6 +1,7 @@
 """统一工具处理器"""
 
 import json
+from core.agent_policy import allowed, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
 from plugins_func.loadplugins import auto_import_modules
@@ -29,15 +30,16 @@ class UnifiedToolHandler:
 
         # 创建各类执行器
         self.server_plugin_executor = ServerPluginExecutor(conn)
+        self.finish_init = False
+        self.tool_manager.register_executor(ToolType.SERVER_PLUGIN, self.server_plugin_executor)
+        if isolated(conn):
+            return
         self.server_mcp_executor = ServerMCPExecutor(conn)
         self.device_iot_executor = DeviceIoTExecutor(conn)
         self.device_mcp_executor = DeviceMCPExecutor(conn)
         self.mcp_endpoint_executor = MCPEndpointExecutor(conn)
 
         # 注册执行器
-        self.tool_manager.register_executor(
-            ToolType.SERVER_PLUGIN, self.server_plugin_executor
-        )
         self.tool_manager.register_executor(
             ToolType.SERVER_MCP, self.server_mcp_executor
         )
@@ -51,12 +53,12 @@ class UnifiedToolHandler:
             ToolType.MCP_ENDPOINT, self.mcp_endpoint_executor
         )
 
-        # 初始化标志
-        self.finish_init = False
-
     async def _initialize(self):
         """异步初始化"""
         try:
+            if not allowed(self.conn, "server_mcp", "initialize"):
+                self.finish_init = True
+                return
             # 自动导入插件模块
             auto_import_modules("plugins_func.functions")
 
@@ -142,6 +144,14 @@ class UnifiedToolHandler:
         """处理LLM函数调用。speaker: 本轮说话人快照。"""
         try:
             # 处理多函数调用
+            scope = getattr(self.conn, "scope", None)
+            if scope and not scope.current():
+                return ActionResponse(action=Action.NOTFOUND)
+            if isolated(self.conn):
+                calls = function_call_data.get("function_calls", [function_call_data])
+                if not all(isinstance(call, dict) and "function_calls" not in call
+                           and self.has_tool(call.get("name")) for call in calls):
+                    return ActionResponse(action=Action.NOTFOUND)
             if "function_calls" in function_call_data:
                 responses = []
                 for call in function_call_data["function_calls"]:
@@ -199,8 +209,9 @@ class UnifiedToolHandler:
         responses_text = []
 
         for response in responses:
-            if response.content:
-                contents.append(response.content)
+            content = response.result if isolated(self.conn) else response.content
+            if content:
+                contents.append(str(content))
             if response.response:
                 responses_text.append(response.response)
 
@@ -219,6 +230,8 @@ class UnifiedToolHandler:
 
     async def register_iot_tools(self, descriptors: List[Dict[str, Any]]):
         """注册IoT设备工具"""
+        if not allowed(self.conn, "device_iot", "register"):
+            return
         self.device_iot_executor.register_iot_tools(descriptors)
         self.tool_manager.refresh_tools()
         self.logger.info(f"注册了{len(descriptors)}个IoT设备的工具")
@@ -230,6 +243,8 @@ class UnifiedToolHandler:
     async def cleanup(self):
         """清理资源"""
         try:
+            if isolated(self.conn):
+                return
             await self.server_mcp_executor.cleanup()
 
             # 清理MCP接入点连接

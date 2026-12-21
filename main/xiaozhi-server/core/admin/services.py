@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from core import households
+from core.device_scope import private_logs, store_path
 from core.utils.device_status import DeviceStatus
 from core.utils.history_store import HistoryStore, valid_day
 from core.utils.log_redact import safe_text
@@ -16,13 +17,14 @@ log = logging.getLogger(__name__)
 
 
 class Services:
-    def __init__(self, config, version=""):
+    def __init__(self, config, version="", scope=None):
+        self.scope = scope
         self.config = config
         self.started = time.monotonic()
         self.version = version
-        self.devices = DeviceStatus(config)
+        self.devices = DeviceStatus(config, store_path(config, "admin/devices.json"))
         self.history = HistoryStore(config, self.devices)
-        self.memories = MemoryDigest(config, self.history)
+        self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
         self.family = self.memories.family
         self.stop = threading.Event()
         self.voice = None
@@ -36,6 +38,7 @@ class Services:
         threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True).start()
 
     def _hourly(self):
+        private_logs.set(bool(self.scope and not self.scope.legacy))
         cluster_at = time.monotonic() + 86400
         while not self.stop.is_set():
             if self.voice:
@@ -45,7 +48,8 @@ class Services:
                     log.exception("voiceid: archive reconciliation failed")
             try:
                 self.history.housekeeping()
-                self.memories.run()
+                if not self.scope or self.scope.current():
+                    self.memories.run()
             except Exception as exc:
                 log.warning("Housekeeping failed (%s)", type(exc).__name__)
             if self.voice and self.voice.enabled and time.monotonic() >= cluster_at:
@@ -68,10 +72,12 @@ class Services:
 
     def overview(self):
         ref = Path("/opt/ai-robot/FORK_REF")
-        mem = self.memories.path
+        mem = store_path(self.config, "memories.json")
         days = self.history.days()
         devices = self.devices.view()
         setup = households._data(self.config) or {}
+        if self.scope and self.scope._setup:
+            devices = {k: v for k, v in devices.items() if k == self.scope.device_id}
         for device, info in setup.get("devices", {}).items():
             entry = devices.setdefault(device, {"online": 0, "turns_today": 0, "state": "offline"})
             entry.update(name=info.get("name", ""), household=info.get("household", "default"))

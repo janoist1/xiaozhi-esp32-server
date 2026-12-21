@@ -113,7 +113,7 @@ def family_memory(conn, action: str = "remember", name: str = "", relation: str 
     if ok and action == "remember" and source == "introduced" and about_speaker is True and _voice:
         try:
             from core import voiceid
-            local = voiceid.get_service()
+            local = voiceid.get_service(conn)
             if local and local.enabled and _voice.row["household"] == household:
                 from core.voiceid.enrollment import start
                 start(conn, local.profiles, _voice, name, auto=True)

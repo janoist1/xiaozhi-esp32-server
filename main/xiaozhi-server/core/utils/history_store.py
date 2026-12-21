@@ -13,6 +13,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from core import households
+from core.device_scope import checked_path, private_logs, store_path
 from core.utils.log_redact import safe_payload, safe_text
 
 log = logging.getLogger(__name__)
@@ -55,7 +56,7 @@ class HistoryStore:
         self.devices = devices
         # Keep deletion working if recording was switched off after collecting data.
         self.voice_archive = None
-        if config.get("voiceprint_local") or Path("data/voiceprint").is_dir():
+        if not config.get("_scope_root") and (config.get("voiceprint_local") or store_path(config, "voiceprint").is_dir()):
             from core.voiceid.archive import Archive
             self.voice_archive = Archive(config.get("voiceprint_local") or {})
         self.lock = threading.RLock()
@@ -73,6 +74,7 @@ class HistoryStore:
             log.warning("History enqueue failed (%s)", type(exc).__name__)
 
     def _write_loop(self):
+        private_logs.set(bool(self.config.get("_scope_root")))
         while True:
             turn = self.pending.get()
             try:
@@ -96,6 +98,8 @@ class HistoryStore:
 
     def _paths(self, day):
         name = valid_day(day) + ".jsonl"
+        if self.config.get("_scope_root"):
+            return checked_path(self.root, name), checked_path(self.root, "archive/" + name + ".gz")
         return self.root / name, self.root / "archive" / (name + ".gz")
 
     def _path(self, day):
@@ -166,6 +170,8 @@ class HistoryStore:
         with self.lock:
             dates = set()
             for folder, suffix in ((self.root, ".jsonl"), (self.root / "archive", ".jsonl.gz")):
+                if self.config.get("_scope_root"):
+                    checked_path(folder, ".")
                 for path in folder.glob("*" + suffix):
                     try:
                         dates.add(valid_day(path.name[:-len(suffix)]))
@@ -206,6 +212,8 @@ class HistoryStore:
                 self._remove(day)
                 return
             tmp = path.with_name(".rewrite" + path.suffix)
+            if self.config.get("_scope_root"):
+                checked_path(tmp.parent, tmp.name)
             try:
                 with self._open(tmp, "wt") as out:
                     for row in keep:
@@ -249,6 +257,8 @@ class HistoryStore:
                         continue
                     archive.parent.mkdir(parents=True, exist_ok=True)
                     tmp = archive.with_suffix(".tmp")
+                    if self.config.get("_scope_root"):
+                        checked_path(tmp.parent, tmp.name)
                     try:
                         with plain.open("rb") as source, gzip.open(tmp, "wb") as out:
                             shutil.copyfileobj(source, out)

@@ -29,9 +29,10 @@ class FileLock:
 
 
 class WakeupWordsConfig:
-    def __init__(self):
-        self.config_file = "data/.wakeup_words.yaml"
-        self.assets_dir = "config/assets/wakeup_words"
+    def __init__(self, scope=None):
+        self.scope = scope
+        self.config_file = str(scope.path(".wakeup_words.yaml")) if scope else "data/.wakeup_words.yaml"
+        self.assets_dir = str(scope.path("wakeup_words")) if scope else "config/assets/wakeup_words"
         self._ensure_directories()
         self._config_cache = None
         self._last_load_time = 0
@@ -45,6 +46,8 @@ class WakeupWordsConfig:
 
     def _load_config(self) -> Dict:
         """加载配置文件，使用缓存机制"""
+        if self.scope:
+            self.scope.path(".wakeup_words.yaml")
         current_time = time.time()
 
         # 如果缓存有效，直接返回缓存
@@ -64,24 +67,34 @@ class WakeupWordsConfig:
                     self._last_load_time = current_time
                     return config
         except (TimeoutError, IOError) as e:
+            if self.scope:
+                return {}
             print(f"加载配置文件失败: {e}")
             return {}
         except Exception as e:
+            if self.scope:
+                return {}
             print(f"加载配置文件时发生未知错误: {e}")
             return {}
 
     def _save_config(self, config: Dict):
         """保存配置到文件，使用文件锁保护"""
         try:
+            if self.scope:
+                self.scope.path(".wakeup_words.yaml")
             with open(self.config_file, "w", encoding="utf-8") as f:
                 with FileLock(f, timeout=self._lock_timeout):
                     yaml.dump(config, f, allow_unicode=True)
                     self._config_cache = config
                     self._last_load_time = time.time()
         except (TimeoutError, IOError) as e:
+            if self.scope:
+                raise
             print(f"保存配置文件失败: {e}")
             raise
         except Exception as e:
+            if self.scope:
+                raise
             print(f"保存配置文件时发生未知错误: {e}")
             raise
 
@@ -95,6 +108,8 @@ class WakeupWordsConfig:
 
         # 检查文件大小
         file_path = config[voice]["file_path"]
+        if self.scope and file_path != str(self.scope.path(f"wakeup_words/{voice}.wav")):
+            raise ValueError("Invalid wake audio path")
         if not os.path.exists(file_path) or os.stat(file_path).st_size < (15 * 1024):
             return None
 
@@ -116,6 +131,8 @@ class WakeupWordsConfig:
             }
             self._save_config(config)
         except Exception as e:
+            if self.scope:
+                raise
             print(f"更新唤醒词回复配置失败: {e}")
             raise
 
@@ -124,6 +141,8 @@ class WakeupWordsConfig:
         try:
             # 生成voice的哈希值
             voice_hash = hashlib.md5(voice.encode()).hexdigest()
+            if self.scope:
+                return str(self.scope.path(f"wakeup_words/{voice_hash}.wav"))
             file_path = os.path.join(self.assets_dir, f"{voice_hash}.wav")
 
             # 如果文件已存在，先删除
@@ -136,5 +155,7 @@ class WakeupWordsConfig:
 
             return file_path
         except Exception as e:
+            if self.scope:
+                raise
             print(f"生成音频文件路径失败: {e}")
             raise

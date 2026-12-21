@@ -1,5 +1,10 @@
 "use strict";
 
+const scope = new URLSearchParams(location.search).get("scope") ?? "legacy";
+function scoped(path) {
+  if (scope === "legacy") return path;
+  return path + (path.includes("?") ? "&" : "?") + new URLSearchParams({scope});
+}
 const page = document.querySelector("#page");
 const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
@@ -56,7 +61,7 @@ async function api(path, method = "GET", data) {
     opts.headers = {"Content-Type": "application/json", "X-Robi-Admin": "1"};
     opts.body = JSON.stringify(data);
   }
-  const response = await fetch("api/" + path, opts);
+  const response = await fetch("api/" + (path === "scopes" ? path : scoped(path)), opts);
   if (!response.ok) {
     const message = await response.json().catch(() => ({}));
     throw new Error(message.error || "A kérés sikertelen (" + response.status + ").");
@@ -394,7 +399,7 @@ async function voices(view) {
       const box = card(row(title(d.name || levels[d.level]), badge((d.name ? levels[d.level] + " · " : "") +
         d.score.toFixed(2) + " · " + t.speech_s.toFixed(1) + " s")), small(when(t.ts)), el("p", "", t.text));
       if (t.audio) box.append(Object.assign(el("audio"), {controls: true, preload: "none",
-        src: "api/voices/audio?" + new URLSearchParams({path: t.audio})}));
+        src: scoped("api/voices/audio?" + new URLSearchParams({path: t.audio}))}));
       const vote = (kind, name) => change("voices/feedback", "POST",
         {household, date: t.ts.slice(0, 10), id: t.id, kind, name});
       const actions = row(button("Helyes", () => vote("correct"), "primary"),
@@ -489,11 +494,15 @@ async function tuning(view) {
   const devices = Object.entries(info.devices);
   if (!devices.length) return view.append(empty());
   const picker = select(devices.map(([id, d]) => [id, d.name || id]));
+  const sessions = (await api("scopes")).find(s => s.key === scope)?.sessions || [];
+  const session = select([["", "Válassz kapcsolatot"], ...sessions.map(id => [id, id])]);
+  const target = () => sessions.length > 1
+    ? {device: picker.value, session_id: session.value} : {device: picker.value};
   const content = el("div", "stack");
   const auto = input("checkbox");
   let stats = null;
   const send = async body => {
-    const result = await api("audio", "PUT", {device: picker.value, ...body});
+    const result = await api("audio", "PUT", {...target(), ...body});
     if (!result.connected) throw new Error("A robot közben elaludt, nem mentettem.");
     if (result.error) throw new Error("A robot elutasította: " + result.error);
     if (result.supported === false) throw new Error("Ez a firmware még nem tud távoli hangolást.");
@@ -512,8 +521,9 @@ async function tuning(view) {
       small("Mesélés közben a túlvezérlés 0% körül jó; ha magas, csökkentsd a mikrofon-erősítést."));
   }
   async function load() {
+    if (sessions.length > 1 && !session.value) return content.replaceChildren();
     content.replaceChildren(small("Lekérdezés…"));
-    const data = await api("audio?" + new URLSearchParams({device: picker.value}));
+    const data = await api("audio?" + new URLSearchParams(target()));
     content.replaceChildren();
     if (!data.connected) {
       return content.append(card(title("A robot alszik"),
@@ -575,15 +585,16 @@ async function tuning(view) {
   }
   async function poll() {
     if (!stats || !stats.isConnected) return;
-    const data = await api("audio?" + new URLSearchParams({device: picker.value}));
+    const data = await api("audio?" + new URLSearchParams(target()));
     if (data.connected && data.tuning) { const next = statusCard(data.tuning); stats.replaceWith(next); stats = next; }
   }
   auto.onchange = () => {
     clearInterval(interval);
     if (auto.checked) interval = setInterval(() => poll().catch(showError), 3000);
   };
-  picker.onchange = () => load().catch(showError);
-  view.append(el("div", "filters", field("Robot", picker), field("Mérés frissítése 3 mp-enként", auto)), content);
+  session.onchange = picker.onchange = () => load().catch(showError);
+  const choices = sessions.length > 1 ? [field("Kapcsolat", session)] : [];
+  view.append(el("div", "filters", field("Robot", picker), ...choices, field("Mérés frissítése 3 mp-enként", auto)), content);
   await load();
 }
 
@@ -633,4 +644,15 @@ async function settings(view) {
 
 tabs.forEach(([label], i) => nav.append(button(label, () => { active = i; return refresh(); })));
 document.querySelector("#refresh").onclick = refresh;
+api("scopes").then(items => {
+  if (items.length > 1 || (items.length && items[0].key !== "legacy")) {
+    const picker = select(items.map(s => [s.key, s.device + " · " + s.household + " · " + s.profile]), scope);
+    picker.onchange = () => {
+      const url = new URL(location.href);
+      url.searchParams.set("scope", picker.value);
+      location.assign(url);
+    };
+    document.querySelector("#refresh").before(field("Robot", picker));
+  }
+}).catch(showError);
 refresh();
