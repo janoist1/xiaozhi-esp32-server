@@ -184,11 +184,12 @@ class DemoSession:
         service.sockets.add(task)
         code, reason = 1011, "unavailable"
         try:
-            reserved = service.begin_hello(ws)
+            source = service.begin_hello(ws)
             try:
-                await self._hello(reserved)
+                hello = await self._before(self.clock() + self.settings.hello_s)
             finally:
-                service.end_hello(reserved)
+                service.end_hello(source)
+            self._hello(hello)
             self.deadline = self.lease.started + self.settings.session_s
             try:
                 reason = await asyncio.wait_for(self._conversation(), self.settings.session_s)
@@ -264,26 +265,21 @@ class DemoSession:
         except asyncio.TimeoutError:
             raise _invalid() from None
 
-    async def _hello(self, reserved):
-        if reserved is None:
-            msg = await self._before(self.clock() + self.settings.hello_s)
-        else:
-            _, displaced = reserved
-            incoming = asyncio.create_task(self._receive())
-            try:
-                done, _ = await asyncio.wait({incoming, displaced}, timeout=self.settings.hello_s,
-                                             return_when=asyncio.FIRST_COMPLETED)
-                if incoming not in done:
-                    if displaced in done:
-                        raise Denied(4429, "overload")
-                    raise _invalid()
-                msg = incoming.result()
-            finally:
-                if not incoming.done():
-                    await _cancel(incoming)
+    def _hello(self, msg):
         if not isinstance(msg, dict):
             raise _invalid()
         auth = msg.pop("auth", None)
+        if not isinstance(auth, dict) or set(auth) != {"device_id", "client_id", "authorization"}:
+            raise _invalid()
+        bearer = auth["authorization"]
+        if not isinstance(bearer, str) or not bearer.startswith("Bearer "):
+            raise Denied(4401, "unauthorized")
+        token = bearer[7:]
+        with self.service.reserve_hello(token):
+            self._validate_hello(msg)
+            self.lease = self.service.claim(auth["device_id"], auth["client_id"], token)
+
+    def _validate_hello(self, msg):
         audio = msg.pop("audio_params", None)
         if (msg != {"type": "hello", "version": 1, "transport": "websocket",
                     "features": {"mcp": True, "emoji": True}}
@@ -296,12 +292,6 @@ class DemoSession:
                 or audio != {"format": "opus", "sample_rate": 16000, "channels": 1}
                 or type(audio["sample_rate"]) is not int or type(audio["channels"]) is not int):
             raise _invalid()
-        if not isinstance(auth, dict) or set(auth) != {"device_id", "client_id", "authorization"}:
-            raise _invalid()
-        bearer = auth["authorization"]
-        if not isinstance(bearer, str) or not bearer.startswith("Bearer "):
-            raise Denied(4401, "unauthorized")
-        self.lease = self.service.claim(auth["device_id"], auth["client_id"], bearer[7:])
 
     async def _conversation(self):
         await self._send("hello", version=1, transport="websocket",

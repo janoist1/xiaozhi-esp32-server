@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import subprocess
 import sys
 from contextlib import asynccontextmanager, suppress
 from xml.sax.saxutils import escape
@@ -101,102 +102,175 @@ def _delta(event):
     return delta.get("content", ""), choice.get("finish_reason")
 
 
-class _Recognition:
-    """One killable SDK process per turn. The event loop only handles bounded pipes."""
+SPEECH_START_TIMEOUT_S = 3
 
-    def __init__(self, pool, auto, prebuffer):
-        self.pool = pool
+
+def _spawn_speech_worker():
+    return subprocess.Popen(
+        [sys.executable, "-B", "-m", "core.demo.speech_worker"], cwd=ROOT, bufsize=0,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+
+
+def _reap_speech_worker(process, finished):
+    if finished:
+        try:
+            process.wait(timeout=0.1)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    with suppress(ProcessLookupError):
+        process.kill()
+    process.wait()
+
+
+class _Recognition:
+    """Bounded PCM and result pipes for one turn."""
+
+    def __init__(self, worker, auto, prebuffer):
+        self.worker = worker
         self.auto = auto
         self.heard = asyncio.Event()
         self.auto_stop = asyncio.Event()
-        self.process = None
-        self.sealed = self.aborted = False
+        self.result = asyncio.get_running_loop().create_future()
+        self.input = None
+        self.sealed = False
         self.buffer = bytearray()
         # Include the authorized wake burst and up to one second for SDK startup.
         self.limit = (prebuffer + 10) * 1922 + 32100
-        self.task = asyncio.create_task(self._run())
-        pool.turns.add(self)
-        self.task.add_done_callback(lambda _: pool.turns.discard(self))
 
     def write(self, pcm):
-        if self.task.done() or self.sealed or self.aborted:
+        if self.result.done() or self.sealed or self.worker.stopping:
             raise RuntimeError
         frame = len(pcm).to_bytes(2, "big") + pcm
-        if self.process is None:
+        if self.input is None:
             if len(self.buffer) + len(frame) > self.limit:
                 raise Overloaded
             self.buffer.extend(frame)
         else:
-            pipe = self.process.stdin
-            if pipe.transport.get_write_buffer_size() + len(frame) > self.limit:
+            if self.input.get_write_buffer_size() + len(frame) > self.limit:
                 raise Overloaded
-            pipe.write(frame)
+            self.input.write(frame)
 
     async def finish(self):
         self.sealed = True
-        if self.process:
-            self.process.stdin.close()
-        result = await asyncio.shield(self.task)
+        if self.input is not None:
+            self.input.close()
+        result = await asyncio.shield(self.result)
         if result is None:
             raise RuntimeError
         return result
 
-    def abort(self):
-        self.aborted = True
-        if self.process and self.process.returncode is None:
-            with suppress(ProcessLookupError):
-                self.process.kill()
-
     async def close(self):
-        self.abort()
-        try:
-            await asyncio.wait_for(asyncio.shield(self.task), 1)
-        except asyncio.TimeoutError:
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+        self.worker.stop()
+        await asyncio.shield(self.result)
 
-    async def _run(self):
+    async def run(self, pipe, reader):
+        self.input = pipe
+        settings = self.worker.pool.settings
+        config = [settings.asr_key, settings.asr_region, self.auto, settings.asr_endpoint]
+        pipe.write(json.dumps(config).encode("ascii") + b"\n")
+        pipe.write(bytes(self.buffer))
+        self.buffer.clear()
+        if self.sealed:
+            pipe.close()
+        while not self.worker.stopping and (line := await reader.readline()):
+            event, text = json.loads(line)
+            if event == "heard":
+                self.heard.set()
+            elif event == "stop":
+                self.auto_stop.set()
+            elif event == "result" and self.sealed and isinstance(text, str):
+                return text
+            else:
+                raise RuntimeError
+
+
+class _SpeechWorker:
+    """Start one SDK process, then give it at most one turn."""
+
+    def __init__(self, pool, delay):
+        self.pool = pool
+        self.assignment = asyncio.get_running_loop().create_future()
+        self.turn = None
+        self.output = None
+        self.ready = self.stopping = False
+        self.task = asyncio.create_task(self._run(delay))
+
+    def stop(self):
+        if not self.stopping:
+            self.stopping = True
+            if self.output is not None:
+                self.output.close()  # Wake the reader so the owner can reap the process.
+
+    async def _run(self, delay):
+        process = input_pipe = result = None
         try:
-            if self.aborted:
-                return None
-            proc = self.process = await asyncio.create_subprocess_exec(
-                sys.executable, "-B", "-m", "core.demo.speech_worker", cwd=ROOT,
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, limit=65536)
-            if self.aborted:
-                return None
-            s = self.pool.settings
-            config = [s.asr_key, s.asr_region, self.auto, s.asr_endpoint]
-            proc.stdin.write(json.dumps(config).encode("ascii") + b"\n")
-            proc.stdin.write(bytes(self.buffer))
-            self.buffer.clear()
-            if self.sealed:
-                proc.stdin.close()
-            while line := await proc.stdout.readline():
-                event, text = json.loads(line)
-                if event == "heard":
-                    self.heard.set()
-                elif event == "stop":
-                    self.auto_stop.set()
-                elif event == "result" and self.sealed and isinstance(text, str):
-                    # Most workers exit immediately. Bound native library cleanup too.
-                    with suppress(asyncio.TimeoutError):
-                        await asyncio.wait_for(proc.wait(), 0.1)
-                    return text
-                else:
-                    raise RuntimeError
+            if delay:
+                await asyncio.sleep(delay)
+            if self.stopping:
+                return
+            # Keep ownership even if the task is cancelled while Popen is running.
+            spawn = asyncio.create_task(asyncio.to_thread(_spawn_speech_worker))
+            try:
+                process = await asyncio.shield(spawn)
+            except asyncio.CancelledError:
+                process = await spawn
+                raise
+            if self.stopping:
+                return
+            loop = asyncio.get_running_loop()
+            reader = asyncio.StreamReader(limit=65536)
+            self.output, _ = await loop.connect_read_pipe(
+                lambda: asyncio.StreamReaderProtocol(reader), process.stdout
+            )
+            input_pipe, _ = await loop.connect_write_pipe(asyncio.Protocol, process.stdin)
+            if self.stopping:
+                return
+            if await asyncio.wait_for(reader.readline(), SPEECH_START_TIMEOUT_S) != b"ready\n":
+                return
+            self.ready = True
+            # EOF while parked means the next turn needs a fresh worker.
+            idle = asyncio.create_task(reader.readline())
+            try:
+                done, _ = await asyncio.wait((self.assignment, idle), return_when=asyncio.FIRST_COMPLETED)
+                if idle in done or self.stopping:
+                    return
+            finally:
+                idle.cancel()
+                await asyncio.gather(idle, return_exceptions=True)
+            if not self.stopping:
+                result = await self.turn.run(input_pipe, reader)
         except Exception:
-            return None
+            pass
         finally:
-            self.buffer.clear()
-            if self.process and self.process.returncode is None:
-                self.abort()
-                with suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self.process.wait(), 0.5)
+            delay = 0.25 if result is None and not self.stopping else 0
+            self.stopping = True
+            try:
+                if process is not None:
+                    try:
+                        if self.output is not None:
+                            self.output.close()
+                            self.output = None
+                        else:
+                            process.stdout.close()
+                        if input_pipe is None:
+                            process.stdin.close()
+                        elif not process.stdin.closed:
+                            input_pipe.abort()
+                    finally:
+                        await asyncio.to_thread(_reap_speech_worker, process, result is not None)
+            finally:
+                self.pool.replace(self, delay)
+                turn, self.turn = self.turn, None
+                if turn is not None:
+                    turn.buffer.clear()
+                    turn.input = None
+                    turn.result.set_result(result)
 
 
 class ProviderPool:
-    """Bound the number of simultaneous recognition processes."""
+    """Keep up to max_sessions speech workers, starting with the first demo visitor."""
 
     def __init__(self, settings):
         try:
@@ -206,14 +280,41 @@ class ProviderPool:
         import opuslib_next as opus
 
         self.opus, self.settings = opus, settings
-        self.turns = set()
+        self.workers = set()
+        self.closed = False
+
+    def _warm(self):
+        if not self.closed and not self.workers:
+            for _ in range(self.settings.max_sessions):
+                self.workers.add(_SpeechWorker(self, 0))
 
     def __call__(self):
+        self._warm()
         return Providers(self)
 
-    def close(self):
-        for turn in self.turns:
-            turn.abort()
+    def recognize(self, auto, prebuffer):
+        self._warm()
+        available = [worker for worker in self.workers
+                     if not worker.assignment.done() and not worker.stopping]
+        if not available:
+            raise Overloaded
+        worker = max(available, key=lambda worker: worker.ready)
+        turn = _Recognition(worker, auto, prebuffer)
+        worker.turn = turn
+        worker.assignment.set_result(None)
+        return turn
+
+    def replace(self, worker, delay):
+        self.workers.remove(worker)
+        if not self.closed:
+            self.workers.add(_SpeechWorker(self, delay))
+
+    async def close(self):
+        self.closed = True
+        workers = tuple(self.workers)
+        for worker in workers:
+            worker.stop()
+        await asyncio.gather(*(asyncio.shield(worker.task) for worker in workers))
 
 
 class Providers:
@@ -229,9 +330,7 @@ class Providers:
         return self.encoder.encode(pcm, 1440)
 
     def recognize(self, auto, prebuffer=0):
-        if len(self.pool.turns) >= self.settings.max_sessions:
-            raise Overloaded
-        return _Recognition(self.pool, auto, prebuffer)
+        return self.pool.recognize(auto, prebuffer)
 
     async def complete(self, messages, report_usage=None):
         """Yield only text. A gateway may omit the final usage-only event."""

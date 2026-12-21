@@ -170,6 +170,8 @@ def _frames(pipe):
 def main():
     import azure.cognitiveservices.speech as sdk
 
+    sys.stdout.buffer.write(b"ready\n")
+    sys.stdout.buffer.flush()
     pipe = sys.stdin.buffer
     key, region, auto, endpoint = json.loads(pipe.readline(8192))
 

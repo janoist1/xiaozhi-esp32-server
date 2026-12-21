@@ -8,6 +8,7 @@ import secrets
 import time
 import uuid
 from collections import Counter, deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import wraps
@@ -84,7 +85,8 @@ class DemoAdmission:
         self.active = set()
         self.sockets = set()
         self.unverified = 0
-        self.reserved_hellos = {}
+        self.unverified_by_ip = Counter()
+        self.reserved_hellos = set()
         self.minting = 0
         self.verifying = 0
         self.rates = {}
@@ -147,39 +149,43 @@ class DemoAdmission:
         return key
 
     def begin_hello(self, ws):
-        # The ticket stays in hello. At saturation only a mint source can use
-        # its own extra wait slot. Claim still requires the full credential.
-        reserved = None
-        if self.unverified - len(self.reserved_hellos) >= self.settings.max_pending_hellos:
-            peer = getattr(ws, "remote_address", None)
-            if not peer:
+        s = self.settings
+        peer = getattr(ws, "remote_address", None)
+        if self.closed or not peer:
+            raise Denied(4429, "overload")
+        try:
+            source = self.source_key(peer[0], ws.request.headers)
+        except Denied:
+            raise Denied(4429, "overload") from None
+        if self.unverified_by_ip[source] >= s.max_pending_hellos_per_ip:
+            raise Denied(4429, "overload")
+        if self.unverified >= s.max_pending_hellos:
+            # Leave room to read a first frame while tickets are outstanding.
+            # The ticket is available only after the WebSocket upgrade.
+            now = self.clock()
+            outstanding = sum(lease.expires > now for lease in self.pending.values())
+            if self.unverified >= s.max_pending_hellos + outstanding:
                 raise Denied(4429, "overload")
-            try:
-                source = self.source_key(peer[0], ws.request.headers)
-            except Denied:
-                raise Denied(4429, "overload") from None
-            if not any(p.source == source and p.expires > self.clock() for p in self.pending.values()):
-                raise Denied(4429, "overload")
-            previous = self.reserved_hellos.get(source)
-            if previous is not None:
-                # An idle socket behind the same NAT cannot pin the priority wait.
-                previous.set_result(None)
-                self.unverified -= 1
-            elif len(self.reserved_hellos) >= self.settings.max_sessions:
-                raise Denied(4429, "overload")
-            displaced = asyncio.get_running_loop().create_future()
-            self.reserved_hellos[source] = displaced
-            reserved = source, displaced
         self.unverified += 1
-        return reserved
+        self.unverified_by_ip[source] += 1
+        return source
 
-    def end_hello(self, reserved):
-        if reserved:
-            source, displaced = reserved
-            if displaced.done():
-                return
-            del self.reserved_hellos[source]
+    def end_hello(self, source):
+        self.unverified_by_ip[source] -= 1
+        if not self.unverified_by_ip[source]:
+            del self.unverified_by_ip[source]
         self.unverified -= 1
+
+    @contextmanager
+    def reserve_hello(self, token):
+        digest = self._pending_ticket(token).ticket_digest
+        if digest in self.reserved_hellos:
+            raise Denied(4429, "overload")
+        self.reserved_hellos.add(digest)
+        try:
+            yield
+        finally:
+            self.reserved_hellos.remove(digest)
 
     async def challenge(self, body):
         s = self.settings
@@ -241,17 +247,21 @@ class DemoAdmission:
                        ("session_s", "idle_s", "listen_idle_s", "utterance_s", "max_turns", "auto_vad")},
         }
 
+    def _pending_ticket(self, token):
+        if not isinstance(token, str) or not TICKET.fullmatch(token):
+            raise Denied(4401, "unauthorized")
+        lease = self.pending.get(_digest(token))
+        if self.closed or lease is None or self.clock() >= lease.expires:
+            raise Denied(4401, "unauthorized")
+        return lease
+
     def claim(self, device, client, token):
         # Registry mutations are confined to the event loop. Claim never
         # waits for disk and moves the lease between sets without yielding.
-        if not isinstance(token, str) or not TICKET.fullmatch(token):
+        lease = self._pending_ticket(token)
+        if lease.device != device or lease.client != client:
             raise Denied(4401, "unauthorized")
-        digest = _digest(token)
-        lease = self.pending.get(digest)
-        if (self.closed or lease is None or lease.device != device or lease.client != client
-                or self.clock() >= lease.expires):
-            raise Denied(4401, "unauthorized")
-        del self.pending[digest]
+        del self.pending[lease.ticket_digest]
         lease.source = b""
         lease.started = self.clock()
         lease.session_id = str(uuid.uuid4())
@@ -328,9 +338,11 @@ class DemoAdmission:
             tasks.append(self.sweeper)
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await self.sweep()
-        for lease in list(self.active):
-            await self.release(lease)
-        if self.providers:
-            self.providers.close()
+        try:
+            if self.providers:
+                await self.providers.close()
+        finally:
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await self.sweep()
+            for lease in list(self.active):
+                await self.release(lease)
