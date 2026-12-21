@@ -619,7 +619,9 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 release.wait(10)
             return resolve(device)
 
-        self.enterContext(patch.object(scopes, "resolve_ota", slow_lookup))
+        lookup_patch = patch.object(scopes, "resolve_ota", slow_lookup)
+        lookup_patch.start()
+        self.addCleanup(lookup_patch.stop)  # TestCase.enterContext needs Python 3.11.
         self.auth_config["device_auth"]["mode"] = "grace"
         status = make_mocked_request("GET", "/xiaozhi/ota/", headers=legacy, app=app)
         blocked = [asyncio.create_task(app._handle(status))]
