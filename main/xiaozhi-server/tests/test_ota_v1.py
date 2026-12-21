@@ -536,25 +536,13 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert signed_url.path.endswith(name) and "sig=" in signed_url.query
     assert environment.store.view()["devices"][DEVICE].get("running") is None
 
-    # A slow optional observation must not hold up the boot configuration.
-    release_order = threading.Event()
-    started = threading.Event()
-    next_order = environment.store.next_observation
-
-    def slow_order():
-        started.set()
-        release_order.wait(5)
-        return next_order()
-
-    with patch.object(environment.store, "next_observation", slow_order):
-        try:
-            response = await asyncio.wait_for(verified_post(payload), 1)
-            assert started.is_set()
-            boot = json.loads(response.text)
-            assert "websocket" in boot and "server_time" in boot
-            assert not boot["firmware"]["url"]
-        finally:
-            release_order.set()
+    # The first verified r35b boot records its report, so the admin can arm a bootstrap.
+    response = await verified_post(payload)
+    boot = json.loads(response.text)
+    assert "websocket" in boot and "server_time" in boot
+    assert not boot["firmware"]["url"]
+    status = environment.store.view()["devices"][DEVICE]
+    assert status["running"] == "2.6.0-r35b" and status["board"] == BOARD and status["slot"] == "ota_1"
 
     await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
@@ -572,7 +560,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
             response = await asyncio.wait_for(verified_post(payload), 1)
             jobs = [call.args[0] for call in submit.call_args_list]
             assert environment.store.legacy_post in jobs
-            assert environment.store.next_observation in jobs
+            assert environment.store.next_observation not in jobs
             assert all(call.kwargs.get("essential") for call in submit.call_args_list)
         assert not any(job.done() for job in blocked)
     finally:

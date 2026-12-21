@@ -429,16 +429,23 @@ class OTAHandler(BaseHandler):
 
             run = partial(self._run_verified, deadline=boot_deadline) if verified else self._legacy.run
             # Reserve v1 report ordering before a slow body can be overtaken by
-            # another report. Never wait for this optional observation.
+            # another report.
             observation = None
             if verified:
                 device = known_devices.normalize(device_id)
                 state = self._observations.setdefault(device, _DeviceObservations(device))
                 state.issued += 1
                 sequence = state.issued
-                # Optional v1 ordering must leave room for eligibility.
-                if self.ota is not None and self._verified._pending < MAX_VERIFIED_PENDING - 1:
-                    observation = self._submit_observation(state, self._verified, self.ota.next_observation)
+                if self.ota is not None:
+                    # A trivial in-memory counter: allocate the v1 report order inline,
+                    # right after the proof, so it can never be missing or reordered.
+                    try:
+                        observation = self.ota.next_observation()
+                    except Exception as exc:
+                        # legacy_post then allocates its own order; still record the boot.
+                        observation = False
+                        Context().run(self.logger.bind(tag=TAG).warning,
+                                      f"OTA observation order unavailable: {type(exc).__name__}")
                 try:
                     remaining = boot_deadline - asyncio.get_running_loop().time()
                     data = await asyncio.wait_for(request.text(), remaining)
@@ -610,21 +617,22 @@ class OTAHandler(BaseHandler):
             # The store couples bootstrap selection to an ordered version report.
             # If no order is available, omit the offer instead of waiting or
             # letting a stale report overwrite a newer boot.
-            if (observation is not None and observation.done() and not observation.cancelled()
-                    and observation.exception() is None):
+            if self.ota is not None and verified:
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
                 try:
                     bootstrap = await run(
                         self.ota.legacy_post, known_devices.normalize(device_id), device_model, reported_version, slot,
-                        observation=observation.result(),
+                        observation=observation or None,
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
                 except asyncio.TimeoutError:
                     self._offer_timeout()
                 except Exception as exc:
-                    self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
+                    # Fixed text in a clean context: visible even while the request is log-private.
+                    Context().run(self.logger.bind(tag=TAG).warning,
+                                  f"OTA bootstrap lookup failed: {type(exc).__name__}")
             elif not self.signed_ota_enabled and (not active or verified):
                 await self._legacy_firmware(
                     return_json, device_model, version_header or reported_version, log_device_id, active,
