@@ -285,6 +285,13 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             await self.ws_auth(proof("ws", TS))
         self.assert_reason("no_key")
 
+    async def test_grace_unkeyed_device_with_proof_stays_legacy(self):
+        # Robot provisioned before the server import: grace must not lock it out.
+        self.auth_config["device_auth"]["mode"] = "grace"
+        self.write_keys(devices=())
+        await self.ws_auth(proof("ws", TS), extra={"Authorization": f"Bearer {self.legacy}"})
+        self.assertEqual((await self.ota_post())[0].status, 200)
+
     async def test_require_in_grace_and_off_ignores_proof(self):
         self.write_keys(require=True)
         self.auth_config["device_auth"]["mode"] = "grace"

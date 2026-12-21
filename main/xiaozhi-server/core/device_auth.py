@@ -195,7 +195,9 @@ class DeviceAuth:
                 logger.debug(f"device auth: rate_limited {log_scope} {log_id}")
                 return Decision(429, {"success": False, "error": "rate_limited"}, retry)
 
-            if not proof and not strict and not (scope == "ota" and record and capable):
+            # Grace: an unkeyed device stays on the legacy path even if it already sends proofs, so a robot can be
+            # provisioned before (or without) the server import without locking it out.
+            if (not proof or record is None) and not strict and not (scope == "ota" and record and capable):
                 logger.warning(f"device auth: legacy {log_scope} access for {log_id}")
                 return Decision()
 

@@ -12,7 +12,7 @@ The firmware sends `Device-Auth: v1 ts=<seconds> nonce=<nonce> sig=<signature>`.
 
 ## Rollout
 
-Set `server.auth.device_auth.mode` to `off`, `grace`, or `enforce`. The default is `off`, which uses legacy authentication. In `grace`, a keyed robot that advertises OTA support must prove possession. An invalid WebSocket or HTTP proof is refused. Requests without those proofs can use legacy authentication and generate a warning. A key marked `require: true` makes that device strict in `grace`. In `enforce`, all robot requests require a key and proof. A missing or unreadable key store blocks robot access in `enforce` and is treated as empty with an error log in `grace`.
+Set `server.auth.device_auth.mode` to `off`, `grace`, or `enforce`. The default is `off`, which uses legacy authentication. In `grace`, a keyed robot that advertises OTA support must prove possession. An invalid WebSocket or HTTP proof is refused. Requests without those proofs can use legacy authentication and generate a warning. A key marked `require: true` makes that device strict in `grace`. In `enforce`, all robot requests require a key and proof. A missing or unreadable key store blocks robot access in `enforce` and is treated as empty with an error log in `grace`. In `grace`, a device without a server key stays on the legacy path even if it already sends proofs, so the robot may be provisioned before the server import.
 
 Deploy in `off`, switch to `grace`, provision the current robot, and check for successful proofs on OTA, WebSocket, and departures. Enable `require` for that device and verify it again. Switch to `enforce` when every allowed robot is provisioned. The household allowlist remains in use throughout.
 
