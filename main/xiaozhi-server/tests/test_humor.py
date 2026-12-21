@@ -79,12 +79,37 @@ class CatalogTests(unittest.TestCase):
         for answer, guess in (("a villa", "A villám"), ("a villám", "A villa")):
             game = humor.Riddle(catalog[answer], 0)
             self.assertFalse(humor.correct_guess(game.item, guess))
-            self.assertEqual(humor.route_riddle(game, guess).action, "wrong")
+            # Too close to reject outright, since it may be a mishearing. The model judges it.
+            self.assertEqual(humor.route_riddle(game, guess).action, "open")
+
+    def test_answers_survive_filler_and_mishearing(self):
+        """2026-12-21: "Könnyű, katica!" ended the game and the robot forgot its own riddle."""
+        ladybug = next(item for item in humor._catalog("riddles") if item["id"] == "r0010")
+        game = humor.Riddle(ladybug, 0)
+        for text in ("Könnyű Katica.", "Te egy katica vagy!", "Katicára gondolok", "A katica az?",
+                     "Szerintem ez egy katicabogár lesz", "Hát persze, a katicabogár"):
+            self.assertEqual(humor.route_riddle(game, text).action, "correct", text)
+        for text in ("Nem, hanem a találós kérdésedre Nem a Katica a választ.", "nem a katica", "katica vagy pók",
+                     "Katika", "Kati ca", "Várj, gondolkodom!", "Várj!", "Jó", "Nem", "Nem értem", "Ez könnyű"):
+            move = humor.route_riddle(game, text)
+            self.assertEqual((move.action, move.text, move.game.item), ("open", "", ladybug), text)
+        for text in ("Mesélj a katicáról!", "Játssz katica zenét!", "Csend!", "Menj aludni.", "„Katica”"):
+            self.assertEqual(humor.route_riddle(game, text).action, "ordinary", text)
+        note = next(item for item in humor._catalog("riddles") if item["id"] == "r0246")
+        self.assertNotEqual(humor.route_riddle(humor.Riddle(note, 0), "Mi az?").action, "correct")
+        self.assertIsNone(humor.names_answer(note, "Mi lenne a tipped?"))
+        for item in humor._catalog("riddles"):
+            if item is note:
+                continue
+            for answer in (item["answer"], *item["accept"]):
+                for text in (f"Könnyű, {answer}!", f"Szerintem ez {answer}"):
+                    self.assertEqual(humor.route_riddle(humor.Riddle(item, 0), text).action, "correct", text)
 
     def test_standalone_stop_wins_over_catalog_alias(self):
         item = next(item for item in humor._catalog("riddles") if item["id"] == "r0159")
         game = humor.Riddle(item, 0)
-        for text in ("Csend!", "Csönd!", *humor.DEFAULT_STOP_PHRASES):
+        stops = [text for text in humor.DEFAULT_STOP_PHRASES if humor.fold(text) not in humor._KEEPS_GAME]
+        for text in ("Csend!", "Csönd!", "Állj!", *stops):
             self.assertEqual(humor.route_riddle(game, text).action, "ordinary", text)
         self.assertEqual(humor.route_riddle(game, "Szerintem a csend").action, "correct")
 
@@ -95,7 +120,7 @@ class CatalogTests(unittest.TestCase):
             for text in (item["question"], " ".join(words[1:-2]).upper()):
                 move = humor.route_riddle(game, text)
                 self.assertEqual((move.action, move.text, move.game), ("repeat", item["question"], game), item["id"])
-        self.assertEqual(humor.route_riddle(game, "Mi az?").action, "ordinary")
+        self.assertEqual(humor.route_riddle(game, "Mi az?").action, "open")
 
     def test_shortened_and_reordered_clue_repeats(self):
         bee = next(item for item in humor._catalog("riddles") if item["id"] == "r0008")
@@ -104,8 +129,9 @@ class CatalogTests(unittest.TestCase):
                      "Vajas kenyérre kened", "Kaptarban keszitek, sarga ruhaban jarok"):
             move = humor.route_riddle(game, text)
             self.assertEqual((move.action, move.text, move.game), ("repeat", bee["question"], game), text)
-        for text in ("Ki vagyok?", "Mi az, ami vagyok?", "Milyen idő lesz a kaptárban holnap?"):
-            self.assertEqual(humor.route_riddle(game, text).action, "ordinary", text)
+        for text, action in (("Ki vagyok?", "open"), ("Mi az, ami vagyok?", "open"),
+                             ("Milyen idő lesz a kaptárban holnap?", "ordinary")):
+            self.assertEqual(humor.route_riddle(game, text).action, action, text)
         for item in humor._catalog("riddles"):
             move = humor.route_riddle(humor.Riddle(item, 0), "Milyen idő lesz holnap?")
             self.assertEqual(move.action, "ordinary", item["id"])
@@ -159,8 +185,10 @@ class CatalogTests(unittest.TestCase):
         for text in ("Rajzolj piros szívet és zöld sapkát!", "Kérlek, mutasd a piros szív zöld sapkáját!",
                      "Cseréld a piros szívet és a zöld sapkát!", "Torold a piros szivet es a zold sapkat",
                      "Hagyd abba, piros szív vagyok, apró sárga pöttyökkel!", "Lassabban, piros szív, zöld sapkát!",
-                     "Hangosabban, piros szív vagyok, apró sárga pöttyökkel!"):
-            self.assertEqual(humor.route_riddle(game, text).action, "ordinary", text)
+                     "Hangosabban, piros szív vagyok, apró sárga pöttyökkel!",
+                     "Dobd el a piros szívet és a zöld sapkát!"):
+            # Both actions send the command to the model.
+            self.assertIn(humor.route_riddle(game, text).action, ("ordinary", "open"), text)
         self.assertEqual(humor.route_riddle(game, "Piros szív, zöld sapkát hordok.").action, "repeat")
         self.assertEqual(humor.route_riddle(game, "Kerti szamóca").action, "correct")
 
@@ -518,12 +546,15 @@ class HumorTests(unittest.TestCase):
             self.assert_private(move.text)
         self.assertEqual(game, humor.Riddle(RIDDLES[0], 100))
         self.assertEqual(humor.route_riddle(None, "feladom").action, "ordinary")
-        for text in ("Mennyi az idő?", "Mikor indul a busz?", "Hol van Budapest?", "Mi az idő?",
+        for text in ("Hol van Budapest?", "nem a fű", "fű, kő", "fű és ég", "vagy a fű vagy a kő", "Ne áruld el",
+                     "nem adom fel", "Nem kérek tippet", "egy", "piros alma",
+                     "Kis barna kutya", "A vonat indulás", "négy szép piros alma"):
+            move = humor.route_riddle(game, text)
+            self.assertEqual((move.action, move.text, move.game.item), ("open", "", game.item), text)
+        for text in ("Mennyi az idő?", "Mikor indul a busz?", "Mi az idő?",
                      "Mondd meg, mennyi az idő?", "Mesélj egy mesét!",
-                     "nem a fű", "fű, kő", "fű és ég", "vagy a fű vagy a kő", "Ne áruld el", "nem adom fel",
-                     "Nem kérek tippet", "„Tippet kérek!”", "Tegnap tippet kértem", "„Fejtsd meg!”",
-                     "„Feladom!”", "„Segíts!”", "„Mondj egy viccet!”", "„Fű!”", "", "?", "egy",
-                     "piros alma", "Kis barna kutya", "A vonat indulás", "négy szép piros alma",
+                     "Tegnap tippet kértem", "„Tippet kérek!”", "„Fejtsd meg!”",
+                     "„Feladom!”", "„Segíts!”", "„Mondj egy viccet!”", "„Fű!”", "", "?",
                      "Hagyd abba!", "Menj pihenni!", "Hallgass!", "Kapcsold be!",
                      "Mesét kérek!", "Lassabban!", "Játssz zenét!", "Állj!", "Aludj!", "Mesélj!", "Gyorsabban!",
                      "Zene!", "Hangosabban!", "Hangerő fel!", "Halkíts!", "Robi!", "Mikrobi", "Folytasd!",
@@ -622,18 +653,18 @@ class HumorTests(unittest.TestCase):
             game = move.game
         self.assertGreater(len(feedback), 1)
 
-    def test_riddle_expires_after_a_minute_without_a_move(self):
+    def test_riddle_expires_when_idle(self):
         conn = self.chat_connection()
         with patch.object(humor.time, "monotonic", return_value=100) as now:
             self.chat_and_play(conn, "Találós kérdést!")
             self.assertEqual(humor.current_move(self.robot("cc:dd"), "segíts").action, "ordinary")
             self.assertEqual(conn.active_riddle.started, 100)
             for text in ("Anna", "Tippet kérek!", "Mondd újra", "Lámpa!"):
-                now.return_value += 59
+                now.return_value += humor._RIDDLE_IDLE_SECONDS - 1
                 conn.chat(text)
                 self.assertIsNotNone(conn.active_riddle)
                 conn.llm.response_with_functions.assert_not_called()
-            now.return_value += 60
+            now.return_value += humor._RIDDLE_IDLE_SECONDS
             for text in ("Lámpa!", "Másikat!", "Segíts!", "Fű!"):
                 self.assertEqual(humor.current_move(conn, text).action, "ordinary")
             conn.llm.response_with_functions.return_value = iter([("OK", None)])
@@ -645,11 +676,9 @@ class HumorTests(unittest.TestCase):
 
     def test_control_turns_match_chat_without_a_game(self):
         for text in ("Mesét kérek!", "Lassabban!", "Játssz zenét!", "Állj!", "Aludj!", "Halkabban!",
-                     "Ez unalmas.", "Az unalmas.", "Ezek unalmasak.", "Ez?",
-                     "Holnapi időjárás!", "Mai dátum", "Pontos idő", "Budapesti hőmérséklet", "Vonat indulás",
+                     "Holnapi időjárás!", "Mai dátum", "Pontos idő", "Budapesti hőmérséklet",
                      "Időjárás Budapesten", "Heti előrejelzés", "Éjszakai hangerő",
-                     "Mennyi az idő?", "Kapcsold fel a lámpát!", "Mesélj!", "Miért kérdezted ezt?",
-                     "Micsoda?", "Pápá!", "Mi?", "Zene", "Mese", "Időjárást kérek!",
+                     "Mennyi az idő?", "Kapcsold fel a lámpát!", "Mesélj!", "Zene", "Mese", "Időjárást kérek!",
                      "FigyeljRobi", "Borsó", "Mazsola", "Mazsola most", "„Mondj egy viccet!”"):
             with self.subTest(text=text):
                 normal, playing = self.chat_connection(), self.chat_connection()
@@ -1126,7 +1155,7 @@ class HumorTests(unittest.TestCase):
                         self.assertIsNone(conn.active_riddle)
                         self.assertEqual(conn.dialogue.dialogue[-1].content, expected)
 
-    def test_open_question_then_model_echo_does_not_leak(self):
+    def test_unclear_reply_keeps_the_game_and_only_informs_one_request(self):
         conn = self.chat_connection()
         llm = conn.llm.response_with_functions
         self.chat_and_play(conn, "Kérek egy találós kérdést.")
@@ -1142,15 +1171,79 @@ class HumorTests(unittest.TestCase):
         hint = RIDDLES[0]["hints"][0]
         conn.tts.store_tts_text.assert_called_with(conn.sentence_id, hint)
         self.assertNotIn(hint, str(conn.dialogue.get_llm_dialogue()))
-        llm.side_effect = lambda sid, messages, functions: iter([(str(messages), None)])
+        llm.side_effect = lambda *args, **kwargs: iter([("Még nem az, próbáld újra!", None)])
         conn.chat("Miért kérdezted ezt?")
-        self.assertNotIn(question, str(llm.call_args))
-        self.assert_private(llm.call_args)
-        self.assert_private([getattr(m, "content_detail", "") for m in conn.tts.tts_text_queue.queue])
+        messages = llm.call_args.args[1]
+        self.assertEqual(messages[0]["content"], "static")
+        self.assertEqual(messages[1]["content"], "context\n" + humor.riddle_context(conn.active_riddle))
+        self.assertIn(question, messages[1]["content"])
+        self.assertIsNotNone(conn.active_riddle)
+        self.assertEqual(llm.call_args.kwargs["functions"], [{"function": {"name": "story_tempo"}}])
+
+    def test_model_judges_a_garbled_guess(self):
+        conn = self.chat_connection()
+        llm = conn.llm.response_with_functions
+        self.chat_and_play(conn, "Találós kérdést!")
+        llm.side_effect = lambda *args, **kwargs: iter([("Ez nem világos, mondd újra!", None)])
+        conn.chat("Pazsi tó")
         self.assert_private(conn.dialogue.get_llm_dialogue())
+        # A rejected guess leaves the game open for hints and further guesses.
+        conn.chat("Segíts!")
+        conn.tts.store_tts_text.assert_called_with(conn.sentence_id, RIDDLES[0]["hints"][0])
+        llm.side_effect = lambda *args, **kwargs: iter([("Igen, a pázsit az!", None)])
+        conn.chat("Hát az a pazsi tó")
+        # Once the model has said the answer, nothing is left to guess.
+        llm.side_effect = lambda *args, **kwargs: iter([("Szívesen!", None)])
+        conn.chat("Kutya")
         self.assertIsNone(conn.active_riddle)
         self.assertEqual(llm.call_args.args[1][1]["content"], "context")
-        self.assertEqual(llm.call_args.kwargs["functions"], [{"function": {"name": "story_tempo"}}])
+        self.assertEqual(humor.current_move(conn, "Másikat!").action, "ordinary")
+
+    def test_wake_or_close_during_routing_does_not_restore_the_game(self):
+        conn = self.chat_connection()
+        self.chat_and_play(conn, "Találós kérdést!")
+        conn.llm.response_with_functions.side_effect = lambda *args, **kwargs: iter([("Tessék?", None)])
+        real = humor.current_move
+
+        def retired(*args):
+            move = real(*args)
+            humor.retire(conn)
+            return move
+
+        with patch.object(humor, "current_move", retired):
+            conn.chat("Pazsi tó")
+        self.assertIsNone(conn.active_riddle)
+        self.assertNotIn(RIDDLES[0]["question"], str(conn.llm.response_with_functions.call_args))
+
+    def test_calling_the_robot_by_name_keeps_the_game(self):
+        conn = self.chat_connection()
+        conn.config.update(wakeup_words=["Figyelj Robi", "Mikrobi"])
+        self.chat_and_play(conn, "Találós kérdést!")
+        self.assertEqual(humor.current_move(conn, "Robi, ez a pazsi tó?").action, "open")
+        self.assertEqual(humor.current_move(conn, "Mikrobi, ez a pázsit!").action, "correct")
+        self.assertEqual(humor.current_move(conn, "Mikrobi").action, "ordinary")
+
+    def test_wake_during_memory_lookup_withholds_the_riddle(self):
+        conn = self.chat_connection()
+        self.chat_and_play(conn, "Találós kérdést!")
+        conn.llm.response_with_functions.side_effect = lambda *args, **kwargs: iter([("Tessék?", None)])
+        build = conn.dialogue.get_llm_dialogue_with_memory
+
+        def retired(*args, **kwargs):
+            humor.retire(conn)
+            return build(*args, **kwargs)
+
+        with patch.object(conn.dialogue, "get_llm_dialogue_with_memory", retired):
+            conn.chat("Pazsi tó")
+        self.assertNotIn(RIDDLES[0]["question"], str(conn.llm.response_with_functions.call_args))
+
+    def test_aborted_judgement_ignores_an_older_reply(self):
+        conn = self.chat_connection()
+        conn.dialogue.put(self.dialogue.Message(role="assistant", content="A pázsit zöld."))
+        self.chat_and_play(conn, "Találós kérdést!")
+        conn.active_riddle = humor.replace(conn.active_riddle, judged=True)
+        conn.dialogue.put(self.dialogue.Message(role="user", content="Pazsi tó"))
+        self.assertEqual(humor.current_move(conn, "Súgj!").action, "hint")
 
     def test_one_more_uses_the_previous_activity_and_leaves_stories_alone(self):
         conn = self.chat_connection()

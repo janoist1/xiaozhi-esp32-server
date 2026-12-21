@@ -147,7 +147,7 @@ class IntentProvider(IntentProviderBase):
     ) -> str:
         if not self.llm:
             raise ValueError("LLM provider not set")
-        if conn.func_handler is None or humor.current_move(conn, text).action != "ordinary":
+        if conn.func_handler is None or humor.current_move(conn, text).action not in ("ordinary", "open"):
             return '{"function_call": {"name": "continue_chat"}}'
 
         # 记录整体开始时间

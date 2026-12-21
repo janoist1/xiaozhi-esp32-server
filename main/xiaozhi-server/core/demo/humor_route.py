@@ -16,6 +16,8 @@ class HumorRoute:
         self.clock = clock
         self.recent = {"jokes": [], "riddles": []}
         self.last = self.game = self.pending = None
+        # Set for one turn when the model must judge an unclear riddle reply.
+        self.context = None
 
     @property
     def is_riddle_reply(self):
@@ -31,6 +33,7 @@ class HumorRoute:
 
     def reply(self, text):
         """Return (emoji, speech) for a local turn, or None for ordinary chat."""
+        self.context = None
         if text.lstrip().startswith("{"):
             # Public speech is never a robot's JSON transcript envelope.
             self.game = self.last = self.pending = None
@@ -59,6 +62,8 @@ class HumorRoute:
         if self.game:
             move = humor.route_riddle(self.game, text)
             self.game = move.game
+            if move.action == "open":
+                self.context = humor.riddle_context(self.game)
             if move.action == "wrong":
                 retry = move.text
                 if self.game.hints_given < len(self.game.item["hints"]):
@@ -78,9 +83,16 @@ class HumorRoute:
         if _POLITE_VERBS.search(words):
             request = humor.requested_tool(_POLITE_VERBS.sub("mondanal", words))
         if request not in humor.HUMOR_TOOLS:
-            self.last = None
+            if not self.game:
+                self.last = None
             return None
+        self.context = None
         return self._start(request)
+
+    def judged(self, spoken):
+        """End the game if the model's reply gave the answer, as after a garbled guess."""
+        if self.context and self.game and humor.names_answer(self.game.item, spoken):
+            self.game = None  # "Másikat!" still starts another riddle.
 
     def _start(self, request):
         kind = "jokes" if request == "tell_joke" else "riddles"
