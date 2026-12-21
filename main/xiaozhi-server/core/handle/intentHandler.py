@@ -243,9 +243,10 @@ async def process_intent_result(
                             ).result()
                         except Exception as e:
                             conn.logger.bind(tag=TAG).error(f"LLM生成回复失败: {e}")
-                            llm_result = text
+                            llm_result = None
                         if llm_result is None:
-                            llm_result = text
+                            # A tool may supply a spoken fallback for private LLM instructions.
+                            llm_result = result.response or text
                         speak_txt(conn, llm_result)
                     elif (
                         result.action == Action.NOTFOUND

@@ -4,7 +4,7 @@ import asyncio
 import functools
 from copy import deepcopy
 from contextvars import copy_context
-from core.agent_policy import allowed
+from core.agent_policy import LOCAL_TOOLS, allowed
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -108,7 +108,7 @@ class ServerPluginExecutor(ToolExecutor):
         tools = {}
 
         # 获取必要的函数
-        necessary_functions = ["handle_exit_intent", "get_lunar", "story_tempo"]  # ai-robot: story_tempo
+        necessary_functions = [*LOCAL_TOOLS, "get_lunar"]
         tts_voice_enabled = self._tts_voice_enabled(self.conn)
         if tts_voice_enabled:
             necessary_functions.append("tts_voice")  # ai-robot: per-device voice by voice (multi.py)

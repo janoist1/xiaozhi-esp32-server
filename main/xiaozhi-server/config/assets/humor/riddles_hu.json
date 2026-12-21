@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "r0001",
+      "question": "Hátamon a házam, lassan járom a kertet. Ki vagyok?",
+      "answer": "csiga",
+      "accept": ["a csiga", "éticsiga"],
+      "hints": ["Eső után gyakran láthatsz.", "Két kis szarvam van, és nyálkás csíkot hagyok."],
+      "explanation": "A csiga a hátán viszi a házát, és abba bújik vissza.",
+      "category": "animals",
+      "min_age": 4,
+      "difficulty": 1,
+      "topics": ["kert", "csiga", "állatok"],
+      "quality": 8
+    },
+    {
+      "id": "r0002",
+      "question": "Sok fogam van, mégsem harapok, csak a hajadban szaladok. Mi vagyok?",
+      "answer": "fésű",
+      "accept": ["a fésű", "hajfésű"],
+      "hints": ["Gyakran a tükör mellett találsz.", "Kibogozom a kócos tincseket."],
+      "explanation": "A fésű fogai szétválasztják a hajszálakat.",
+      "category": "household",
+      "min_age": 4,
+      "difficulty": 1,
+      "topics": ["haj", "fésülködés"],
+      "quality": 8
+    },
+    {
+      "id": "r0003",
+      "question": "Minél többet veszel ki belőlem, annál nagyobb leszek. Mi vagyok?",
+      "answer": "gödör",
+      "accept": ["lyuk", "egy gödör", "verem"],
+      "hints": ["A kertben is lehet ilyen.", "Ásóval készíthetsz egyet."],
+      "explanation": "Ahogy kiásod a földet, egyre nagyobb lesz a gödör.",
+      "category": "logic",
+      "min_age": 7,
+      "difficulty": 2,
+      "topics": ["ásás", "kert", "föld"],
+      "quality": 9
+    },
+    {
+      "id": "r0004",
+      "question": "Zöld kabátban piros a belseje, fekete pöttyökkel van tele. Mi az?",
+      "answer": "görögdinnye",
+      "accept": ["dinnye", "a görögdinnye"],
+      "hints": ["Nyáron jólesik hidegen.", "A fekete pöttyök a magjai."],
+      "explanation": "A görögdinnye héja zöld, belül pedig a piros húsában ülnek a magok.",
+      "category": "food",
+      "min_age": 4,
+      "difficulty": 1,
+      "topics": ["gyümölcs", "nyár"],
+      "quality": 8
+    },
+    {
+      "id": "r0005",
+      "question": "Hangom van, de csak akkor szólalok meg, ha előbb te beszélsz. Mi vagyok?",
+      "answer": "visszhang",
+      "accept": ["a visszhang", "visszaverődő hang"],
+      "hints": ["Hegyek között könnyen meghallhatsz.", "Pont azt ismétlem, amit mondasz."],
+      "explanation": "A hangod visszaverődik egy távoli felületről, ezért újra hallod.",
+      "category": "nature",
+      "min_age": 7,
+      "difficulty": 2,
+      "topics": ["hang", "hegy"],
+      "quality": 8
+    },
+    {
+      "id": "r0006",
+      "question": "Két apa és két fiú együtt három almát evett. Mindegyikük pontosan egyet kapott. Hogyan lehet ez?",
+      "answer": "Egy nagyapa, az ő fia és az unokája volt ott.",
+      "accept": ["nagyapa, apa és fiú", "három nemzedék", "nagypapa, apuka és kisfiú"],
+      "hints": ["Csak hárman ültek az asztalnál.", "Egyikük egyszerre apa és fiú."],
+      "explanation": "A középső ember a nagyapa fia és az unoka apja is.",
+      "category": "logic",
+      "min_age": 10,
+      "difficulty": 3,
+      "topics": ["család", "alma", "számolás"],
+      "quality": 9
+    }
+  ]
+}

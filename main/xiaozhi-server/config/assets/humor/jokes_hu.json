@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "j0001",
+      "setup": "Mit mond a csiga, amikor felül a teknős hátára?",
+      "punchline": "Hű, de száguldunk!",
+      "category": "animals",
+      "min_age": 4,
+      "topics": ["csiga", "teknős", "sebesség"],
+      "quality": 8
+    },
+    {
+      "id": "j0002",
+      "setup": "Miért vitt Bence létrát az iskolába?",
+      "punchline": "Mert felső tagozatba került.",
+      "category": "school",
+      "min_age": 7,
+      "topics": ["iskola", "létra"],
+      "quality": 8
+    },
+    {
+      "id": "j0003",
+      "setup": "Miért ment a kis robot pizsamában a konnektorhoz?",
+      "punchline": "Mert alvás közben szeret feltöltődni.",
+      "category": "robot_tech",
+      "min_age": 4,
+      "topics": ["robot", "alvás", "töltés"],
+      "quality": 7
+    },
+    {
+      "id": "j0004",
+      "setup": "Melyik sajt tud a legjobban elbújni?",
+      "punchline": "A trappista. Mire odanézel, már eltrappolt.",
+      "category": "food",
+      "min_age": 7,
+      "topics": ["sajt", "bújócska"],
+      "quality": 7
+    },
+    {
+      "id": "j0005",
+      "setup": "Miért vitt a focista ceruzát a meccsre?",
+      "punchline": "Hogy végre ő is feliratkozzon a góllövők listájára.",
+      "category": "sports_music",
+      "min_age": 10,
+      "topics": ["foci", "gól", "ceruza"],
+      "quality": 6
+    },
+    {
+      "id": "j0006",
+      "setup": "Mit mondott a nulla a nyolcasnak?",
+      "punchline": "De szép öved van!",
+      "category": "silly",
+      "min_age": 4,
+      "topics": ["számok", "öv"],
+      "quality": 9
+    }
+  ]
+}
