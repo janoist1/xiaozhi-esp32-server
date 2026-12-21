@@ -73,7 +73,7 @@ class Routing(unittest.TestCase):
     def test_ordinary_turns_clear_the_game_and_any_offer(self):
         for text in ("Nem a fű", "Fű, kő", "Pázsit vagy homok", "Ki vagy?", "Mesélj egy mesét!",
                      "Holnapi időjárás!", "Mai dátum", "Igen, kérek egy mesét!", "Nem kérek zenét.",
-                     "Hangosabban!", "„Feladom!”", "„Igen!”", "„Mondasz egy viccet?”"):
+                     "Hangosabban!", "Vonat indulás", "„Feladom!”", "„Igen!”", "„Mondasz egy viccet?”"):
             with self.subTest(text=text), patch.object(humor, "_catalog", return_value=[RIDDLE]):
                 route = HumorRoute(360)
                 route.reply("Rejtvényt!")
@@ -133,8 +133,9 @@ class Routing(unittest.TestCase):
             self.assertNotIn(RIDDLE["answer"], reply)
             self.assertNotIn(RIDDLE["explanation"], reply)
             self.assertEqual((route.game.hints_given, route.game.misses), (2, 0))
-        self.assertIsNone(route.reply("Ne áruld el!"))
-        self.assertIsNone(route.game)
+        self.assertTrue(route.game.asked_give_up)
+        self.assertIn("Rendben", route.reply("Ne áruld el!")[1])
+        self.assertFalse(route.game.asked_give_up)
 
     def test_routed_joke_offer_is_local_and_single_use(self):
         route = HumorRoute(360)
@@ -161,12 +162,17 @@ class DemoHumor(f.Case):
         self.route = session.humor
         self.exchanges = []
         turns = iter(utterances)
+        captions = []
 
         def advance(sock, msg):
-            if msg.get("state") == "stop" and session.dialogue:
+            if msg.get("state") == "sentence_start":
+                captions.append(msg["text"])
+                return
+            if msg.get("state") == "stop":
                 if len(self.exchanges) == session.turns:  # Reserved goodbye.
                     return
-                self.exchanges.append(session.dialogue[-1])
+                self.exchanges.append((self.media.text, " ".join(captions)))
+                captions.clear()
             elif msg["type"] != "mcp" or msg["payload"]["id"] != 2:
                 return
             text = next(turns, None)
@@ -259,14 +265,17 @@ class DemoHumor(f.Case):
 
     async def test_uncertainty_after_give_up_question_keeps_the_answer_hidden(self):
         with patch.object(humor, "_catalog", return_value=[RIDDLE]):
-            await self.talk("Találós kérdést!", "Kő", "Kérek", "Súgj!", "Segíts!", "Nem tudom", "Mondd meg!")
+            await self.talk("Találós kérdést!", "Kő", "Kérek", "Súgj!", "Segíts!",
+                            "Igen", "Nem tudom", "Igen", "Mondd meg!")
         replies = [reply for _, reply in self.exchanges]
         self.assertIn("Feladod?", replies[4])
-        self.assertNotIn(RIDDLE["answer"], replies[5])
-        self.assertNotIn(RIDDLE["explanation"], replies[5])
-        self.assertEqual(replies[6], humor.riddle_reveal(RIDDLE))
+        for reply in replies[5:8]:
+            self.assertIn("feladom", reply)
+            self.assertNotIn(RIDDLE["answer"], reply)
+            self.assertNotIn(RIDDLE["explanation"], reply)
+        self.assertEqual(replies[8], humor.riddle_reveal(RIDDLE))
         self.assertFalse(self.media.messages or self.route.game)
-        self.assert_usage(7)
+        self.assert_usage(9)
 
     async def test_only_explicit_give_up_reveals_after_both_hints(self):
         with patch.object(humor, "_catalog", return_value=[RIDDLE]):
@@ -307,6 +316,10 @@ class DemoHumor(f.Case):
                                  "Rejtvényt!", "Segíts!", "Súgj!", "Ki vagy?")
         self.assertEqual(ws.closed, (1000, "turns"))
         self.assertEqual([messages[-1]["content"] for messages in self.media.messages], ["Ki vagy?"] * 2)
+        self.assertEqual([len(messages) for messages in self.media.messages], [2, 4])
+        self.assertNotIn(RIDDLE["question"], str(self.media.messages))
+        for hint in RIDDLE["hints"]:
+            self.assertNotIn(hint, str(self.media.messages))
         self.assertEqual(self.media.spoken.count("Mikrobi vagyok."), 2)
         self.assertNotIn(RIDDLE["answer"], str(self.media.spoken))
         self.assertNotIn(RIDDLE["explanation"], str(self.media.messages))
@@ -331,12 +344,12 @@ class DemoHumor(f.Case):
         for phrase in ("mondj egy viccet", "mondj egy találós kérdést"):
             self.assertIn("mondd, hogy " + phrase, self.settings.prompt)
 
-    async def test_topic_change_sends_only_spoken_history_to_stateless_gateway(self):
+    async def test_topic_change_keeps_unsolved_riddle_out_of_stateless_gateway(self):
         post = gateway(event(delta={"content": "🙂 Szia!"}), b"data: [DONE]\n\n")
         self.media.complete = f.providers.Providers(NS(settings=self.settings, opus=Mock())).complete
         question = "Mondd meg, mennyi az idő?"
         with patch.object(humor, "_catalog", return_value=[RIDDLE]), patch.object(f.providers, "_post", post):
-            ws = await self.talk("Rejtvényt!", "Adj egy tippet!", question)
+            ws = await self.talk("Rejtvényt!", "Kő", "Igen", "Súgj!", question)
         self.assertEqual(ws.closed, (1000, "turns"))
         self.assertIsNone(self.route.game)
         self.assertIsNone(self.route.last)
@@ -344,14 +357,31 @@ class DemoHumor(f.Case):
         body = post.call_args.kwargs["json"]
         system = body["messages"][0]
         self.assertTrue(system["content"].startswith(self.settings.prompt))
-        messages = [system, dict(role="user", content="Rejtvényt!"),
-                    dict(role="assistant", content=RIDDLE["question"]),
-                    dict(role="user", content="Adj egy tippet!"),
-                    dict(role="assistant", content=RIDDLE["hints"][0]), dict(role="user", content=question)]
+        messages = [system, dict(role="user", content=question)]
         self.assertEqual(body, dict(model="test", messages=messages, max_tokens=220, stream=True,
                                     stream_options={"include_usage": True}))
         self.assertEqual(self.exchanges[-1], (question, "Szia!"))
-        self.assert_usage(3, self.ledger.turn.llm_tokens)
+        self.assert_usage(5, self.ledger.turn.llm_tokens)
+
+    async def test_drawing_command_reaches_chat_without_the_overlapping_clue(self):
+        berry = next(item for item in humor._catalog("riddles") if item["id"] == "r0065")
+        command = "Rajzolj piros szívet és zöld sapkát!"
+        with patch.object(humor, "_catalog", return_value=[berry]):
+            await self.talk("Rejtvényt!", command)
+        self.assertEqual(self.exchanges[0][1], berry["question"])
+        self.assertEqual(self.media.messages[0][1:], [dict(role="user", content=command)])
+        self.assertIsNone(self.route.game)
+        self.assert_usage(2, self.media.tokens)
+
+    async def test_solved_and_revealed_riddles_leave_only_ordinary_history(self):
+        self.media.deltas = ["🙂 Mikrobi vagyok."]
+        with patch.object(humor, "_catalog", return_value=[RIDDLE]):
+            await self.talk("Ki vagy?", "Rejtvényt!", "Fű!", "Másikat!", "Feladom!", "Hány óra van?")
+        self.assertEqual(len(self.media.messages), 2)
+        self.assertEqual(self.media.messages[-1][1:], [
+            dict(role="user", content="Ki vagy?"), dict(role="assistant", content="Mikrobi vagyok."),
+            dict(role="user", content="Hány óra van?")])
+        self.assert_usage(6, 2 * self.media.tokens)
 
     async def test_daily_turn_cap_ends_with_reserved_goodbye(self):
         ws = await self.talk("Viccet!", "Másikat!", daily={"llm_turns": 1})
@@ -362,7 +392,7 @@ class DemoHumor(f.Case):
 
     async def test_sleep_precedes_active_game(self):
         with patch.object(humor, "_catalog", return_value=[RIDDLE]):
-            ws = await self.talk("Találós kérdést!", "Aludj!")
+            ws = await self.talk("Találós kérdést!", "Szia!")
         self.assertEqual(ws.closed, (1000, "sleep"))
         self.assertEqual(self.media.spoken, [RIDDLE["question"], f.session.SLEEP_GOODBYE])
         self.assertFalse(self.media.messages)

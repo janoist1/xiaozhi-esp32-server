@@ -64,20 +64,23 @@ _CLUE_FILLERS = frozenset(fold(w) for w in (
     *turn_end.OPEN_WORDS, *turn_end.QUESTION_WORDS, "én", "te", "ez", "is", "meg", "van", "nem", "sem",
 ))
 _GUESS_PREFIX = re.compile(r"^(?:(?:a|az|egy|ez|szerintem|talan|biztos|hat|tippem|valasz|megfejtes)(?: |$))+")
+_GUESS_CUE = re.compile(r"\b(?:szerintem|talan|biztos|tippem|valasz|megfejtes|lehet)\b")
 # Use the ASR command vocabulary even when punctuation or accents were lost.
 _COMMANDS = frozenset(fold(p) for p in (*DEFAULT_STOP_PHRASES, *turn_end.QUICK_PHRASES, "csönd"))
-_NON_GUESS_WORDS = frozenset(word for phrase in (
-    *_COMMANDS, *OFFER_YES, *turn_end.DEFAULT_NAMES, *turn_end.GREETINGS,
-    *turn_end.OPEN_VERBS, *turn_end.MEG_IMPERATIVES, *turn_end.QUESTION_WORDS, *turn_end.OPEN_WORDS,
-    "ne nem se sem soha sose nincs sincs semmi vagyok van vannak volt lesz mennyibe kérlek légyszi kérek",
-    "tudsz fel le be még másik másikat újra tovább rendben vége alvás ébresztő éjszakát",
-    "lassan gyorsan hang hangot némán feljebb lejjebb számot következő előző kell micsoda pápá",
+_COMMAND_WORDS = frozenset(word for phrase in (
+    *_COMMANDS, *turn_end.OPEN_VERBS, *turn_end.MEG_IMPERATIVES,
+    "kérek hagyjuk lassan gyorsan hang hangot némán feljebb lejjebb számot következő előző",
+) for word in fold(phrase).split())
+_NON_GUESS_WORDS = _COMMAND_WORDS.union(word for phrase in (
+    *OFFER_YES, *turn_end.DEFAULT_NAMES, *turn_end.GREETINGS, *turn_end.QUESTION_WORDS, *turn_end.OPEN_WORDS,
+    "ne nem se sem soha sose nincs sincs semmi vagyok van vannak volt lesz mennyibe kérlek légyszi",
+    "tudsz fel le be még másik másikat újra tovább rendben vége alvás ébresztő éjszakát kell micsoda pápá",
 ) for word in fold(phrase).split())
 # Also catch unaccented ASR and inflected forms of control and activity names.
 _CONTROL = re.compile(
     r"\b(?:mese|tortenet|sztori|szunet|tempo|normal|figyelj|megallas|leall|befejez|"
     r"zene|dal|muzsika|lejatsz|jatssz|jatsz|atugras|ismetles|(?:be|ki)kapcsol|"
-    r"hanger|hangos|halk|nemit|mikrofon|fenyero|"
+    r"hanger|hangos|halk|nemit|mikrofon|fenyero|lassabb|gyorsabb|"
     r"vicc|poen|talalos|rejtveny|fejtoro|nevettess|tipp|segits|ebred|alud|pihen)"
 )
 _TOPIC = re.compile(
@@ -85,8 +88,9 @@ _TOPIC = re.compile(
     r"idojaras|ido(?:pont|t|ben)?\b|ora\b|perc\b|datum|naptar|"
     r"homerseklet|elorejelzes|csapadek|menetrend|busz|villamos|metro|lampa|villany|kamera)"
 )
+_IMPERATIVE_ENDINGS = ("j", "zz", "ss", "ts", "jal", "jel", "sd", "zd", "dd")
 _VERB_ENDINGS = (
-    "j", "d", "zz", "ss", "ts", "sz", "jal", "jel", "unk", "ni", "nek", "nal", "nel",
+    *_IMPERATIVE_ENDINGS, "d", "sz", "unk", "ni", "nek", "nal", "nel",
     "nam", "nem", "anak", "enek", "atok", "etek", "ik", "ok", "ek", "om", "em", "jon", "jen", "juk",
 )
 
@@ -231,7 +235,8 @@ def _short_guess(text):
         return False
     if story_mode.is_story_control(text) or _CONTROL.search(guess):
         return False
-    if len(words) > 1 and _TOPIC.search(guess):
+    # Exact answers and aliases have already matched. An article alone is no guess cue.
+    if len(words) > 1 and (not _GUESS_CUE.search(fold(text)) or _TOPIC.search(guess)):
         return False
     return not any(is_exit_phrase(word) or word.endswith(_VERB_ENDINGS) for word in words)
 
@@ -253,8 +258,13 @@ def _repeats_clue(question, text):
     clue, said = fold(question).split(), fold(text).split()
     if clue == said:
         return True
-    # A paraphrase can reorder the clue. Require three distinct matches covering at least half the content.
+    # Clues themselves can contain commands. New directions such as "Rajzolj"
+    # take priority over a partial or reordered match.
     content = set(said) - _CLUE_FILLERS
+    if any(word in _COMMAND_WORDS or word.endswith(_IMPERATIVE_ENDINGS) or _CONTROL.match(word)
+           for word in content.difference(clue)):
+        return False
+    # A paraphrase can reorder the clue. Require three distinct matches covering at least half the content.
     if len(content.intersection(clue)) >= max(3, len(content) / 2):
         return True
     # Six consecutive words identify a phrase even in a long clue. Allow ASR
@@ -274,13 +284,12 @@ def route_riddle(game, transcript):
     words = request_words(text)
     item = game.item
     if game.asked_give_up:
-        # "Nem tudom" can express uncertainty about giving up. Keep waiting for a clear answer.
-        unsure = words == "nem tudom"
-        game = replace(game, asked_give_up=unsure)
-        if unsure or words in OFFER_YES:
+        # A bare "Igen" after "Feladod?" still requires explicit surrender.
+        # Keep asking so a later "Nem tudom" still means uncertainty.
+        if words == "nem tudom" or words in OFFER_YES:
             return RiddleMove("confirm", "Ha feladod, mondd, hogy feladom.", game)
         if words in OFFER_NO:
-            return RiddleMove("continue", "Rendben, tippelj tovább!", game)
+            return RiddleMove("continue", "Rendben, tippelj tovább!", replace(game, asked_give_up=False))
     # Two repeat commands are also quick ASR phrases. Keep them in the game.
     if _REPEAT.fullmatch(words) or _repeats_clue(item["question"], text):
         return RiddleMove("repeat", item["question"], game)
@@ -333,6 +342,7 @@ def retire(conn):
     """A wake or exit can bypass chat and leave the old sentence ID in place."""
     with getattr(conn, "_turn_lock", nullcontext()):
         conn._humor_cancelled = True
+        conn._pending_riddle = None
         conn.active_riddle = conn.last_humor = None
 
 

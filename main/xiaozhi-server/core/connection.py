@@ -173,6 +173,7 @@ class ConnectionHandler:
             self._sentence_id = value
             self._humor_cancelled = False
             self._humor_starter = False
+            self._pending_riddle = None
 
     @property
     def client_abort(self):
@@ -184,6 +185,7 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
+                self._pending_riddle = None
                 if self._humor_starter:
                     # Azure sends the caption first. Only packets sent for this turn count as heard.
                     flow = getattr(self, "audio_flow_control", {})
@@ -1430,6 +1432,14 @@ class ConnectionHandler:
     def _turn_cancelled(self, current_sentence_id):
         return self.client_abort or current_sentence_id != self.sentence_id
 
+    def _finish_riddle_start(self, sid, *, heard):
+        with self._turn_lock:
+            if sid != self.sentence_id:
+                return
+            activate, self._pending_riddle = self._pending_riddle, None
+            if heard and activate:
+                activate()
+
     def _reply_humor(self, move, sid, query, speaker):
         joke = move.action == "tell_joke"
         if not joke:
@@ -1451,15 +1461,19 @@ class ConnectionHandler:
                 return True
             self.story_active = False
             self.tts.store_tts_text(sid, text)
+            if commit and not joke:
+                # Arm before publishing to TTS. A caption alone cannot start a game.
+                self.active_riddle = self.last_humor = None
+                self._pending_riddle = commit.activate
             self.tts.tts_text_queue.put(TTSMessageDTO(
                 sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
             self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sid)
             self.tts.tts_text_queue.put(TTSMessageDTO(
                 sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
-            if commit:
+            if commit and joke:
                 commit.activate()
                 self._humor_starter = True
-            else:
+            elif not commit:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
                 self.last_humor = "get_riddle" if move.text else None
             if joke:
@@ -1489,6 +1503,19 @@ class ConnectionHandler:
         if self._turn_cancelled(current_sentence_id):
             return True
 
+        # Finish routing before the ordinary chat entry check. Once story
+        # handling starts, the next cancellation check follows the memory lookup.
+        if depth == 0:
+            move = humor.current_move(self, query)
+            with self._turn_lock:
+                if self._turn_cancelled(current_sentence_id):
+                    return True
+                if move.action == "ordinary":
+                    self.active_riddle = self.last_humor = None
+                else:
+                    # An abort while picking must not truncate the preceding conversation.
+                    self._playback_only_sid = current_sentence_id
+
         if query is not None:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
             if depth == 0:
@@ -1497,16 +1524,6 @@ class ConnectionHandler:
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
             self.turn_count = getattr(self, "turn_count", 0) + 1
-            move = humor.current_move(self, query)
-            with self._turn_lock:
-                # Ordinary turns record the user and queue FIRST before checking abort again.
-                if current_sentence_id != self.sentence_id or (move.action != "ordinary" and self.client_abort):
-                    return True
-                if move.action == "ordinary":
-                    self.active_riddle = self.last_humor = None
-                else:
-                    # An abort while picking must not truncate the preceding conversation.
-                    self._playback_only_sid = current_sentence_id
             if move.action != "ordinary":
                 return self._reply_humor(move, current_sentence_id, query, speaker)
             self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
@@ -2504,6 +2521,7 @@ class ConnectionHandler:
         """资源清理方法"""
         with self._turn_lock:
             self._humor_closed = True
+            self._pending_riddle = None
             self.active_riddle = self.last_humor = None
         consent.end(self)
         voiceid.disconnect(self)

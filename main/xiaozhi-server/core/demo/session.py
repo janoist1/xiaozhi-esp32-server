@@ -481,7 +481,7 @@ class DemoSession:
             text = result.replace(SLEEP_MARKER, "").strip()
             if not text:
                 return
-            exit_requested = wants_sleep(text, bool(self.dialogue))
+            exit_requested = wants_sleep(text, bool(self.dialogue or self.humor.last))
             messages = self._messages(text)
             await self._send("stt", text=text.strip(" .!?,…"))
             await self._send("tts", state="start")
@@ -500,7 +500,9 @@ class DemoSession:
                 await self._play_reply(hold, speech)
             else:
                 speech = await self._stream_reply(hold, messages)
-            if speech.spoken:
+            # The last activity survives a solve or reveal for "one more".
+            # Keep the entire riddle, including that final exchange, off the gateway.
+            if speech.spoken and (not routed or self.humor.last != "get_riddle"):
                 self.dialogue.append((text, " ".join(speech.spoken)))
             if speech.sleep:
                 return "sleep"

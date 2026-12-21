@@ -321,6 +321,8 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
     # 更新流控状态
     flow_control["packet_count"] = packet_index + 1
     flow_control["sequence"] = sequence + 1
+    if packet_index == 0 and opus_packet and getattr(conn, "_pending_riddle", None):
+        conn._finish_riddle_start(flow_control["sentence_id"], heard=True)
 
 
 async def send_tts_message(conn: "ConnectionHandler", state, text=None):
@@ -337,6 +339,14 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
     if state == "stop":
         # 保存当前的 sentence_id，用于后续判断是否是当前轮次
         current_sentence_id = conn.sentence_id
+        if getattr(conn, "_pending_riddle", None):
+            # Let delayed question packets drain before discarding a silent
+            # starter. The optional stop tone must never count as the question.
+            if rate := getattr(conn, "audio_rate_controller", None):
+                await rate.queue_empty_event.wait()
+                if current_sentence_id != conn.sentence_id:
+                    return
+            conn._finish_riddle_start(current_sentence_id, heard=False)
         # 播放提示音
         tts_notify = conn.config.get("enable_stop_tts_notify", False)
         if tts_notify:

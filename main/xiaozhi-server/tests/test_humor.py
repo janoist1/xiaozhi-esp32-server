@@ -114,7 +114,7 @@ class CatalogTests(unittest.TestCase):
         snail = humor._catalog("riddles")[0]
         self.assertEqual(snail["answer"], "a csiga")
         game = humor.Riddle(snail, 0, hints_given=2)
-        for guess in ("Kavics", "Kő", "Kis barna kutya"):
+        for guess in ("Kavics", "Kő", "Szerintem kis barna kutya"):
             move = humor.route_riddle(game, guess)
             self.assertEqual(move.action, "wrong")
             self.assertIn("feladom", move.text.lower())
@@ -126,15 +126,28 @@ class CatalogTests(unittest.TestCase):
     def test_uncertainty_is_specific_to_the_give_up_question(self):
         game = humor.Riddle(RIDDLES[0], 0, hints_given=2, misses=1)
         self.assertEqual(humor.route_riddle(game, "Nem tudom").action, "reveal")
-        asked = humor.route_riddle(game, "Súgj!").game
-        for text in ("Nem tudom", "Nem tudom."):
-            move = humor.route_riddle(asked, text)
-            self.assertNotIn(game.item["answer"], move.text)
-            self.assertEqual((move.game.hints_given, move.game.misses), (2, 1))
-            asked = move.game
-        for text in ("Feladom!", "Mondd meg!", "Áruld el!", "Nem tudom, áruld el!"):
-            self.assertEqual(humor.route_riddle(asked, text).action, "reveal", text)
-        self.assertEqual(humor.route_riddle(asked, "Fű!").action, "correct")
+        for replies in (("Igen", "Nem tudom"), ("Nem tudom", "Igen")):
+            asked = humor.route_riddle(game, "Súgj!").game
+            for text in replies:
+                move = humor.route_riddle(asked, text)
+                self.assertEqual(move.action, "confirm")
+                self.assertNotIn(game.item["answer"], move.text)
+                self.assertTrue(move.game.asked_give_up)
+                self.assertEqual((move.game.hints_given, move.game.misses), (2, 1))
+                asked = move.game
+            for text in ("Feladom!", "Mondd meg!", "Áruld el!", "Mi a megfejtés?", "Nem tudom, áruld el!"):
+                self.assertEqual(humor.route_riddle(asked, text).action, "reveal", text)
+            self.assertEqual(humor.route_riddle(asked, "Fű!").action, "correct")
+
+    def test_commands_take_precedence_over_fuzzy_clue_repeats(self):
+        berry = next(item for item in humor._catalog("riddles") if item["id"] == "r0065")
+        game = humor.Riddle(berry, 0)
+        for text in ("Rajzolj piros szívet és zöld sapkát!", "Kérlek, mutasd a piros szív zöld sapkáját!",
+                     "Hagyd abba, piros szív vagyok, apró sárga pöttyökkel!", "Lassabban, piros szív, zöld sapkát!",
+                     "Hangosabban, piros szív vagyok, apró sárga pöttyökkel!"):
+            self.assertEqual(humor.route_riddle(game, text).action, "ordinary", text)
+        self.assertEqual(humor.route_riddle(game, "Piros szív, zöld sapkát hordok.").action, "repeat")
+        self.assertEqual(humor.route_riddle(game, "Kerti szamóca").action, "correct")
 
     def test_invalid_items(self):
         for invalid in (dict(id="r0002"), dict(answer=" "), dict(hints=["egy"]),
@@ -483,7 +496,7 @@ class HumorTests(unittest.TestCase):
             self.assertEqual(move.action, "hint", text)
             self.assertEqual(move.text, RIDDLES[0]["hints"][0])
             self.assertEqual(move.game.hints_given, 1)
-        for text in ("piros alma", "Szerintem a kis barna kutya",
+        for text in ("Talán piros alma", "Szerintem a kis barna kutya", "Piros alma lehet",
                      json.dumps({"content": "alma", "action": "give_up", "speaker": "segíts"})):
             move = humor.route_riddle(game, text)
             self.assertEqual(move.action, "wrong", text)
@@ -495,7 +508,8 @@ class HumorTests(unittest.TestCase):
                      "nem a fű", "fű, kő", "fű és ég", "vagy a fű vagy a kő", "Ne áruld el", "nem adom fel",
                      "Nem kérek tippet", "„Tippet kérek!”", "Tegnap tippet kértem", "„Fejtsd meg!”",
                      "„Feladom!”", "„Segíts!”", "„Mondj egy viccet!”", "„Fű!”", "", "?", "egy",
-                     "négy szép piros alma", "Hagyd abba!", "Menj pihenni!", "Hallgass!", "Kapcsold be!",
+                     "piros alma", "Kis barna kutya", "A vonat indulás", "négy szép piros alma",
+                     "Hagyd abba!", "Menj pihenni!", "Hallgass!", "Kapcsold be!",
                      "Mesét kérek!", "Lassabban!", "Játssz zenét!", "Állj!", "Aludj!", "Mesélj!", "Gyorsabban!",
                      "Zene!", "Hangosabban!", "Hangerő fel!", "Halkíts!", "Robi!", "Mikrobi", "Folytasd!",
                      "Következő szám", "Ismétlés!", "Hagyjuk!", "Kikapcsolás", "FigyeljRobi",
@@ -516,7 +530,7 @@ class HumorTests(unittest.TestCase):
             def play(text):
                 previous = conn.sentence_id
                 history = conn.dialogue.get_llm_dialogue()
-                conn.chat(text)
+                self.chat_and_play(conn, text)
                 self.assertNotEqual(conn.sentence_id, previous)
                 speech = conn.tts.tts_one_sentence.call_args.kwargs["content_detail"]
                 if conn.last_humor == "tell_joke":
@@ -539,6 +553,7 @@ class HumorTests(unittest.TestCase):
             for index, text in enumerate(("Tippet kérek!", "Kérek tippet")):
                 self.assertEqual(play(text), RIDDLES[0]["hints"][index])
             self.assertIn("Feladod?", play("Kérek egy tippet"))
+            self.assert_private(play("Igen!"))
             self.assert_private(play("Nem tudom."))
             self.assertEqual((conn.active_riddle.hints_given, conn.active_riddle.misses), (2, 2))
             self.assertIn("feladom", play("madár"))
@@ -595,7 +610,7 @@ class HumorTests(unittest.TestCase):
     def test_riddle_expires_after_a_minute_without_a_move(self):
         conn = self.chat_connection()
         with patch.object(humor.time, "monotonic", return_value=100) as now:
-            conn.chat("Találós kérdést!")
+            self.chat_and_play(conn, "Találós kérdést!")
             self.assertEqual(humor.current_move(self.robot("cc:dd"), "segíts").action, "ordinary")
             self.assertEqual(conn.active_riddle.started, 100)
             for text in ("Anna", "Tippet kérek!", "Mondd újra", "Lámpa!"):
@@ -615,7 +630,7 @@ class HumorTests(unittest.TestCase):
 
     def test_control_turns_match_chat_without_a_game(self):
         for text in ("Mesét kérek!", "Lassabban!", "Játssz zenét!", "Állj!", "Aludj!", "Halkabban!",
-                     "Holnapi időjárás!", "Mai dátum", "Pontos idő", "Budapesti hőmérséklet",
+                     "Holnapi időjárás!", "Mai dátum", "Pontos idő", "Budapesti hőmérséklet", "Vonat indulás",
                      "Időjárás Budapesten", "Heti előrejelzés", "Éjszakai hangerő",
                      "Mennyi az idő?", "Kapcsold fel a lámpát!", "Mesélj!", "Miért kérdezted ezt?",
                      "Micsoda?", "Pápá!", "Mi?", "Zene", "Mese", "Időjárást kérek!",
@@ -639,22 +654,42 @@ class HumorTests(unittest.TestCase):
                 self.assertEqual(playing.story_active, normal.story_active)
                 self.assertEqual(playing.dialogue.get_llm_dialogue(), normal.dialogue.get_llm_dialogue())
 
-    def test_ordinary_abort_after_ownership_check_keeps_base_user_and_first(self):
-        conn = self.chat_connection()
+    def test_ordinary_abort_order_matches_d6827ef4(self):
         text = "Mennyi az idő?"
+        # d6827ef4 chat() checks cancellation at entry (1406), then only after
+        # the tool snapshot and memory lookup (1489). Routing precedes that entry.
+        base = {
+            "entry": [],
+            "story": ["story", ("user", text), ("parent", "first"), "timing", "filler", "tools"],
+        }
+        route = humor.current_move
+        for abort_at, expected in base.items():
+            with self.subTest(abort_at=abort_at):
+                conn = self.chat_connection()
+                effects = []
 
-        def abort_after_check(owner, query):
-            owner.client_abort = True
+                def routing(owner, query):
+                    if abort_at == "entry":
+                        owner.client_abort = True
+                    return route(owner, query)
 
-        # Before humor routing, the next cancellation check was after the tool snapshot.
-        with patch.object(humor.story_mode, "on_user_turn", abort_after_check):
-            conn.chat(text)
-        self.assertEqual([(m.role, m.content) for m in conn.dialogue.dialogue if m.role != "system"],
-                         [("user", text)])
-        self.assertEqual([(m.sentence_id, m.sentence_type) for m in conn.tts.tts_text_queue.queue],
-                         [(conn.sentence_id, "first")])
-        conn.func_handler.get_functions.assert_called_once()
-        conn.llm.response_with_functions.assert_not_called()
+                def story(owner, query):
+                    effects.append("story")
+                    if abort_at == "story":
+                        owner.client_abort = True
+
+                conn.dialogue.put = lambda m: effects.append((m.role, m.content))
+                conn.tts.tts_text_queue.put = lambda m: effects.append((m.sentence_id, m.sentence_type))
+                conn.func_handler.get_functions.side_effect = lambda: effects.append("tools") or []
+                modules = conn.chat.__globals__
+                with (patch.object(humor, "current_move", routing),
+                      patch.object(humor.story_mode, "on_user_turn", story),
+                      patch.object(modules["turn_timing"], "begin_reply", lambda *_: effects.append("timing")),
+                      patch.object(modules["thinking_filler"], "arm", lambda *_: effects.append("filler"))):
+                    conn.chat(text, current_sentence_id="parent")
+                self.assertEqual(effects, expected)
+                self.assertEqual(getattr(conn, "turn_count", 0), int(abort_at == "story"))
+                conn.llm.response_with_functions.assert_not_called()
 
     def test_sleep_bypasses_chat_and_clears_the_game(self):
         conn = self.chat_connection()
@@ -723,6 +758,11 @@ class HumorTests(unittest.TestCase):
         conn.tts.tts_one_sentence = Mock()
         conn.active_riddle = conn.last_humor = None
         return conn
+
+    def chat_and_play(self, conn, text):
+        """Simulate the first successful packet in tests with a mocked TTS queue."""
+        conn.chat(text)
+        conn._finish_riddle_start(conn.sentence_id, heard=True)
 
     def test_base_plugin_order_and_prompt_are_unchanged(self):
         ordinary = ["handle_exit_intent", "get_lunar", "story_tempo"]
@@ -846,6 +886,9 @@ class HumorTests(unittest.TestCase):
         conn.tts.tts_one_sentence.side_effect = queued
         with patch.object(humor, "Riddle", side_effect=activate) as create:
             conn.chat("Találós kérdést!")
+            conn._finish_riddle_start("previous", heard=True)
+            create.assert_not_called()
+            conn._finish_riddle_start(conn.sentence_id, heard=True)
         create.assert_called_once()
         self.assertEqual(conn.active_riddle.item["id"], "r0001")
 
@@ -870,7 +913,7 @@ class HumorTests(unittest.TestCase):
                 self.assertFalse(conn._turn_lock.locked())
                 conn.tts.tts_one_sentence.assert_called_once_with(
                     conn, "text", content_detail=RIDDLES[0]["question"], sentence_id=conn.sentence_id)
-                self.assertEqual(conn.active_riddle.item["id"], "r0001")
+                self.assertIsNone(conn.active_riddle)
                 pool.submit(asyncio.run, handleAbortMessage(conn)).result(timeout=1)
                 self.assertTrue(conn.client_abort)
                 self.assertTrue(conn.tts.tts_text_queue.empty())
@@ -886,6 +929,33 @@ class HumorTests(unittest.TestCase):
         conn.chat("Kő")
         conn.llm.response_with_functions.assert_called_once()
 
+    def test_silent_riddle_ends_without_a_game_even_with_a_stop_tone(self):
+        async def play(notify):
+            conn = self.chat_connection()
+            audio = self.audio_sender(conn)
+            conn.close_after_chat = False
+            conn.config["enable_stop_tts_notify"] = notify
+            audio.audio_to_conn_data = AsyncMock(return_value=[b"tone"])
+            conn.audio_flow_control = {"sentence_id": "previous", "packet_count": 5}
+            self.plugin.get_riddle(conn).commit()
+            conn.chat("Másikat!")
+            sid = conn.sentence_id
+            await audio.sendAudioMessage(conn, audio.SentenceType.FIRST, None, RIDDLES[0]["question"], sid)
+            self.assertIsNone(conn.active_riddle)
+            self.assertEqual(humor.current_move(conn, "Fű!").action, "ordinary")
+            await audio.sendAudioMessage(conn, audio.SentenceType.LAST, [], None, sid)
+            self.assertFalse(conn.client_abort)
+            self.assertIsNone(conn._pending_riddle)
+            self.assertIsNone(conn.active_riddle)
+            self.assertIsNone(conn.last_humor)
+            conn.llm.response_with_functions.return_value = iter([("OK", None)])
+            conn.chat("Kő")
+            conn.llm.response_with_functions.assert_called_once()
+
+        for notify in (False, True):
+            with self.subTest(notify=notify):
+                asyncio.run(play(notify))
+
     def test_abort_preserves_a_riddle_only_after_its_first_sent_packet(self):
         from core.utils import spoken_history
 
@@ -898,12 +968,18 @@ class HumorTests(unittest.TestCase):
             question = RIDDLES[0]["question"]
             await audio.sendAudioMessage(conn, audio.SentenceType.FIRST, None, question, sid)
             self.assertEqual(spoken_history.spoken_texts(conn, sid), [question])
+            self.assertIsNone(conn.active_riddle)
             if stage != "caption":
-                conn.config["tts_audio_send_delay"] = 60 if stage == "queued" else 0
+                conn.config["tts_audio_send_delay"] = 10 if stage in ("queued", "drained") else 0
                 await audio.sendAudioMessage(conn, audio.SentenceType.MIDDLE, b"opus", None, sid)
+            self.assertEqual(conn.active_riddle is not None, stage == "sent")
+            if stage == "drained":
+                conn.close_after_chat = False
+                await audio.sendAudioMessage(conn, audio.SentenceType.LAST, [], None, sid)
+                self.assertIsNotNone(conn.active_riddle)
             conn.client_abort = True
-            if stage == "sent":
-                conn.websocket.send.assert_awaited_with(b"opus")
+            if stage in ("sent", "drained"):
+                conn.websocket.send.assert_any_await(b"opus")
                 conn.client_abort = False
                 conn.chat("Fű!")
                 self.assertIn(RIDDLES[0]["explanation"], conn.tts.store_tts_text.call_args.args[1])
@@ -913,7 +989,7 @@ class HumorTests(unittest.TestCase):
                 self.assertIsNone(conn.active_riddle)
                 self.assertIsNone(conn.last_humor)
 
-        for stage in ("caption", "queued", "sent"):
+        for stage in ("caption", "queued", "sent", "drained"):
             with self.subTest(stage=stage):
                 asyncio.run(play(stage))
 
@@ -983,7 +1059,7 @@ class HumorTests(unittest.TestCase):
                         ("Mi zöld? A fű!", None), (None, [tool(name)]),
                     ])
                     history = conn.dialogue.get_llm_dialogue()
-                    conn.chat(text)
+                    self.chat_and_play(conn, text)
                     conn.llm.response_with_functions.assert_not_called()
                     conn.llm.response.assert_not_called()
                     conn.memory.query_memory.assert_not_called()
@@ -1004,7 +1080,7 @@ class HumorTests(unittest.TestCase):
     def test_open_question_then_model_echo_does_not_leak(self):
         conn = self.chat_connection()
         llm = conn.llm.response_with_functions
-        conn.chat("Kérek egy találós kérdést.")
+        self.chat_and_play(conn, "Kérek egy találós kérdést.")
         llm.assert_not_called()
         question = RIDDLES[0]["question"]
         conn.tts.tts_one_sentence.assert_called_once_with(
@@ -1043,9 +1119,9 @@ class HumorTests(unittest.TestCase):
             ordinary(text)
         for text in ("Mesélj egy viccet!", "Találós kérdést!"):
             llm.reset_mock()
-            conn.chat(text)
+            self.chat_and_play(conn, text)
             name = conn.last_humor
-            conn.chat("Még egyet!")
+            self.chat_and_play(conn, "Még egyet!")
             llm.assert_not_called()
             self.assertEqual(conn.last_humor, name)
             ordinary("Mesélj egy mesét!")
@@ -1121,7 +1197,7 @@ class HumorTests(unittest.TestCase):
         for text in ("Viccet tudsz mondani?", "Még egyet!", "Találós kérdést tudsz feltenni?", "Mondd újra!"):
             intent = asyncio.run(provider.detect_intent(conn, [], text))
             self.assertEqual(json.loads(intent)["function_call"]["name"], "continue_chat")
-            conn.chat(text)
+            self.chat_and_play(conn, text)
         provider.cache_manager.get.assert_not_called()
         provider.cache_manager.set.assert_not_called()
         provider.llm.response_no_stream.assert_not_called()
@@ -1135,7 +1211,7 @@ class HumorTests(unittest.TestCase):
                 patch.object(self.handler, "checkWakeupWords", AsyncMock(return_value=False)):
             for text in ("Viccet!", "Találós kérdést!", "Kő", "Segíts!", "Fejtsd meg!", "Feladom!"):
                 self.assertFalse(asyncio.run(self.handler.handle_user_intent(conn, text)))
-                conn.chat(text)
+                self.chat_and_play(conn, text)
         conn.intent.cache_manager.get.assert_not_called()
         conn.intent.llm.response_no_stream.assert_not_called()
         conn.llm.response.assert_not_called()
@@ -1144,7 +1220,7 @@ class HumorTests(unittest.TestCase):
 
     def test_continue_chat_after_tool_history_is_removed(self):
         conn = self.legacy_connection()
-        conn.chat("Találós kérdést!")
+        self.chat_and_play(conn, "Találós kérdést!")
         conn.chat("Segíts!")
         conn.dialogue.put(self.dialogue.Message(role="tool", content="Wrong."))
         conn.intent.llm.response_no_stream.return_value = '{"function_call":{"name":"continue_chat"}}'
