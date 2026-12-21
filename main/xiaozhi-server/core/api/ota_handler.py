@@ -10,9 +10,11 @@ import hmac
 import os
 import re
 import glob
+import sqlite3
 from contextvars import Context, copy_context
 from dataclasses import dataclass
 from functools import partial
+from time import monotonic
 from typing import Dict, List, Tuple
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from weakref import WeakValueDictionary
@@ -35,26 +37,66 @@ DOWNLOAD_PATH = "/xiaozhi/ota/download/"
 DOWNLOAD_TTL = 15 * 60
 VERIFIED_ELIGIBILITY_BUDGET = 5.0
 VERIFIED_BOOT_BUDGET = 6.5
+# The store makes its final deadline check this long before the response cutoff.
+# Only a transaction that has passed it can still finish after the response.
+STORE_COMMIT_MARGIN = 0.1
 MAX_VERIFIED_PENDING = 32
 
 
-@dataclass(frozen=True)
+@dataclass
 class _EligibilityJob:
-    task: asyncio.Task
     deadline: float
+    task: asyncio.Task = None
+    read_at: float = 0.0  # monotonic() just before the read that decided
 
 
 async def _wait_until(job, deadline):
     """Keep the worker running, but never accept a result after the cutoff."""
     loop = asyncio.get_running_loop()
     remaining = deadline - loop.time()
-    if remaining <= 0:
+    if remaining > 0:
+        # Unlike wait_for before Python 3.12, wait never swallows a cancellation
+        # that races with the job's completion. It also leaves the job running.
+        await asyncio.wait({job}, timeout=remaining)
+        # A busy loop can deliver the completion before an overdue timer callback.
+        if job.done() and loop.time() < deadline:
+            return job.result()
+    raise asyncio.TimeoutError
+
+
+async def _read_until(coro, deadline):
+    """Read on the listener loop until the cutoff, then stop reading."""
+    task = asyncio.ensure_future(coro)
+    try:
+        return await _wait_until(task, deadline)
+    finally:
+        if not task.done():
+            task.cancel()
+        elif not task.cancelled():
+            task.exception()  # The cutoff may have hidden this failure.
+
+
+def _monotonic_cutoff(until):
+    """Convert a loop deadline for worker threads, never to a later moment."""
+    now = monotonic()  # Sampled first: a pause between the two clocks only shortens it.
+    return now + until - asyncio.get_running_loop().time()
+
+
+def _start_before(cutoff, func, *args, **kwargs):
+    """Refuse queued work whose caller has already been answered."""
+    if monotonic() >= cutoff:
         raise asyncio.TimeoutError
-    result = await asyncio.wait_for(asyncio.shield(job), remaining)
-    # A busy loop can deliver the completion before an overdue timer callback.
-    if loop.time() >= deadline:
-        raise asyncio.TimeoutError
-    return result
+    return func(*args, **kwargs)
+
+
+def _error_detail(exc):
+    """The exception type, plus text only where it is fixed: SQLite and OS errors."""
+    name = type(exc).__name__
+    if isinstance(exc, sqlite3.Error):
+        detail = " ".join(str(exc).split())
+    else:
+        detail = exc.strerror if isinstance(exc, OSError) else None
+    return f"{name}: {detail}"[:160] if detail else name
 
 
 class _VerifiedBusy(Exception):
@@ -106,6 +148,9 @@ class OTAHandler(BaseHandler):
         # Only a consumed, verified proof can enqueue work on the boot pool.
         self._legacy = OtaWorkers()
         self._verified = OtaWorkers()
+        # Store and firmware work can block on a lock or disk. It must never hold
+        # the workers that decide whether the next robot may boot.
+        self._eligibility_workers = OtaWorkers()
         self._eligibility_jobs = {}
         # Blocked status writes must not occupy the workers needed for boot.
         self._status_workers = OtaWorkers()
@@ -322,17 +367,15 @@ class OTAHandler(BaseHandler):
         self._add_cors_headers(response)
         return response
 
-    async def _run_verified(self, func, *args, deadline=None, **kwargs):
-        # Also bound firmware and bootstrap work after a shared lookup fans out.
+    async def _run_verified(self, func, *args, until, **kwargs):
         # Check and submit on the listener loop without yielding between them.
         if self._verified._pending >= MAX_VERIFIED_PENDING:
             raise _VerifiedBusy()
-        if deadline is not None and asyncio.get_running_loop().time() >= deadline:
+        if asyncio.get_running_loop().time() >= until:
             raise asyncio.TimeoutError
-        job = self._verified.submit(func, *args, essential=True, **kwargs)
-        if deadline is None:
-            return await asyncio.shield(job)
-        return await _wait_until(job, deadline)
+        job = self._verified.submit(_start_before, _monotonic_cutoff(until), func, *args,
+                                    essential=True, **kwargs)
+        return await _wait_until(job, until)
 
     def _eligibility(self, device_id):
         if not self.scopes:
@@ -342,43 +385,49 @@ class OTAHandler(BaseHandler):
 
     def _read_verified_eligibility(self, device):
         data = known_devices._data(self.config)
-        # A failed load creates a distinct empty snapshot. A later reader's
-        # failure must never turn a loaded revocation into a retry.
-        failed = False
         if data is not None and "_households" not in self.config:
+            # households turns a failed read into an empty list. Decide only from
+            # a snapshot that is still the loaded one. If the read failed, or another
+            # reader has replaced the snapshot since, its origin is unknown: read again.
             with known_devices._lock:
                 cache = known_devices._cache
-                failed = cache["data"] is data and cache["mtime"] is None
-        if self.scopes:
-            scope, private = self.scopes.resolve_ota_snapshot(device, data)
-            allowed = scope is not None
-            # With no allowlist the fallback legacy scope identifies no public owner.
-            private = private or data is None
-        else:
-            scope, private = None, True
-            allowed = data is None or device in data["devices"]
-        if failed:
-            raise OSError("allowlist unavailable")
-        return allowed, scope, private
+                loaded = cache["data"] is data and cache["mtime"] is not None
+            if not loaded:
+                raise OSError("allowlist unavailable")
+        if not self.scopes:
+            return data is None or device in data["devices"], None, True
+        scope, private = self.scopes.resolve_ota_snapshot(device, data)
+        if scope is not None and not scope.current():
+            # Revoked, reassigned or unreadable since the snapshot. The next read decides.
+            raise OSError("allowlist changed during lookup")
+        # With no allowlist the fallback legacy scope identifies no public owner.
+        return scope is not None, scope, private or data is None
+
+    def _boot_warning(self, message):
+        # Fixed text in a clean context: visible even while the request is log-private.
+        Context().run(self.logger.bind(tag=TAG).warning, message)
 
     def _eligibility_failure(self, reason):
-        # Emit only a fixed operational warning in a clean context. Keep the
-        # request's private log suppression in force, including for access logs.
-        Context().run(self.logger.bind(tag=TAG).warning, f"Verified OTA eligibility {reason}")
+        self._boot_warning(f"Verified OTA eligibility {reason}")
         return False, None, True
 
     def _offer_timeout(self):
-        Context().run(self.logger.bind(tag=TAG).warning, "Verified OTA firmware lookup timed out, offer omitted")
+        self._boot_warning("Verified OTA firmware lookup timed out, offer omitted")
 
-    async def _lookup_eligibility(self, device, deadline):
+    async def _lookup_eligibility(self, device, job):
+        def read():
+            job.read_at = monotonic()
+            return self._read_verified_eligibility(device)
+
         loop = asyncio.get_running_loop()
+        deadline = job.deadline
         delay = 0.1
         try:
             while loop.time() < deadline:
                 try:
-                    return await self._run_verified(self._read_verified_eligibility, device)
-                except _VerifiedBusy:
-                    return self._eligibility_failure("limit reached")
+                    # At most one job per device: _eligibility_jobs bounds this pool.
+                    return await asyncio.shield(self._eligibility_workers.submit(
+                        _start_before, _monotonic_cutoff(deadline), read, essential=True))
                 except Exception:
                     if loop.time() + delay >= deadline:
                         break
@@ -391,20 +440,27 @@ class OTAHandler(BaseHandler):
     async def _verified_eligibility(self, device, boot_deadline):
         # Admission and removal run on the listener loop. A timed-out or disconnected
         # waiter must leave the slot occupied until the shared worker actually finishes.
-        now = asyncio.get_running_loop().time()
-        if now >= boot_deadline:
-            return self._eligibility_failure("timed out")
-        job = self._eligibility_jobs.get(device)
-        if job is None:
-            if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
-                return self._eligibility_failure("limit reached")
-            deadline = now + VERIFIED_ELIGIBILITY_BUDGET
-            job = _EligibilityJob(asyncio.create_task(self._lookup_eligibility(device, deadline)), deadline)
-            self._eligibility_jobs[device] = job
-        try:
-            return await _wait_until(job.task, min(job.deadline, boot_deadline))
-        except asyncio.TimeoutError:
-            return self._eligibility_failure("timed out")
+        loop = asyncio.get_running_loop()
+        asked = monotonic()
+        limit = min(boot_deadline, loop.time() + VERIFIED_ELIGIBILITY_BUDGET)
+        while loop.time() < limit:
+            job = self._eligibility_jobs.get(device)
+            if job is None:
+                if len(self._eligibility_jobs) >= MAX_VERIFIED_PENDING:
+                    return self._eligibility_failure("limit reached")
+                job = _EligibilityJob(limit)  # Queued work must expire with this boot.
+                job.task = asyncio.create_task(self._lookup_eligibility(device, job))
+                self._eligibility_jobs[device] = job
+            try:
+                result = await _wait_until(job.task, min(job.deadline, limit))
+            except asyncio.TimeoutError:
+                break
+            # A joined lookup may have read the list before this boot arrived, so its
+            # answer can be out of date either way. Ask again within the same limit:
+            # the next lookup starts after our arrival, which ends the loop.
+            if job.read_at >= asked:
+                return result
+        return self._eligibility_failure("timed out")
 
     @staticmethod
     def _refusal(decision):
@@ -427,7 +483,7 @@ class OTAHandler(BaseHandler):
                     return self._refusal(decision)
                 verified = decision.status == 200
 
-            run = partial(self._run_verified, deadline=boot_deadline) if verified else self._legacy.run
+            run = partial(self._run_verified, until=boot_deadline) if verified else self._legacy.run
             # Reserve v1 report ordering before a slow body can be overtaken by
             # another report.
             observation = None
@@ -443,12 +499,9 @@ class OTAHandler(BaseHandler):
                         observation = self.ota.next_observation()
                     except Exception as exc:
                         # legacy_post then allocates its own order; still record the boot.
-                        observation = False
-                        Context().run(self.logger.bind(tag=TAG).warning,
-                                      f"OTA observation order unavailable: {type(exc).__name__}")
+                        self._boot_warning(f"OTA observation order unavailable: {type(exc).__name__}")
                 try:
-                    remaining = boot_deadline - asyncio.get_running_loop().time()
-                    data = await asyncio.wait_for(request.text(), remaining)
+                    data = await _read_until(request.text(), boot_deadline)
                 except asyncio.TimeoutError:
                     self._eligibility_failure("timed out reading body")
                     return self._refusal(device_auth.ota_challenge(self.config, device_id, client_id))
@@ -614,25 +667,24 @@ class OTAHandler(BaseHandler):
                     f"未配置MQTT网关，为设备 {log_device_id} 下发WebSocket配置"
                 )
 
-            # The store couples bootstrap selection to an ordered version report.
-            # If no order is available, omit the offer instead of waiting or
-            # letting a stale report overwrite a newer boot.
+            # Every verified boot records its ordered version report in the v1 store,
+            # which also selects an armed bootstrap offer.
             if self.ota is not None and verified:
                 partition = data_json.get("ota") if isinstance(data_json, dict) else None
                 slot = partition.get("label") if isinstance(partition, dict) else None
                 try:
                     bootstrap = await run(
-                        self.ota.legacy_post, known_devices.normalize(device_id), device_model, reported_version, slot,
-                        observation=observation or None,
+                        self.ota.legacy_post, device, device_model, reported_version, slot,
+                        observation=observation, deadline=_monotonic_cutoff(boot_deadline) - STORE_COMMIT_MARGIN,
                     )
                     if bootstrap:
                         return_json["firmware"] = bootstrap
-                except asyncio.TimeoutError:
+                except (asyncio.TimeoutError, TimeoutError):  # OtaDeadline; distinct types before Python 3.11.
                     self._offer_timeout()
+                except _VerifiedBusy:
+                    self._boot_warning("OTA legacy offer skipped (verified pool full)")
                 except Exception as exc:
-                    # Fixed text in a clean context: visible even while the request is log-private.
-                    Context().run(self.logger.bind(tag=TAG).warning,
-                                  f"OTA bootstrap lookup failed: {type(exc).__name__}")
+                    self._boot_warning(f"OTA bootstrap lookup failed: {_error_detail(exc)}")
             elif not self.signed_ota_enabled and (not active or verified):
                 await self._legacy_firmware(
                     return_json, device_model, version_header or reported_version, log_device_id, active,
