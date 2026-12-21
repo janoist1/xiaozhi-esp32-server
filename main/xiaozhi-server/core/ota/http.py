@@ -266,8 +266,8 @@ class OtaHttp:
         try:
             image.close()
         finally:
-            if grant.digest is not None:
-                self.store.finish_bootstrap(grant.digest, success)
+            if grant.digest is not None and self.store.finish_bootstrap(grant.digest, success) is False:
+                log.error("OTA bootstrap download accounting pending")
 
     def _release_admission(self, source):
         self._transfers -= 1
@@ -280,7 +280,9 @@ class OtaHttp:
         if opened is None:
             self._release_admission(source)
             return None
-        job = self.store.workers.submit(self._dispose, opened, success, essential=True)
+        _, grant = opened
+        workers = self._bootstrap_workers if grant.digest is not None else self.store.workers
+        job = workers.submit(self._dispose, opened, success, essential=True)
 
         def release(finished):
             self._release_admission(source)
@@ -333,11 +335,11 @@ class OtaHttp:
             self._active_sends[sender] = (grant, request.transport)
             try:
                 await asyncio.wait_for(sender, timeout=60)
-                success = True
             except (OSError, ValueError, asyncio.TimeoutError):
                 if request.transport is not None:
                     request.transport.abort()
             finally:
+                success = sender.done() and not sender.cancelled() and sender.exception() is None
                 del self._active_sends[sender]
             return response
         finally:

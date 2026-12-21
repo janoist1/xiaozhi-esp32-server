@@ -356,6 +356,83 @@ async def test_bootstrap_lifecycle(environment, monkeypatch):
     assert (await request(app, "GET", path, remote="198.51.100.2")).status == 404
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["transient snapshot", "persistent commit"])
+async def test_bootstrap_completion_retries_and_blocks_a_fourth_download(environment, monkeypatch, fault):
+    from core.ota import store as ota_store
+
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    path = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    token = path.rsplit("/", 1)[-1].removesuffix(".bin")
+    app, handler = public_app(environment)
+    for _ in range(2):
+        assert (await request(app, "GET", path)).status == 200
+
+    attempts = []
+    if fault == "transient snapshot":
+        read_index = store._read_bootstrap_index
+
+        def fail_once(db):
+            attempts.append(threading.current_thread().name)
+            if len(attempts) == 1:
+                raise sqlite3.OperationalError("snapshot failed")
+            return read_index(db)
+
+        monkeypatch.setattr(store, "_read_bootstrap_index", fail_once)
+    else:
+        fail_commit = True
+
+        class FailedCommit(ota_store._StoreDB):
+            def __exit__(self, exc_type, exc_value, traceback):
+                if exc_type is None and self.bootstrap_changed:
+                    attempts.append(threading.current_thread().name)
+                    if fail_commit:
+                        self.rollback()
+                        raise sqlite3.OperationalError("commit failed")
+                return super().__exit__(exc_type, exc_value, traceback)
+
+        monkeypatch.setattr(ota_store, "_StoreDB", FailedCommit)
+
+    response = await request(app, "GET", path)
+    assert response.status == 200 and b"".join(response.test_chunks) == files["app.bin"]
+    assert handler._transfers == 0 and not store._inflight
+    assert all(name.startswith("ota-bootstrap") for name in attempts)
+    if fault == "transient snapshot":
+        assert len(attempts) == 2
+    else:
+        assert len(attempts) == 3
+        assert store.view()["devices"][DEVICE]["bootstrap"]["downloads"] == 2
+        assert store.bootstrap_candidate(token)
+        assert store.reserve_bootstrap(token) is None
+        assert (await request(app, "GET", path)).status == 404
+        assert len(attempts) == 4
+        fail_commit = False
+
+    # A later preflight can commit the pending count and retires the exhausted arm.
+    assert (await request(app, "GET", path)).status == 404
+    assert not store.bootstrap_candidate(token)
+    assert store.view()["devices"][DEVICE]["bootstrap"] is None
+    await handler._close(app)
+
+
+def test_bootstrap_reservation_checks_persisted_download_count(environment):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    url = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"]
+    token = url.rsplit("/", 1)[-1].removesuffix(".bin")
+    with store._db() as db:
+        db.execute("UPDATE bootstrap SET downloads = 3 WHERE device = ?", (DEVICE,))
+    assert store.bootstrap_candidate(token)
+    assert store.reserve_bootstrap(token) is None
+
+
 def multipart(blob):
     boundary = "ota-test-boundary"
     raw = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"release.tar\"\r\n"
