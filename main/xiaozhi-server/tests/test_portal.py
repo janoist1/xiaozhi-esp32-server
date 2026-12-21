@@ -3,6 +3,7 @@ import asyncio
 import json
 import secrets
 from datetime import date
+from functools import wraps
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -28,6 +29,14 @@ GUARDS = {"Origin": BASE, "X-Mikrobi-Portal": "1"}
 DAY = date.today().isoformat()
 API = "/portal/api/"
 READS = ("overview", "history", "memories", "children", "usage", "board", "board/qr", "settings")
+
+
+def run(test):
+    """The server image has no asyncio plugin for pytest."""
+    @wraps(test)
+    def sync(*args, **kwargs):
+        asyncio.run(test(*args, **kwargs))
+    return sync
 
 
 def config():
@@ -92,6 +101,7 @@ async def request(site, auth, path, method="GET", body=None, status=200):
 @pytest.mark.parametrize("options", [None, {}, {"enabled": False}, {"enabled": "true"},
                                       {"enabled": True, "public_base_url": "http://family.example"},
                                       {"enabled": True, "public_base_url": BASE + "/path"}])
+@run
 async def test_disabled(tmp_path, monkeypatch, options):
     monkeypatch.chdir(tmp_path)
     cfg = dict(config(), portal=options)
@@ -102,6 +112,7 @@ async def test_disabled(tmp_path, monkeypatch, options):
     assert not any("portal" in r.resource.canonical for r in create_app(None, registry).router.routes())
 
 
+@run
 async def test_private_guard_and_login(site):
     assert (await site.private.json("/api/overview"))["portal_enabled"]
     for path in ("/api/portal/link", "/api/portal/logout-all"):
@@ -141,6 +152,7 @@ async def test_private_guard_and_login(site):
     assert (await login(site, session.value)).status == 401
 
 
+@run
 async def test_expiry_and_limit(site):
     token = await link(site, site.a)
     with patch("core.portal.time.time", return_value=routes.time.time() + LOGIN_TTL):
@@ -154,6 +166,7 @@ async def test_expiry_and_limit(site):
         await request(site, auth, "overview", status=401)
 
 
+@run
 async def test_oldest_dropped_and_logout(site):
     tokens = [site.sessions.login(site.sessions.issue(site.a.scope)) for _ in range(11)]
     assert not site.sessions.resolve(tokens[0])
@@ -165,6 +178,7 @@ async def test_oldest_dropped_and_logout(site):
 
 
 @pytest.mark.parametrize("change", ["removed", "household", "profile"])
+@run
 async def test_reassignment_and_return(site, change):
     auth = await cookie(site, site.a)
     token = await link(site, site.a)
@@ -186,6 +200,7 @@ async def test_reassignment_and_return(site, change):
 
 
 @pytest.mark.parametrize("bad", ["{", "[]", "row"])
+@run
 async def test_corrupt_store(site, bad):
     auth = await cookie(site, site.b)
     token = await link(site, site.a)
@@ -199,6 +214,7 @@ async def test_corrupt_store(site, bad):
     assert path.read_text() == bad
 
 
+@run
 async def test_access_and_mutation_guards(site):
     for path in READS:
         await request(site, {**GUARD, "device-id": "unit1", "client-id": "demo-reserved",
@@ -240,6 +256,7 @@ def seed(service, name, amount):
 
 
 @pytest.mark.parametrize("isolated", [False, True])
+@run
 async def test_every_endpoint_scoped_and_edits(site, isolated):
     seed(site.a, "Mira", 2)
     seed(site.b, "Palkó", 3)
@@ -317,6 +334,7 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     await request(site, theirs, "overview")
 
 
+@run
 async def test_pagination_mixed_legacy_day_and_erase(site):
     auth = await cookie(site, site.a)
     assert "minutes" not in await request(site, auth, "overview")
@@ -337,6 +355,7 @@ async def test_pagination_mixed_legacy_day_and_erase(site):
 
 
 @pytest.mark.parametrize("enabled", [False, True])
+@run
 async def test_public_listener_and_board_fallback(tmp_path, monkeypatch, enabled):
     monkeypatch.chdir(tmp_path)
     cfg = dict(config(), server={}, portal={"enabled": enabled})
@@ -369,6 +388,7 @@ async def test_public_listener_and_board_fallback(tmp_path, monkeypatch, enabled
             log.assert_not_called()
 
 
+@run
 async def test_same_household_separate_stores(site):
     site.config["_households"]["devices"]["unit2"]["household"] = "first"
     other = site.registry.services_for(site.registry.resolve_robot("unit2"))
@@ -382,6 +402,7 @@ async def test_same_household_separate_stores(site):
         assert (await request(site, auth, "usage"))["month"]["minutes"] == amount
 
 
+@run
 async def test_live_removal_and_no_board(site):
     auth = await cookie(site, site.b)
     app = web.Application()
@@ -397,6 +418,7 @@ async def test_live_removal_and_no_board(site):
     await request(site, auth, "overview", status=401)
 
 
+@run
 async def test_spoken_identifiers_and_mixed_day_delete(site):
     auth = await cookie(site, site.a)
     store = site.a.history
