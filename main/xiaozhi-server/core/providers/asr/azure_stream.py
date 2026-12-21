@@ -320,7 +320,7 @@ class ASRProvider(ASRProviderBase):
         logger.debug(f"phrases: {len(phrases)}" + (f" ({breakdown})" if breakdown else ""))
         return phrases
 
-    def _start(self, turn):
+    def _start(self, turn, phrases):
         cfg = sdk.SpeechConfig(subscription=self.rest.api_key, region=self.rest.region)
         cfg.speech_recognition_language = self.rest.language
         cfg.set_profanity(sdk.ProfanityOption.Raw)
@@ -332,7 +332,7 @@ class ASRProvider(ASRProviderBase):
         turn.stream = sdk.audio.PushAudioInputStream(fmt)
         rec = turn.recognizer = sdk.SpeechRecognizer(cfg, audio_config=sdk.audio.AudioConfig(stream=turn.stream))
         grammar = sdk.PhraseListGrammar.from_recognizer(rec)
-        for phrase in self._phrases_for_turn(turn.conn):
+        for phrase in phrases:
             grammar.addPhrase(phrase)
         result = turn.result
         rec.recognizing.connect(lambda e: result.update(e, False))
@@ -342,6 +342,12 @@ class ASRProvider(ASRProviderBase):
         future = rec.start_continuous_recognition_async()
         # The push stream accepts audio while Azure is still connecting.
         asyncio.get_running_loop().run_in_executor(None, _wait_for_start, future, result)
+
+    def _reserve_audio(self, scope, seconds):
+        if not scope.current():
+            return False
+        # Without the SDK, REST uses the reservation already made on ingress.
+        return seconds is None or (self.reserve_stream and self.reserve_stream(seconds))
 
     async def receive_audio(self, conn, pcm_frame, audio_have_voice):
         owner = consent.watch(conn)
@@ -363,7 +369,12 @@ class ASRProvider(ASRProviderBase):
             paid = turn.reserved_bytes if turn else 0
             if size > paid:
                 seconds = math.ceil((size - paid) / 32000)
-                if not conn.scope.current() or not self.reserve_stream or not self.reserve_stream(seconds):
+                reserved = await asyncio.to_thread(self._reserve_audio, conn.scope, seconds)
+                # The watchdog or a new listen can retire the turn while metering.
+                if (self._closed or self._turn is not turn or (turn and turn.finishing)
+                        or not conn.asr_audio or consent.stale(conn, owner)):
+                    return
+                if not reserved:
                     self.stop_ws_connection()
                     conn.reset_audio_states()
                     return
@@ -376,7 +387,13 @@ class ASRProvider(ASRProviderBase):
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
                 try:
-                    self._start(turn)
+                    phrases = await asyncio.to_thread(self._phrases_for_turn, conn)
+                    if self._turn is not turn or turn.finishing:
+                        return
+                    if not frames or consent.stale(conn, owner):
+                        self.stop_ws_connection()
+                        return
+                    self._start(turn, phrases)
                 except Exception as exc:
                     turn.result.fail(exc)
             turn.watchdog = asyncio.create_task(self._watch(turn))
@@ -520,9 +537,10 @@ class ASRProvider(ASRProviderBase):
         # REST speech_to_text merges empty Success and NoMatch. Keep the actual status.
         try:
             if self.isolated:
-                if not turn.conn.scope.current():
+                seconds = math.ceil(turn.audio_bytes / 32000) if sdk is not None else None
+                if not await asyncio.to_thread(self._reserve_audio, turn.conn.scope, seconds):
                     return "Limit", "", "", 0, 0
-                if sdk is not None and not self.reserve_stream(math.ceil(turn.audio_bytes / 32000)):
+                if self._closed or consent.stale(turn.conn, turn.owner):
                     return "Limit", "", "", 0, 0
             if not turn.ota_reply and not self.delete_audio_file and not turn.rest_path:
                 turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, turn.conn.session_id)

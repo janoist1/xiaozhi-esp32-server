@@ -170,7 +170,7 @@ class IntentProvider(IntentProviderBase):
             return cached_intent
 
         if self.promot == "":
-            functions = conn.func_handler.get_functions()
+            functions = await asyncio.to_thread(conn.func_handler.get_functions)
             if hasattr(conn, "mcp_client"):
                 mcp_tools = conn.mcp_client.get_available_tools()
                 if mcp_tools is not None and len(mcp_tools) > 0:

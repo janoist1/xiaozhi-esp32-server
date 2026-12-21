@@ -22,6 +22,7 @@ The file is re-read when it changes (no restart). A missing/broken file refuses 
 Usage buckets are per device and household. The pinned owner keeps data/usage.json.
 Each additional robot has a separate usage.json below its own scope root.
 """
+import asyncio
 import json
 import math
 import os
@@ -296,21 +297,27 @@ def meter_asr(asr, config, device_id, logger):
         return asr
     orig = asr.handle_voice_stop
 
-    async def handle_voice_stop(conn, asr_audio_task):
-        scope = getattr(conn, "scope", None)
+    def charge(scope, seconds):
         if scope and not scope.current():
-            return
+            return False
         if config.get("_scope_root"):
-            if scope and reserve(config, device_id, "asr", sum(map(len, asr_audio_task)) / 32000):
-                return await orig(conn, asr_audio_task)
-            return
+            return scope and reserve(config, device_id, "asr", seconds)
         hit = over_limit(config, device_id, "asr")
         if hit:
             logger.warning(f"usage: {device_id} over {hit}, ASR skipped")
-            return
+            return False
+        record(config, device_id, "asr_seconds", seconds)
+        return True
+
+    async def handle_voice_stop(conn, asr_audio_task):
+        from core.ota import consent
+
+        turn = consent.turn_for(conn, asr_audio_task)
         # PCM 16 kHz mono 16-bit = 32000 bytes/s
-        record(config, device_id, "asr_seconds", sum(len(c) for c in asr_audio_task) / 32000.0)
-        return await orig(conn, asr_audio_task)
+        seconds = sum(map(len, asr_audio_task)) / 32000
+        if await asyncio.to_thread(charge, getattr(conn, "scope", None), seconds):
+            if not consent.stale(conn, turn):
+                return await orig(conn, asr_audio_task)
 
     asr.handle_voice_stop = handle_voice_stop
     asr._ai_robot_metered = True

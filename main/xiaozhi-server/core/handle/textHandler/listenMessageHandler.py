@@ -2,7 +2,7 @@ import re  # ai-robot
 import random  # ai-robot
 import time
 import uuid
-from core.agent_policy import allowed
+from core.agent_policy import allowed_async
 import asyncio
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -96,7 +96,7 @@ def _announcement(conn, row):
 
 
 async def _departure_line(conn, text):
-    if not allowed(conn, "detect", "departures"):
+    if not await allowed_async(conn, "detect", "departures"):
         return None
     filters = _proactive_filters(text)
     if filters is None:
@@ -200,10 +200,10 @@ class ListenTextMessageHandler(TextMessageHandler):
             if "text" in msg_json:
                 conn.last_activity_time = time.time() * 1000
                 original_text = msg_json["text"]  # 保留原始文本
-                if original_text.startswith("[device_call]") and not allowed(conn, "detect", "device_call"):
+                if original_text.startswith("[device_call]") and not await allowed_async(conn, "detect", "device_call"):
                     return
                 if original_text.startswith("[proactive]"):  # ai-robot
-                    if not allowed(conn, "detect", "departures"):
+                    if not await allowed_async(conn, "detect", "departures"):
                         return
                     return await _proactive(conn, original_text)
                 filtered_len, filtered_text = remove_punctuation_and_length(

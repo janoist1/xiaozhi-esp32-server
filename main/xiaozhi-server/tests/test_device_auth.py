@@ -352,6 +352,34 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(handler._verify_auth_token(req)[0])
         handler.auth.verify_token.assert_called_with("fixture", key_fingerprint=None)
 
+    async def test_vision_scope_checks_run_off_loop_and_reject_revocation(self):
+        vision = load_handler("vision_handler", {
+            "config.logger": SimpleNamespace(setup_logging=lambda: self.logs),
+            "core.utils.util": Mock(), "core.utils.vllm": Mock(), "core.utils.auth": Mock(),
+            "plugins_func.register": Mock(),
+        })
+        workers = []
+
+        def current():
+            workers.append(threading.get_ident())
+            return False
+
+        def resolve(device):
+            workers.append(threading.get_ident())
+            return SimpleNamespace(policy=Mock(), current=current)
+
+        handler = vision.VisionHandler(self.config, SimpleNamespace(resolve_robot=resolve))
+        handler._verify_auth_token = Mock(return_value=(True, DEVICE))
+        question = SimpleNamespace(text=AsyncMock(return_value="question"))
+        image = SimpleNamespace(read=AsyncMock(return_value=b"image"))
+        reader = SimpleNamespace(next=AsyncMock(side_effect=[question, image]))
+        request = SimpleNamespace(headers={"Device-Id": DEVICE}, multipart=AsyncMock(return_value=reader))
+        response = await handler.handle_post(request)
+        self.assertEqual(response.status, 403)
+        self.assertEqual(len(workers), 2)
+        self.assertNotIn(threading.get_ident(), workers)
+        vision.create_instance.assert_not_called()
+
     async def test_mcp_uses_key_at_ws_authentication_for_vision_token(self):
         auth = Mock()
         mcp = load_handler("mcp_handler", {
@@ -648,6 +676,20 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.now += 1
         self.elapsed += 1
         await self.ws_auth(proof("ws", self.now))
+
+    async def test_full_replay_cache_rejects_without_charging_failures(self):
+        self.service._nonces = protocol._ReplayCache(1)
+        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 200)
+        limiter = self.service._limiter
+        with patch.object(limiter, "fail", wraps=limiter.fail) as fail:
+            for nonce in ("fresh-one", "fresh-two"):
+                response = await self.http_get(proof(HTTP_SCOPE, TS, nonce))
+                self.assertEqual((response.status, response.headers["Retry-After"]), (429, "1"))
+            fail.assert_not_called()
+            self.logs.warning.assert_called_once_with("device auth: replay_cache_full")
+            self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
+            self.assert_reason("replay")
+            fail.assert_called_once()
 
     async def test_nonce_replay_after_wall_clock_rolls_back(self):
         self.service._nonces = protocol._ReplayCache(1)

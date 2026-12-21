@@ -1,6 +1,6 @@
 import time
 import os
-from core.agent_policy import allowed, isolated
+from core.agent_policy import allowed_async, isolated
 import json
 import uuid
 import random
@@ -76,7 +76,7 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
     features = msg_json.get("features")
     if features:
         conn.logger.bind(tag=TAG).debug(f"客户端特性: {features}")
-        if not allowed(conn, "device_mcp", "initialize"):
+        if not await allowed_async(conn, "device_mcp", "initialize"):
             features = {**features, "mcp": False}
         conn.features = features
         if features.get("mcp"):
@@ -198,7 +198,7 @@ async def wakeupWordsResponse(conn: "ConnectionHandler"):
     try:
         # 尝试获取锁，如果获取不到就返回
         acquired = await lock.acquire()
-        if not acquired or (isolated(conn) and not conn.scope.current()):
+        if not acquired or (isolated(conn) and not await asyncio.to_thread(conn.scope.current)):
             return
 
         # 从预定义回复列表中随机选择一个回复

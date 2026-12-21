@@ -3,6 +3,7 @@ import asyncio
 import importlib.util
 import json
 import sys
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,7 +67,7 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.conn.reset_audio_states = Mock(side_effect=self.conn.asr_audio.clear)
         self.config = {"turn_end": {}}
         self.provider = self.stream.ASRProvider(self.config, True)
-        self.provider._start = Mock(side_effect=lambda turn: setattr(turn, "stream", Mock()))
+        self.provider._start = Mock(side_effect=lambda turn, phrases: setattr(turn, "stream", Mock()))
         self.provider.handle_voice_stop = AsyncMock(wraps=self.provider.handle_voice_stop)
         self.addAsyncCleanup(self.provider.close)
 
@@ -84,6 +85,27 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.now.return_value = at
         self.final(text, reason, detail)
         await self.provider._send_stop_request()
+
+    async def test_stream_reservation_runs_off_loop_and_rechecks_cancellation(self):
+        self.provider.isolated = True
+        loop = asyncio.get_running_loop()
+        workers = []
+
+        def current():
+            workers.append(threading.get_ident())
+            return True
+
+        def reserve(seconds):
+            workers.append(threading.get_ident())
+            loop.call_soon_threadsafe(self.conn.reset_audio_states)
+            return True
+
+        self.conn.scope = SimpleNamespace(current=current)
+        self.provider.reserve_stream = reserve
+        self.assertIsNone(await self.frame(1))
+        self.provider._start.assert_not_called()
+        self.assertEqual(len(workers), 2)
+        self.assertNotIn(threading.get_ident(), workers)
 
     async def test_continuation_after_complete_turn_starts_with_preroll_and_bumps_wait(self):
         turn = await self.frame(1)

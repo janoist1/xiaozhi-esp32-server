@@ -100,7 +100,7 @@ class ServerMCPManager:
             # 刷新工具缓存以确保服务端MCP工具被正确加载
             if hasattr(self.conn.func_handler, "tool_manager"):
                 self.conn.func_handler.tool_manager.refresh_tools()
-            self.conn.func_handler.current_support_functions()
+            await asyncio.to_thread(self.conn.func_handler.current_support_functions)
 
     def _index_tools(self):
         # 先分配名称再过滤：勾选变化不能把一个已有名称路由到另一个服务。

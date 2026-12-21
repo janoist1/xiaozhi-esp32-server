@@ -1,7 +1,7 @@
 """设备端MCP客户端支持模块"""
 
 import json
-from core.agent_policy import allowed
+from core.agent_policy import allowed_async
 import asyncio
 import re
 from core.utils.util import get_vision_url
@@ -19,7 +19,7 @@ logger = setup_logging()
 
 async def send_mcp_message(conn: "ConnectionHandler", payload: dict):
     """Helper to send MCP messages, encapsulating common logic."""
-    if not allowed(conn, "device_mcp", payload.get("method")):
+    if not await allowed_async(conn, "device_mcp", payload.get("method")):
         return
     if not conn.features.get("mcp"):
         logger.bind(tag=TAG).warning("客户端不支持MCP，无法发送MCP消息")
@@ -40,7 +40,7 @@ async def handle_mcp_message(
     conn: "ConnectionHandler", mcp_client: MCPClient, payload: dict
 ):
     """处理MCP消息,包括初始化、工具列表和工具调用响应等"""
-    if not allowed(conn, "device_mcp", "receive"):
+    if not await allowed_async(conn, "device_mcp", "receive"):
         return
     if not isinstance(payload, dict):
         logger.bind(tag=TAG).error("MCP消息缺少payload字段或格式错误")
@@ -135,7 +135,7 @@ async def handle_mcp_message(
                     # 刷新工具缓存，确保MCP工具被包含在函数列表中
                     if hasattr(conn, "func_handler") and conn.func_handler:
                         conn.func_handler.tool_manager.refresh_tools()
-                        conn.func_handler.current_support_functions()
+                        await asyncio.to_thread(conn.func_handler.current_support_functions)
             return
 
     # Handle method calls (requests from the client)
@@ -158,7 +158,7 @@ async def handle_mcp_message(
 async def send_mcp_initialize_message(conn: "ConnectionHandler"):
     """发送MCP初始化消息"""
 
-    if not allowed(conn, "vision", "initialize"):
+    if not await allowed_async(conn, "vision", "initialize"):
         return
     vision_url = get_vision_url(conn.config)
 
@@ -228,7 +228,7 @@ async def call_mcp_tool(
     """
     调用指定的工具，并等待响应
     """
-    if not allowed(conn, "device_mcp", tool_name):
+    if not await allowed_async(conn, "device_mcp", tool_name):
         raise PermissionError()
     if not await mcp_client.is_ready():
         raise RuntimeError("MCP客户端尚未准备就绪")

@@ -4,7 +4,7 @@ import asyncio
 import functools
 from copy import deepcopy
 from contextvars import copy_context
-from core.agent_policy import allowed
+from core.agent_policy import allowed, allowed_async
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -29,7 +29,7 @@ class ServerPluginExecutor(ToolExecutor):
         self, conn: "ConnectionHandler", tool_name: str, arguments: Dict[str, Any], speaker=None
     ) -> ActionResponse:
         """执行服务端插件工具"""
-        if not allowed(conn, ToolType.SERVER_PLUGIN, tool_name):
+        if not await allowed_async(conn, ToolType.SERVER_PLUGIN, tool_name):
             return ActionResponse(action=Action.NOTFOUND)
         func_item = all_function_registry.get(tool_name)
         if not func_item or (tool_name == "tts_voice" and not self._tts_voice_enabled(conn)):

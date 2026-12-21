@@ -124,7 +124,7 @@ async def process_intent_result(
                 f"检测到function_call格式的意图结果: {intent_data['function_call']['name']}"
             )
             function_name = intent_data["function_call"]["name"]
-            if isolated(conn) and not conn.func_handler.has_tool(function_name):
+            if isolated(conn) and not await asyncio.to_thread(conn.func_handler.has_tool, function_name):
                 return False
             if function_name == "continue_chat":
                 return False

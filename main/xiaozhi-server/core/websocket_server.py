@@ -160,6 +160,9 @@ class WebSocketServer:
             private_logs.reset(token)
 
     async def _serve_robot(self, websocket, scope, config):
+        from core.device_scope import services_for
+
+        services = await asyncio.to_thread(services_for, scope) if scope else None
         legacy = not scope or scope.legacy
         memory = intent = None
         if legacy:
@@ -174,6 +177,7 @@ class WebSocketServer:
             intent,
             self if legacy else None,
             scope=scope,
+            services=services,
         )
         if getattr(self, "ota", None) is not None:
             handler.ota_store = self.ota

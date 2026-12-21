@@ -198,6 +198,45 @@ class RobotCompatibility(Fixture):
         module.Dialogue = Mock
         return module
 
+    def test_socket_services_and_each_message_check_run_off_loop(self):
+        _, ws = self._transport()
+        module = self._connection()
+        ws.ConnectionHandler = module.ConnectionHandler
+        ws.turn_record = Mock()
+        server = ws.WebSocketServer(self.config, self.registry)
+        scope, _ = self.add_devices()
+        services = Mock()
+        module.handleTextMessage = AsyncMock()
+        workers = []
+        assignments = iter((scope, None))
+
+        def lookup(bound):
+            workers.append(threading.get_ident())
+            return services
+
+        def resolve(device):
+            workers.append(threading.get_ident())
+            return next(assignments)
+
+        async def check():
+            await server._serve_robot(NS(close=AsyncMock()), scope, project_config(self.config, scope))
+            conn, _ = accept.await_args.args
+            self.addCleanup(conn.executor.shutdown)
+            self.assertIs(conn.services, services)
+            conn.websocket = NS(close=AsyncMock())
+            conn.bind_completed_event.set()
+            await conn._route_message("first")
+            module.handleTextMessage.assert_awaited_once_with(conn, "first")
+            await conn._route_message(b"revoked")
+            conn.websocket.close.assert_awaited_once()
+
+        with (patch.object(module.ConnectionHandler, "handle_connection", autospec=True) as accept,
+              patch.object(self.registry, "services_for", lookup),
+              patch.object(self.registry, "resolve_robot", resolve)):
+            asyncio.run(check())
+        self.assertEqual(len(workers), 3)  # Service binding and both messages.
+        self.assertNotIn(threading.get_ident(), workers)
+
     def test_session_providers_and_detached_save(self):
         module = self._connection()
         module.initialize_modules = lambda *a: dict(llm=Mock(), intent=Mock(), memory=Mock())

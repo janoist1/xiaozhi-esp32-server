@@ -1,7 +1,8 @@
 """统一工具处理器"""
 
+import asyncio
 import json
-from core.agent_policy import allowed, isolated
+from core.agent_policy import allowed_async, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
 from plugins_func.loadplugins import auto_import_modules
@@ -56,7 +57,7 @@ class UnifiedToolHandler:
     async def _initialize(self):
         """异步初始化"""
         try:
-            if not allowed(self.conn, "server_mcp", "initialize"):
+            if not await allowed_async(self.conn, "server_mcp", "initialize"):
                 self.finish_init = True
                 return
             # 自动导入插件模块
@@ -75,7 +76,7 @@ class UnifiedToolHandler:
             self.logger.debug("统一工具处理器初始化完成")
 
             # 输出当前支持的所有工具列表
-            self.current_support_functions()
+            await asyncio.to_thread(self.current_support_functions)
 
         except Exception as e:
             self.logger.error(f"统一工具处理器初始化失败: {e}")
@@ -138,6 +139,15 @@ class UnifiedToolHandler:
         """检查是否有指定工具"""
         return self.tool_manager.has_tool(tool_name)
 
+    def _calls_allowed(self, function_call_data):
+        if not self.conn.scope.current():
+            return False
+        if not isolated(self.conn):
+            return True
+        calls = function_call_data.get("function_calls", [function_call_data])
+        return all(isinstance(call, dict) and "function_calls" not in call
+                   and self.has_tool(call.get("name")) for call in calls)
+
     async def handle_llm_function_call(
         self, conn, function_call_data: Dict[str, Any], speaker=None
     ) -> Optional[ActionResponse]:
@@ -145,13 +155,8 @@ class UnifiedToolHandler:
         try:
             # 处理多函数调用
             scope = getattr(self.conn, "scope", None)
-            if scope and not scope.current():
+            if scope and not await asyncio.to_thread(self._calls_allowed, function_call_data):
                 return ActionResponse(action=Action.NOTFOUND)
-            if isolated(self.conn):
-                calls = function_call_data.get("function_calls", [function_call_data])
-                if not all(isinstance(call, dict) and "function_calls" not in call
-                           and self.has_tool(call.get("name")) for call in calls):
-                    return ActionResponse(action=Action.NOTFOUND)
             if "function_calls" in function_call_data:
                 responses = []
                 for call in function_call_data["function_calls"]:
@@ -230,7 +235,7 @@ class UnifiedToolHandler:
 
     async def register_iot_tools(self, descriptors: List[Dict[str, Any]]):
         """注册IoT设备工具"""
-        if not allowed(self.conn, "device_iot", "register"):
+        if not await allowed_async(self.conn, "device_iot", "register"):
             return
         self.device_iot_executor.register_iot_tools(descriptors)
         self.tool_manager.refresh_tools()

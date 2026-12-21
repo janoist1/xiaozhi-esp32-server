@@ -183,7 +183,7 @@ async def handle_mcp_endpoint_message(mcp_client: MCPEndpointClient, message: st
                             and mcp_client.conn.func_handler
                         ):
                             mcp_client.conn.func_handler.tool_manager.refresh_tools()
-                            mcp_client.conn.func_handler.current_support_functions()
+                            await asyncio.to_thread(mcp_client.conn.func_handler.current_support_functions)
 
                         logger.bind(tag=TAG).info(
                             f"MCP接入点工具获取完成，共 {len(mcp_client.tools)} 个工具"

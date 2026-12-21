@@ -1,7 +1,8 @@
 """统一工具管理器"""
 
+import asyncio
 from typing import Dict, List, Optional, Any
-from core.agent_policy import allowed, isolated
+from core.agent_policy import allowed, allowed_async, isolated
 from config.logger import setup_logging
 from plugins_func.register import Action, ActionResponse
 from .base import ToolType, ToolDefinition, ToolExecutor
@@ -98,8 +99,8 @@ class ToolManager:
         """执行工具调用。speaker: 本轮说话人快照。"""
         try:
             # 查找工具类型
-            tool_type = self.get_tool_type(tool_name)
-            if not allowed(self.conn, tool_type, tool_name):
+            tool_type = await asyncio.to_thread(self.get_tool_type, tool_name)
+            if not await allowed_async(self.conn, tool_type, tool_name):
                 return ActionResponse(action=Action.NOTFOUND)
             if not tool_type:
                 return ActionResponse(

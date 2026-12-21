@@ -160,6 +160,7 @@ class _ReplayCache:
         self._expirations = []
         self._keys = set()
         self._expired_through = -1
+        self._full_logged = False
 
     def consume(self, key, ts, now, expires):
         """Return an error code or remember the proof until its replay window ends."""
@@ -173,7 +174,11 @@ class _ReplayCache:
         if key in self._keys:
             return "replay"
         if len(self._keys) >= self._capacity:
+            if not self._full_logged:
+                logger.warning("device auth: replay_cache_full")
+                self._full_logged = True
             return "rate_limited"
+        self._full_logged = False
         self._keys.add(key)
         heapq.heappush(self._expirations, (expires, ts, key))
         return None
@@ -293,12 +298,16 @@ class DeviceAuth:
                 return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
 
+            # A valid proof that cannot be stored is not an authentication failure.
+            if reason == "rate_limited":
+                return Decision(429, {"success": False, "error": "rate_limited"}, 1)
+
             # The initial OTA challenge is stateless and does not spend the failure budget.
             if scope != "ota" or reason != "missing":
                 rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
                 retry = self._limiter.fail(rate_keys, time.monotonic())
-                if retry or reason == "rate_limited":
-                    return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
+                if retry:
+                    return Decision(429, {"success": False, "error": "rate_limited"}, retry)
 
             payload = {"success": False, "error": "device_auth_required"}
             if scope == "ota" and valid_ids:

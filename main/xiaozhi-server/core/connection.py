@@ -19,7 +19,7 @@ import opuslib_next
 import numpy as np
 
 from core.agent_policy import isolated
-from core.device_scope import private_logs, services_for
+from core.device_scope import private_logs
 from core.utils.llm_guard import harden_llm_client, selected_llm_config
 from core.utils.log_redact import redact, safe_headers
 from core.utils.util import (
@@ -109,9 +109,10 @@ class ConnectionHandler:
             _intent,
             server=None,
             scope=None,
+            services=None,
     ):
         self.scope = scope
-        self.services = services_for(scope) if scope else turn_record.services
+        self.services = services if scope else turn_record.services
         self.common_config = config
         self.config = copy.deepcopy(config)
         self.session_id = str(uuid.uuid4())
@@ -256,7 +257,7 @@ class ConnectionHandler:
 
             self.device_id = self.scope.device_id if isolated(self) else self.headers.get("device-id", None)
             if voiceid.enabled(self):
-                voiceid.household(self, self.common_config)
+                await asyncio.to_thread(voiceid.household, self, self.common_config)
             if self.services:  # Only authenticated sockets reach here.
                 self.services.devices.connect(self.device_id, self.client_ip)
             turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
@@ -399,7 +400,7 @@ class ConnectionHandler:
         """消息路由"""
         # hello 先于绑定门禁放行
         scope = getattr(self, "scope", None)
-        if scope and not scope.current():
+        if scope and not await asyncio.to_thread(scope.current):
             await self.websocket.close()
             return
         if not self.bind_completed_event.is_set() or self.need_bind:
@@ -1013,7 +1014,7 @@ class ConnectionHandler:
                 await self._initialize_private_config_async()
             selected = self.config["selected_module"]
             if isolated(self):
-                self.scope.scratch.mkdir(parents=True, exist_ok=True)
+                await asyncio.to_thread(self.scope.scratch.mkdir, parents=True, exist_ok=True)
             modules = await self.loop.run_in_executor(
                 self.executor, initialize_modules, self.logger, self.config,
                 False, False, isolated(self), False,
@@ -1038,15 +1039,15 @@ class ConnectionHandler:
         """从接口异步获取差异化配置（异步版本，不阻塞主循环）"""
         if not self.read_config_from_api:
             # ai-robot: local per-device profile (households.yaml) instead of the manager-api
-            self.need_bind = False
-            self.bind_completed_event.set()
             try:
-                private_config = households.private_config(
-                    self.common_config, self.headers.get("device-id")
+                private_config = await asyncio.to_thread(
+                    households.private_config, self.common_config, self.headers.get("device-id")
                 )
             except Exception as e:
                 self.logger.bind(tag=TAG).error(f"ai-robot profile error: {e}")
                 private_config = {}
+            self.need_bind = False
+            self.bind_completed_event.set()
             if not private_config:
                 self._ai_robot_meter_llm()
                 return

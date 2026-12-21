@@ -1,4 +1,5 @@
 """Physical robot capabilities. Never infer permission from a sanitized tool alias."""
+import asyncio
 from dataclasses import dataclass
 
 LOCAL_TOOLS = ("handle_exit_intent", "story_tempo")
@@ -24,6 +25,12 @@ class AgentPolicy:
 def allowed(conn, source, raw_name):
     scope = getattr(conn, "scope", None)
     return scope is None or (scope.policy.allows(source, raw_name) and scope.current())
+
+
+async def allowed_async(conn, source, raw_name):
+    if getattr(conn, "scope", None) is None:
+        return True
+    return await asyncio.to_thread(allowed, conn, source, raw_name)
 
 
 def isolated(conn):
