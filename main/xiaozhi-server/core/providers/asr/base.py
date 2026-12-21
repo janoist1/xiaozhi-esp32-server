@@ -14,6 +14,7 @@ from contextvars import copy_context
 
 from abc import ABC, abstractmethod
 from core import voiceid
+from core.ota import consent
 from config.logger import setup_logging
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.receiveAudioHandle import startToChat
@@ -60,6 +61,9 @@ class ASRProviderBase(ABC):
         while not conn.stop_event.is_set():
             try:
                 message = conn.asr_audio_queue.get(timeout=1)
+                if isinstance(message, consent.Consent):
+                    asyncio.run_coroutine_threadsafe(conn.finish_ota_listen(message), conn.loop).result()
+                    continue
                 if conn.vad is None:
                     continue
                 future = asyncio.run_coroutine_threadsafe(
@@ -80,7 +84,8 @@ class ASRProviderBase(ABC):
 
     # 接收音频
     async def receive_audio(self, conn: "ConnectionHandler", pcm_frame, audio_have_voice):
-        voiceid.feed(conn, pcm_frame, audio_have_voice)
+        if not consent.reply_for(conn):
+            voiceid.feed(conn, pcm_frame, audio_have_voice)
         if conn.client_listen_mode == "manual":
             # 手动模式：缓存音频用于ASR识别
             conn.asr_audio.append(pcm_frame)
@@ -106,6 +111,18 @@ class ASRProviderBase(ABC):
     async def handle_voice_stop(self, conn: "ConnectionHandler", asr_audio_task: List[bytes]):
         """并行处理ASR和声纹识别"""
         try:
+            turn = consent.turn_for(conn, asr_audio_task)
+            if consent.stale(conn, turn):
+                return
+            if turn is not None and turn.reply:
+                context = consent.recognizing_reply.set(True)
+                try:
+                    raw_text, _ = await self.speech_to_text_wrapper(asr_audio_task, conn.session_id)
+                finally:
+                    consent.recognizing_reply.reset(context)
+                if not consent.stale(conn, turn):
+                    await consent.finish(conn, turn.reply, raw_text)
+                return
             total_start_time = time.monotonic()
 
             # 数据已经是PCM直接使用
@@ -135,6 +152,9 @@ class ASRProviderBase(ABC):
             else:
                 asr_result = await asr_task
                 voiceprint_result = None
+
+            if consent.stale(conn, turn):
+                return
 
             # 记录识别结果 - 检查是否为异常
             if isinstance(asr_result, Exception):
@@ -190,6 +210,8 @@ class ASRProviderBase(ABC):
                 local_turn = await voiceid.finish(conn, local_task, combined_pcm_data, accepted=text_len > 0)
                 if local_turn is voiceid.STALE:
                     return
+            if consent.stale(conn, turn):
+                return
             self.stop_ws_connection()
 
             if text_len > 0:
@@ -247,6 +269,23 @@ class ASRProviderBase(ABC):
         except Exception as e:
             logger.bind(tag=TAG).error(f"WAV转换失败: {e}")
             return b""
+
+    def discard_ota_audio(self):
+        # The WebSocket-based providers own a receiver task and a mutable transcript.
+        if hasattr(self, "text"):
+            self.text = ""
+        task = getattr(self, "forward_task", None)
+        if asyncio.isfuture(task) and not task.done():
+            if task is not asyncio.current_task():
+                task.cancel()
+            socket = getattr(self, "asr_ws", None)
+            self.ota_cleanup_task = asyncio.create_task(self._finish_ota_cleanup(task, socket))
+
+    async def _finish_ota_cleanup(self, task, socket):
+        await asyncio.gather(task, return_exceptions=True)
+        if socket is not None and getattr(self, "asr_ws", None) is socket:
+            # A receiver cancelled before its coroutine started cannot run its finally block.
+            await self.close()
 
     def stop_ws_connection(self):
         pass
@@ -306,6 +345,7 @@ class ASRProviderBase(ABC):
     async def speech_to_text_wrapper(
         self, pcm_data: List[bytes], session_id: str
     ) -> Tuple[Optional[str], Optional[str]]:
+        ota_reply = consent.recognizing_reply.get()
         file_path = None
         temp_path = None
         try:
@@ -318,7 +358,7 @@ class ASRProviderBase(ABC):
             if self.requires_file() and self.prefers_temp_file():
                 temp_path = self.build_temp_file(combined_pcm_data)
 
-            if (hasattr(self, "delete_audio_file") and not self.delete_audio_file) or (
+            if (not ota_reply and hasattr(self, "delete_audio_file") and not self.delete_audio_file) or (
                 self.requires_file() and not self.prefers_temp_file()
             ):
                 file_path = self.save_audio_to_file(pcm_data, session_id)
@@ -348,8 +388,7 @@ class ASRProviderBase(ABC):
                 if temp_path and os.path.exists(temp_path):
                     os.unlink(temp_path)
                 if (
-                    hasattr(self, "delete_audio_file")
-                    and self.delete_audio_file
+                    (ota_reply or (hasattr(self, "delete_audio_file") and self.delete_audio_file))
                     and file_path
                     and os.path.exists(file_path)
                 ):

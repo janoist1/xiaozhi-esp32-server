@@ -16,6 +16,7 @@ from core.utils.dialogue import Message
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.receiveAudioHandle import startToChat
 from core.handle.reportHandle import enqueue_asr_report
+from core.ota import consent
 from core.handle.sendAudioHandle import send_stt_message, send_tts_message
 from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
@@ -153,12 +154,22 @@ class ListenTextMessageHandler(TextMessageHandler):
                 f"客户端拾音模式：{conn.client_listen_mode}"
             )
         if msg_json["state"] == "start":
+            if consent.blocked(conn) or consent.reply_for(conn):
+                consent.listen_start(conn, msg_json.get("mode"), msg_json.get("session_id"))
+                if consent.current(conn) is None and consent.quiet(conn):
+                    return
             # 设备从播放模式切回录音模式,清除所有音频状态和缓冲区
             conn.discard_queued_audio()
             if getattr(conn, "client_listen_mode", None) == "manual":
                 voiceid.invalidate(conn)
             conn.reset_audio_states()
         elif msg_json["state"] == "stop":
+            reply = consent.reply_for(conn)
+            if reply or consent.blocked(conn):
+                if reply and not consent.stale(conn, consent.snapshot(conn)):
+                    # Process stop after all preceding PCM frames.
+                    conn.asr_audio_queue.put(reply)
+                return
             now = None
             if getattr(conn, "client_listen_mode", None) == "manual":
                 now = time.monotonic()
@@ -184,6 +195,14 @@ class ListenTextMessageHandler(TextMessageHandler):
                     if len(asr_audio_task) > 0:
                         await conn.asr.handle_voice_stop(conn, asr_audio_task)
         elif msg_json["state"] == "detect":
+            if consent.current(conn):
+                return
+            if consent.quiet(conn):
+                text = msg_json.get("text")
+                if (not isinstance(text, str) or remove_punctuation_and_length(text)[1]
+                        not in (conn.config.get("wakeup_words") or ())):
+                    return
+                consent.resume(conn)
             conn.client_have_voice = False
             conn.reset_audio_states()
             if "text" in msg_json:

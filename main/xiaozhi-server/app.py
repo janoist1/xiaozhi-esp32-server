@@ -10,6 +10,7 @@ from core.demo.admission import DemoAdmission
 from core.device_auth import device_auth
 from core.device_scope import ScopeRegistry
 from core.http_server import SimpleHttpServer
+from core.ota import create_ota
 from core.admin.server import serve as serve_admin  # ai-robot: separate ingress site
 from core.websocket_server import WebSocketServer
 from core.utils.util import check_ffmpeg_installed
@@ -80,11 +81,12 @@ async def main():
     key_task = await device_auth.start(config)
     scopes = ScopeRegistry(config, version=SERVER_VERSION)
     demo = DemoAdmission.start(config)
-    ws_server = WebSocketServer(config, scopes=scopes, demo=demo)
+    ota = create_ota(config, scopes)
+    ws_server = WebSocketServer(config, scopes=scopes, demo=demo, ota=ota)
     ws_task = asyncio.create_task(ws_server.start())
-    ota_server = SimpleHttpServer(config, scopes=scopes, demo=demo)
+    ota_server = SimpleHttpServer(config, scopes=scopes, demo=demo, ota=ota)
     ota_task = asyncio.create_task(ota_server.start())
-    admin_task = asyncio.create_task(serve_admin(config, scopes))  # ai-robot: private port only
+    admin_task = asyncio.create_task(serve_admin(config, scopes, ota=ota))  # ai-robot: private port only
 
     read_config_from_api = config.get("read_config_from_api", False)
     port = int(config["server"].get("http_port", 8003))
@@ -158,6 +160,8 @@ async def main():
             timeout=3.0,
             return_when=asyncio.ALL_COMPLETED,
         )
+        if ota is not None and ota_task.done():
+            ota.workers.close()
         print("服务器已关闭，程序退出。")
 
 

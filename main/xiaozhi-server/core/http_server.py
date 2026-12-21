@@ -6,25 +6,41 @@ from core.api.demo_handler import AccessLogger as DemoAccessLogger, DemoHandler
 from core.api.ota_handler import OTAHandler
 from core.api.vision_handler import VisionHandler
 from core.demo import MINT_PATH, reserved_identity
+from core.device_auth import mode
 from core.log_privacy import private_logs
+from core.ota import PREFIX as OTA_PREFIX, create_ota
 
 TAG = __name__
+OTA_ROUTES = web.AppKey("ota_routes", bool)
 PRIVATE_ROBOT = web.RequestKey("private_robot", bool)
+SIGNED_FIRMWARE = web.AppKey("signed_firmware", bool)
 
 
 class AccessLogger(DemoAccessLogger):
     def log(self, request, response, time):
-        if not request.get(PRIVATE_ROBOT):
-            super().log(request, response, time)
+        if request.get(PRIVATE_ROBOT):
+            return
+        if request.app.get(OTA_ROUTES, False) and request.path.startswith(OTA_PREFIX + "/"):
+            return
+        if request.app.get(SIGNED_FIRMWARE) and request.path.startswith("/xiaozhi/ota/download/"):
+            return  # The query string contains the download credential.
+        super().log(request, response, time)
 
 
 class SimpleHttpServer:
-    def __init__(self, config: dict, scopes=None, *, demo=None):
+    def __init__(self, config: dict, scopes=None, *, demo=None, ota=None):
         self.scopes = scopes
         self.demo = demo
         self.config = config
         self.logger = setup_logging()
-        self.ota_handler = OTAHandler(config, scopes)
+        self.ota = None
+        self._owns_ota = ota is None
+        if (config.get("ota") or {}).get("enabled") is True:
+            self.ota = ota if ota is not None else create_ota(config, scopes)
+        if self.ota is not None:
+            self.ota_handler = OTAHandler(config, scopes, ota=self.ota)
+        else:
+            self.ota_handler = OTAHandler(config, scopes)
         self.vision_handler = VisionHandler(config, scopes)
 
     def _get_websocket_url(self, local_ip: str, port: int) -> str:
@@ -47,11 +63,11 @@ class SimpleHttpServer:
 
     @web.middleware
     async def _robot_privacy(self, request, handler):
-        if request.path == MINT_PATH:
+        if request.path == MINT_PATH or self.ota is not None and request.path.startswith(OTA_PREFIX + "/"):
             return await handler(request)
         if not reserved_identity(request):
             device = request.headers.get("device-id") or request.query.get("device-id")
-            if not device or not self.scopes.private_device(device):
+            if not device or not await asyncio.to_thread(self.scopes.private_device, device):
                 return await handler(request)
         request[PRIVATE_ROBOT] = True  # The access logger runs after middleware returns.
         token = private_logs.set(True)
@@ -69,8 +85,15 @@ class SimpleHttpServer:
 
             if port:
                 app = web.Application(middlewares=[self._robot_privacy] if self.scopes else [])
+                app[SIGNED_FIRMWARE] = mode(self.config) != "off"
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
+
+                if self.ota is not None:
+                    from core.ota.http import OtaHttp
+
+                    app[OTA_ROUTES] = True
+                    OtaHttp(self.config, self.ota).register(app)
 
                 if read_config_from_api:
                     from core.api.shared_mcp_handler import SharedMcpHandler
@@ -121,11 +144,17 @@ class SimpleHttpServer:
                 runner = web.AppRunner(app, access_log_class=AccessLogger)
                 await runner.setup()
                 site = web.TCPSite(runner, host, port)
-                await site.start()
+                try:
+                    await site.start()
 
-                # 保持服务运行
-                while True:
-                    await asyncio.sleep(3600)  # 每隔 1 小时检查一次
+                    # 保持服务运行
+                    while True:
+                        await asyncio.sleep(3600)  # 每隔 1 小时检查一次
+                finally:
+                    if self.ota is not None:
+                        await runner.cleanup()
+                        if self._owns_ota:
+                            self.ota.workers.close()
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"HTTP服务器启动失败: {e}")
             import traceback

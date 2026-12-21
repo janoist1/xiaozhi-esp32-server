@@ -10,6 +10,7 @@ import websockets
 from urllib import parse
 from datetime import datetime
 from config.logger import setup_logging
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 from core.providers.asr.dto.dto import InterfaceType
 from typing import TYPE_CHECKING
@@ -149,6 +150,7 @@ class ASRProvider(ASRProviderBase):
 
     async def _start_recognition(self, conn: "ConnectionHandler"):
         """开始识别会话"""
+        turn = consent.watch(conn)
         if self._is_token_expired():
             self._refresh_token()
         
@@ -169,7 +171,15 @@ class ASRProvider(ASRProviderBase):
 
         self.is_processing = True
         self.server_ready = False  # 重置服务器准备状态
-        self.forward_task = asyncio.create_task(self._forward_results(conn))
+        if consent.stale(conn, turn):
+            await self.asr_ws.close()
+            self.asr_ws = None
+            self.is_processing = False
+            return
+        if turn is not None and turn.reply is not None:
+            self.forward_task = asyncio.create_task(consent.forward(turn, self._forward_results, conn))
+        else:
+            self.forward_task = asyncio.create_task(self._forward_results(conn))
 
         # 发送开始请求
         start_request = {
@@ -195,12 +205,15 @@ class ASRProvider(ASRProviderBase):
 
     async def _forward_results(self, conn: "ConnectionHandler"):
         """转发识别结果"""
+        turn = consent.recognition_turn.get() or consent.watch(conn)
         try:
-            while not conn.stop_event.is_set():
+            while not conn.stop_event.is_set() and not consent.stale(conn, turn):
                 # 获取当前连接的音频数据
                 audio_data = conn.asr_audio
                 try:
                     response = await self.asr_ws.recv()
+                    if consent.stale(conn, turn):
+                        break
                     result = json.loads(response)
 
                     header = result.get("header", {})
@@ -240,7 +253,8 @@ class ASRProvider(ASRProviderBase):
                         # 句子结束（每个句子都会触发）
                         text = payload.get("result", "")
                         if text:
-                            logger.bind(tag=TAG).info(f"识别到文本: {text}")
+                            if turn is None or turn.reply is None:
+                                logger.bind(tag=TAG).info(f"识别到文本: {text}")
 
                             # 手动模式下累积识别结果
                             if conn.client_listen_mode == "manual":

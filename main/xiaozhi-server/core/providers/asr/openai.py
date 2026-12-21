@@ -1,8 +1,10 @@
+import asyncio
 import time
 import os
 from config.logger import setup_logging
 from typing import Optional, Tuple, List
 from core.providers.asr.dto.dto import InterfaceType
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 
 import requests
@@ -54,17 +56,20 @@ class ASRProvider(ASRProviderBase):
         return True
 
     async def speech_to_text(self, opus_data: List[bytes], session_id: str, artifacts=None) -> Tuple[Optional[str], Optional[str]]:
+        if artifacts is not None and consent.recognizing_reply.get():
+            return await asyncio.to_thread(self._transcribe_consent, artifacts.file_path)
+
         file_path = None
         try:
             if artifacts is None:
                 return "", None
             file_path = artifacts.file_path
-                
+
             logger.bind(tag=TAG).info(f"file path: {file_path}")
             headers = {
                 "Authorization": f"Bearer {self.api_key}",
             }
-            
+
             # 使用data参数传递模型名称
             data = {
                 "model": self.model
@@ -97,8 +102,32 @@ class ASRProvider(ASRProviderBase):
                 return text, file_path
             else:
                 raise Exception(f"API请求失败: {response.status_code} - {response.text}")
-                
+
         except Exception as e:
             logger.bind(tag=TAG).error(f"语音识别失败: {e}")
             return "", None
-        
+
+    def _transcribe_consent(self, path):
+        normalized_path = path[:-4] + "_norm.wav"
+        try:
+            headers = {"Authorization": f"Bearer {self.api_key}"}
+            data = {"model": self.model}
+            if self.language:
+                data["language"] = self.language
+            if self.prompt:
+                data["prompt"] = self.prompt
+            with open(_normalize_wav(path), "rb") as audio_file:
+                response = requests.post(self.api_url, files={"file": audio_file}, data=data,
+                                         headers=headers, timeout=(3, 8))
+            response.raise_for_status()
+            return response.json().get("text", ""), path
+        except Exception as exc:
+            logger.bind(tag=TAG).error(f"OTA ASR failed: {type(exc).__name__}")
+            return "", None
+        finally:
+            try:
+                os.unlink(normalized_path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                logger.bind(tag=TAG).warning(f"ASR normalized file cleanup failed: {type(exc).__name__}")

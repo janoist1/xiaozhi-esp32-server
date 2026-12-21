@@ -30,6 +30,7 @@ import numpy as np
 import requests
 
 from config.logger import setup_logging
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 from core.providers.asr.dto.dto import InterfaceType
 from core.utils import turn_timing
@@ -145,6 +146,8 @@ class ASRProvider(ASRProviderBase):
             if conn is not None and (conn.stop_event.is_set() or conn.session_id != session_id):
                 logger.bind(tag=TAG).info("Azure ASR result dropped (stale)")
                 return "", None
+            if consent.recognizing_reply.get():
+                return text, artifacts.file_path
             if conn is not None and fixed:
                 turn_timing.mark(conn, "asr_final")
             # clip = audio the server VAD collected for this turn (16 kHz s16); speech_from = where Azure heard the
@@ -171,6 +174,7 @@ class ASRProvider(ASRProviderBase):
     async def handle_voice_stop(self, conn, asr_audio_task: List[bytes]):
         # The provider instance is shared by connections: mark by session id, consume after the turn.
         session_id = conn.session_id
+        owner = consent.turn_for(conn, asr_audio_task)
         self._not_understood.discard(session_id)
         # The base may run speech_to_text in a child task alongside voiceprint identification.
         token = self._turn_conn.set(conn)
@@ -181,7 +185,7 @@ class ASRProvider(ASRProviderBase):
         if session_id not in self._not_understood:
             return
         self._not_understood.discard(session_id)
-        if conn.stop_event.is_set() or conn.session_id != session_id:
+        if conn.stop_event.is_set() or conn.session_id != session_id or consent.stale(conn, owner):
             return
         if not (getattr(conn, "features", None) or {}).get("emoji", True):
             return

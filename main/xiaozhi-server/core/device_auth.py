@@ -265,27 +265,19 @@ class DeviceAuth:
         strict = not eligible or active_mode == "enforce" or (record is not None and record.require)
         proof = header_values(headers, "Device-Auth")
         capable = "1" in header_values(headers, "Device-Auth-Version")
-        rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
-
+        client_id = single_header(headers, "Client-Id")
+        valid_ids = (from_headers and single_header(headers, "Device-Id") and device_id
+                     and not _INVALID_ID_CHARACTERS.search(device_id)
+                     and client_id and client_id.strip() and not _INVALID_ID_CHARACTERS.search(client_id))
         with self._lock:
-            clock = time.monotonic()
-            retry = self._limiter.retry_after(rate_keys, clock)
-            if retry:
-                logger.debug(f"device auth: rate_limited {log_scope} {log_id}")
-                return Decision(429, {"success": False, "error": "rate_limited"}, retry)
-
-            # Grace: an unkeyed device stays on the legacy path even if it already sends proofs, so a robot can be
-            # provisioned before (or without) the server import without locking it out.
-            if (not proof or record is None) and not strict and not (scope == "ota" and record and capable):
+            now = time.time()
+            auth_key = config["server"]["auth_key"] if scope == "ota" else None
+            if not valid_ids:
+                reason = "bad_format"
+            elif not strict and (not proof or record is None) and not (scope == "ota" and record and capable):
+                # Grace also permits robots provisioned before their keys are imported.
                 logger.warning(f"device auth: legacy {log_scope} access for {log_id}")
                 return Decision()
-
-            now = time.time()
-            client_id = single_header(headers, "Client-Id")
-            auth_key = config["server"]["auth_key"] if scope == "ota" else None
-            if (not from_headers or not single_header(headers, "Device-Id")
-                  or not client_id or not device_id or _INVALID_ID_CHARACTERS.search(client_id)):
-                reason = "bad_format"
             elif not proof:
                 reason = "missing"
             elif scope == "ota" and strict and not capable:
@@ -301,13 +293,15 @@ class DeviceAuth:
                 return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
 
+            # The initial OTA challenge is stateless and does not spend the failure budget.
             if scope != "ota" or reason != "missing":
-                retry = self._limiter.fail(rate_keys, clock)
-            if retry or reason == "rate_limited":
-                return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
+                rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
+                retry = self._limiter.fail(rate_keys, time.monotonic())
+                if retry or reason == "rate_limited":
+                    return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
 
             payload = {"success": False, "error": "device_auth_required"}
-            if scope == "ota" and client_id and not _INVALID_ID_CHARACTERS.search(client_id):
+            if scope == "ota" and valid_ids:
                 payload["device_auth"] = {
                     "version": 1,
                     "challenge": _new_challenge(auth_key, device_id, client_id, now, dummy=record is None),

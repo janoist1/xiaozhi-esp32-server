@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 
 from config.logger import setup_logging
+from core.ota import consent
 from core.providers.asr.base import ASRProviderBase
 from core.providers.asr.dto.dto import InterfaceType
 
@@ -76,6 +77,7 @@ class ASRProvider(ASRProviderBase):
 
     async def _start_recognition(self, conn: "ConnectionHandler"):
         """开始识别会话"""
+        turn = consent.watch(conn)
         try:
             # 如果为手动模式,设置超时时长为最大值
             if conn.client_listen_mode == "manual":
@@ -103,7 +105,15 @@ class ASRProvider(ASRProviderBase):
             logger.bind(tag=TAG).debug("WebSocket连接建立成功")
 
             self.server_ready = False
-            self.forward_task = asyncio.create_task(self._forward_results(conn))
+            if consent.stale(conn, turn):
+                await self.asr_ws.close()
+                self.asr_ws = None
+                self.is_processing = False
+                return
+            if turn is not None and turn.reply is not None:
+                self.forward_task = asyncio.create_task(consent.forward(turn, self._forward_results, conn))
+            else:
+                self.forward_task = asyncio.create_task(self._forward_results(conn))
 
             # 发送run-task指令
             run_task_msg = self._build_run_task_message()
@@ -156,12 +166,15 @@ class ASRProvider(ASRProviderBase):
 
     async def _forward_results(self, conn: "ConnectionHandler"):
         """转发识别结果"""
+        turn = consent.recognition_turn.get() or consent.watch(conn)
         try:
-            while not conn.stop_event.is_set():
+            while not conn.stop_event.is_set() and not consent.stale(conn, turn):
                 # 获取当前连接的音频数据
                 audio_data = conn.asr_audio
                 try:
                     response = await asyncio.wait_for(self.asr_ws.recv(), timeout=1.0)
+                    if consent.stale(conn, turn):
+                        break
                     result = json.loads(response)
 
                     header = result.get("header", {})
@@ -196,7 +209,8 @@ class ASRProvider(ASRProviderBase):
                         is_final = sentence_end and end_time is not None
 
                         if is_final:
-                            logger.bind(tag=TAG).info(f"识别到文本: {text}")
+                            if turn is None or turn.reply is None:
+                                logger.bind(tag=TAG).info(f"识别到文本: {text}")
 
                             # 手动模式下累积识别结果
                             if conn.client_listen_mode == "manual":

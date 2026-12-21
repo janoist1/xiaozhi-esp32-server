@@ -1,3 +1,4 @@
+from core.ota import consent
 """
 TTS上报功能已集成到ConnectionHandler类中。
 
@@ -239,6 +240,8 @@ def enqueue_asr_report(conn: "ConnectionHandler", text, opus_data):
         text: 合成文本
         opus_data: opus音频数据
     """
+    if consent.blocked(conn):
+        return
     if not conn.read_config_from_api or conn.need_bind or not conn.report_asr_enable:
         return
     if conn.chat_history_conf == 0:

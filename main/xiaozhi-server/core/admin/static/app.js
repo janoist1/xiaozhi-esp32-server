@@ -119,6 +119,11 @@ function latency(values = {}) {
 
 async function overview(view) {
   const info = await api("overview");
+  if (info.ota_enabled && !tabs.some(([, render]) => render === firmware)) {
+    const index = tabs.length;
+    tabs.push(["Frissítések", firmware]);
+    nav.append(button("Frissítések", () => { active = index; return refresh(); }));
+  }
   const grid = el("div", "grid");
   for (const [id, d] of Object.entries(info.devices)) {
     const side = {server: "szerver", client: "robot"}[d.close_side];
@@ -720,6 +725,161 @@ async function settings(view) {
     memories: "Emlékek", history: "Előzmények", admin: "Vezérlőpult"};
   for (const [key, value] of Object.entries(data)) view.append(card(title(labels[key] || key), pretty(value)));
   if (tts_voice_enabled && view.isConnected) await voiceSettings(view);
+}
+
+const otaStates = {
+  offered: "Felajánlva", declined: "Elutasítva", deferred: "Elhalasztva",
+  downloading: "Letöltés", verifying: "Ellenőrzés", installed: "Telepítve",
+  healthy: "Rendben működik", rolled_back: "Automatikus visszaállás",
+  failed: "Sikertelen", manual_return: "Kézi visszaállás"
+};
+const otaChannels = [["stable", "Stabil"], ["beta", "Béta"]];
+const otaDate = timestamp => new Date(timestamp * 1000).toLocaleString("hu-HU");
+
+async function firmware(view) {
+  const data = await api("ota");
+  if (!data.enabled) return;
+  const {releases, devices, signing_keys} = data;
+  const releaseStatus = release => {
+    if (release.admin_revoked) return "kiadás visszavonva";
+    if (release.key_revoked) return "kulcs visszavonva";
+    if (release.signature_invalid) return "érvénytelen aláírás";
+    if (!release.board_verified) return "hardver-ellenőrzés szükséges";
+    return "";
+  };
+  const versions = Object.fromEntries(releases.map(release =>
+    [release.sha256, [release.version, releaseStatus(release)].filter(Boolean).join(" · ")]));
+  const trusted = releases.filter(release => !releaseStatus(release));
+  const bundle = input("file", "", {accept: ".tar"});
+  const upload = button("Csomag feltöltése", async () => {
+    if (!bundle.files.length) throw new Error("Válassz egy aláírt .tar csomagot.");
+    const body = new FormData();
+    body.append("bundle", bundle.files[0]);
+    const current = generation;
+    const response = await fetch("api/" + scoped("ota/releases"), {
+      method: "POST", cache: "no-store", headers: {"X-Robi-Admin": "1"}, body
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error || (response.status === 413 ? "A csomag túl nagy." : "A feltöltés sikertelen."));
+    }
+    if (current === generation) await refresh();
+  }, "primary");
+  const releaseList = el("ul", "", ...releases.map(r => el("li", "",
+    versions[r.sha256] + " · " + r.board + " · " + r.size.toLocaleString("hu-HU") + " bájt · " + r.key_id,
+    ...(!r.key_revoked && !r.signature_invalid && releaseStatus(r) ? [button("Újraellenőrzés és engedélyezés", async () => {
+      if (confirm(r.version + " újbóli engedélyezése az aktuális aláírókulccsal?")) {
+        await change("ota/releases/" + r.sha256 + "/reverify", "PUT", {});
+      }
+    })] : []),
+    ...(r.admin_revoked ? [] : [button("Kiadás visszavonása", async () => {
+      if (confirm(r.version + " visszavonása? A folyamatban lévő letöltések is leállnak.")) {
+        await change("ota/releases/" + r.sha256 + "/revoke", "PUT", {});
+      }
+    }, "danger")]))));
+  view.append(card(title("Kiadások"), row(field("Aláírt .tar csomag", bundle), upload),
+    releaseList.children.length ? releaseList : small("Még nincs feltöltött kiadás.")));
+
+  const revokedKeys = signing_keys.filter(key => key.revoked);
+  if (revokedKeys.length) {
+    view.append(card(title("Visszavont aláírókulcsok"), ...revokedKeys.map(key => row(
+      small(key.id), button("Kulcs újbóli engedélyezése", async () => {
+        if (confirm(key.id + " újbóli engedélyezése a kiszolgálón található nyilvános kulccsal?")) {
+          await change("ota/keys/" + encodeURIComponent(key.id) + "/reenable", "PUT", {});
+        }
+      }, "danger")))));
+  }
+
+  const channels = card(title("Csatornák"));
+  for (const board of data.boards) {
+    const choices = [["", "Nincs kijelölt kiadás"], ...trusted.filter(r => r.board === board).map(r => [r.sha256, r.version])];
+    for (const [channel, label] of otaChannels) {
+      const assigned = data.channels[board][channel];
+      const options = choices.some(([sha]) => sha === assigned) || !assigned
+        ? choices : [...choices, [assigned, versions[assigned]]];
+      const picker = select(options, assigned || "");
+      if (assigned && !choices.some(([sha]) => sha === assigned)) {
+        picker.options[picker.selectedIndex].disabled = true;
+      }
+      channels.append(row(field(board + " · " + label, picker), button("Kiadás kijelölése", async () => {
+        const selection = {board, channel, sha: picker.value || null};
+        const confirmation = await api("ota/channel", "POST", selection);
+        const affected = confirmation.affected.map(id => (devices[id]?.name || id) + " (" + id + ")");
+        const version = versions[selection.sha] || "nincs kijelölt kiadás";
+        const detail = affected.length ? "Érintett robotok:\n" + affected.join("\n") : "Nincs érintett robot.";
+        if (confirm(label + " · " + board + " → " + version + "\n\n" + detail)) {
+          await change("ota/channel", "PUT", {...selection, confirmation});
+        }
+      })));
+    }
+  }
+  view.append(channels);
+
+  const robots = card(title("Robotok"));
+  if (!Object.keys(devices).length) robots.append(empty());
+  for (const [id, device] of Object.entries(devices)) {
+    const path = "ota/devices/" + encodeURIComponent(id) + "/";
+    const enrollmentBoard = select(data.boards.map(board => [board, board]),
+      device.enrollment_board || device.board || data.boards[0]);
+    const enabled = input("checkbox", "", {checked: !!device.enabled});
+    const channel = select(otaChannels, device.channel || "stable");
+    const pin = el("select");
+    const downgrade = input("checkbox", "", {checked: !!device.downgrade_sha});
+    const fillPins = selected => {
+      const choices = trusted.filter(r => r.board === enrollmentBoard.value);
+      pin.replaceChildren(new Option("Csatorna szerint", ""), ...choices.map(r => new Option(r.version, r.sha256)));
+      if (selected && !choices.some(r => r.sha256 === selected)) {
+        pin.add(Object.assign(new Option(versions[selected], selected), {disabled: true}));
+      }
+      pin.value = selected || "";
+    };
+    fillPins(device.pin);
+    enrollmentBoard.onchange = () => { fillPins(""); downgrade.checked = false; };
+    pin.onchange = channel.onchange = () => { downgrade.checked = false; };
+    const save = button("Mentés", () => change(path + "policy", "PUT", {
+      board: enrollmentBoard.value, enabled: enabled.checked, channel: channel.value,
+      pin: pin.value || null, allow_downgrade: downgrade.checked
+    }), "primary");
+    const offer = button("Felajánlás most", () => change(path + "offer-now", "PUT", {}));
+    offer.disabled = !device.assignment_eligible;
+    const history = el("details", "", el("summary", "", "Frissítési előzmények"));
+    for (const event of device.history) {
+      history.append(el("p", "", [otaDate(event.received_at), otaStates[event.state], event.target,
+        event.progress == null ? null : event.progress + "%", event.reason].filter(Boolean).join(" · ")));
+    }
+    if (!device.history.length) history.append(empty());
+    const arm = device.bootstrap;
+    const legacy = el("div", "", el("h4", "", "Egyszeri átállás régi firmware-ről"));
+    if (arm) {
+      legacy.append(row(small("Élesítve · " + versions[arm.sha] + " · Lejárat " + otaDate(arm.until)
+        + " · Letöltés " + arm.downloads + "/3"),
+      button("Hatástalanítás", () => change(path + "bootstrap", "PUT", {sha: null}))));
+    } else {
+      const bootChoices = trusted.filter(r => r.board === device.board && r.version === data.bootstrap_version);
+      const boot = select([["", "Válassz kiadást"], ...bootChoices.map(r => [r.sha256, r.version])], "");
+      const armButton = button("Élesítés", () => {
+        if (confirm(device.name + " (" + id + ") → " + versions[boot.value]
+          + "\n\nA robot a következő indításkori ellenőrzéskor megkapja a frissítést."))
+          return change(path + "bootstrap", "PUT", {sha: boot.value});
+      }, "danger");
+      boot.disabled = !device.bootstrap_eligible;
+      armButton.disabled = true;
+      boot.onchange = () => { armButton.disabled = !boot.value; };
+      legacy.append(row(field("Átállási kiadás", boot), armButton));
+    }
+
+    robots.append(el("section", "", el("h3", "", device.name + " · " + id),
+      small("Futó verzió " + (device.running || "–") + " · Partíció " + (device.slot || "–")
+        + " · Jelentett hardver " + (device.board || "–") + " · Állapot " + (otaStates[device.state] || "–") + " · Kijelölt verzió " + (versions[device.sha] || "–")
+        + (device.sha && !device.assignment_eligible ? " · jelenleg nem felajánlható" : "")),
+      row(field("Aláírt frissítések engedélyezése", enabled), field("Csatorna", channel),
+        field("Célhardver", enrollmentBoard), field("Rögzített verzió", pin),
+        field("Korábbi vagy azonos verzió felajánlása ehhez a kiadáshoz", downgrade), save, offer),
+      small("A csatlakozott robot azonnal ellenőriz, egyébként a következő ellenőrzéskor kapja meg a kérést."),
+      ...(device.offer_now ? [small("A felajánlás kérve. A robot a saját feltételei szerint kér jóváhagyást.")] : []),
+      history, legacy));
+  }
+  view.append(robots);
 }
 
 tabs.forEach(([label], i) => nav.append(button(label, () => { active = i; return refresh(); })));

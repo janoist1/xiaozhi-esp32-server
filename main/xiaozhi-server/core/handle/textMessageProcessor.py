@@ -25,7 +25,8 @@ class TextMessageProcessor:
             if isinstance(msg_json, dict):
                 message_type = msg_json.get("type")
                 if isolated(conn) and message_type not in ("hello", "listen", "abort", "ping"):
-                    return
+                    if message_type != "ota" or not getattr(conn, "ota_store", None):
+                        return
 
                 # 记录日志
                 conn.logger.bind(tag=TAG).info(f"收到{message_type}消息：{message}")

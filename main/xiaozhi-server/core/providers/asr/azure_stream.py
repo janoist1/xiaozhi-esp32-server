@@ -18,6 +18,7 @@ from itertools import islice
 import numpy as np
 
 from core import voiceid
+from core.ota import consent
 from config.logger import setup_logging
 from core.providers.asr.azure import (
     ASRProvider as RestProvider, NOT_UNDERSTOOD_MIN_CLIP_S, DEFAULT_CORRECTIONS, _build_corrections, _correct,
@@ -69,6 +70,8 @@ class _Transcript:
         self.waiting = self.sealed = self.stopped = False
         self.failed = sdk is None
         self.finals = []
+        self.ota = False
+        self.first_final = None
         self.partial = ""
         self.status = "Empty"
         self.offset = None
@@ -83,13 +86,13 @@ class _Transcript:
     def _notify(self):
         # Only wake a waiter for events *after* the decision. Earlier finals
         # may already have been superseded by a partial for a new segment.
-        if self.waiting and not self.loop.is_closed():
+        if (self.waiting or self.ota and self.first_final is not None) and not self.loop.is_closed():
             self.loop.call_soon_threadsafe(self.ready.set)
 
     def update(self, event, final):
         r = event.result
         with self.lock:
-            if self.sealed or self.failed:
+            if self.sealed or self.failed or self.ota and self.first_final is not None:
                 return
             self.last_event = time.monotonic()
             text = (r.text or "").strip()
@@ -102,6 +105,10 @@ class _Transcript:
                 self.status = "Partial"
                 return
             self.partial = ""
+            if self.ota:
+                self.first_final = "" if r.reason == sdk.ResultReason.NoMatch else text
+                self._notify()
+                return
             if r.reason == sdk.ResultReason.NoMatch:
                 details = getattr(r, "no_match_details", None)
                 initial = details and details.reason == sdk.NoMatchReason.InitialSilenceTimeout
@@ -160,6 +167,16 @@ class _Turn:
     rest_path: str = None
     raw_text: str = ""
     fixed_text: str = ""
+    owner: consent.RecognitionTurn | None = None
+
+    def __post_init__(self):
+        if self.owner is None:
+            self.owner = consent.watch(self.conn)
+        self.result.ota = self.ota_reply is not None
+
+    @property
+    def ota_reply(self):
+        return self.owner.reply if self.owner else None
 
     def normalize(self, frame):
         samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
@@ -327,10 +344,11 @@ class ASRProvider(ASRProviderBase):
         asyncio.get_running_loop().run_in_executor(None, _wait_for_start, future, result)
 
     async def receive_audio(self, conn, pcm_frame, audio_have_voice):
+        owner = consent.watch(conn)
         if self._turn and self._turn.finishing:
             # Backpressure the base audio consumer until metering/chat returns.
             await self._turn.delivered.wait()
-        if self._closed:
+        if self._closed or consent.stale(conn, owner):
             return
         # A new listen/start can clear the previous buffer between watchdog ticks.
         if self._turn and not conn.asr_audio:
@@ -353,7 +371,7 @@ class ASRProvider(ASRProviderBase):
         if turn is None:
             if not audio_have_voice:
                 return
-            self._turn = turn = _Turn(conn, started=now)
+            self._turn = turn = _Turn(conn, started=now, owner=owner)
             turn.result.private = self.isolated
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
@@ -393,6 +411,11 @@ class ASRProvider(ASRProviderBase):
                 await self._finish(turn, "vad", 0)
 
     async def _watch(self, turn):
+        if turn.ota_reply:
+            await turn.result.ready.wait()
+            if turn.result.first_final is not None and not consent.stale(turn.conn, turn.owner):
+                await self._finish(turn, "final", 0)
+            return
         while True:
             await asyncio.sleep(0.04)
             if self._turn is not turn or turn.finishing:
@@ -458,23 +481,27 @@ class ASRProvider(ASRProviderBase):
         try:
             # Start inference at EOT without moving the provider's capture/reset.
             tracker = getattr(conn, "voice_tracker", None)
-            if tracker is not None and voiceid.enabled(conn):
+            if not turn.ota_reply and tracker is not None and voiceid.enabled(conn):
                 tracker.prepare(conn.asr_audio)
             # Arm before closing, as close() itself can cause a final callback.
             with result.lock:
-                result.waiting = not (result.failed or result.stopped) and result.status in ("Empty", "Partial")
+                waiting_for_final = (result.first_final is None if turn.ota_reply
+                                     else result.status in ("Empty", "Partial"))
+                result.waiting = not (result.failed or result.stopped) and waiting_for_final
             self._close_input(turn)
             if result.waiting:
                 try:
-                    await asyncio.wait_for(result.ready.wait(), self.final_wait)
+                    wait = (max(0, turn.ota_reply.deadline - time.monotonic()) if turn.ota_reply
+                            else self.final_wait)
+                    await asyncio.wait_for(result.ready.wait(), wait)
                 except asyncio.TimeoutError:
                     pass  # keep the latest partial
             self._release(turn)
-            if self._closed or conn.stop_event.is_set() or self._turn is not turn:
+            if self._closed or conn.stop_event.is_set() or self._turn is not turn or consent.stale(conn, turn.owner):
                 return
-            frames = voiceid.capture(conn, turn.decision)
+            frames = conn.asr_audio.copy() if turn.ota_reply else voiceid.capture(conn, turn.decision)
             conn.reset_audio_states()
-            if frames:
+            if frames or turn.ota_reply:
                 await self._deliver(turn, frames)
         finally:
             self._release(turn)
@@ -497,7 +524,7 @@ class ASRProvider(ASRProviderBase):
                     return "Limit", "", "", 0, 0
                 if sdk is not None and not self.reserve_stream(math.ceil(turn.audio_bytes / 32000)):
                     return "Limit", "", "", 0, 0
-            if not self.delete_audio_file and not turn.rest_path:
+            if not turn.ota_reply and not self.delete_audio_file and not turn.rest_path:
                 turn.rest_path = await asyncio.to_thread(self.save_audio_to_file, frames, turn.conn.session_id)
             reason, text, fixed, offset, _, gain = await asyncio.to_thread(
                 self.rest._recognize, b"".join(frames), turn.rest_path
@@ -511,10 +538,30 @@ class ASRProvider(ASRProviderBase):
         # The legacy meter runs on delivery. Isolated streams paid before sending audio.
         conn, result = turn.conn, turn.result
         session_id = conn.session_id
+        if consent.stale(conn, turn.owner):
+            return
+        if turn.ota_reply:
+            if result.first_final is not None:
+                text = result.first_final
+            elif result.failed and frames:
+                remaining = turn.ota_reply.deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                try:
+                    reason, text, _, _, _ = await asyncio.wait_for(self._rest_recognize(turn, frames), remaining)
+                except asyncio.TimeoutError:
+                    return
+                text = text if reason == "Success" else None
+            else:
+                text = None
+            if not consent.stale(conn, turn.owner):
+                turn.raw_text = text or ""
+                await self.handle_voice_stop(conn, consent.TurnFrames(frames, turn.owner))
+            return
         clip = turn.audio_bytes / 32000
         if result.failed:
             reason, text, fixed, offset, gain = await self._rest_recognize(turn, frames)
-            if self._closed or conn.stop_event.is_set() or conn.session_id != session_id:
+            if self._closed or conn.stop_event.is_set() or conn.session_id != session_id or consent.stale(conn, turn.owner):
                 return
             no_match = reason == "NoMatch"
             status = "REST"
@@ -539,7 +586,7 @@ class ASRProvider(ASRProviderBase):
             # hallasz?"). One REST retry on the same audio; the echo guard keeps the robot's own voice / the tail of
             # the previous turn out (those come < 2 s after a turn).
             reason, text, fixed, offset, gain = await self._rest_recognize(turn, frames)
-            if self._closed or conn.stop_event.is_set() or conn.session_id != session_id:
+            if self._closed or conn.stop_event.is_set() or conn.session_id != session_id or consent.stale(conn, turn.owner):
                 return
             no_match = no_match or reason == "NoMatch"
             has_words = any(ch.isalnum() for ch in fixed or "")
@@ -571,12 +618,15 @@ class ASRProvider(ASRProviderBase):
         if fixed != text:
             logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
         turn.raw_text, turn.fixed_text = text, fixed
-        await self.handle_voice_stop(conn, frames)
+        if not consent.stale(conn, turn.owner):
+            await self.handle_voice_stop(conn, frames)
 
     async def speech_to_text(self, opus_data, session_id, artifacts=None):
         turn = self._turn
         if not turn or not artifacts or not artifacts.pcm_bytes:
             return "", None
+        if consent.recognizing_reply.get():
+            return turn.raw_text, artifacts.file_path
         if phrase_learning is not None:
             # Learning can write to disk. Finish it before the dialogue receives this turn.
             await asyncio.to_thread(_record_phrase_learning, turn.conn, turn.fixed_text, turn.raw_text)
@@ -592,6 +642,18 @@ class ASRProvider(ASRProviderBase):
             }))
         except Exception as exc:
             logger.warning(f"not-understood signal failed: {exc}")
+
+    def discard_ota_audio(self):
+        turn, self._turn = self._turn, None
+        if turn:
+            self._release(turn)
+            with turn.result.lock:
+                turn.result.finals.clear()
+                turn.result.partial = ""
+                turn.result.first_final = None
+            turn.raw_text = turn.fixed_text = ""
+            turn.result.ready.set()
+            turn.delivered.set()
 
     def stop_ws_connection(self):
         turn = self._turn

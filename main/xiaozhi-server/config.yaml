@@ -57,6 +57,11 @@ log:
   # 设置数据文件路径
   data_dir: data
 
+ota:
+  enabled: false
+  public_keys_dir: data/ota-public-keys
+  public_origin: https://mikrobi.istvan.io
+
 # 使用完声音文件后删除文件(Delete the sound file when you are done using it)
 delete_audio: true
 # 没有语音输入多久后断开连接(秒)，默认2分钟，即120秒
