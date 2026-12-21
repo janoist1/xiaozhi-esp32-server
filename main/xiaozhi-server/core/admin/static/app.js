@@ -10,6 +10,7 @@ const tabs = [
 ];
 let active = 0, generation = 0, interval;
 const filters = {};
+const previewUrls = new Set();
 let selectedHousehold;
 
 function el(tag, cls, ...children) {
@@ -50,7 +51,7 @@ function button(label, fn, cls) {
 function showError(error) {
   statusLine.textContent = error.message || "A művelet nem sikerült.";
 }
-async function api(path, method = "GET", data) {
+async function api(path, method = "GET", data, asBlob = false) {
   const opts = {method, cache: "no-store"};
   if (data) {
     opts.headers = {"Content-Type": "application/json", "X-Robi-Admin": "1"};
@@ -61,7 +62,7 @@ async function api(path, method = "GET", data) {
     const message = await response.json().catch(() => ({}));
     throw new Error(message.error || "A kérés sikertelen (" + response.status + ").");
   }
-  return response.json();
+  return asBlob ? response.blob() : response.json();
 }
 async function change(path, method, data) {
   const current = generation;
@@ -75,6 +76,8 @@ function remove(label, question, path, body) {
 }
 async function refresh() {
   clearInterval(interval);
+  for (const url of previewUrls) URL.revokeObjectURL(url);
+  previewUrls.clear();
   const current = ++generation;
   document.querySelector("h1").textContent = tabs[active][0];
   [...nav.children].forEach((b, i) => {
@@ -623,36 +626,40 @@ async function story(view) {
 // Per-device voice (TTS router, type: multi): engine + voice, preview, usage/cost per engine.
 async function voiceSettings(view) {
   const data = await api("tts");
-  if (!data.enabled) {
-    view.append(card(title("Hang (TTS)"), small("Hangválasztás eszközönként: a TTS modul most " + (data.module || "–") +
-      ", nem a többhangú router (type: multi). Bekapcsolás: ai-robot/TTS.md.")));
-    return;
-  }
-  const engines = Object.fromEntries(data.engines.map(e => [e.id, e]));
+  if (!data.enabled) return;
   const engineLabel = e => e.label + (e.dev_only ? " (csak fejlesztéshez)" : "") + (e.available ? "" : " – nem elérhető");
   const box = card(title("Hang (TTS) eszközönként"),
-    small("A választás a következő mondattól érvényes, újraindítás nélkül. Ha a választott hang hibázik vagy lassú, " +
-      (data.fallback.length ? data.fallback.map(n => engines[n]?.label || n).join(", ") : "nincs tartalék") +
-      " veszi át. Alapértelmezés: " + (engines[data.default]?.label || data.default) + "."));
+    small("A választás a következő mondattól érvényes, újraindítás nélkül."));
   const ids = Object.keys(data.devices);
   if (!ids.length) box.append(empty());
   for (const id of ids) {
     const d = data.devices[id];
-    const engine = select(data.engines.map(e => [e.id, engineLabel(e)]), d.engine);
+    const catalog = data.modules[d.module];
+    const engines = Object.fromEntries(catalog.engines.map(e => [e.id, e]));
+    const engine = select(catalog.engines.map(e => [e.id, engineLabel(e)]), d.engine);
     const voice = el("select");
     const fillVoices = value => {
       voice.replaceChildren();
       const e = engines[engine.value];
       for (const v of e.voices) voice.add(new Option(v.name, v.id));
       if (!e.voices.length) voice.add(new Option("alapértelmezett", ""));
-      voice.value = value && e.voices.some(v => v.id === value) ? value : (e.default_voice || "");
+      const desired = value || e.default_voice;
+      voice.value = e.voices.some(v => v.id === desired) ? desired : (e.voices[0]?.id || "");
     };
     fillVoices(d.voice);
     engine.onchange = () => fillVoices();
     const player = Object.assign(el("audio"), {controls: true, preload: "none"});
-    const play = story => {
-      const q = new URLSearchParams({engine: engine.value, voice: voice.value, story: story ? "1" : "0"});
-      player.src = "api/tts/preview?" + q;
+    let previewUrl;
+    const play = async story => {
+      const blob = await api("tts/preview", "POST", {device: id, engine: engine.value, voice: voice.value || null, story}, true);
+      if (!player.isConnected) return;
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrls.delete(previewUrl);
+      }
+      previewUrl = URL.createObjectURL(blob);
+      previewUrls.add(previewUrl);
+      player.src = previewUrl;
       return player.play();
     };
     const info = () => {
@@ -664,30 +671,33 @@ async function voiceSettings(view) {
     engine.addEventListener("change", () => meta.replaceChildren(info()));
     box.append(el("section", "",
       el("h3", "", (d.name || id) + " · most: " + d.voice_name + (d.selection ? " (" + (d.selection.by === "voice" ? "hangparanccsal" : "admin") + ")" : " (alapértelmezett)")),
+      small("Alapértelmezés: " + engines[catalog.default].label + ". Tartalék: " +
+        (catalog.fallback.map(n => engines[n].label).join(", ") || "–") + "."),
       el("div", "filters", field("Motor", engine), field("Hang", voice)), meta,
       row(button("Mentés", () => change("tts", "PUT", {device: id, engine: engine.value, voice: voice.value || null}), "primary"),
         button("Meghallgatás", () => play(false)), button("Mese-minta", () => play(true)),
         ...(d.selection ? [button("Vissza az alapra", () => change("tts", "DELETE", {device: id}))] : [])),
       player));
   }
-  view.append(box);
+  const cards = [box];
   const m = data.metrics.engines;
   if (Object.keys(m).length) {
+    const labels = Object.fromEntries(Object.values(data.modules).flatMap(c => c.engines.map(e => [e.id, e.label])));
     const table = el("table");
     table.append(el("tr", "", ...["Motor", "Karakter", "Mondat", "Első hang átl.", "max", "Hiba", "Tartalék", "Cache", "Költség"].map(h => el("th", "", h))));
     for (const [id, r] of Object.entries(m)) {
-      table.append(el("tr", "", ...[engines[id]?.label || id, r.chars.toLocaleString("hu-HU"), r.segments,
+      table.append(el("tr", "", ...[labels[id] || id, r.chars.toLocaleString("hu-HU"), r.segments,
         r.ttfa_ms_avg != null ? r.ttfa_ms_avg + " ms" : "–", r.ttfa_ms_max + " ms", r.errors, r.fallbacks, r.cache_hits,
         r.cost_usd != null ? "$" + r.cost_usd.toFixed(2) : "–"].map(v => el("td", "", String(v)))));
     }
-    view.append(card(title("Hanghasználat (utolsó " + data.metrics.days + " nap)"), table,
+    cards.push(card(title("Hanghasználat (utolsó " + data.metrics.days + " nap)"), table,
       small("Költség = karakterszám × listaár; becslés, nem számla.")));
   }
+  view.prepend(...cards);
 }
 
 async function settings(view) {
-  await voiceSettings(view);
-  const data = await api("settings");
+  const {tts_voice_enabled, ...data} = await api("settings");
   view.append(small("Csak olvasható · A bizalmas értékeket elrejtettük."));
   const labels = {selected_module: "Aktív modulok", functions: "Bekapcsolt eszközök (szerver)",
     plugins: "Bővítmények beállításai (csak a bekapcsoltak)", limits: "Korlátok",
@@ -695,6 +705,7 @@ async function settings(view) {
     prompt_length: "Alaputasítás hossza (karakter)", usage: "Használat", "households.yaml": "Háztartások és profilok",
     memories: "Emlékek", history: "Előzmények", admin: "Vezérlőpult"};
   for (const [key, value] of Object.entries(data)) view.append(card(title(labels[key] || key), pretty(value)));
+  if (tts_voice_enabled && view.isConnected) await voiceSettings(view);
 }
 
 tabs.forEach(([label], i) => nav.append(button(label, () => { active = i; return refresh(); })));

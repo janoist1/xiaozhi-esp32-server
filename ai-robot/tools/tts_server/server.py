@@ -9,12 +9,12 @@ Contract:
   POST /v1/tts     JSON {"engine", "text", "voice", "speed", "language"}
                    -> raw s16le mono PCM, chunked, streamed while generated.
                       Headers: Content-Type: audio/L16, X-Sample-Rate: <rate>.
-                      Errors: JSON {"error": "..."} with 4xx/5xx before any audio.
+                      Errors: JSON {"error": "..."} before audio or an aborted stream after audio.
 
 Environment:
-  MIKROBI_TTS_HOST            bind address (default 0.0.0.0)
+  MIKROBI_TTS_HOST            bind address (default 127.0.0.1)
   MIKROBI_TTS_PORT            port (default 8766)
-  MIKROBI_TTS_TOKEN           if set, every request needs "Authorization: Bearer <token>"
+  MIKROBI_TTS_TOKEN           required for non-loopback binds; authenticates every request when set
   MIKROBI_TTS_ENGINES         comma list of engines to load (default "zonos,piper")
   MIKROBI_TTS_ZONOS_MODEL     HF repo or local path (default mlx-community/ZONOS3-Mini)
   MIKROBI_TTS_ZONOS_VOICE     default built-in voice (default "liesel")
@@ -28,12 +28,12 @@ from __future__ import annotations
 
 import asyncio
 import hmac
-import json
+import ipaddress
 import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +41,7 @@ from aiohttp import web
 
 log = logging.getLogger("mikrobi-tts")
 
-HOST = os.environ.get("MIKROBI_TTS_HOST", "0.0.0.0")
+HOST = os.environ.get("MIKROBI_TTS_HOST", "127.0.0.1")
 # 8765 is taken by an unrelated process on the dev Mac, so the default is 8766.
 PORT = int(os.environ.get("MIKROBI_TTS_PORT", "8766"))
 TOKEN = os.environ.get("MIKROBI_TTS_TOKEN", "")
@@ -62,10 +62,6 @@ SPEED_RANGE = (0.5, 2.0)
 WARMUP_TEXT = "Szia! Mikrobi vagyok, miben segíthetek ma?"
 
 
-class Cancelled(Exception):
-    pass
-
-
 def float_to_s16le(audio) -> bytes:
     a = np.asarray(audio, dtype=np.float32).reshape(-1)
     return (np.clip(a, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
@@ -84,6 +80,7 @@ class Engine:
 
     def __init__(self):
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"tts-{self.name}")
+        self.slot = asyncio.Semaphore(1)
 
     def voices(self) -> list[str]:
         raise NotImplementedError
@@ -100,21 +97,15 @@ class Engine:
 
     def run_job(self, text, voice, speed, language, emit, cancel: threading.Event):
         if cancel.is_set():
-            emit(("end", None))
             return
         try:
             for chunk in self.synth(text, voice, speed, language):
-                if cancel.is_set():
-                    raise Cancelled()
-                if chunk:
-                    emit(("data", chunk))
-            emit(("end", None))
-        except Cancelled:
-            log.info("%s: client went away, generation stopped", self.name)
+                if cancel.is_set() or (chunk and not emit(("data", chunk))):
+                    return
             emit(("end", None))
         except Exception as exc:  # report to the HTTP handler
-            log.exception("%s synthesis failed", self.name)
-            emit(("error", f"{type(exc).__name__}: {exc}"))
+            log.error("%s synthesis failed (%s)", self.name, type(exc).__name__)
+            emit(("error", "synthesis failed"))
 
 
 class ZonosEngine(Engine):
@@ -200,10 +191,13 @@ class PiperEngine(Engine):
         first = True
         # Piper yields one chunk per sentence; the first sentence streams early.
         for chunk in self.voice.synthesize(text, cfg):
+            audio = chunk.audio_int16_bytes
+            if not audio:
+                continue
             if not first and gap:
                 yield gap
             first = False
-            yield chunk.audio_int16_bytes
+            yield audio
 
 
 def json_error(status: int, message: str) -> web.Response:
@@ -239,8 +233,8 @@ async def tts(request: web.Request):
         return json_error(400, "body must be a JSON object")
 
     name = body.get("engine")
-    if name not in engines:
-        return json_error(400, f"unknown engine {name!r}; available: {list(engines)}")
+    if not isinstance(name, str) or name not in engines:
+        return json_error(400, f"unknown engine; available: {list(engines)}")
     engine: Engine = engines[name]
 
     text = body.get("text")
@@ -262,28 +256,42 @@ async def tts(request: web.Request):
     speed = float(speed)
     language = body.get("language") or "hu"
 
+    if engine.slot.locked():
+        return json_error(429, "engine busy")
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue = asyncio.Queue()
+    queue: asyncio.Queue = asyncio.Queue(maxsize=8)
     cancel = threading.Event()
 
     def emit(item):
-        loop.call_soon_threadsafe(queue.put_nowait, item)
+        if cancel.is_set():
+            return False
+        pending = asyncio.run_coroutine_threadsafe(queue.put(item), loop)
+        while not cancel.is_set():
+            try:
+                pending.result(timeout=0.1)
+                return True
+            except FutureTimeout:
+                continue
+        pending.cancel()
+        return False
 
     t0 = time.perf_counter()
-    loop.run_in_executor(engine.executor, engine.run_job, text, voice, speed, language, emit, cancel)
-
+    await engine.slot.acquire()
+    job = None
     response = None
     nbytes = 0
     ttfa = None
     try:
+        job = engine.executor.submit(engine.run_job, text, voice, speed, language, emit, cancel)
         while True:
             kind, payload = await queue.get()
             if kind == "error":
                 if response is None:
                     return json_error(500, payload)
-                # Audio already sent: the only signal left is a truncated stream.
-                log.error("%s error after audio started: %s", name, payload)
-                break
+                # Omit the terminating chunk so the client sees an incomplete response.
+                if request.transport is not None:
+                    request.transport.close()
+                raise asyncio.CancelledError()
             if kind == "end":
                 if response is None:
                     return json_error(500, "synthesis produced no audio")
@@ -306,14 +314,14 @@ async def tts(request: web.Request):
         await response.write_eof()
     except ConnectionResetError:
         # Client hung up (barge-in, timeout): stop generating, nothing to send.
-        cancel.set()
         log.info("%s: client disconnected", name)
         raise asyncio.CancelledError()
-    except asyncio.CancelledError:
-        cancel.set()
-        raise
     finally:
         cancel.set()
+        if job is None or job.cancel() or job.done():
+            engine.slot.release()
+        else:
+            asyncio.wrap_future(job).add_done_callback(lambda _: engine.slot.release())
         total = time.perf_counter() - t0
         dur = nbytes / 2 / engine.sample_rate
         log.info(
@@ -347,11 +355,18 @@ def build_app() -> web.Application:
 
 
 def main():
+    host = "127.0.0.1" if HOST.lower() == "localhost" else HOST
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback and not TOKEN.strip():
+        raise SystemExit("MIKROBI_TTS_TOKEN is required when MIKROBI_TTS_HOST is non-loopback")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     t = time.perf_counter()
     app = build_app()
-    log.info("cold start %.1fs; listening on %s:%d (auth %s)", time.perf_counter() - t, HOST, PORT, "on" if TOKEN else "off")
-    web.run_app(app, host=HOST, port=PORT, print=None, access_log=None)
+    log.info("cold start %.1fs; listening on %s:%d (auth %s)", time.perf_counter() - t, host, PORT, "on" if TOKEN else "off")
+    web.run_app(app, host=host, port=PORT, print=None, access_log=None, handler_cancellation=True)
 
 
 if __name__ == "__main__":

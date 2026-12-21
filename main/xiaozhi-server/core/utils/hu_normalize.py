@@ -38,12 +38,13 @@ def number_words(n, attributive=False):
         return "nulla"
     if n < 0:
         return "mínusz " + number_words(-n, attributive)
+    if n >= 1000 ** len(_GROUPS):
+        return " ".join(_ONES[int(d)] or "nulla" for d in str(n))
+    total = n
     groups = []
     while n:
         n, part = divmod(n, 1000)
         groups.append(part)
-    if len(groups) > len(_GROUPS):
-        return " ".join(_ONES[int(d)] or "nulla" for d in str(n))  # absurdly long: digit by digit
     parts = []
     for index in range(len(groups) - 1, -1, -1):
         part = groups[index]
@@ -55,7 +56,6 @@ def number_words(n, attributive=False):
         else:
             word = _below_1000(part, final and not attributive) + _GROUPS[index]
         parts.append(word)
-    total = int("".join(f"{g:03d}" for g in reversed(groups)))
     # Spelling rule: above 2000 the three-digit groups are hyphenated (kétezer-huszonhat); harmless for TTS.
     return ("-" if total > 2000 and len(parts) > 1 else "").join(parts)
 

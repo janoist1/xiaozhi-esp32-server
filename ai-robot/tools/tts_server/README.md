@@ -22,13 +22,15 @@ Tested with mlx-audio 0.6.12, mlx 0.32.5, piper-tts 1.9.2, aiohttp, Python 3.12.
 ## Run
 
 ```bash
-./run-mac.sh                                  # foreground, port 8766
-MIKROBI_TTS_TOKEN=secret ./run-mac.sh         # require "Authorization: Bearer secret"
+./run-mac.sh                                  # foreground, loopback port 8766
 nohup ./run-mac.sh > ~/.cache/mikrobi-tts/server.log 2>&1 &   # background
 ```
 
-Default port is **8766** (8765 is taken by an unrelated process on the dev Mac);
-override with `MIKROBI_TTS_PORT`. Other env vars are documented at the top of
+The default listener is **127.0.0.1:8766**. For Raspberry Pi access over the LAN,
+set `MIKROBI_TTS_HOST` to the Mac's LAN address and provide `MIKROBI_TTS_TOKEN`
+in the service and voice server environments. Use TLS or a private tunnel to
+protect the bearer token in transit. A non-loopback bind requires the token.
+Override the port with `MIKROBI_TTS_PORT`. Other env vars are documented at the top of
 `server.py` (`MIKROBI_TTS_ZONOS_VOICE`, `MIKROBI_TTS_ZONOS_BASE_RATE`,
 `MIKROBI_TTS_ENGINES`, ...). `run-mac.sh` sets `HF_HUB_OFFLINE=1`.
 
@@ -40,14 +42,14 @@ override with `MIKROBI_TTS_PORT`. Other env vars are documented at the top of
 | GET | `/v1/voices` | `{"zonos": [27 ids], "piper": ["hu_HU-imre-medium"]}` |
 | POST | `/v1/tts` | body `{"engine","text","voice","speed","language"}` → chunked raw s16le mono PCM, `Content-Type: audio/L16`, `X-Sample-Rate: 44100` (zonos) / `22050` (piper) |
 
-- Errors are JSON `{"error": "..."}` with 400/401/413/500, always before any audio
+- Errors are JSON `{"error": "..."}` with 400/401/413/429/500 before any audio
   (headers are only sent once the first audio chunk exists).
-- If a failure happens after audio started, the stream just ends early (logged).
+- A failure after audio starts closes the connection without the final HTTP chunk.
 - If the client disconnects, generation stops at the next chunk.
 - `voice: null` → default (`liesel` for zonos). `speed` in [0.5, 2.0]; `< 1` is slower.
 - With `MIKROBI_TTS_TOKEN` set, all endpoints (including `/health`) need the bearer token.
-- Each engine has one dedicated worker thread: requests are serialized per engine
-  (queued, not rejected); zonos and piper can run in parallel.
+- Each engine admits one request at a time and returns 429 when busy. Zonos and
+  Piper can run in parallel.
 
 ```bash
 curl -s -X POST localhost:8766/v1/tts -H 'Content-Type: application/json' \
@@ -89,8 +91,6 @@ Warm model, over HTTP on localhost, median of 3 runs. TTFA = time to first body 
   request (prefill goes from ~0.07 s to ~0.4–0.5 s; GPU clock ramp). Back-to-back
   requests get ~0.2 s. Expect ~0.8 s for the first sentence of a reply in practice.
 - Piper synthesizes per sentence, so TTFA ≈ time to synthesize the first sentence.
-- Concurrency: 3 parallel zonos requests are served one after another
-  (TTFA 0.85 / 2.28 / 3.87 s); a parallel piper request was unaffected (0.18 s).
 - Memory (physical footprint incl. Metal buffers, `vmmap -summary`): ~1.5–1.7 GB
   steady, 2.3 GB peak after the benchmark. `ps` RSS is misleading for MLX.
 - Cold start (process start → `/health` answers, both engines loaded and warmed up,

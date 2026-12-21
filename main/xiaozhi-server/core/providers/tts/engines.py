@@ -27,8 +27,11 @@ import base64
 import io
 import json
 import os
+import queue
 import threading
 import time
+from pathlib import Path
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 
 import requests
@@ -81,7 +84,7 @@ class Resampler:
 
 
 def _voices(cfg, defaults):
-    """config voices: [{id, name}] | {id: name} | [id] -> [{id, name}]."""
+    """Public catalog from configured voice records, an ID-to-name map or a list of IDs."""
     raw = cfg.get("voices") or defaults
     if isinstance(raw, dict):
         raw = [{"id": k, "name": v} for k, v in raw.items()]
@@ -89,9 +92,17 @@ def _voices(cfg, defaults):
     for item in raw:
         if isinstance(item, str):
             item = {"id": item, "name": item}
-        if item.get("id"):
-            out.append({"id": str(item["id"]), "name": str(item.get("name") or item["id"]),
-                        **{k: v for k, v in item.items() if k not in ("id", "name")}})
+        elif not isinstance(item, dict):
+            continue
+        voice_id = item.get("id")
+        if isinstance(voice_id, (str, int)) and voice_id:
+            name = item.get("name")
+            voice = {"id": str(voice_id), "name": name if isinstance(name, str) and name else str(voice_id)}
+            if isinstance(item.get("gender"), str):
+                voice["gender"] = item["gender"]
+            if isinstance(item.get("price_per_m"), (int, float)):
+                voice["price_per_m"] = item["price_per_m"]
+            out.append(voice)
     return out
 
 
@@ -124,7 +135,10 @@ class Engine:
 
     # -- catalog
     def default_voice(self):
-        return self.cfg.get("voice") or (self.voices[0]["id"] if self.voices else None)
+        voice = self.cfg.get("voice")
+        if isinstance(voice, (str, int)) and voice:
+            return str(voice)
+        return self.voices[0]["id"] if self.voices else None
 
     def voice_ids(self):
         return [v["id"] for v in self.voices]
@@ -147,16 +161,29 @@ class Engine:
     def stream(self, text, voice, style, rate_hz):
         """PCM at rate_hz. Non-SSML engines get the story pause as trailing silence."""
         voice = voice or self.default_voice()
-        chunks, native = self._synth(text, voice, style or {}, int(rate_hz))
-        resampler = Resampler(native, rate_hz)
-        for chunk in chunks:
-            out = resampler.process(chunk)
-            if out:
-                yield out
-        tail = resampler.process(b"", last=True)
-        if tail:
-            yield tail
-        pause = int((style or {}).get("pause_ms") or 0)
+        style = style or {}
+        chunks, native = self._synth(text, voice, style, int(rate_hz))
+        have_audio = False
+        try:
+            resampler = Resampler(native, rate_hz)
+            for chunk in chunks:
+                out = resampler.process(chunk)
+                if out:
+                    have_audio = True
+                    yield out
+            if resampler.pending:
+                raise EngineError(f"{self.kind}: incomplete PCM sample")
+            tail = resampler.process(b"", last=True)
+            if tail:
+                have_audio = True
+                yield tail
+        finally:
+            close = getattr(chunks, "close", None)
+            if close:
+                close()
+        if not have_audio:
+            raise EngineError(f"{self.kind}: no audio")
+        pause = int(style.get("pause_ms") or 0)
         if pause > 0 and not self.uses_ssml(voice):
             yield silence(pause, rate_hz)
 
@@ -171,13 +198,9 @@ class Engine:
     def _check(self, resp):
         if resp.status_code == 200:
             return resp
-        try:
-            detail = resp.text[:160]
-        except Exception:
-            detail = ""
+        status = resp.status_code
         resp.close()
-        transient = resp.status_code == 429 or resp.status_code >= 500
-        raise EngineError(f"{self.kind} HTTP {resp.status_code}: {detail}", transient)
+        raise EngineError(f"{self.kind} HTTP {status}", transient=status == 429 or status >= 500)
 
     def _post(self, url, **kwargs):
         kwargs.setdefault("timeout", (3.0, self.read_timeout))
@@ -322,22 +345,39 @@ class PiperEngine(Engine):
     def __init__(self, name, cfg):
         super().__init__(name, cfg)
         self.backend = self.cfg.get("backend") or ("http" if self.cfg.get("url") else "sherpa")
-        self.model_dir = self.cfg.get("model_dir") or "data/tts/vits-piper-hu_HU-imre-medium"
+        self.model_dir = os.path.realpath(self.cfg.get("model_dir") or "data/tts/vits-piper-hu_HU-imre-medium")
+        self.data_dir = Path(os.path.realpath("data"))
         self.threads = int(self.cfg.get("num_threads") or 2)
         self.http_engine = ServiceEngine(name, {**self.cfg, "engine": "piper"}) if self.backend == "http" else None
 
+    def _check_model_dir(self):
+        if not Path(self.model_dir).is_relative_to(self.data_dir):
+            raise EngineError("Piper model_dir must be under data/", transient=False)
+
     def _model_files(self, voice):
-        base = self.model_dir
-        onnx = os.path.join(base, f"{voice}.onnx")
-        if not os.path.isfile(onnx):
-            found = [f for f in os.listdir(base) if f.endswith(".onnx")] if os.path.isdir(base) else []
-            onnx = os.path.join(base, found[0]) if found else onnx
-        return onnx, os.path.join(base, "tokens.txt"), os.path.join(base, "espeak-ng-data")
+        if not isinstance(voice, str) or not voice or any(part in voice for part in ("/", "\\", "..", "\0")):
+            raise EngineError("Piper: invalid voice ID", transient=False)
+
+        def model_path(name):
+            path = os.path.realpath(os.path.join(self.model_dir, name))
+            if not Path(path).is_relative_to(self.model_dir):
+                raise EngineError("Piper model files must stay in model_dir", transient=False)
+            return path
+
+        onnx = model_path(f"{voice}.onnx")
+        if not os.path.isfile(onnx) and os.path.isdir(self.model_dir):
+            found = [f for f in os.listdir(self.model_dir) if f.endswith(".onnx")]
+            onnx = model_path(found[0]) if found else onnx
+        return onnx, model_path("tokens.txt"), model_path("espeak-ng-data")
 
     def available(self):
-        if self.http_engine:
-            return True, ""
-        onnx, tokens, data = self._model_files(self.default_voice())
+        try:
+            self._check_model_dir()
+            if self.http_engine:
+                return True, ""
+            onnx, tokens, data = self._model_files(self.default_voice())
+        except EngineError as e:
+            return False, str(e)
         if not (os.path.isfile(onnx) and os.path.isfile(tokens) and os.path.isdir(data)):
             return False, f"Piper model missing in {self.model_dir}"
         try:
@@ -367,10 +407,13 @@ class PiperEngine(Engine):
                 tts.generate("Szia.", sid=0, speed=1.0)  # the first inference is slow (graph init)
 
     def _synth(self, text, voice, style, rate_hz):
+        self._check_model_dir()
         if self.http_engine:
             return self.http_engine._synth(text, voice, style, rate_hz)
         try:
             tts, lock = self._load(voice)
+        except EngineError:
+            raise
         except Exception as e:
             raise EngineError(f"Piper load failed: {type(e).__name__}", transient=False) from e
         with lock:  # one synthesis per model at a time
@@ -394,10 +437,15 @@ class ServiceEngine(Engine):
     def available(self):
         return (True, "") if self.url else (False, "no url")
 
+    def _auth_headers(self):
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+
+    def healthy(self):
+        with self.http.get(self.url + "/health", headers=self._auth_headers(), timeout=1.0) as response:
+            return response.status_code == 200
+
     def _synth(self, text, voice, style, rate_hz):
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        headers = {"Content-Type": "application/json", **self._auth_headers()}
         body = {"engine": self.engine, "text": text, "voice": voice, "speed": round(self.speed(style), 3),
                 "language": "hu"}
         resp = self._post(self.url + "/v1/tts", headers=headers, data=json.dumps(body), stream=True)
@@ -503,10 +551,13 @@ class ElevenLabsEngine(Engine):
     def _synth(self, text, voice, style, rate_hz):
         if not self.api_key:
             raise EngineError("ElevenLabs: no key", transient=False)
+        if voice not in self.voice_ids() or voice in (".", ".."):
+            raise EngineError("ElevenLabs: voice is not in the configured catalog", transient=False)
+        voice_path = quote(voice, safe="")
         native = rate_hz if rate_hz in (16000, 22050, 24000, 44100) else 24000
         body = {"text": text, "model_id": self.model, "language_code": "hu",
                 "voice_settings": {"speed": round(max(0.7, min(1.2, self.speed(style))), 2)}}
-        resp = self._post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/stream?output_format=pcm_{native}",
+        resp = self._post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_path}/stream?output_format=pcm_{native}",
                           headers={"xi-api-key": self.api_key, "Content-Type": "application/json"},
                           data=json.dumps(body), stream=True)
         return self._iter(resp), native
@@ -517,41 +568,43 @@ TYPES = {cls.kind: cls for cls in (AzureEngine, GoogleEngine, PiperEngine, Zonos
 
 
 def create(name, cfg):
-    kind = (cfg or {}).get("type") or name
-    if kind not in TYPES:
-        raise ValueError(f"unknown TTS engine type {kind!r}")
+    kind = (cfg or {}).get("type", name)
+    if not isinstance(kind, str) or kind not in TYPES:
+        raise ValueError("unknown TTS engine type")
     return TYPES[kind](name, cfg)
 
 
 def timed_first(iterator, timeout, cancelled=lambda: False):
     """Pull the first chunk of a blocking iterator in a worker thread.
 
-    Returns (first_chunk, rest_iterator, seconds). Raises EngineError on error, on timeout (transient) and
+    Returns (first_chunk, closeable_rest_iterator, seconds). Raises EngineError on error, on timeout and
     when the iterator ends without audio. The worker keeps reading in the background so the rest streams.
     """
-    import queue
-
     q = queue.Queue(maxsize=64)
     stop = threading.Event()
     done = object()
 
+    def put(item):
+        while not stop.is_set():
+            try:
+                q.put(item, timeout=0.1)
+                return
+            except queue.Full:
+                continue
+
     def pump():
         try:
-            for chunk in iterator:
-                while not stop.is_set():
-                    try:
-                        q.put(chunk, timeout=0.1)
-                        break
-                    except queue.Full:
-                        continue
-                if stop.is_set():
-                    break
-            q.put(done)
+            while not stop.is_set():
+                put(next(iterator))
+        except StopIteration:
+            put(done)
+        except EngineError as e:
+            put(e)
         except BaseException as e:  # noqa: B902 - handed to the consumer
-            q.put(e)
+            put(EngineError(f"engine stream failed: {type(e).__name__}"))
         finally:
             close = getattr(iterator, "close", None)
-            if stop.is_set() and close:
+            if close:
                 try:
                     close()
                 except Exception:
@@ -574,24 +627,38 @@ def timed_first(iterator, timeout, cancelled=lambda: False):
         except queue.Empty:
             continue
     if first is done:
+        stop.set()
         raise EngineError("no audio", transient=True)
-    if isinstance(first, BaseException):
-        raise first if isinstance(first, EngineError) else EngineError(f"{type(first).__name__}: {first}")
+    if isinstance(first, EngineError):
+        stop.set()
+        raise first
     seconds = time.monotonic() - t0
 
-    def rest(read_timeout=8.0):
-        try:
-            while True:
+    class Rest:
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            deadline = time.monotonic() + 8.0
+            while not stop.is_set():
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    self.close()
+                    raise EngineError("stream stalled")
                 try:
-                    item = q.get(timeout=read_timeout)
+                    item = q.get(timeout=min(0.1, left))
                 except queue.Empty:
-                    raise EngineError("stream stalled", transient=True)
-                if item is done:
-                    return
-                if isinstance(item, BaseException):
+                    continue
+                if item is done or stop.is_set():
+                    break
+                if isinstance(item, EngineError):
+                    self.close()
                     raise item
-                yield item
-        finally:
+                return item
+            self.close()
+            raise StopIteration
+
+        def close(self):
             stop.set()
 
-    return first, rest(), seconds
+    return first, Rest(), seconds

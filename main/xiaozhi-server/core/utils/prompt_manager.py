@@ -257,6 +257,10 @@ class PromptManager:
 
         # 缓存键须覆盖所有渲染输入：emoji 开关、设备 prompt 变更否则会命中过期提示词
         emoji_enabled = kwargs.get("emoji_enabled", True)
+        tts_name = (self.config.get("selected_module") or {}).get("TTS")
+        tts_config = (self.config.get("TTS") or {}).get(tts_name) or {}
+        tool_exposed = kwargs.pop("tts_voice_enabled", True)
+        kwargs["tts_voice_enabled"] = tts_config.get("type") == "multi" and tool_exposed
         # ai-robot: extra render inputs (e.g. family) change the prompt, so they are part of the key too.
         extra = repr(sorted((k, str(v)) for k, v in kwargs.items()))
         prompt_hash = hashlib.md5((user_prompt + extra).encode("utf-8")).hexdigest()[:8]
@@ -291,12 +295,7 @@ class PromptManager:
                     )
 
             # 获取TTS选择的语言，默认值为中文
-            language = (
-                self.config.get("TTS", {})
-                .get(self.config.get("selected_module", {}).get("TTS", ""), {})
-                .get("language")
-                or "中文"
-            )
+            language = tts_config.get("language") or "中文"
             self.logger.bind(tag=TAG).debug(f"获取到选择的语言: {language}")
 
             # 替换模板变量

@@ -20,6 +20,13 @@ def test_attributive_two():
     assert number_words(222) == "kétszázhuszonkettő"
 
 
+def test_large_cardinals_are_read_digit_by_digit():
+    n = 1_000_000_000_000_002
+    words = "egy " + "nulla " * 14 + "kettő"
+    assert number_words(n) == words
+    assert number_words(-n) == "mínusz " + words
+
+
 @pytest.mark.parametrize("n, words", [(1, "első"), (2, "második"), (3, "harmadik"), (12, "tizenkettedik"),
                                       (13, "tizenharmadik"), (21, "huszonegyedik"), (100, "századik")])
 def test_ordinals(n, words):

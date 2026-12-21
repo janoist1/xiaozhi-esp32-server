@@ -823,11 +823,13 @@ class ConnectionHandler:
         except Exception as e:
             self.logger.bind(tag=TAG).warning(f"family block skipped: {type(e).__name__}")
             family = None
+        func_handler = getattr(self, "func_handler", None)
         enhanced_prompt = self.prompt_manager.build_enhanced_prompt(
             self.config["prompt"],
             self.device_id,
             self.client_ip,
             emoji_enabled=(self.features or {}).get("emoji", True),
+            tts_voice_enabled=bool(func_handler and func_handler.server_plugin_executor.has_tool("tts_voice")),
             family=family,
             voice_active=voiceid.enabled(self),
             memories=turn_record.memories(self),  # ai-robot: household digest

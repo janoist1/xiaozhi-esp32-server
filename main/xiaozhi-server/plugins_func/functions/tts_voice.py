@@ -29,19 +29,15 @@ DESC = {
 }
 
 
-def _router(conn):
-    tts = getattr(conn, "tts", None)
-    return tts if tts is not None and hasattr(tts, "engines") and hasattr(tts, "selection") else None
-
-
 @register_function("tts_voice", DESC, ToolType.SYSTEM_CTL)
 def tts_voice(conn, action="list", voice=None):
+    tts = getattr(conn, "tts", None)
+    if not getattr(tts, "supports_tts_voice", False):
+        return ActionResponse(Action.REQLLM, "Voice switching is not available on this robot; say so kindly.")
+
     from core.providers.tts import multi
     from core.utils import tts_select
 
-    tts = _router(conn)
-    if tts is None:
-        return ActionResponse(Action.REQLLM, "Voice switching is not available on this robot; say so kindly.")
     device = tts.device_id()
     if not device:
         return ActionResponse(Action.REQLLM, "Voice switching is not available right now.")

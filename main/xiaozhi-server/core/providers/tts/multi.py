@@ -54,7 +54,7 @@ def build_engines(section):
         try:
             out[name] = _engines.create(name, cfg or {})
         except Exception as e:
-            logger.bind(tag=TAG).error(f"TTS engine {name} skipped: {e}")
+            logger.bind(tag=TAG).error(f"TTS engine {name} skipped: {type(e).__name__}")
     return out
 
 
@@ -126,34 +126,45 @@ class _Response:
     text = ""
     headers = {}
 
-    def __init__(self, chunks, on_done=None):
+    def __init__(self, chunks, on_done=None, on_close=None):
         self._chunks = chunks
         self._on_done = on_done
+        self._on_close = on_close
+        self._closed = False
         self.complete = False
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
-        close = getattr(self._chunks, "close", None)
-        if close:
-            close()
+        self.close()
         return False
 
     def close(self):
-        self.__exit__()
+        self._closed = True
+        if self._on_close:
+            self._on_close()
 
     def iter_content(self, chunk_size=None):
-        for chunk in self._chunks:
-            yield chunk
-        self.complete = True
-        if self._on_done:
-            self._on_done()
+        if self._closed:
+            return
+        try:
+            for chunk in self._chunks:
+                if self._closed:
+                    return
+                yield chunk
+            if not self._closed:
+                self.complete = True
+                if self._on_done:
+                    self._on_done()
+        finally:
+            self.close()
 
 
 class TTSProvider(_azure.TTSProvider):
     MAX_ATTEMPTS = 1  # the fallback chain is the retry
     LOG_NAME = "TTS"
+    supports_tts_voice = True
 
     def __init__(self, config, delete_audio_file):
         TTSProviderBase.__init__(self, config, delete_audio_file)  # not azure's: no Azure key required
@@ -193,7 +204,7 @@ class TTSProvider(_azure.TTSProvider):
         if chosen and chosen.get("engine") in self.engines:
             engine = self.engines[chosen["engine"]]
             voice = chosen.get("voice")
-            return chosen["engine"], voice if voice in engine.voice_ids() or not engine.voices else None
+            return chosen["engine"], voice if voice in engine.voice_ids() else None
         default = chain_names(self.section, self.engines)[0]
         return default, None
 
@@ -253,7 +264,7 @@ class TTSProvider(_azure.TTSProvider):
                 self._down_until[name] = time.monotonic() + self.cooldown
                 tts_select.record(device, name, error=True)
                 errors.append(f"{name}: {type(e).__name__}")
-                logger.bind(tag=TAG).error(f"TTS {name} crashed: {type(e).__name__}: {e}")
+                logger.bind(tag=TAG).error(f"TTS {name} crashed: {type(e).__name__}")
                 continue
             self._down_until.pop(name, None)
             return self._respond(name, voice, device, spoken, first, rest, ttfa, t0, fallback, key, sample_rate)
@@ -264,19 +275,25 @@ class TTSProvider(_azure.TTSProvider):
 
         def chunks():
             yield first
-            for chunk in rest:
-                if collected is not None:
-                    collected.append(chunk)
-                yield chunk
+            try:
+                for chunk in rest:
+                    if collected is not None:
+                        collected.append(chunk)
+                    yield chunk
+            except _engines.EngineError:
+                tts_select.record(device, name, error=True)
+                raise
 
         def done():
             total = time.monotonic() - t0
             tts_select.record(device, name, chars=len(spoken), ttfa=ttfa, fallback=fallback)
             self._log(name, voice, device, len(spoken), ttfa, total, fallback)
             if collected is not None:
-                self.cache.put(key, b"".join(collected))
+                audio = b"".join(collected)
+                if audio:
+                    self.cache.put(key, audio)
 
-        return _Response(chunks(), on_done=done)
+        return _Response(chunks(), on_done=done, on_close=rest.close)
 
     @staticmethod
     def _log(name, voice, device, chars, ttfa, total, fallback, cache=False):

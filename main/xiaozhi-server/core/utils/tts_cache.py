@@ -6,6 +6,7 @@ Least recently used files beyond max_files are deleted. Files are raw 16-bit mon
 """
 import hashlib
 import os
+import tempfile
 import threading
 
 _lock = threading.Lock()
@@ -18,7 +19,6 @@ class PhraseCache:
         self.dir = cfg.get("dir") or "data/tts_cache"
         self.max_chars = int(cfg.get("max_chars", 60))
         self.max_files = int(cfg.get("max_files", 400))
-        self._writes = 0
 
     @staticmethod
     def key(engine, voice, style, rate_hz, text):
@@ -49,17 +49,24 @@ class PhraseCache:
         if not self.enabled or not pcm:
             return
         path = self._path(key)
+        directory = os.path.dirname(path)
+        tmp = None
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = path + ".tmp"
-            with open(tmp, "wb") as f:
+            os.makedirs(directory, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=directory)
+            with os.fdopen(fd, "wb") as f:
                 f.write(pcm)
             os.replace(tmp, path)
+            tmp = None
         except OSError:
             return
-        self._writes += 1
-        if self._writes % 25 == 0:
-            self.prune()
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        self.prune()
 
     def prune(self):
         with _lock:
@@ -68,8 +75,14 @@ class PhraseCache:
                 files += [os.path.join(root, n) for n in names if n.endswith(".pcm")]
             if len(files) <= self.max_files:
                 return
-            files.sort(key=lambda p: os.path.getmtime(p))
-            for path in files[: len(files) - self.max_files]:
+            by_mtime = []
+            for path in files:
+                try:
+                    by_mtime.append((os.path.getmtime(path), path))
+                except OSError:
+                    pass
+            by_mtime.sort()
+            for _, path in by_mtime[:max(0, len(by_mtime) - self.max_files)]:
                 try:
                     os.remove(path)
                 except OSError:

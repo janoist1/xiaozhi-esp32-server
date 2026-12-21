@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import threading
 from pathlib import Path
 
 from aiohttp import web
@@ -14,6 +15,7 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 BODY = web.RequestKey("body", dict)
 TRUSTED = {"172.30.32.2", "127.0.0.1", "::1"}
+TTS_PREVIEW_TIMEOUT = 20.0
 
 
 def create_app(services):
@@ -47,11 +49,14 @@ def create_app(services):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'none'; object-src 'none'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; media-src 'self' blob:; base-uri 'none'; object-src 'none'"
+        )
         return response
 
     app = web.Application(middlewares=[protect])
     history = services.history
+    preview_slot = asyncio.Semaphore(1)
 
     async def asset(request):
         # HA strips X-Ingress-Path before routing. Relative links retain the browser's
@@ -76,7 +81,14 @@ def create_app(services):
     get("family", lambda _: services.families())
     get("voices", lambda _: voices.summary(services))
     get("log", diagnostics.log_tail)
-    get("settings", lambda _: diagnostics.settings(services.config))
+
+    def settings(_):
+        data = diagnostics.settings(services.config)
+        if tts.enabled(services.config):
+            data["tts_voice_enabled"] = True
+        return data
+
+    get("settings", settings)
 
     async def sound(request):
         if not services.voice:
@@ -160,17 +172,34 @@ def create_app(services):
     async def tts_voice(request):
         if request.method != "GET":
             await asyncio.to_thread(tts.change, services, request.method, request[BODY])
-            body = request[BODY]
-            log.info("TTS voice changed: %s", {k: body.get(k) for k in ("engine", "voice")})
+            log.info("TTS voice settings changed")
         return web.json_response(await asyncio.to_thread(tts.view, services))
 
     async def tts_preview(request):
-        audio_bytes = await asyncio.to_thread(tts.preview, services, dict(request.query))
+        if preview_slot.locked():
+            return web.json_response({"error": "Egy hangminta már készül."}, status=429)
+        await preview_slot.acquire()
+        cancel = threading.Event()
+        job = asyncio.create_task(asyncio.to_thread(tts.preview, services, request[BODY], cancelled=cancel.is_set))
+
+        def release(task):
+            preview_slot.release()
+            if not task.cancelled():
+                task.exception()
+
+        # A timed-out request leaves its worker running until synthesis returns.
+        job.add_done_callback(release)
+        try:
+            audio_bytes = await asyncio.wait_for(asyncio.shield(job), timeout=TTS_PREVIEW_TIMEOUT)
+        except asyncio.TimeoutError:
+            return web.json_response({"error": "A hangminta készítése túllépte az időkorlátot."}, status=504)
+        finally:
+            cancel.set()
         return web.Response(body=audio_bytes, content_type="audio/wav")
 
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/tts", tts_voice)
-    app.router.add_get("/api/tts/preview", tts_preview)
+    app.router.add_post("/api/tts/preview", tts_preview)
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/story", story)
     app.router.add_get("/api/audio", tuning)
