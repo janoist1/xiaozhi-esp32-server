@@ -10,6 +10,8 @@ Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
 
 - `selected_module.TTS: MultiTTS` with `type: multi`. Until that switch the server runs exactly as before
   (`AzureTTS`, `type: azure`); nothing here changes the existing Azure provider except a log label.
+  A device profile in `households.yaml` that pins `modules.TTS` overrides `selected_module` for that device:
+  switch the profile to `MultiTTS` too, or that device keeps its pinned provider.
 - The router reuses the Azure streaming worker (segmenting, per-sentence emotion, turn timing, abort,
   `robot_fx`, Opus) and only replaces `_post()`. Every segment:
   1. engine + voice for this device from `data/admin/tts_voices.json` (no entry: `default`);
