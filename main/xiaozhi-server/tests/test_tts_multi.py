@@ -6,6 +6,7 @@ import importlib
 import io
 import json
 import os
+import sys
 import threading
 import time
 import wave
@@ -129,6 +130,28 @@ def test_error_falls_back_and_is_logged_and_counted():
     assert any("falling back to piper" in str(c) for c in bind.return_value.warning.call_args_list)
     m = tts_select.summary(1)["devices"]["aa:bb:cc:dd:ee:01"]
     assert m["zonos"]["errors"] == 1 and m["piper"]["fallbacks"] == 1 and m["piper"]["chars"] == len("Szia!")
+
+
+@pytest.mark.parametrize("status, retries", [(429, True), (503, False)])
+def test_http_busy_falls_back_without_outage_cooldown(status, retries):
+    zonos, piper = E.ZonosEngine("zonos", {}), Fake("piper", {})
+    failed = Mock(status_code=status)
+    audio = b"\x03\x00"
+    recovered = Mock(status_code=200, headers={"X-Sample-Rate": str(RATE)},
+                     iter_content=Mock(return_value=iter([audio])))
+    zonos.http.post = Mock(side_effect=[failed, recovered])
+    tts = make({"zonos": zonos, "piper": piper}, default="zonos", fallback=["piper"], cooldown_seconds=60)
+
+    with patch.object(multi.logger, "bind") as bind:
+        assert pcm(tts._post("Egy.", RATE)) != audio
+    failed.close.assert_called_once()
+    assert len(piper.calls) == 1
+    warning = bind.return_value.warning.call_args.args[0]
+    assert f"HTTP {status}" in warning and "falling back to piper" in warning
+    if retries:
+        assert "busy" in warning
+    assert (pcm(tts._post("Kettő.", RATE)) == audio) == retries
+    assert zonos.http.post.call_count == (2 if retries else 1)
 
 
 def test_slow_engine_falls_back():
@@ -333,19 +356,33 @@ def test_elevenlabs_validates_and_quotes_voice(monkeypatch):
     assert "/configured%2Fvoice%20%3F/stream?" in engine.http.post.call_args.args[0]
 
 
-@pytest.mark.parametrize("symlink", [False, True])
-def test_piper_model_dir_cannot_escape_data(tmp_path, monkeypatch, symlink):
+@pytest.mark.parametrize("path_kind", ["absolute", "relative", "symlink"])
+def test_piper_accepts_configured_model_dir(tmp_path, monkeypatch, path_kind):
     monkeypatch.chdir(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
-    if symlink:
-        (tmp_path / "data").mkdir()
-        (tmp_path / "data" / "models").symlink_to(outside, target_is_directory=True)
-    engine = E.PiperEngine("piper", {"model_dir": "data/models" if symlink else str(outside)})
-    assert engine.available() == (False, "Piper model_dir must be under data/")
-    with pytest.raises(E.EngineError, match="model_dir") as err:
-        list(engine.stream("x", None, {}, RATE))
-    assert not err.value.transient
+    model = outside / "imre.onnx"
+    model.touch()
+    (outside / "tokens.txt").touch()
+    (outside / "espeak-ng-data").mkdir()
+    (tmp_path / "models").symlink_to(outside, target_is_directory=True)
+    model_dir = {"absolute": str(outside), "relative": "outside", "symlink": "models"}[path_kind]
+    sherpa = Mock()
+    sherpa.OfflineTts.return_value.generate.return_value = SimpleNamespace(samples=[0.0], sample_rate=RATE)
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", sherpa)
+    monkeypatch.setattr(E, "_SHERPA", {})
+    engine = E.PiperEngine("piper", {"model_dir": model_dir, "voice": "imre"})
+    assert engine.available() == (True, "")
+    assert b"".join(engine.stream("x", None, {}, RATE)) == b"\x00\x00"
+    assert sherpa.OfflineTtsVitsModelConfig.call_args.kwargs["model"] == str(model.resolve())
+
+
+def test_http_piper_ignores_model_dir():
+    engine = E.PiperEngine("piper", {"url": "http://local", "model_dir": ["unused"]})
+    response = Mock(status_code=200, headers={"X-Sample-Rate": str(RATE)}, iter_content=Mock(return_value=[b"\x01\x00"]))
+    engine.http_engine.http.post = Mock(return_value=response)
+    assert engine.available() == (True, "")
+    assert b"".join(engine.stream("x", None, {}, RATE)) == b"\x01\x00"
 
 
 @pytest.mark.parametrize("voice", ["broken..voice", "dir/voice"])

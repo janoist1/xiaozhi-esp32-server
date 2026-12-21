@@ -19,9 +19,13 @@ _engines_lock = threading.Lock()
 
 def router_section(config, device=None):
     name = (config.get("selected_module") or {}).get("TTS")
-    info = households.device_info(config, device) if device else None
-    if info:
-        name = info[3].get("TTS") or name
+    if device:
+        try:
+            overrides = households.private_config(config, device)
+        except (AttributeError, TypeError, ValueError):
+            # Use server defaults when the connection would discard an invalid profile.
+            overrides = {}
+        name = overrides.get("selected_module", {}).get("TTS", name)
     section = (config.get("TTS") or {}).get(name) or {}
     return (name, section) if section.get("type") == "multi" else (name, None)
 

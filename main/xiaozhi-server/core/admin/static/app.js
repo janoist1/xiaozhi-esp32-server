@@ -642,9 +642,9 @@ async function voiceSettings(view) {
       voice.replaceChildren();
       const e = engines[engine.value];
       for (const v of e.voices) voice.add(new Option(v.name, v.id));
-      if (!e.voices.length) voice.add(new Option("alapértelmezett", ""));
-      const desired = value || e.default_voice;
-      voice.value = e.voices.some(v => v.id === desired) ? desired : (e.voices[0]?.id || "");
+      const defaultVoice = e.voices.some(v => v.id === e.default_voice) ? e.default_voice : "";
+      if (!defaultVoice) voice.add(new Option(e.default_voice || "alapértelmezett", ""));
+      voice.value = e.voices.some(v => v.id === value) ? value : defaultVoice;
     };
     fillVoices(d.voice);
     engine.onchange = () => fillVoices();

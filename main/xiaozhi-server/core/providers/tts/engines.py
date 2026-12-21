@@ -53,6 +53,10 @@ class EngineError(Exception):
         self.transient = transient
 
 
+class EngineBusyError(EngineError):
+    """The engine rejected this request because it is busy or rate limited."""
+
+
 def silence(ms, rate_hz):
     return b"\x00\x00" * int(rate_hz * max(0, ms) / 1000)
 
@@ -200,7 +204,10 @@ class Engine:
             return resp
         status = resp.status_code
         resp.close()
-        raise EngineError(f"{self.kind} HTTP {status}", transient=status == 429 or status >= 500)
+        message = f"{self.kind} HTTP {status}"
+        if status == 429:
+            raise EngineBusyError(message)
+        raise EngineError(message, transient=status >= 500)
 
     def _post(self, url, **kwargs):
         kwargs.setdefault("timeout", (3.0, self.read_timeout))
@@ -345,14 +352,11 @@ class PiperEngine(Engine):
     def __init__(self, name, cfg):
         super().__init__(name, cfg)
         self.backend = self.cfg.get("backend") or ("http" if self.cfg.get("url") else "sherpa")
-        self.model_dir = os.path.realpath(self.cfg.get("model_dir") or "data/tts/vits-piper-hu_HU-imre-medium")
-        self.data_dir = Path(os.path.realpath("data"))
         self.threads = int(self.cfg.get("num_threads") or 2)
         self.http_engine = ServiceEngine(name, {**self.cfg, "engine": "piper"}) if self.backend == "http" else None
-
-    def _check_model_dir(self):
-        if not Path(self.model_dir).is_relative_to(self.data_dir):
-            raise EngineError("Piper model_dir must be under data/", transient=False)
+        if not self.http_engine:
+            model_dir = self.cfg.get("model_dir") or "data/tts/vits-piper-hu_HU-imre-medium"
+            self.model_dir = os.path.realpath(model_dir)
 
     def _model_files(self, voice):
         if not isinstance(voice, str) or not voice or any(part in voice for part in ("/", "\\", "..", "\0")):
@@ -371,10 +375,9 @@ class PiperEngine(Engine):
         return onnx, model_path("tokens.txt"), model_path("espeak-ng-data")
 
     def available(self):
+        if self.http_engine:
+            return True, ""
         try:
-            self._check_model_dir()
-            if self.http_engine:
-                return True, ""
             onnx, tokens, data = self._model_files(self.default_voice())
         except EngineError as e:
             return False, str(e)
@@ -407,7 +410,6 @@ class PiperEngine(Engine):
                 tts.generate("Szia.", sid=0, speed=1.0)  # the first inference is slow (graph init)
 
     def _synth(self, text, voice, style, rate_hz):
-        self._check_model_dir()
         if self.http_engine:
             return self.http_engine._synth(text, voice, style, rate_hz)
         try:

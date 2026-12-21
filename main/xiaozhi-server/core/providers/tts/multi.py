@@ -11,6 +11,7 @@ from core/providers/tts/engines.py.
 Fallback: if the selected engine errors or gives no audio within its first_audio_timeout, the next engine in
 `fallback` takes over (Piper by default: local, free, runs on the Pi) and this is logged. An engine that just
 failed is skipped for `cooldown_seconds` so every sentence does not wait for it again.
+An engine that returns HTTP 429 can be tried again on the next sentence.
 
 Story mode keeps its slower tempo and sentence pauses with every engine: SSML engines get prosody + break,
 the others a speed factor + inserted silence (engines.Engine.stream).
@@ -253,11 +254,14 @@ class TTSProvider(_azure.TTSProvider):
             except _engines.EngineError as e:
                 if cancelled():
                     raise
-                self._down_until[name] = time.monotonic() + self.cooldown
+                busy = isinstance(e, _engines.EngineBusyError)
+                if not busy:
+                    self._down_until[name] = time.monotonic() + self.cooldown
                 tts_select.record(device, name, error=True)
                 errors.append(f"{name}: {e}")
+                outcome = "was busy" if busy else "failed"
                 logger.bind(tag=TAG).warning(
-                    f"TTS {name} failed after {time.monotonic() - t0:.2f}s ({e}); "
+                    f"TTS {name} {outcome} after {time.monotonic() - t0:.2f}s ({e}); "
                     + (f"falling back to {chain[index + 1][0]}" if not last else "no fallback left"))
                 continue
             except Exception as e:  # an engine bug must not kill the turn
