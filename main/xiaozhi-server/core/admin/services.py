@@ -7,6 +7,7 @@ from pathlib import Path
 
 from core import households
 from core.device_scope import private_logs, store_path
+from core.learning.store import LearningStore
 from core.utils.device_status import DeviceStatus
 from core.utils.history_store import HistoryStore, valid_day
 from core.utils.log_redact import safe_text
@@ -26,6 +27,7 @@ class Services:
         self.stop = threading.Event()
         self.worker = threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True)
         self.voice = None
+        self.learning = LearningStore(store_path(config, "learning.json"))
         self.history = HistoryStore(config, self.devices)
         try:
             self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)

@@ -1,0 +1,98 @@
+import pytest
+
+from core.learning import catalog
+from core.learning.store import LearningStore
+
+HOME = "home"
+
+
+@pytest.fixture
+def store(tmp_path):
+    return LearningStore(tmp_path / "learning.json")
+
+
+@pytest.mark.parametrize("text, subject", [
+    ("Tanuljunk matekot!", "matematika"), ("gyakoroljuk a nyelvtant", "magyar"), ("törit szeretnék", "tortenelem"),
+    ("tanuljunk angolul", "angol"), ("fizikát tanulnék", "kornyezet"), ("mesélj egy sárkányról", None),
+])
+def test_find_subject(text, subject):
+    assert catalog.find_subject(text) == subject
+
+
+@pytest.mark.parametrize("text, grade", [
+    ("elsős vagyok", 1), ("harmadikos vagyok", 3), ("ötödikes matek", 5), ("negyedik osztályba járok", 4),
+    ("7. osztályos vagyok", 7), ("második osztály", 2), ("nyolc éves vagyok", None), ("a harmadik kérdés", None),
+])
+def test_find_grade(text, grade):
+    assert catalog.find_grade(text) == grade
+
+
+def test_every_subject_covers_every_grade():
+    for subject in catalog.SUBJECTS:
+        for grade in catalog.GRADES:
+            assert catalog.topics(subject, grade)
+
+
+@pytest.mark.parametrize("age, grade", [(5, None), (6, 1), (7, 1), (8, 2), (14, 8), (40, 8), (None, None)])
+def test_grade_for_age(age, grade):
+    assert catalog.grade_for_age(age) == grade
+
+
+def test_child_round_trip_and_lookup(store):
+    assert store.children(HOME) == []
+    store.save_child(HOME, {"name": "Péti", "grade": 3, "subjects": ["angol", "matematika"]})
+    child = store.child(HOME, "peti")
+    assert (child["grade"], child["subjects"], child["enabled"], child["homework"]) == (
+        3, ["matematika", "angol"], True, "explain")
+    assert store.child("other", "Péti") is None
+
+
+@pytest.mark.parametrize("change", [
+    {"grade": 0}, {"grade": True}, {"grade": "3"}, {"subjects": ["alkímia"]}, {"subjects": "angol"}, {"subjects": [1]},
+    {"enabled": 1}, {"homework": "never"}, {"name": ""}, {"name": "x" * 41}, {"name": 3}, {"extra": 1},
+])
+def test_invalid_child(store, change):
+    with pytest.raises(ValueError):
+        store.save_child(HOME, {"name": "Bence", "grade": 3} | change)
+    assert not store.path.exists()
+
+
+def test_duplicate_and_unknown_child(store):
+    store.save_child(HOME, {"name": "Bence"})
+    store.save_child(HOME, {"name": "Lili"})
+    with pytest.raises(ValueError):
+        store.save_child(HOME, {"name": "BENCE"})
+    with pytest.raises(ValueError):
+        store.save_child(HOME, {"name": "Lili"}, original="Bence")
+    with pytest.raises(KeyError):
+        store.save_child(HOME, {"name": "X"}, original="Nobody")
+    with pytest.raises(KeyError):
+        store.delete_child(HOME, "Nobody")
+
+
+def test_rename_and_delete_carry_progress(store):
+    store.save_child(HOME, {"name": "Bence"})
+    item = {"subject": "matematika", "topic": "törtek", "status": "practice"}
+    store.add_progress(HOME, "Bence", [item], day="2026-12-20")
+    store.add_progress(HOME, "", [item], day="2026-12-20")
+    store.save_child(HOME, {"name": "Benedek"}, original="bence")
+    assert [r["child"] for r in store.progress(HOME, "Benedek")] == ["Benedek"]
+    store.delete_child(HOME, "Benedek")
+    assert [r["child"] for r in store.progress(HOME)] == [""]
+
+
+def test_progress_replaces_same_topic_same_day(store):
+    item = {"subject": "matematika", "topic": "Törtek", "status": "practice"}
+    store.add_progress(HOME, "Bence", [item], day="2026-12-20")
+    store.add_progress(HOME, "Bence", [dict(item, topic="törtek", status="good")], day="2026-12-20")
+    store.add_progress(HOME, "Bence", [item], day="2026-12-21")
+    rows = store.progress(HOME, "Bence")
+    assert [(r["day"], r["status"]) for r in rows] == [("2026-12-21", "practice"), ("2026-12-20", "good")]
+    store.delete_progress(HOME, rows[0]["id"])
+    assert len(store.progress(HOME)) == 1
+    with pytest.raises(KeyError):
+        store.delete_progress(HOME, rows[0]["id"])
+
+
+def test_two_stores_share_one_lock(tmp_path):
+    assert LearningStore(tmp_path / "a.json").lock is LearningStore(tmp_path / "a.json").lock
