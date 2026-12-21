@@ -104,11 +104,7 @@ class WebSocketServer:
         if reserved_identity(websocket.request):
             return await websocket.close(4401, "unauthorized")
 
-        if mode(self.config) == "off":
-            from_headers = dict(websocket.request.headers).get("device-id") is not None
-        else:
-            from_headers = "device-id" in websocket.request.headers
-        if not from_headers:
+        if mode(self.config) == "off" and dict(websocket.request.headers).get("device-id") is None:
             # 尝试从 URL 的查询参数中获取 device-id
             from urllib.parse import parse_qs, urlparse
 
@@ -136,10 +132,10 @@ class WebSocketServer:
         """处理新连接，每次创建独立的ConnectionHandler"""
         # 先认证，后建立连接
         try:
-            await self._handle_auth(websocket, from_headers=from_headers)
+            await self._handle_auth(websocket)
             scope = None
             if getattr(self, "scopes", None):
-                scope = self.scopes.resolve_robot(dict(websocket.request.headers)["device-id"])
+                scope = await asyncio.to_thread(self.scopes.resolve_robot, dict(websocket.request.headers)["device-id"])
                 if not scope:
                     raise AuthenticationError("Unknown device")
         except AuthenticationError:
@@ -153,7 +149,8 @@ class WebSocketServer:
             websocket.private_robot = True  # Transport callbacks outlive this task's context.
         token = private_logs.set(private)
         try:
-            await self._serve_robot(websocket, scope, project_config(self.config, scope) if scope else self.config)
+            config = await asyncio.to_thread(project_config, self.config, scope) if scope else self.config
+            await self._serve_robot(websocket, scope, config)
         except Exception:
             if not scope or scope.legacy:
                 raise
@@ -290,7 +287,7 @@ class WebSocketServer:
             # Preserve the original conversion (including duplicate-header errors).
             if known_devices.enabled(self.config):
                 device_id = dict(websocket.request.headers).get("device-id")
-                if not known_devices.is_known(self.config, device_id):
+                if not await asyncio.to_thread(known_devices.is_known, self.config, device_id):
                     self.logger.bind(tag=TAG).warning(f"WS: unknown device {redact(device_id)}, refused")
                     raise AuthenticationError("Unknown device")
             if self.auth_enable:
@@ -301,12 +298,12 @@ class WebSocketServer:
 
         headers = websocket.request.headers
         device_id = single_header(headers, "Device-Id")
-        if known_devices.enabled(self.config):
-            if not await asyncio.to_thread(known_devices.is_known, self.config, device_id):
-                self.logger.bind(tag=TAG).warning(f"WS: unknown device {redact(device_id)}, refused")
-                raise AuthenticationError("Unknown device")
+        allowed = not known_devices.enabled(self.config) or await asyncio.to_thread(
+            known_devices.is_known, self.config, device_id
+        )
         peer = getattr(websocket, "remote_address", None)
-        decision = device_auth.check(self.config, "ws", headers, device_id, peer, from_headers=from_headers)
+        decision = device_auth.check(self.config, "ws", headers, device_id, peer,
+                                     from_headers=from_headers, allowed=allowed)
         # Keep proof headers out of the connection handler and its diagnostics.
         for name in ("Device-Auth", "Device-Auth-Version"):
             if name in headers:

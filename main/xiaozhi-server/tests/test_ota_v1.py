@@ -5,6 +5,7 @@ import base64
 import hashlib
 import io
 import json
+from urllib.parse import urlsplit
 import secrets
 import struct
 import sys
@@ -419,21 +420,26 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     payload = {"board": {"type": BOARD}, "application": {"version": "2.6.0-r35b"}, "ota": {"label": "ota_1"}}
     response = await request(app, "POST", "/enabled", headers=legacy_headers, data=payload)
     assert json.loads(response.text)["firmware"] == {"version": "2.6.0-r35b", "url": ""}
-    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
-    assert json.loads(response.text)["firmware"]["url"].endswith(name)
-    assert environment.store.view()["devices"][DEVICE].get("running") is None
     capable = {**legacy_headers, "Device-Auth-Version": "1"}
 
-    async def verified_post(body):
-        challenge_response = await request(app, "POST", "/enabled", headers=capable, data=body)
+    async def verified_post(body, path="/enabled"):
+        challenge_response = await request(app, "POST", path, headers=capable, data=body)
         assert challenge_response.status == 401
         challenge = json.loads(challenge_response.text)["device_auth"]["challenge"]
         timestamp = challenge.split(".")[0]
         signature = device_auth.sign(KEY, "ota", DEVICE, "test-client", timestamp, challenge)
         proof = f"v1 ts={timestamp} nonce={challenge} sig={signature}"
-        response = await request(app, "POST", "/enabled", headers={**capable, "Device-Auth": proof}, data=body)
+        response = await request(app, "POST", path, headers={**capable, "Device-Auth": proof}, data=body)
         assert response.status == 200
         return response
+
+    # With device auth active, legacy firmware is offered only after a verified OTA proof,
+    # as a short-lived signed download URL.
+    response = await request(app, "POST", "/disabled", headers=legacy_headers, data=payload)
+    assert json.loads(response.text)["firmware"]["url"] == ""
+    signed_url = json.loads((await verified_post(payload, "/disabled")).text)["firmware"]["url"]
+    assert urlsplit(signed_url).path.endswith(name)
+    assert environment.store.view()["devices"][DEVICE].get("running") is None
 
     await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
@@ -449,7 +455,9 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     await verified_post(forged)
     assert environment.store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", "/enabled/" + name)).status == 404
-    assert isinstance(await request(app, "GET", "/disabled/" + name), web.FileResponse)
+    assert (await request(app, "GET", "/disabled/" + name)).status == 404
+    signed = await request(app, "GET", f"/disabled/{name}?{urlsplit(signed_url).query}")
+    assert isinstance(signed, web.FileResponse)
 
 
 @pytest.mark.asyncio
@@ -981,7 +989,15 @@ async def test_transfer_limit_shared_by_images_and_bootstrap(environment, monkey
                 asyncio.create_task(request(app, "GET", path2, remote="198.51.100.1"))]
     try:
         await asyncio.wait_for(both_entered.wait(), 2)
-        assert (await request(app, "GET", path2, remote="198.51.100.2")).status == 429
+        assert (await request(app, "GET", path2, remote="198.51.100.1")).status == 429
+        busy = await request(app, "GET", path2, remote="198.51.100.2")
+        assert busy.status == 503 and busy.headers["Retry-After"] == "1"
+        busy = await request(app, "GET", path1, headers=headers(path1), remote="198.51.100.1")
+        assert busy.status == 503 and busy.headers["Retry-After"] == "1"
+        check, update = PREFIX + "/check", PREFIX + "/report"
+        assert (await request(app, "GET", check, headers=headers(check), remote="198.51.100.1")).status == 200
+        assert (await request(app, "POST", update, headers=headers(update), data=report(),
+                              remote="198.51.100.1")).status == 200
     finally:
         release.set()
         responses = await asyncio.gather(*requests)
@@ -1252,46 +1268,93 @@ async def test_bootstrap_url_is_invalidated_by_source_change(environment, source
 
 
 @pytest.mark.asyncio
-async def test_public_ota_admission_happens_before_auth_on_dedicated_workers(environment, monkeypatch):
+async def test_public_ota_fresh_proofs_bypass_source_limits_on_dedicated_workers(environment, monkeypatch):
     store = environment.store
-    app, handler = public_app(environment)
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    release = threading.Event()
-    known = store.known
+    files, sha = environment.signed()
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    store.policy(DEVICE, True, "stable", sha)
+    app, _ = public_app(environment)
     seen_workers = []
 
-    def hold(device):
-        seen_workers.append(threading.current_thread().name)
-        loop.call_soon_threadsafe(started.set)
-        release.wait(5)
-        return known(device)
+    def track(method):
+        original = getattr(store, method)
 
-    monkeypatch.setattr(store, "known", hold)
+        def call(*args, **kwargs):
+            seen_workers.append((method, threading.current_thread().name))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(store, method, call)
+
+    for method in ("known", "assignment", "image_for", "report"):
+        track(method)
     check = PREFIX + "/check"
-    image = PREFIX + "/images/" + "a" * 64 + ".bin"
+    image = PREFIX + f"/images/{sha}.bin"
     update = PREFIX + "/report"
-    calls = [
-        asyncio.create_task(request(app, "GET", check, headers=headers(check), remote="198.51.100.1")),
-        asyncio.create_task(request(app, "GET", image, headers=headers(image), remote="198.51.100.1")),
-        asyncio.create_task(request(app, "POST", update, headers=headers(update, OTHER), data=report(), remote="198.51.100.1")),
-    ]
+    remote = "198.51.100.71"
+
+    # Bad proofs reach the upstream verifier. No-proof requests also exhaust the OTA source window.
+    bad = {**headers(check), "Device-Auth": "invalid"}
+    for _ in range(12):
+        result = await request(app, "GET", check, headers=bad, remote=remote)
+        if result.status == 429:
+            break
+        assert result.status == 401
+    assert result.status == 429 and result.headers["Retry-After"]
+    assert seen_workers and {method for method, _ in seen_workers} == {"known"}
+    unsigned = {"Device-Id": DEVICE, "Client-Id": "test-client"}
+    for _ in range(11):
+        result = await request(app, "GET", check, headers=unsigned, remote=remote)
+    assert result.status == 429
+    seen_workers.clear()
+
+    for method, endpoint, data in (("GET", check, None), ("GET", image, None), ("POST", update, report())):
+        result = await request(app, method, endpoint, headers=headers(endpoint), data=data, remote=remote)
+        assert result.status == 200
+    assert {method for method, _ in seen_workers} == {"known", "assignment", "image_for", "report"}
+    assert all(name.startswith("ota_") for _, name in seen_workers)
+
+
+@pytest.mark.asyncio
+async def test_public_ota_valid_proof_waits_for_worker_room(environment, monkeypatch):
+    monkeypatch.setattr("core.ota.workers.MAX_PENDING", 2)
+    workers = environment.store.workers
+    app, _ = public_app(environment)
+    entered, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def hold():
+        loop.call_soon_threadsafe(entered.set)
+        release.wait(5)
+
+    occupied = [workers.submit(hold), workers.submit(hold)]
+    check = PREFIX + "/check"
+    waiting = asyncio.create_task(request(app, "GET", check, headers=headers(check)))
     try:
-        await asyncio.wait_for(started.wait(), 2)
-        assert (await request(app, "POST", update, headers=headers(update), data=report(),
-                              remote="198.51.100.2")).status == 429
-        assert (await request(app, "GET", check, headers=headers(check, OTHER), remote="198.51.100.1")).status == 429
-        assert len(seen_workers) <= 2
-        with monkeypatch.context() as lower_limit:
-            lower_limit.setattr("core.ota.http.MAX_REQUESTS", 3)
-            assert (await request(app, "GET", check, headers=headers(check, OTHER),
-                                  remote="198.51.100.2")).status == 429
+        await asyncio.wait_for(entered.wait(), 2)
+        assert not waiting.done()
     finally:
         release.set()
-        results = await asyncio.gather(*calls)
-    assert [result.status for result in results] == [200, 404, 200]
-    assert len(seen_workers) == 3 and all(name.startswith("ota_") for name in seen_workers)
-    assert handler._requests == 0
+        await asyncio.gather(*occupied)
+        response = await asyncio.wait_for(waiting, 2)
+    assert response.status == 200
+
+
+@pytest.mark.asyncio
+async def test_public_ota_rejects_bad_shape_before_auth_or_store(environment, monkeypatch):
+    app, _ = public_app(environment)
+    lookup = Mock(side_effect=AssertionError("invalid request reached the OTA worker"))
+    monkeypatch.setattr(environment.store.workers, "submit", lookup)
+    check = PREFIX + "/check"
+    missing_id = headers(check)
+    missing_id.pop("Device-Id")
+    assert (await request(app, "GET", check, headers=missing_id)).status == 401
+    assert (await request(app, "GET", check, headers={"Device-Id": DEVICE})).status == 401
+    assert (await request(app, "GET", check, headers={"Device-Id": DEVICE, "Client-Id": "test-client"})).status == 401
+    bad_image = PREFIX + "/images/invalid.bin"
+    assert (await request(app, "GET", bad_image, headers=headers(bad_image))).status == 404
+    assert (await request(app, "GET", PREFIX + "/bootstrap/invalid.bin")).status == 404
+    lookup.assert_not_called()
 
 
 @pytest.mark.asyncio

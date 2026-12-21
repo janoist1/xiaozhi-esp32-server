@@ -39,7 +39,7 @@ class DeparturesLineHandler:
         device_id = request.headers.get("Device-Id", "")
         client_id = request.headers.get("Client-Id", "")
         active = mode(self.config) != "off"
-        if not device_id or (not active and not client_id):
+        if not active and (not device_id or not client_id):
             return self._response(401)
         # Household data always requires an allowlist entry.
         allowed = not active or await asyncio.to_thread(self._is_known, device_id)
@@ -57,16 +57,16 @@ class DeparturesLineHandler:
                     self.config, "http", request.headers, device_id, request.remote if active else None
                 )
                 return self._response(429 if retry else 401, retry_after=retry)
-        if not active and not self._is_known(device_id):
+        if not active and not await asyncio.to_thread(self._is_known, device_id):
             return self._response(403)
 
         config = self.config
         if self.scopes:
             from core.device_scope import project_config
-            scope = self.scopes.resolve_robot(device_id)
+            scope = await asyncio.to_thread(self.scopes.resolve_robot, device_id)
             if not scope or not scope.policy.allows("http", "departures"):
                 return self._response(403)
-            config = project_config(config, scope)
+            config = await asyncio.to_thread(project_config, config, scope)
         filters = {}
         for key, value in request.query.items():
             if key not in ("stop", "route") or key in filters or not value or not value.isprintable():
@@ -78,7 +78,7 @@ class DeparturesLineHandler:
         from core.device_scope import private_logs
         token = private_logs.set(bool(config.get("_scope_root")))
         try:
-            if self.scopes and not scope.current():
+            if self.scopes and not await asyncio.to_thread(scope.current):
                 return self._response(403)
             result = await get_scheduled_departures(config, device_id, **filters)
         finally:
