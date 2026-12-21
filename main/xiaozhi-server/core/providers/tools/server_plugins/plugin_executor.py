@@ -104,6 +104,9 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 获取必要的函数
         necessary_functions = ["handle_exit_intent", "get_lunar", "story_tempo"]  # ai-robot: story_tempo
+        tts_name = (self.config.get("selected_module") or {}).get("TTS")
+        if ((self.config.get("TTS") or {}).get(tts_name) or {}).get("type") == "multi":
+            necessary_functions.append("tts_voice")  # ai-robot: per-device voice by voice (multi.py)
 
         # 获取配置中的函数
         config_functions = self.config["Intent"][
