@@ -44,3 +44,4 @@ portalocker==3.2.0  # 暂留 3.x：4.x 与 qdrant-client<1.20 的 portalocker<4.
 Jinja2==3.1.6
 vosk==0.3.45
 cryptography>=41
+segno==1.6.6
