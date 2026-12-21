@@ -109,3 +109,12 @@ def test_scoped_store_rejects_a_symlink(tmp_path):
     (tmp_path / "learning.json").symlink_to(tmp_path / "other.json")
     with pytest.raises(ValueError):
         scoped.children(HOME)
+
+
+def test_old_rows_expire_and_the_list_is_capped(store):
+    row = dict(subject="angol", topic="színek", status="new")
+    store.add_progress(HOME, "Lili", [row], day="2020-01-01")
+    assert store.progress(HOME) == []
+    for i in range(110):
+        store.add_progress(HOME, "Lili", [dict(row, topic=f"szavak {i}")])
+    assert len(store.progress(HOME)) == 100 and "2020-01-01" not in store.path.read_text()

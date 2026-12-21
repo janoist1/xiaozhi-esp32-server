@@ -21,11 +21,16 @@ from core.utils.exit_phrases import _words
 from plugins_func.functions import family_core
 
 from .catalog import SUBJECTS, bare_grade, find_grade, find_subject, grade_for_age, topics
-from .phrases import asks_quiz, starts, stops
-from .store import HOMEWORK, MAX_TOPIC, STATUS
+from . import settings
+from .phrases import aside, asks_quiz, leaves, starts, stops
+from .store import HOMEWORK, MAX_TOPIC, STATUS, clean_topic
 
 log = logging.getLogger(__name__)
 IDLE_MINUTES = 10
+MAX_LOG = 40           # transcript entries kept for the notes
+MAX_LOG_CHARS = 8000   # and their total size
+MAX_ENTRY = 600
+_note_jobs = threading.BoundedSemaphore(2)  # Notes are optional: a third lesson ending meanwhile goes without.
 _SWITCH = re.compile(r"\b(?:inkabb|valts\w*|legyen|johet|jojjon)\b")
 _OWN_GRADE = re.compile(r"\b(?:vagyok|jarok|vagyunk|legyen|feladat\w*|kerdes\w*)\b")
 _STATUS_TEXT = {"new": "ismerkedtetek vele", "practice": "még gyakorolni kell", "good": "jól megy"}
@@ -58,8 +63,10 @@ class Lesson:
     ending: bool = False
     # What the notes are made from: the child's own words and the replies to them. Story turns and other speakers stay out.
     log: tuple = field(default=(), repr=False)
-    mark: object = field(default=None, repr=False)  # dialogue message before the last logged turn
-    listening: bool = False                         # the reply after `mark` belongs to the lesson
+    answers: int = 0                                    # logged child turns
+    sid: str | None = None                              # the last turn
+    question: object = field(default=None, repr=False)  # its message in the dialogue, once it is there
+    teaching: bool = True                               # that turn gets the lesson prompt
 
 
 def _text(text):
@@ -72,7 +79,7 @@ def _text(text):
 
 
 def _options(conn):
-    return (getattr(conn, "config", None) or {}).get("learning") or {}
+    return settings(getattr(conn, "config", None))
 
 
 def _household(conn, services):
@@ -149,16 +156,37 @@ def _update(lesson, text):
 
 
 def _collect(conn, lesson):
-    """Log with the replies given since the last logged turn."""
-    if not lesson.listening:
+    """Log with the replies to the last lesson turn: what follows its own message, up to the next user message."""
+    if lesson.question is None or not lesson.teaching:
         return lesson.log
-    messages = list(conn.dialogue.dialogue)
-    start = next((i + 1 for i, m in enumerate(messages) if m is lesson.mark), None)
-    if start is None:  # The history was rebuilt. Only the turn after the last user message is certain.
-        start = next((i for i in range(len(messages) - 1, -1, -1) if messages[i].role == "user"), 0)
-    replies = [("assistant", m.content) for m in messages[start:]
-               if m.role == "assistant" and isinstance(m.content, str) and m.content.strip()]
-    return (*lesson.log, *replies)
+    messages, replies = list(conn.dialogue.dialogue), []
+    start = next((i + 1 for i, m in enumerate(messages) if m is lesson.question), len(messages))
+    for m in messages[start:]:
+        if m.role == "user":
+            break
+        if m.role == "assistant" and isinstance(m.content, str) and m.content.strip():
+            replies.append(("assistant", m.content))
+    return _bounded((*lesson.log, *replies))
+
+
+def _bounded(rows):
+    rows = [(role, text[:MAX_ENTRY]) for role, text in rows[-MAX_LOG:]]
+    while sum(len(text) for _, text in rows) > MAX_LOG_CHARS:
+        rows.pop(0)
+    return tuple(rows)
+
+
+def asked(conn, sid, message):
+    """The user message of this turn is in the dialogue. Called under the turn lock."""
+    lesson = getattr(conn, "lesson", None)
+    if lesson and sid is not None and lesson.sid == sid:
+        lesson.question = message
+
+
+def claims(conn, text):
+    """A lesson request during a riddle ("Kikérdezel?") is no wrong guess. Only for robots with learning mode."""
+    return (getattr(turn_record.bound(conn), "learning", None) is not None
+            and _options(conn).get("enabled", True) is not False and starts(_text(text)))
 
 
 def _other_child(conn, services, lesson, text, speaker):
@@ -173,7 +201,7 @@ def _other_child(conn, services, lesson, text, speaker):
     return bool(name) and family_core._key(name) != family_core._key(lesson.child or "")
 
 
-def _next(conn, services, old, text, speaker):
+def _next(conn, services, old, text, speaker, sid):
     """(state for this turn, the lesson that ends now). Reads files, so it runs outside the turn lock."""
     idle = float(_options(conn).get("idle_minutes", IDLE_MINUTES)) * 60
     if old and (old.ending or time.monotonic() - old.last > idle):
@@ -183,8 +211,11 @@ def _next(conn, services, old, text, speaker):
     story = getattr(conn, "story_active", False)
     if story and asks_quiz(text):  # "Kérdezz ki a meséből!"
         conn.story_active = story = False
-    if story:
-        return (replace(old, log=_collect(conn, old), listening=False, last=time.monotonic()) if old else None), ended
+    if story or (aside(text) and not starts(text)):  # Not a teaching turn. It may still end the lesson.
+        if not old:
+            return None, ended
+        rest = replace(old, log=_collect(conn, old), teaching=False, question=None, sid=sid, last=time.monotonic())
+        return (None, rest) if leaves(text) else (rest, ended)
     if old and not stops(text) and _other_child(conn, services, old, text, speaker):
         current = _begin(conn, services, text, speaker)
         if old.child or current is None:
@@ -193,7 +224,7 @@ def _next(conn, services, old, text, speaker):
             return None, ended
         if not old.child:  # The same lesson: now we know who it is.
             current = replace(current, grade=current.grade or old.grade, subject=find_subject(text) or old.subject or current.subject,
-                              log=_collect(conn, old), turns=old.turns)
+                              log=_collect(conn, old), turns=old.turns, answers=old.answers)
         elif not starts(text):
             current.subject = current.subject or old.subject
     elif old:
@@ -209,11 +240,10 @@ def _next(conn, services, old, text, speaker):
     if current:
         name, certain = _heard(conn, speaker)
         other = certain and current.child and family_core._key(name) != family_core._key(current.child)
-        messages = conn.dialogue.dialogue
-        current.mark = messages[-1] if messages else None
-        current.listening = not other and not current.ending
-        if current.listening:
-            current.log += (("user", text),)
+        current.sid, current.question, current.teaching = sid, None, not other
+        if current.teaching and not current.ending:
+            current.log = _bounded((*current.log, ("user", text)))
+            current.answers += 1
         current.turns += 1
         current.last = time.monotonic()
         if current.ending:
@@ -222,16 +252,17 @@ def _next(conn, services, old, text, speaker):
 
 
 def on_user_turn(conn, text, speaker=None, sid=None):
-    """Called once per ordinary user turn, after story_mode and before its message enters the dialogue."""
+    """Called once per ordinary user turn, after story_mode and before its message enters the dialogue.
+    True: this turn starts or meets a lesson, so files may have been read and its owner must be checked again."""
     try:
         services = turn_record.bound(conn)
         if getattr(services, "learning", None) is None or _options(conn).get("enabled", True) is False:
-            return
+            return False
         old, text = getattr(conn, "lesson", None), _text(text)
         if old is None and not starts(text):
-            return
+            return False
         try:
-            current, ended = _next(conn, services, old, text, speaker)
+            current, ended = _next(conn, services, old, text, speaker, sid)
         except Exception as exc:
             log.warning("Learning mode skipped (%s)", type(exc).__name__)
             current, ended = None, None  # Teaching is optional. An unreadable store must never cost the child a reply.
@@ -239,12 +270,13 @@ def on_user_turn(conn, text, speaker=None, sid=None):
             # The socket closed, the turn was aborted or a newer turn took over while the files were read.
             if (getattr(conn, "_humor_closed", False) or getattr(conn, "lesson", None) is not old
                     or (sid is not None and conn._turn_cancelled(sid))):
-                return
+                return True
             conn.lesson = current
         if ended:
             _start_notes(services, ended)
     except Exception as exc:
         log.warning("Learning mode skipped (%s)", type(exc).__name__)
+    return True
 
 
 def _data(value):
@@ -310,9 +342,9 @@ def _board_failed(messages):
 
 
 def with_lesson(conn, messages, board=False):
-    """Only modify the dynamic tail of this request, never cached history. A story turn stays a story."""
+    """Only modify the dynamic tail of this request, never cached history. Stories, commands and other speakers go without."""
     lesson = getattr(conn, "lesson", None)
-    if not lesson or getattr(conn, "story_active", False):
+    if not lesson or not lesson.teaching or getattr(conn, "story_active", False):
         return
     try:
         block = instruction(lesson, board and not _board_failed(messages))
@@ -326,19 +358,24 @@ def with_lesson(conn, messages, board=False):
             break
 
 
-def _transcript(lesson, limit=8000):
-    return "\n".join(json.dumps(row, ensure_ascii=False) for row in lesson.log)[-limit:]
+def _transcript(lesson):
+    return "\n".join(json.dumps(row, ensure_ascii=False) for row in lesson.log)
 
 
-def parse_notes(raw):
+def parse_notes(raw, names=()):
     text = str(raw or "")
     begin, end = text.find("["), text.rfind("]")
     items = json.loads(text[begin:end + 1]) if 0 <= begin < end else []
     notes = []
     for item in items[:3]:
         if (isinstance(item, dict) and all(isinstance(item.get(k), str) for k in ("subject", "topic", "status"))
-                and item["subject"] in SUBJECTS and item["status"] in STATUS and item["topic"].strip()):
-            notes.append(dict(subject=item["subject"], topic=item["topic"].strip()[:MAX_TOPIC].strip(), status=item["status"]))
+                and item["subject"] in SUBJECTS and item["status"] in STATUS):
+            try:
+                topic = clean_topic(item["topic"], names)
+            except ValueError:
+                log.warning("Practice note skipped")
+                continue
+            notes.append(dict(subject=item["subject"], topic=topic, status=item["status"]))
     return notes
 
 
@@ -348,7 +385,9 @@ def _save_notes(services, lesson):
     try:
         if scope and not scope.current():
             return
-        notes = parse_notes(services.memories.ask(NOTES_SYSTEM, _transcript(lesson)))
+        names = [c["name"] for c in services.learning.children(lesson.household)]
+        names += [m["name"] for m in services.family.members(lesson.household)]  # Only to keep them out of the notes.
+        notes = parse_notes(services.memories.ask(NOTES_SYSTEM, _transcript(lesson)), (*names, lesson.child))
         if scope and not scope.current():  # Reassigned or revoked while the model was working.
             return
         for note in notes:
@@ -360,13 +399,18 @@ def _save_notes(services, lesson):
         log.warning("Practice notes failed (%s)", type(exc).__name__)
     finally:
         private_logs.reset(token)
+        _note_jobs.release()
 
 
 def _start_notes(services, lesson):
-    if sum(role == "user" for role, _ in lesson.log) < 2:
+    if lesson.answers < 2 or not _note_jobs.acquire(blocking=False):
         return None
     worker = threading.Thread(target=_save_notes, args=(services, lesson), daemon=True, name="lesson-notes")
-    worker.start()
+    try:
+        worker.start()
+    except RuntimeError:
+        _note_jobs.release()
+        raise
     return worker
 
 

@@ -12,11 +12,13 @@ The learning mode reads profiles and appends progress; the family portal edits b
 import json
 import logging
 import os
+import re
 import threading
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
+from core.utils.exit_phrases import _words
 from core.utils.history_store import atomic_json
 from core.utils.log_redact import safe_text
 from plugins_func.functions import family_core
@@ -25,8 +27,9 @@ from .catalog import GRADES, SUBJECTS
 
 log = logging.getLogger(__name__)
 MAX_CHILDREN = 12
-MAX_PROGRESS = 300
-MAX_TOPIC = 80
+MAX_PROGRESS = 100   # rows per household
+KEEP_DAYS = 90
+MAX_TOPIC = 40
 HOMEWORK = ("answers", "explain", "hints")   # direct answers, explain first (default), hints only
 STATUS = ("new", "practice", "good")         # talked about it, needs more practice, went well
 _FIELDS = {"name", "grade", "subjects", "enabled", "homework"}
@@ -47,6 +50,22 @@ def _text(value, limit, what):
     text = " ".join(value.split())
     if not 1 <= len(text) <= limit or not text.isprintable() or safe_text(text) != text:
         raise ValueError(f"Invalid {what}")
+    return text
+
+
+_TOPIC = re.compile(r"[^\W\d_][\w ,:;()+×=%./'-]*")
+_PERSONAL = re.compile(
+    r"\d{4}|\b(?:utca|utcaban|korut|setany|hazszam|emelet|ajto|iranyitoszam|telefon\w*|telefonszam\w*|jelszo\w*|lak(?:ik|cim\w*)"
+    r"|email\w*|www|http\w*)\b|\b(?:ut|uton|ter|teren|koz|sor|fasor|park|dulo)\b.*\d|\d.*\b(?:ut|ter|koz|sor|fasor|dulo)\b")
+
+
+def clean_topic(value, names=()):
+    """A short lesson topic ("törtek: fél és negyed"). Sentences, addresses, contacts and family names are refused."""
+    text = _text(value, MAX_TOPIC, "topic")
+    words = _words(text)
+    if (not _TOPIC.fullmatch(text) or len(words.split()) > 6 or _PERSONAL.search(words)
+            or any(w and re.search(rf"\b{re.escape(w)}", words) for w in map(_words, names))):
+        raise ValueError("Invalid topic")
     return text
 
 
@@ -81,7 +100,8 @@ def _valid_children(rows):
 
 def _valid_row(row):
     return (isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("id", "child", "subject", "topic", "status", "day"))
-            and row["subject"] in SUBJECTS and row["status"] in STATUS)
+            and row["subject"] in SUBJECTS and row["status"] in STATUS and len(row["topic"]) <= MAX_TOPIC
+            and row["day"] >= (date.today() - timedelta(days=KEEP_DAYS)).isoformat())
 
 
 class LearningStore:
@@ -171,7 +191,7 @@ class LearningStore:
             if item["subject"] not in SUBJECTS or item["status"] not in STATUS:
                 raise ValueError("Invalid progress")
             rows.append(dict(id=uuid.uuid4().hex, child=child or "", subject=item["subject"],
-                             topic=_text(item["topic"], MAX_TOPIC, "topic"), status=item["status"], day=day))
+                             topic=clean_topic(item["topic"], (child or "",)), status=item["status"], day=day))
         if not rows:
             return
         with self.lock:
@@ -184,7 +204,7 @@ class LearningStore:
                 return family_core._key(row["child"]), row["subject"], family_core._key(row["topic"]), row["day"]
 
             fresh = {key(r): r for r in rows}
-            home["progress"] = ([r for r in home["progress"] if key(r) not in fresh]
+            home["progress"] = ([r for r in home["progress"] if _valid_row(r) and key(r) not in fresh]
                                 + list(fresh.values()))[-MAX_PROGRESS:]
             atomic_json(self.path, data)
 

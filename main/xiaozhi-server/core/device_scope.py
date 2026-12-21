@@ -17,6 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from core import households
+from core.learning import settings as learning_settings
 from core.log_privacy import private_logs
 from core.agent_policy import AgentPolicy, LOCAL_TOOLS
 
@@ -415,7 +416,7 @@ def project_config(config, scope):
     for section, keys in (("history", ("enabled", "archive_after_days", "max_days")),
                           ("memories", ("enabled", "max_chars")),
                           ("learning", ("enabled", "idle_minutes"))):
-        options = config.get(section) or {}
+        options = learning_settings(config) if section == "learning" else config.get(section) or {}
         result.setdefault(section, {}).update({k: options[k] for k in keys if k in options})
     # Explicit projection for the stateless providers supported on the robot server.
     # Keep private prompts, recording paths and per-device overrides out of the projection.

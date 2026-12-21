@@ -3,8 +3,6 @@ import re
 
 from core.utils.exit_phrases import _words
 
-from .catalog import find_subject
-
 _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legyszi|legyszives|koszi|koszonom)"
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
@@ -13,16 +11,22 @@ _START = re.compile(
     r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni)|matekozzunk|kvizezzunk"
     r"|kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)|kerdeznel ki"
     r"|(?:jatsszunk|csinalj\w*|kerek|johet|legyen) (?:\w+ ){0,3}kviz\w*|kviz\w* (?:kerek|johet|legyen)"
-    r"|korrepetal(?:j|jal|nal|sz)|tanits"
+    r"|korrepetal(?:j|jal|nal|sz)"
+    r"|tanits (?:\w+ ){0,4}(?:szamolni|olvasni|irni|szorozni|osztani|osszeadni|kivonni)"
     rf"|(?:segits|segitesz|segitenel|segitseg)\b.*\b(?:{_HOMEWORK}|tanulni|tanulas\w*))\b"
 )
-_HELP = re.compile(r"\b(?:segits|segitesz|segitenel)\b")
 # Directly before the request: "ne tanuljunk", "nem kérek kvízt", "hogyan tanuljunk". Elsewhere in the sentence a "nem" is
 # usually about something else: "nem értem", "ne legyen nehéz".
 _NOT_START = re.compile(r"\b(?:ne|nem|se|sem|soha|hogyan|miert|amikor)(?: (?:most|ma|mar|is|robi))?$")
 
 _STUDY = r"(?:tanul|gyakorol|gyakorl|kviz|lecke|tanora|matekoz)\w*"
 _SUBJECT = r"(?:matek|matematika|angol|tori|tortenelem|magyar|nyelvtan|kornyezet|informatika)\w*"
+# School help only: "segíts a matekban", "taníts angolra". "Segíts lefordítani ezt angolra" is an ordinary request.
+_HELP = re.compile(
+    rf"\b(?:(?:segits|segitesz|segitenel) (?:\w+ ){{0,2}}{_SUBJECT}(?:ban|ben|bol|bel)"
+    rf"|(?:segits|segitesz|segitenel) (?:\w+ ){{0,2}}{_SUBJECT} (?:\w+ )?(?:feladat|pelda|dolgozat|temazaro|tananyag)\w*"
+    rf"|tanits (?:meg |engem |nekem |minket )*{_SUBJECT})\b"
+)
 _QUIT = r"(?:hagyjuk abba|fejezzuk be|befejez(?:ni|zuk|hetjuk)|abbahagy(?:ni|juk|hatjuk|hatnank))"
 # "Ezt még nem tanultuk" and "elég nehéz ez a lecke" are part of a lesson, not its end.
 _STOP = re.compile(
@@ -40,18 +44,42 @@ _STOP_ALONE = re.compile(
 )
 
 
+# Other things the robot does. During a lesson these turns are answered without the teaching instructions.
+_ASIDE = re.compile(
+    rf"^(?:{_FILLER} )*(?:(?:hagyjuk abba|fejezzuk be|eleg(?: volt| ennyi)?) (?:{_FILLER} )*)?(?:kapcsol(?:d|j|jad|jatok)|oltsd|gyujtsd|allits(?:d|a|ad)?|hangosits(?:d|ad)?|halkits(?:d|ad)?|huzd (?:fel|le)"
+    r"|ebressz|emlekeztess|jegyezd (?:meg|fel)|inditsd)\b"
+    r"|\b(?:fel|le|be|ki)kapcsol(?:nad|od|hatod|ni)\b|\b(?:hangosabban|halkabban)\b"
+    r"|\bhany ora van\b|\bmennyi az ido\b|\bmilyen (?:nap|datum) van\b|\bhanyadika van\b"
+    r"|\bmilyen (?:lesz )?(?:az )?ido(?:jaras)? (?:lesz|van|varhato)\b|\bmilyen (?:lesz|most) az ido(?:jaras)?\b"
+    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|es)\b|\btalalos kerdes\w*"
+)
+# A stop at the head of a sentence that goes on to something else: "Hagyjuk abba, mesélj inkább!"
+_STOP_FIRST = re.compile(rf"^(?:{_FILLER} )*(?:hagyjuk abba|abbahagyhatjuk|fejezzuk be|eleg(?: volt| ennyi)?)\b")
+_INSTEAD = re.compile(r"\b(?:inkabb|helyett)\b")
+
+
 def _match(pattern, veto, words):
     return any(not veto.search(words[:m.start()].rstrip()) for m in pattern.finditer(words))
 
 
 def starts(text):
     words = _words(text)
-    return _match(_START, _NOT_START, words) or bool(_match(_HELP, _NOT_START, words) and find_subject(text))
+    return _match(_START, _NOT_START, words) or bool(_match(_HELP, _NOT_START, words))
 
 
 def stops(text):
     words = _words(text)
     return bool(_STOP_ALONE.fullmatch(words)) or _match(_STOP, _NOT_STOP, words)
+
+
+def aside(text):
+    return bool(_ASIDE.search(_words(text)))
+
+
+def leaves(text):
+    """For a story or an aside: does the sentence also end the lesson?"""
+    words = _words(text)
+    return stops(text) or bool(_STOP_FIRST.search(words) or _INSTEAD.search(words))
 
 
 def asks_quiz(text):

@@ -15,7 +15,6 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from core.agent_policy import HUMOR_TOOLS
-from core.learning import phrases as lesson_phrases
 from core.providers.asr import turn_end
 from core.utils import story_mode
 from core.utils.exit_phrases import is_exit_phrase
@@ -239,7 +238,7 @@ def _short_guess(text):
     words = guess.split()
     if not 1 <= len(words) <= 3 or "," in text or _NON_GUESS_WORDS.intersection(words):
         return False
-    if story_mode.is_story_control(text) or _CONTROL.search(guess) or lesson_phrases.starts(text):
+    if story_mode.is_story_control(text) or _CONTROL.search(guess):
         return False
     if len(words) > 1 and _TOPIC.search(guess):
         return False

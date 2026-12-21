@@ -1509,6 +1509,8 @@ class ConnectionHandler:
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
             move = humor.current_move(self, query)
+            if move.action == "wrong" and lesson.claims(self, query):
+                move = humor.RiddleMove("ordinary")
             with self._turn_lock:
                 if self._turn_cancelled(current_sentence_id):
                     return True
@@ -1518,26 +1520,33 @@ class ConnectionHandler:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
 
+        lesson_turn = False
         if query is not None:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
             if depth == 0:
                 story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
                 if move.action == "ordinary":
-                    lesson.on_user_turn(self, query, speaker, current_sentence_id)
+                    lesson_turn = lesson.on_user_turn(self, query, speaker, current_sentence_id)
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
             self.turn_count = getattr(self, "turn_count", 0) + 1
             if move.action != "ordinary":
                 return self._reply_humor(move, current_sentence_id, query, speaker)
-            self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.FIRST,
-                    content_type=ContentType.ACTION,
+            message = Message(role="user", content=voiceid.user_message(self, query, speaker))
+            with self._turn_lock:
+                # The lesson hook read files. A newer turn or an abort in the meantime owns the reply.
+                if lesson_turn and self._turn_cancelled(current_sentence_id):
+                    return True
+                self.dialogue.put(message)
+                lesson.asked(self, current_sentence_id, message)
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.FIRST,
+                        content_type=ContentType.ACTION,
+                    )
                 )
-            )
             turn_timing.begin_reply(self, current_sentence_id)
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
 
