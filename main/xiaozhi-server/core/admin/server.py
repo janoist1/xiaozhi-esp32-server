@@ -12,6 +12,7 @@ from core.device_scope import private_logs
 from core.admin import audio, diagnostics, tts, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
+from core.board.links import CONFIG_HINT, links, public_base, qr_svg
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -111,7 +112,7 @@ def create_app(services, scopes=None, *, ota=None):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; media-src 'self' blob:; base-uri 'none'; object-src 'none'"
+            "default-src 'self'; media-src 'self' blob:; img-src 'self' blob:; base-uri 'none'; object-src 'none'"
         )
         return response
 
@@ -166,6 +167,35 @@ def create_app(services, scopes=None, *, ota=None):
         return data
 
     get("settings", settings)
+
+    async def boards(request):
+        selected = request[SERVICE]
+        scope = getattr(selected, "scope", None)
+        config = scopes.config if scopes else services.config
+        base = public_base(config)
+        devices = (await asyncio.to_thread(selected.overview))["devices"]
+        # The legacy status file can still contain removed or previously shared devices.
+        if scopes and households.enabled(config):
+            devices = {k: v for k, v in devices.items()
+                       if scope and k == scope.device_id and scope.current()}
+        rotate = None
+        if request.method == "POST":
+            rotate = request[BODY].get("device")
+            if rotate not in devices:
+                raise web.HTTPNotFound()
+        rows = []
+        for device, info in devices.items():
+            if not base:
+                rows.append(dict(device=device, name=info.get("name"), url=None, qr=None, hint=CONFIG_HINT))
+                continue
+            token = await links.token(device, rotate == device, scopes=scopes, scope=scope)
+            url = f"{base}/board/{token}"
+            rows.append(dict(device=device, name=info.get("name"), url=url,
+                             qr=await asyncio.to_thread(qr_svg, url)))
+        return web.json_response(rows)
+
+    app.router.add_get("/api/boards", boards)
+    app.router.add_post("/api/boards/rotate", boards)
 
     async def sound(request):
         services = request[SERVICE]

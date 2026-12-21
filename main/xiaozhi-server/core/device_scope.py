@@ -103,9 +103,7 @@ def _isolated_setup(dev, hh):
     if not isinstance(requested, list):
         raise ValueError("Invalid device grants")
     home = {k: hh[k] for k in ("profile", "limits") if k in hh}
-    grants = []
-    if "family_memory" in requested:
-        grants.append("family_memory")
+    grants = [name for name in ("family_memory", "board_show") if name in requested]
     ha = hh.get("home_assistant") or {}
     if "home_control" in requested and isinstance(ha.get("token_env"), str) and ha["token_env"].strip():
         from plugins_func.functions.home_control_core import parse_config
@@ -203,6 +201,8 @@ class ScopeRegistry:
         self.owner = None
         self.pinned = False
         self._blocked = False
+        self.on_allowlist_reload = None
+        self._last_allowlist = None
         self._allowlist()
 
     def _allowlist(self):
@@ -211,6 +211,12 @@ class ScopeRegistry:
             with self._lock:
                 if not self.owner and not self._blocked:
                     self._bootstrap(data)
+        if data is not self._last_allowlist and data != self._last_allowlist:
+            self._last_allowlist = data
+            notify = self.on_allowlist_reload
+            if notify:
+                # Keep the observed snapshot even if a second edit restores the old assignment.
+                notify(lambda device: self._resolve(data, device))
         return data
 
     def _bootstrap(self, data):

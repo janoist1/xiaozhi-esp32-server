@@ -5,7 +5,7 @@ import threading
 import time
 from functools import wraps
 
-from core import households
+from core import board, households
 from core.utils.history_store import local_ts
 from core.voiceid import output
 
@@ -87,6 +87,8 @@ def flag(conn, sid, name):
 def tool_start(conn, sid, data, arguments):
     turn = _active(conn, sid)
     if turn:
+        if data["name"] == "board_show":
+            arguments = board.summary(arguments)
         call = dict(name=data["name"], arguments=arguments, start=time.monotonic())
         turn["tools"].append(call)
         return call
@@ -97,6 +99,8 @@ def tool_end(conn, sid, call, result, failed=False):
     turn = _active(conn, sid)
     if turn and call:
         call["duration_ms"] = round((time.monotonic() - call.pop("start")) * 1000)
+        if call["name"] == "board_show":
+            result = board.outcome(result)
         call["error" if failed else "result"] = output(conn, result)
         turn["flags"]["error"] |= failed
 

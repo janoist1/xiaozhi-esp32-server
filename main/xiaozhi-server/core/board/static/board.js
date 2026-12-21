@@ -1,0 +1,272 @@
+"use strict";
+
+const byId = id => document.getElementById(id);
+function el(tag, cls, ...children) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(...children);
+  return node;
+}
+function svg(tag, attributes = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+function drawing(viewBox, alt, cls = "svg-asset") {
+  return svg("svg", {viewBox, role: "img", "aria-label": alt, class: cls});
+}
+const piece = (...children) => svg("g", {class: "piece"}, ...children);
+const label = (x, y, text) => svg("text", {x, y, "text-anchor": "middle"}, text);
+
+// Trusted local geometry only. Parts appear in the same order as the server manifest.
+const templates = {
+  pizza4(alt) {
+    const pizza = drawing("0 0 280 280", alt, "pizza");
+    pizza.append(svg("circle", {cx:140, cy:145, r:132, fill:"#79502a", opacity:".14"}),
+      svg("circle", {cx:140, cy:140, r:131, fill:"#f3e7d4", stroke:"#d6b890", "stroke-width":2}));
+    for (let i = 0; i < 4; i++) {
+      const wedge = piece(
+        svg("path", {d:"M143 137V22A115 115 0 0 1 258 137Z", fill:"#e69c48", stroke:"#974c21",
+          "stroke-width":2, "stroke-linejoin":"round"}),
+        svg("path", {d:"M145 135V36A99 99 0 0 1 244 135Z", fill:"#da5332"}),
+        svg("path", {d:"M146 134V41A93 93 0 0 1 239 134Z", class:"cheese", fill:"#ffe090"}),
+        svg("g", {fill:"#c54831", stroke:"#a83323", "stroke-width":1.5},
+          svg("circle", {cx:168, cy:68, r:12}), svg("circle", {cx:206, cy:109, r:14}),
+          svg("circle", {cx:166, cy:113, r:9})),
+        svg("path", {d:"M181 98Q157 89 184 79Q190 89 181 98M210 130Q224 114 229 128Q218 135 210 130", fill:"#397444"}),
+        svg("path", {d:"M156 29L162 30M211 50L216 55M247 110L249 117", stroke:"#ffcd75",
+          "stroke-width":4, "stroke-linecap":"round"})
+      );
+      pizza.append(svg("g", {transform:"rotate(" + i * 90 + " 140 140)"}, wedge));
+    }
+    return pizza;
+  },
+  halves(alt) {
+    const circle = drawing("0 0 240 240", alt);
+    for (const sweep of [1, 0]) {
+      circle.append(piece(svg("path", {class:"tile", d:"M120 10A110 110 0 0 " + sweep + " 120 230Z"})));
+    }
+    return circle;
+  },
+  tenframe(alt) {
+    const frame = drawing("0 0 300 120", alt);
+    for (let i = 0; i < 10; i++) {
+      frame.append(piece(svg("rect", {class:"tile", x:5+i%5*60, y:i<5?5:65, width:50, height:50, rx:8})));
+    }
+    return frame;
+  },
+  line10(alt) {
+    const line = drawing("0 0 352 72", alt);
+    line.append(svg("path", {d:"M16 20H336", stroke:"currentColor", "stroke-width":2}));
+    for (let i = 0; i <= 10; i++) {
+      const x = 16 + i * 32;
+      line.append(piece(svg("circle", {class:"tile", cx:x, cy:20, r:9}), label(x, 54, String(i))));
+    }
+    return line;
+  }
+};
+const images = new Map(); // Only reviewed local raster paths may be added here.
+
+function asset(op, part) {
+  if (op.op === "image" && !images.has(op.asset)) return el("figure", "", op.alt);
+  const node = op.op === "svg" ? templates[op.asset](op.alt) :
+    Object.assign(el("img"), {src: images.get(op.asset), alt: op.alt});
+  const figure = el("figure", "", node);
+  if (part) {
+    node.querySelectorAll(".piece").forEach((item, index) => {
+      item.classList.add(index + 1 === part ? "selected" : "muted");
+    });
+    const text = op.asset === "line10" ? "Kiemelt szám: " + (part - 1) : "Kiemelt rész: " + part + ".";
+    figure.append(el("figcaption", "", text));
+  }
+  return figure;
+}
+
+function shape({kind, x, y, w, h, tone, alt}) {
+  const bounds = kind === "rect" ? {x, y, width:w, height:h} : {cx:x+w/2, cy:y+h/2, rx:w/2, ry:h/2};
+  return svg(kind, {...bounds, class:tone}, svg("title", {}, alt));
+}
+
+function formula({tex, alt}) {
+  const symbols = {times:"×", div:"÷", cdot:"·"};
+  const tokens = tex.match(/\\[a-z]+|./g);
+  let i = 0;
+  function atom() {
+    const token = tokens[i++];
+    if (token === "{") return group();
+    if (token === "\\frac") {
+      const fraction = el("span", "fraction");
+      for (let j = 0; j < 2; j++) {
+        while (tokens[i] === " ") i++;
+        fraction.append(atom());
+      }
+      return fraction;
+    }
+    if (token === "^" && i < tokens.length && tokens[i] !== "}") return el("sup", "", atom());
+    return token.startsWith("\\") ? symbols[token.slice(1)] : token;
+  }
+  function group() {
+    const span = el("span");
+    while (i < tokens.length && tokens[i] !== "}") span.append(atom());
+    if (tokens[i] === "}") i++;
+    return span;
+  }
+  const out = el("div", "math", group());
+  out.setAttribute("role", "math");
+  out.setAttribute("aria-label", alt);
+  return out;
+}
+
+function diagram({id, nodes, edges, alt}) {
+  // Remove roots layer by layer. Break cycles in input order.
+  const remaining = new Set(nodes.map(n => n.id)), layers = [];
+  while (remaining.size) {
+    const roots = [...remaining].filter(key => !edges.some(e => e.to === key && remaining.has(e.from)));
+    if (!roots.length) roots.push(remaining.values().next().value);
+    roots.forEach(key => remaining.delete(key));
+    layers.push(roots);
+  }
+  const width = Math.max(...layers.map(row => row.length)) * 204 + 48;
+  const graph = drawing("0 0 " + width + " " + layers.length * 128, alt, "diagram");
+  const marker = "arrow-" + id;
+  graph.append(svg("defs", {}, svg("marker", {id:marker, markerWidth:6, markerHeight:6,
+    refX:6, refY:3, orient:"auto"}, svg("path", {d:"M0 0L6 3L0 6Z", fill:"currentColor"}))));
+  const pos = new Map();
+  layers.forEach((row, i) => row.forEach((key, j) =>
+    pos.set(key, {x:width/2 + (j-(row.length-1)/2)*204, y:64+i*128})));
+  const names = new Map(nodes.map(n => [n.id, n.label]));
+  const list = el("ul");
+  for (const {from, to} of edges) {
+    const a = pos.get(from), b = pos.get(to);
+    const d = a.y < b.y ? "M"+a.x+" "+(a.y+36)+"L"+b.x+" "+(b.y-36) :
+      "M"+(a.x+90)+" "+a.y+" C"+width+" "+(a.y+60)+" "+width+" "+(b.y-60)+" "+(b.x+90)+" "+(b.y-12);
+    graph.append(svg("path", {d, stroke:"currentColor", fill:"none", "stroke-width":3,
+      "marker-end":"url(#" + marker + ")"}));
+    list.append(el("li", "", names.get(from), " → ", names.get(to)));
+  }
+  for (const node of nodes) {
+    const {x,y} = pos.get(node.id);
+    graph.append(svg("rect", {x:x-90, y:y-36, width:180, height:72, rx:14}));
+    const lines = node.label.match(/.{1,14}/gu) || [node.label];
+    lines.forEach((line, i) => graph.append(label(x, y+5+(i-(lines.length-1)/2)*19, line)));
+    if (!edges.some(e => e.from === node.id || e.to === node.id)) list.append(el("li", "", node.label));
+  }
+  return el("figure", "", graph, el("figcaption", "", list));
+}
+
+function quiz(op) {
+  const choices = el("div", "choices");
+  op.choices.forEach((text, i) => choices.append(el("div", "choice", el("b", "", "ABC"[i]), el("span", "", text))));
+  return el("section", "quiz", el("h2", "", op.question), choices,
+    el("p", "", "Mondd ki a választ vagy a betűjelét!"));
+}
+
+const items = new Map(), highlights = new Map();
+function render(ops) {
+  for (const op of ops) {
+    if (op.op === "clear") {
+      items.clear();
+      highlights.clear();
+    } else if (op.op === "highlight") {
+      highlights.set(op.target, op.part);
+    } else {
+      if (items.get(op.id)?.asset !== op.asset) highlights.delete(op.id);
+      items.set(op.id, op);
+    }
+  }
+  const figures = [], copy = [], quizzes = [], alts = [];
+  let shapes, title;
+  for (const op of items.values()) {
+    switch (op.op) {
+      case "text":
+        if (op.id === "title") title = op.text;
+        else copy.push(el("div", "number", op.text));
+        break;
+      case "markdown": {
+        const p = el("p");
+        op.text.split("**").forEach((text, i) => p.append(i % 2 ? el("strong", "", text) : text));
+        copy.push(p);
+        break;
+      }
+      case "math": copy.push(formula(op)); break;
+      case "shape":
+        if (!shapes) {
+          shapes = drawing("0 0 1000 1000", "", "shapes");
+          figures.push(shapes);
+        }
+        shapes.append(shape(op));
+        alts.push(op.alt);
+        break;
+      case "image":
+      case "svg": figures.push(asset(op, highlights.get(op.id))); break;
+      case "diagram": figures.push(diagram(op)); break;
+      case "quiz": quizzes.push(quiz(op)); break;
+    }
+  }
+  if (shapes) shapes.setAttribute("aria-label", alts.join(" "));
+  byId("title").textContent = title || (items.size ? "Tanuljunk együtt!" : "Várjuk Mikrobit…");
+  byId("drawing").replaceChildren(...figures);
+  byId("copy").replaceChildren(...copy);
+  byId("quizzes").replaceChildren(...quizzes);
+}
+
+const retired = new Set();
+let session = null, seq = 0, delay = 500, blankTimer;
+function blank() {
+  render([{op:"clear"}]);
+  seq = 0;
+  session = null;
+}
+function connect() {
+  const url = new URL(location.pathname + "/live", location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(url);
+  const send = control => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({v:1, ...control}));
+  };
+  let resuming = true;
+  ws.onopen = () => {
+    clearTimeout(blankTimer);
+    blankTimer = undefined;
+    byId("status").classList.remove("offline");
+    byId("status").textContent = "Kapcsolódva";
+    send({resume:seq});
+  };
+  ws.onmessage = event => {
+    const frame = JSON.parse(event.data);
+    if (frame.v !== 1 || retired.has(frame.session)) return;
+    if (session !== frame.session) {
+      if (session) retired.add(session);
+      blank();
+      session = frame.session;
+      if (frame.seq !== 1 && frame.ops[0].op !== "clear") {
+        resuming = true;
+        send({resume:0});
+        return;
+      }
+    }
+    if (frame.seq <= seq) return;
+    if (frame.seq !== seq + 1 && !(resuming && frame.ops[0].op === "clear")) {
+      resuming = true;
+      send({resume:seq});
+      return;
+    }
+    resuming = false;
+    delay = 500;
+    render(frame.ops);
+    seq = frame.seq;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (frame.session === session) send({ack:frame.seq});
+    }));
+  };
+  ws.onclose = event => {
+    byId("status").classList.add("offline");
+    byId("status").textContent = "Megszakadt a kapcsolat. Újracsatlakozás…";
+    if (event.code === 4001) blank();
+    blankTimer ??= setTimeout(blank, 30000);
+    setTimeout(connect, 500 + Math.random() * (Math.min(8000, delay * 2) - 500));
+    delay = Math.min(8000, delay * 2);
+  };
+}
+connect();
