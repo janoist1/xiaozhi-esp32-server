@@ -14,7 +14,7 @@ const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
   ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Eszközök (HA)", home], ["Táska", bag],
-  ["Napló", logs], ["Beállítások", settings]
+  ["Tábla", boards], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
 const filters = {};
@@ -115,6 +115,26 @@ function latency(values = {}) {
   }
   box.append(small(parts.join(" · ") || "Nincs részletes időmérés."));
   return box;
+}
+
+async function boards(view) {
+  const devices = await api("boards");
+  view.append(small("A link birtokában bárki láthatja a táblát. Csak a családdal oszd meg!"));
+  if (!devices.length) view.append(empty());
+  for (const {device, name, url, qr} of devices) {
+    const link = Object.assign(el("a", "board-link", url), {href: url, target: "_blank", rel: "noreferrer"});
+    const box = card(title(name || device), link);
+    if (qr) {
+      const src = URL.createObjectURL(new Blob([qr], {type: "image/svg+xml"}));
+      previewUrls.add(src);
+      box.append(Object.assign(el("img", "board-qr"), {src, alt: "A tábla QR-kódja"}));
+    }
+    box.append(row(button("Új link létrehozása", () => {
+      if (confirm("A régi link érvényét veszti, és a nézők kapcsolata megszakad. Folytatod?"))
+        return change("boards/rotate", "POST", {device});
+    }, "danger")));
+    view.append(box);
+  }
 }
 
 async function overview(view) {

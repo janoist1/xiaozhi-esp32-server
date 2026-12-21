@@ -46,6 +46,7 @@ from plugins_func.loadplugins import auto_import_modules
 from plugins_func.register import Action, ActionResponse, all_function_registry, module_func_map
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
+from core import board
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from core import thinking_filler
@@ -258,6 +259,8 @@ class ConnectionHandler:
                 voiceid.household(self, self.common_config)
             if self.services:  # Only authenticated sockets reach here.
                 self.services.devices.connect(self.device_id, self.client_ip)
+            if self.device_id:
+                board.hub.board(self.device_id).reset(self.session_id)
             turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
 
             # 认证通过,继续处理
@@ -1338,6 +1341,7 @@ class ConnectionHandler:
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
+            self.turn_count = getattr(self, "turn_count", 0) + 1
             self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
@@ -1441,9 +1445,9 @@ class ConnectionHandler:
                 # 使用支持functions的streaming接口
                 llm_responses = self.llm.response_with_functions(
                     self.session_id,
-                    self.dialogue.get_llm_dialogue_with_memory(
+                    board.with_status(self.dialogue.get_llm_dialogue_with_memory(
                         memory_str, self.config.get("voiceprint", {}), speaker_for_system
-                    ),
+                    ), getattr(self, "device_id", None)),
                     functions=functions,
                 )
             else:
@@ -1587,6 +1591,11 @@ class ConnectionHandler:
                 if a is not None:
                     try:
                         content_arguments_json = json.loads(a)
+                        if content_arguments_json.get("name") == "board_show":
+                            try:
+                                json.loads(a, object_pairs_hook=board.unique_object)
+                            except board.Invalid:
+                                content_arguments_json["arguments"] = {}
                         tool_calls_list.append(
                             {
                                 "id": str(uuid.uuid4().hex),
@@ -1648,6 +1657,8 @@ class ConnectionHandler:
                             if self._turn_cancelled(current_sentence_id):
                                 return True
                             da_response = self._clean_response_garbage(da_response)
+                            if any(c.isalnum() for c in da_response):
+                                self.board_spoken_sid = current_sentence_id
                             self.tts.store_tts_text(current_sentence_id, da_response)
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
@@ -1673,6 +1684,8 @@ class ConnectionHandler:
                 streamed_text = ""
                 if len(response_message) > 0:
                     streamed_text = "".join(response_message)
+                    if any(c.isalnum() for c in streamed_text):
+                        self.board_spoken_sid = current_sentence_id
                     self.tts.store_tts_text(current_sentence_id, streamed_text)
                 response_message.clear()
 
@@ -1701,7 +1714,11 @@ class ConnectionHandler:
                     )
 
                     # 使用公共方法上报工具调用
-                    tool_input = voiceid.output(self, json.loads(tool_call_data.get("arguments") or "{}"))
+                    if tool_call_data["name"] == "board_show":
+                        tool_input = board.report_input(tool_call_data)
+                    else:
+                        tool_input = json.loads(tool_call_data.get("arguments") or "{}")
+                    tool_input = voiceid.output(self, tool_input)
                     enqueue_tool_report(self, tool_call_data['name'], tool_input)
                     # ai-robot: track calls even when the turn is interrupted.
                     observations[id(tool_call_data)] = turn_record.tool_start(

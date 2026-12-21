@@ -1,4 +1,4 @@
-from core import voiceid
+from core import board, voiceid
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: history keeps only what was said
 import json
@@ -15,6 +15,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     conn.close_after_chat = False
     voiceid.invalidate(conn)
     conn.client_abort = True
+    board.hub.interrupt(conn)
     turn_record.finish(conn, aborted=True)  # ai-robot: keep only segments already sent
     spoken_history.on_abort(conn)  # ai-robot: cut the LLM history back to the sentences played
     conn.clear_queues()
