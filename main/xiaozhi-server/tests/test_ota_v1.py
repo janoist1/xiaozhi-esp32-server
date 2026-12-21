@@ -31,7 +31,10 @@ from core.admin.server import create_app
 from core.ota import consent, create_ota
 from core.ota.http import OtaHttp, PREFIX
 from core.ota.release import BOARD, MAX_BUNDLE, verify_bundle
-from core.ota.store import BOOTSTRAP_TTL, DEDUPE_LIMIT, DEDUPE_TTL, HISTORY_LIMIT, IMAGE_GRACE, OtaStore
+from core.ota.store import (
+    BOOTSTRAP_TTL, BOOTSTRAP_VERSION, BOOT_VERSION_TTL, DEDUPE_LIMIT, DEDUPE_TTL,
+    HISTORY_LIMIT, IMAGE_GRACE, OtaStore,
+)
 
 DEVICE = "aa:bb:cc:dd:ee:ff"
 OTHER = "aa:bb:cc:dd:ee:01"
@@ -39,7 +42,7 @@ KEY = bytes(range(32))
 GUARD = {"X-Robi-Admin": "1"}
 
 
-def app_image(version="2.6.37", *, project=b"xiaozhi", chip=9, suffix=b""):
+def app_image(version="2.6.37", *, project=b"xiaozhi", chip=9, suffix=b"", board=BOARD.encode(), address=0x3C260020):
     header = bytearray(24)
     header[:2] = b"\xe9\x01"
     header[12:14] = chip.to_bytes(2, "little")
@@ -48,8 +51,9 @@ def app_image(version="2.6.37", *, project=b"xiaozhi", chip=9, suffix=b""):
     descriptor[:4] = b"\x32\x54\xcd\xab"
     descriptor[16:16 + len(version)] = version.encode()
     descriptor[48:48 + len(project)] = project
-    segment = descriptor + suffix
-    image = header + struct.pack("<II", 0x3C260020, len(segment)) + segment
+    segment = descriptor + b"\0" + board + b"\0" + suffix
+    segment.extend(bytes(-len(segment) % 4))
+    image = header + struct.pack("<II", address, len(segment)) + segment
     checksum = 0xEF
     for byte in segment:
         checksum ^= byte
@@ -169,7 +173,7 @@ def test_bundle_contents_and_immutability(environment):
     other_files, _ = environment.signed(image=app_image(suffix=b"different!!!"))
     with pytest.raises(ValueError):
         store.upload(tar(other_files))
-    assert OtaStore(environment.config).view()["releases"] == [{**release, "key_revoked": False}]
+    assert OtaStore(environment.config).view()["releases"] == [{**release, "key_revoked": False, "admin_revoked": False, "board_verified": True}]
     assert store.assignment(DEVICE) is None
 
 
@@ -192,7 +196,7 @@ def headers(path, device=DEVICE):
             "Device-Auth": f"v1 ts={timestamp} nonce={nonce} sig={signature}"}
 
 
-async def request(app, method, path, *, headers=None, raw=None, data=None, remote="127.0.0.1"):
+async def request(app, method, path, *, headers=None, raw=None, data=None, remote="127.0.0.1", on_chunk=None):
     headers = dict(headers or {})
     if data is not None:
         raw = json.dumps(data).encode()
@@ -201,7 +205,7 @@ async def request(app, method, path, *, headers=None, raw=None, data=None, remot
     stream = StreamReader(mock.protocol, limit=MAX_BUNDLE + 8192)
     stream.feed_data(raw or b"")
     stream.feed_eof()
-    writer = Mock(write=AsyncMock(), write_headers=AsyncMock(), write_eof=AsyncMock())
+    writer = Mock(write=AsyncMock(side_effect=on_chunk), write_headers=AsyncMock(), write_eof=AsyncMock())
     req = make_mocked_request(method, path, headers=headers, payload=stream, app=app,
                               writer=writer).clone(remote=remote)
     try:
@@ -640,6 +644,9 @@ def test_upload_requires_valid_esp_descriptor_segments_and_integrity(environment
     cases = (
         (app_image(chip=0), "ESP32-S3"),
         (app_image(project=b"other"), "xiaozhi"),
+        (app_image(board=b"other-board"), "board name"),
+        (app_image(board=b"other-ai-chatbot-t25s"), "board name"),
+        (app_image(address=0x42000000), "board name"),
         (app_image(version="2.6.38"), "version"),
         (bytes(bad_descriptor), "descriptor"),
         (bytes(bad_segment), "segment"),
@@ -742,7 +749,6 @@ def test_observed_board_and_allowlist_changes_do_not_assign(environment):
         store.policy(robot, True, "stable", None, BOARD)
     initial = store.channel_preview(BOARD, "stable", sha_first)
     store.set_channel(BOARD, "stable", sha_first, initial)
-    old = store.assignment(OTHER)
     store.legacy_post(DEVICE, "different-board", "2.6.36", "ota_1")
     allowlist = store.root.parent / "allowlist"
     allowlist.write_text(f"{DEVICE}\n")
@@ -751,7 +757,7 @@ def test_observed_board_and_allowlist_changes_do_not_assign(environment):
     store.set_channel(BOARD, "stable", sha_second, preview)
     allowlist.write_text(f"{DEVICE}\n{OTHER}\n")
     store.legacy_post(OTHER, BOARD, "2.6.35", "ota_0")
-    assert store.assignment(OTHER) == old
+    assert store.assignment(OTHER)["url"].endswith(sha_first + ".bin")
     status = store.view()["devices"][DEVICE]
     assert status["board"] is None and status["enrollment_board"] == BOARD and status["sha"] == sha_second
     assert store.channel_preview(BOARD, "stable", sha_second)["affected"] == [OTHER]
@@ -963,26 +969,26 @@ async def test_bootstrap_limits_admission_before_database(environment, monkeypat
 @pytest.mark.asyncio
 async def test_transfer_limit_shared_by_images_and_bootstrap(environment, monkeypatch):
     store = environment.store
-    image = app_image(suffix=b"x" * (140 * 1024))
-    files, sha = environment.signed(image=image)
+    image = app_image(BOOTSTRAP_VERSION, suffix=b"x" * (140 * 1024))
+    files, sha = environment.signed(BOOTSTRAP_VERSION, image=image)
     store.upload(tar(files))
-    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     store.policy(DEVICE, True, "stable", sha)
     store.bootstrap(DEVICE, sha)
     path1 = PREFIX + f"/images/{sha}.bin"
-    path2 = store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    path2 = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
     app, handler = public_app(environment)
     original_send = handler._send_image
     both_entered, release = asyncio.Event(), asyncio.Event()
     entered = 0
 
-    async def hold(request, response, file):
+    async def hold(request, response, file, grant):
         nonlocal entered
         entered += 1
         if entered == 2:
             both_entered.set()
         await release.wait()
-        await original_send(request, response, file)
+        await original_send(request, response, file, grant)
 
     monkeypatch.setattr(handler, "_send_image", hold)
     requests = [asyncio.create_task(request(app, "GET", path1, headers=headers(path1))),
@@ -996,7 +1002,7 @@ async def test_transfer_limit_shared_by_images_and_bootstrap(environment, monkey
         assert busy.status == 503 and busy.headers["Retry-After"] == "1"
         check, update = PREFIX + "/check", PREFIX + "/report"
         assert (await request(app, "GET", check, headers=headers(check), remote="198.51.100.1")).status == 200
-        assert (await request(app, "POST", update, headers=headers(update), data=report(),
+        assert (await request(app, "POST", update, headers=headers(update), data=report(running="2.6.35"),
                               remote="198.51.100.1")).status == 200
     finally:
         release.set()
@@ -1011,14 +1017,14 @@ async def test_transfer_limit_shared_by_images_and_bootstrap(environment, monkey
 @pytest.mark.asyncio
 async def test_current_key_directory_controls_existing_release_and_bootstrap(environment):
     store = environment.store
-    files, sha = environment.signed()
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
     store.upload(tar(files))
-    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     store.policy(DEVICE, True, "stable", sha)
     store.bootstrap(DEVICE, sha)
     check = PREFIX + "/check"
     image = PREFIX + f"/images/{sha}.bin"
-    bootstrap = store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    bootstrap = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
     app, _ = public_app(environment)
     key = environment.public / "release-1.pem"
     original = key.read_bytes()
@@ -1027,7 +1033,7 @@ async def test_current_key_directory_controls_existing_release_and_bootstrap(env
     assert json.loads((await request(app, "GET", check, headers=headers(check))).text)["assignment"] is None
     assert (await request(app, "GET", image, headers=headers(image))).status == 404
     assert (await request(app, "GET", bootstrap)).status == 404
-    assert store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0") is None
+    assert store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0") is None
     assert store.view()["releases"][0]["key_revoked"]
     with pytest.raises(ValueError):
         store.offer_now(DEVICE)
@@ -1082,12 +1088,12 @@ def test_downgrade_override_is_explicit_and_release_specific(environment):
 
 
 @pytest.mark.parametrize(("label", "eligible"), [
-    ("2.6.0-r35b", True), ("2.6.0-r1", True), ("2.6.36", True), ("2.6.37", False),
+    ("2.6.0-r35b", True), ("2.6.0-r1", True), ("2.6.35", True), ("2.6.36", False), ("2.6.37", False),
     ("2.6.38", False), ("2.6.0-beta", False), ("2.6.0-rXYZ", False), ("garbage", False),
 ])
 def test_bootstrap_force_requires_supported_legacy_or_lower_strict_version(environment, label, eligible):
     store = environment.store
-    files, sha = environment.signed()
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
     store.upload(tar(files))
     store.legacy_post(DEVICE, BOARD, label, "ota_0")
     if eligible:
@@ -1238,18 +1244,131 @@ async def test_signed_assignment_requires_comparable_authoritative_version(envir
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("pinned", [False, True])
+async def test_check_requires_fresh_version_and_recomputes_policy(environment, pinned):
+    store = environment.store
+    files, sha = environment.signed()
+    store.upload(tar(files))
+    store.policy(DEVICE, True, "stable", sha if pinned else None)
+    if not pinned:
+        preview = store.channel_preview(BOARD, "stable", sha)
+        assert preview["affected"] == [DEVICE]
+        store.set_channel(BOARD, "stable", sha, preview)
+    app, _ = public_app(environment)
+    check = PREFIX + "/check"
+
+    async def poll(version=None):
+        proof = headers(check)
+        if version:
+            proof["Device-Version"] = version
+        response = await request(app, "GET", check, headers=proof)
+        assert response.status == 200
+        return json.loads(response.text)["assignment"]
+
+    assert await poll() is None
+    assert (await poll("2.6.36"))["url"].endswith(sha + ".bin")
+    assert await poll() is None  # A previous v1 check alone is not a boot fallback.
+    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    assert await poll()
+    environment.clock.now += BOOT_VERSION_TTL
+    assert await poll() is None
+    assert await poll("2.6.36")
+    assert await poll("2.6.37") is None
+    assert store.assignment(DEVICE) is None
+
+
+def test_bootstrap_refuses_any_other_release(environment):
+    store = environment.store
+    store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_0")
+    for version in ("2.6.35", "2.6.37"):
+        files, sha = environment.signed(version)
+        store.upload(tar(files))
+        with pytest.raises(ValueError, match="ineligible"):
+            store.bootstrap(DEVICE, sha)
+    assert not store.view()["devices"][DEVICE]["bootstrap_eligible"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("content_type", "padding", "status"), [
+    ("text/plain", b"", 415), ("application/json", b" " * 4096, 413),
+])
+async def test_rejected_authenticated_report_invalidates_bootstrap(environment, content_type, padding, status):
+    store = environment.store
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, sha)
+    app, _ = public_app(environment)
+    update = PREFIX + "/report"
+    payload = json.dumps(report(running="2.6.37")).encode() + padding
+    mime = {"Content-Type": content_type}
+    assert (await request(app, "POST", update, headers=mime, raw=payload)).status == 401
+    assert store.view()["devices"][DEVICE]["bootstrap"]
+    response = await request(app, "POST", update, headers={**mime, **headers(update)}, raw=payload)
+    assert response.status == status
+    device = store.view()["devices"][DEVICE]
+    assert device["bootstrap"] is None and device["running"] == "2.6.35"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["disarm", "assignment", "release"])
+async def test_revocation_stops_transfer_between_chunks(environment, action):
+    store = environment.store
+    image = app_image(BOOTSTRAP_VERSION, suffix=b"x" * (140 * 1024))
+    files, sha = environment.signed(BOOTSTRAP_VERSION, image=image)
+    store.upload(tar(files))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.policy(DEVICE, True, "stable", sha)
+    store.bootstrap(DEVICE, sha)
+    bootstrap = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    image_path = PREFIX + f"/images/{sha}.bin"
+    app, handler = public_app(environment)
+    admin = create_app(None, ota=store)
+    admin.freeze()
+    revoke = f"/api/ota/releases/{sha}/revoke"
+
+    async def after_chunk(_chunk):
+        if action == "disarm":
+            store.bootstrap(DEVICE, None)
+        elif action == "assignment":
+            store.policy(DEVICE, False, "stable", None)
+        else:
+            assert (await request(admin, "PUT", revoke, data={})).status == 403
+            assert (await request(admin, "PUT", revoke, headers=GUARD, data={})).status == 200
+
+    path = bootstrap if action == "disarm" else image_path
+    response = await request(app, "GET", path, headers=headers(path) if path == image_path else None,
+                             on_chunk=after_chunk)
+    assert len(response.test_chunks) == 1 and response.content_length == len(image)
+    assert handler._transfers == 0 and not store._inflight
+    if action == "release":
+        restarted = OtaStore(environment.config, clock=lambda: environment.clock.now)
+        try:
+            release = restarted.view()["releases"][0]
+            assert release["admin_revoked"] and not release["key_revoked"]
+            assert restarted.assignment(DEVICE) is None
+            assert (await request(app, "GET", image_path, headers=headers(image_path))).status == 404
+            assert (await request(app, "GET", bootstrap)).status == 404
+            assert (await request(admin, "PUT", f"/api/ota/releases/{sha}/reverify", headers=GUARD, data={})).status == 200
+            assert restarted.assignment(DEVICE)
+            assert (await request(app, "GET", bootstrap)).status == 404
+        finally:
+            restarted.workers.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["legacy-missing", "legacy-invalid", "legacy-different",
                                     "check-invalid", "check-different", "report-invalid", "report-different"])
 async def test_bootstrap_url_is_invalidated_by_source_change(environment, source):
     store = environment.store
-    files, sha = environment.signed()
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
     store.upload(tar(files))
-    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     store.bootstrap(DEVICE, sha)
-    path = store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    path = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
     app, _ = public_app(environment)
 
-    supplied = {"missing": None, "invalid": "?", "different": "2.6.35"}
+    supplied = {"missing": None, "invalid": "?", "different": "2.6.36"}
     kind, change = source.split("-")
     running = supplied[change]
     if kind == "legacy":
@@ -1262,8 +1381,8 @@ async def test_bootstrap_url_is_invalidated_by_source_change(environment, source
         endpoint = PREFIX + "/report"
         response = await request(app, "POST", endpoint, headers=headers(endpoint), data=report(running=running))
         assert response.status == (200 if change == "different" else 400)
-        assert store.view()["devices"][DEVICE]["running"] == "2.6.36"
-    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+        assert store.view()["devices"][DEVICE]["running"] == "2.6.35"
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     assert (await request(app, "GET", path)).status == 404
 
 
@@ -1301,7 +1420,7 @@ async def test_public_ota_fresh_proofs_bypass_source_limits_on_dedicated_workers
             break
         assert result.status == 401
     assert result.status == 429 and result.headers["Retry-After"]
-    assert seen_workers and {method for method, _ in seen_workers} == {"known"}
+    assert not seen_workers
     unsigned = {"Device-Id": DEVICE, "Client-Id": "test-client"}
     for _ in range(11):
         result = await request(app, "GET", check, headers=unsigned, remote=remote)
@@ -1316,7 +1435,7 @@ async def test_public_ota_fresh_proofs_bypass_source_limits_on_dedicated_workers
 
 
 @pytest.mark.asyncio
-async def test_public_ota_valid_proof_waits_for_worker_room(environment, monkeypatch):
+async def test_public_ota_overload_refuses_without_waiting(environment, monkeypatch):
     monkeypatch.setattr("core.ota.workers.MAX_PENDING", 2)
     workers = environment.store.workers
     app, _ = public_app(environment)
@@ -1329,15 +1448,21 @@ async def test_public_ota_valid_proof_waits_for_worker_room(environment, monkeyp
 
     occupied = [workers.submit(hold), workers.submit(hold)]
     check = PREFIX + "/check"
-    waiting = asyncio.create_task(request(app, "GET", check, headers=headers(check)))
     try:
         await asyncio.wait_for(entered.wait(), 2)
-        assert not waiting.done()
+        bad = {**headers(check), "Device-Auth": "invalid"}
+        rejected = await asyncio.wait_for(request(app, "GET", check, headers=bad, remote="198.51.100.72"), 1)
+        assert rejected.status == 401
+        response = await asyncio.wait_for(request(app, "GET", check, headers=headers(check)), 1)
+        assert response.status == 503 and response.headers["Retry-After"] == "1"
+        update = PREFIX + "/report"
+        response = await asyncio.wait_for(request(app, "POST", update, headers=headers(update), data=report()), 1)
+        assert response.status == 503 and response.headers["Retry-After"] == "1"
+        assert workers._pending == 2
     finally:
         release.set()
         await asyncio.gather(*occupied)
-        response = await asyncio.wait_for(waiting, 2)
-    assert response.status == 200
+    assert (await request(app, "GET", check, headers=headers(check))).status == 200
 
 
 @pytest.mark.asyncio
@@ -1360,15 +1485,15 @@ async def test_public_ota_rejects_bad_shape_before_auth_or_store(environment, mo
 @pytest.mark.asyncio
 async def test_key_revocation_aborts_an_active_transfer(environment, monkeypatch):
     store = environment.store
-    files, sha = environment.signed()
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
     store.upload(tar(files))
-    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     store.bootstrap(DEVICE, sha)
-    path = store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
+    path = store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")["url"].removeprefix("https://mikrobi.istvan.io")
     app, handler = public_app(environment)
     started, cancelled = asyncio.Event(), asyncio.Event()
 
-    async def stalled_send(request, response, image):
+    async def stalled_send(request, response, image, grant):
         started.set()
         try:
             await asyncio.Event().wait()
@@ -1409,14 +1534,23 @@ def test_reinstalled_key_requires_reverification_even_between_scans(environment)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wake", ["start", "detect"])
-async def test_fresh_wake_or_listen_resumes_input_during_guard(monkeypatch, offline_logging, wake):
+@pytest.mark.parametrize(("message", "resumes"), [
+    ({"state": "start", "mode": "manual"}, False),
+    ({"state": "start", "mode": "manual", "session_id": "old"}, False),
+    ({"state": "detect", "text": "ordinary speech"}, False),
+    ({"state": "start", "mode": "manual", "session_id": "new"}, True),
+    ({"state": "detect", "text": "robi"}, True),
+])
+async def test_only_a_wake_or_new_listen_id_resumes_input_during_guard(monkeypatch, offline_logging, message, resumes):
+    from core.handle import receiveAudioHandle as receive
     from core.handle.textHandler import listenMessageHandler
 
     conn = SimpleNamespace(ota_store=object(), ota_verified=True, logger=Mock(),
-                           config={"wakeup_words": []}, headers={}, ota_epoch=1,
+                           config={"wakeup_words": ["robi"]}, headers={}, ota_epoch=1, session_id="old",
                            websocket=SimpleNamespace(send=AsyncMock()), client_listen_mode="manual",
-                           discard_queued_audio=Mock(), reset_audio_states=Mock())
+                           discard_queued_audio=Mock(), reset_audio_states=Mock(), client_aec=False,
+                           vad=SimpleNamespace(is_vad=Mock(return_value=False)),
+                           asr=SimpleNamespace(receive_audio=AsyncMock()))
     old = consent.begin(conn, "f" * 32)
     captured = consent.snapshot(conn)
     consent.end(conn, old)
@@ -1426,13 +1560,18 @@ async def test_fresh_wake_or_listen_resumes_input_during_guard(monkeypatch, offl
     monkeypatch.setattr(listenMessageHandler, "startToChat", chat)
     monkeypatch.setattr(listenMessageHandler, "enqueue_asr_report", Mock())
     conn.reset_audio_states.reset_mock()
-    await listenMessageHandler.ListenTextMessageHandler().handle(
-        conn, {"state": wake, "mode": "manual", "text": "ordinary speech"})
-    assert consent.reply_for(conn) is None and not consent.blocked(conn)
+    await listenMessageHandler.ListenTextMessageHandler().handle(conn, message)
+    assert consent.blocked(conn) is not resumes
     assert consent.stale(conn, captured)
-    conn.reset_audio_states.assert_called_once()
-    if wake == "detect":
-        chat.assert_awaited_once()
+    if not resumes:
+        await receive.handleAudioMessage(conn, b"late consent pcm")
+        conn.asr.receive_audio.assert_not_awaited()
+        conn.reset_audio_states.assert_not_called()
+        chat.assert_not_awaited()
+    else:
+        conn.reset_audio_states.assert_called_once()
+        if message["state"] == "detect":
+            chat.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -1464,9 +1603,9 @@ async def test_retained_reply_stops_dropping_pcm_when_guard_expires(monkeypatch,
 
 def test_migration_clears_unordered_running_values_and_old_arms(environment):
     store = environment.store
-    files, sha = environment.signed()
+    files, sha = environment.signed(BOOTSTRAP_VERSION)
     store.upload(tar(files))
-    store.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
     store.policy(DEVICE, True, "stable", sha)
     store.bootstrap(DEVICE, sha)
     with store._db() as db:
@@ -1478,7 +1617,35 @@ def test_migration_clears_unordered_running_values_and_old_arms(environment):
         row = migrated.view()["devices"][DEVICE]
         assert row["running"] is None and row["bootstrap"] is None
         assert row["pin"] == sha
-        migrated.legacy_post(DEVICE, BOARD, "2.6.36", "ota_0")
+        migrated.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
         assert migrated.assignment(DEVICE) is not None
+    finally:
+        migrated.workers.close()
+
+
+def test_older_releases_require_board_reverification(environment, monkeypatch):
+    store = environment.store
+    correct, correct_sha = environment.signed(BOOTSTRAP_VERSION)
+    wrong, wrong_sha = environment.signed(image=app_image(board=b"different-board"))
+    store.upload(tar(correct))
+    with monkeypatch.context() as old_validator:
+        old_validator.setattr("core.ota.release.application_version", lambda image: "2.6.37")
+        store.upload(tar(wrong))
+    store.legacy_post(DEVICE, BOARD, "2.6.35", "ota_0")
+    store.bootstrap(DEVICE, correct_sha)
+    store.policy(DEVICE, True, "stable", wrong_sha)
+    with store._db() as db:
+        db.execute("ALTER TABLE release DROP COLUMN board_verified")
+    migrated = OtaStore(environment.config, clock=lambda: environment.clock.now)
+    try:
+        assert migrated.assignment(DEVICE) is None
+        assert migrated.view()["devices"][DEVICE]["bootstrap"] is None
+        migrated.upload(tar(correct))
+        assert not migrated.release_trusted(correct_sha)
+        migrated.reverify(correct_sha)
+        assert migrated.release_trusted(correct_sha)
+        with pytest.raises(ValueError, match="board name"):
+            migrated.reverify(wrong_sha)
+        assert migrated.assignment(DEVICE) is None
     finally:
         migrated.workers.close()

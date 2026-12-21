@@ -11,6 +11,11 @@ APP_DESC_SIZE = 256
 ESP32_S3_CHIP_ID = 9
 
 
+# The firmware embeds BOARD_NAME as a standalone C string in mapped read-only data.
+BOARD_NAME_MARKER = b"\0ai-chatbot-t25s\0"
+DROM_START, DROM_END = 0x3C000000, 0x3E000000
+
+
 def application_version(image: bytes) -> str:
     if (len(image) < IMAGE_HEADER_SIZE or image[0] != 0xE9 or not 1 <= image[1] <= 16
             or int.from_bytes(image[12:14], "little") != ESP32_S3_CHIP_ID or image[23] != 1):
@@ -18,6 +23,7 @@ def application_version(image: bytes) -> str:
 
     pos = IMAGE_HEADER_SIZE
     checksum = 0xEF
+    board_found = False
     view = memoryview(image)
     for index in range(image[1]):
         if pos + SEGMENT_HEADER.size > len(image):
@@ -36,6 +42,9 @@ def application_version(image: bytes) -> str:
             version, separator, _ = image[pos + 16:pos + 48].partition(b"\0")
             if not separator:
                 raise ValueError("Unterminated ESP application version.")
+        if DROM_START <= address < address + size <= DROM_END:
+            marker_start = pos + APP_DESC_SIZE if index == 0 else pos
+            board_found |= image.find(BOARD_NAME_MARKER, marker_start, end) >= 0
         checksum = reduce(xor, view[pos:end], checksum)
         pos = end
 
@@ -45,4 +54,6 @@ def application_version(image: bytes) -> str:
         raise ValueError("Invalid ESP image checksum or trailer.")
     if hashlib.sha256(view[:digest_at]).digest() != image[digest_at:]:
         raise ValueError("Invalid ESP image digest.")
+    if not board_found:
+        raise ValueError("Missing ai-chatbot-t25s board name in ESP read-only data.")
     return version.decode("ascii")

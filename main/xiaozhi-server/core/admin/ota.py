@@ -100,6 +100,14 @@ def register(app, store, body_key):
             return web.json_response({"error": "A kiadás vagy az aláírókulcs ellenőrzése sikertelen."}, status=400)
         return web.json_response({"ok": True})
 
+    async def revoke(request):
+        sha = release_sha(request.match_info["sha"])
+        try:
+            await _run(store, store.revoke, sha)
+        except ValueError:
+            raise web.HTTPNotFound() from None
+        return web.json_response({"ok": True})
+
     async def channel(request):
         body = request[body_key]
         board, name, sha = body["board"], body["channel"], release_sha(body["sha"])
@@ -137,6 +145,7 @@ def register(app, store, body_key):
     if store is not None:
         app.router.add_post(UPLOAD_PATH, upload)
         app.router.add_put("/api/ota/releases/{sha}/reverify", reverify)
+        app.router.add_put("/api/ota/releases/{sha}/revoke", revoke)
         app.router.add_post("/api/ota/channel", channel)
         app.router.add_put("/api/ota/channel", channel)
         app.router.add_put("/api/ota/devices/{device_id}/{action}", device)

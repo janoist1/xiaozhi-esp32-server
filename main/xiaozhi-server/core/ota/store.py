@@ -13,19 +13,21 @@ import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from itertools import count
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from core import households
 from core.ota import BOOTSTRAP_PREFIX, PREFIX
+from core.ota.esp_image import application_version
 from core.ota.release import BOARD, VerifiedImage, verify_bundle, verify_release_signature, version_tuple
 from core.ota.workers import OtaWorkers
 
-BOOTSTRAP_MIN = (2, 6, 36)
+BOOTSTRAP_VERSION = "2.6.36"
 BOOTSTRAP_TTL = 2 * 3600
 BOOTSTRAP_DOWNLOADS = 3
+BOOT_VERSION_TTL = 5 * 60
 IMAGE_GRACE = 24 * 3600
 HISTORY_LIMIT = 100
 DEDUPE_LIMIT = 500
@@ -49,15 +51,17 @@ CREATE TABLE IF NOT EXISTS event_id (
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS release (
-    sha TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, data TEXT NOT NULL, revoked_at REAL, key_stamp TEXT
+    sha TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, data TEXT NOT NULL, revoked_at REAL, key_stamp TEXT,
+    board_verified INTEGER NOT NULL DEFAULT 0, admin_revoked INTEGER NOT NULL DEFAULT 0,
+    generation INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS channel (
     board TEXT NOT NULL, name TEXT NOT NULL, sha TEXT NOT NULL, PRIMARY KEY (board, name)
 );
 CREATE TABLE IF NOT EXISTS device (
     id TEXT PRIMARY KEY, board TEXT, enrollment_board TEXT, running TEXT, slot TEXT, state TEXT,
-    observation INTEGER NOT NULL DEFAULT 0,
-    enabled INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT 'stable', pin TEXT,
+    observation INTEGER NOT NULL DEFAULT 0, boot_observed_at REAL,
+    enabled INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT 'stable', pin TEXT, channel_sha TEXT,
     sha TEXT, assigned_as TEXT, assignment_id TEXT, offer_now INTEGER NOT NULL DEFAULT 0, downgrade_sha TEXT
 );
 CREATE TABLE IF NOT EXISTS previous (
@@ -81,6 +85,15 @@ class _StoreDB(sqlite3.Connection):
 
 class Conflict(ValueError):
     """The admin selection changed or the version is already taken."""
+
+
+@dataclass(frozen=True)
+class TransferGrant:
+    sha: str
+    generation: int
+    device: str
+    assignment: tuple | None = None
+    digest: bytes | None = None
 
 
 def validate_report(body):
@@ -135,6 +148,11 @@ class OtaStore:
                 # The older running value may have come from an unordered event report.
                 db.execute("ALTER TABLE device ADD COLUMN observation INTEGER NOT NULL DEFAULT 0")
                 db.execute("UPDATE device SET running = NULL, slot = NULL")
+            if "boot_observed_at" not in columns:
+                db.execute("ALTER TABLE device ADD COLUMN boot_observed_at REAL")
+            if "channel_sha" not in columns:
+                db.execute("ALTER TABLE device ADD COLUMN channel_sha TEXT")
+                db.execute("UPDATE device SET channel_sha = sha WHERE assigned_as = channel")
             if "source_version" not in {row["name"] for row in db.execute("PRAGMA table_info(bootstrap)")}:
                 db.execute("ALTER TABLE bootstrap ADD COLUMN source_version TEXT")
                 db.execute("DELETE FROM bootstrap")
@@ -143,6 +161,13 @@ class OtaStore:
                 db.execute("ALTER TABLE release ADD COLUMN revoked_at REAL")
             if "key_stamp" not in release_columns:
                 db.execute("ALTER TABLE release ADD COLUMN key_stamp TEXT")
+            if "board_verified" not in release_columns:
+                db.execute("ALTER TABLE release ADD COLUMN board_verified INTEGER NOT NULL DEFAULT 0")
+                db.execute("DELETE FROM bootstrap")  # Pre-existing releases have not passed the board check.
+            if "admin_revoked" not in release_columns:
+                db.execute("ALTER TABLE release ADD COLUMN admin_revoked INTEGER NOT NULL DEFAULT 0")
+            if "generation" not in release_columns:
+                db.execute("ALTER TABLE release ADD COLUMN generation INTEGER NOT NULL DEFAULT 0")
             self._migrate_event_ids(db)
             latest = db.execute("SELECT COALESCE(MAX(observation), 0) FROM device").fetchone()[0]
             self._observations = count(max(latest + 1, time.time_ns()))
@@ -209,7 +234,7 @@ class OtaStore:
             stamp = self._verified_stamp(data)
             if stamp is None:
                 raise ValueError("Signing key changed during upload")
-            db.execute("INSERT INTO release (sha, version, data, key_stamp) VALUES (?, ?, ?, ?)",
+            db.execute("INSERT INTO release (sha, version, data, key_stamp, board_verified) VALUES (?, ?, ?, ?, 1)",
                        (release.sha256, release.version, json.dumps(data), stamp))
             return data
 
@@ -233,12 +258,12 @@ class OtaStore:
 
     @staticmethod
     def _release(db, sha):
-        row = db.execute("SELECT data, revoked_at, key_stamp FROM release WHERE sha = ?", (sha,)).fetchone()
+        row = db.execute("SELECT data, revoked_at, key_stamp, board_verified, admin_revoked, generation "
+                         "FROM release WHERE sha = ?", (sha,)).fetchone()
         if row:
             release = json.loads(row["data"])
             if release["sha256"] == sha:
-                release["revoked_at"] = row["revoked_at"]
-                release["key_stamp"] = row["key_stamp"]
+                release.update({key: row[key] for key in row.keys() if key != "data"})
                 return release
 
     @staticmethod
@@ -265,10 +290,14 @@ class OtaStore:
             return None
 
     def _mark_revoked(self, db, sha):
-        db.execute("UPDATE release SET revoked_at = ? WHERE sha = ? AND revoked_at IS NULL", (self.clock(), sha))
+        db.execute("UPDATE release SET revoked_at = ?, generation = generation + 1 "
+                   "WHERE sha = ? AND revoked_at IS NULL", (self.clock(), sha))
         db.execute("DELETE FROM bootstrap WHERE sha = ?", (sha,))
 
     def _trusted(self, db, release):
+        return bool(self._key_trusted(db, release) and release["board_verified"] and not release["admin_revoked"])
+
+    def _key_trusted(self, db, release):
         if not release or release["revoked_at"] is not None or release["sha256"] in db.revocations:
             return False
         sha = release["sha256"]
@@ -286,8 +315,9 @@ class OtaStore:
     def scan_revocations(self):
         with self._db() as db:
             for row in db.execute("SELECT sha FROM release WHERE revoked_at IS NULL").fetchall():
-                self._trusted(db, self._release(db, row["sha"]))
-            return {row["sha"] for row in db.execute("SELECT sha FROM release WHERE revoked_at IS NOT NULL")}
+                self._key_trusted(db, self._release(db, row["sha"]))
+            return {row["sha"] for row in db.execute(
+                "SELECT sha FROM release WHERE revoked_at IS NOT NULL OR admin_revoked")}
 
     def release_trusted(self, sha):
         with self._db() as db:
@@ -301,11 +331,29 @@ class OtaStore:
                 if release:
                     self._trusted(db, release)
                 raise ValueError("Release signature is invalid or its key is unavailable")
-            VerifiedImage(*self._image(release)).close()
+            image = VerifiedImage(*self._image(release))
+            try:
+                if application_version(b"".join(iter(image.read_chunk, b""))) != release["version"]:
+                    raise ValueError("ESP application version does not match the manifest")
+            finally:
+                image.close()
             if self._verified_stamp(release) != stamp:
                 self._trusted(db, release)
                 raise ValueError("Signing key changed during verification")
-            db.execute("UPDATE release SET revoked_at = NULL, key_stamp = ? WHERE sha = ?", (stamp, sha))
+            db.execute("UPDATE release SET revoked_at = NULL, key_stamp = ?, board_verified = 1, admin_revoked = 0 "
+                       "WHERE sha = ?", (stamp, sha))
+            for row in db.execute("SELECT id FROM device WHERE enabled AND COALESCE(pin, channel_sha) = ?", (sha,)):
+                self._assign(db, row["id"])
+
+    def revoke(self, sha):
+        with self._db() as db:
+            if not self._release(db, sha):
+                raise ValueError("Unknown release")
+            db.execute("UPDATE release SET admin_revoked = 1, generation = generation + 1 "
+                       "WHERE sha = ? AND NOT admin_revoked", (sha,))
+            db.execute("DELETE FROM bootstrap WHERE sha = ?", (sha,))
+            for row in db.execute("SELECT id FROM device WHERE sha = ?", (sha,)).fetchall():
+                self._assign(db, row["id"])
 
     def _allowed_target(self, db, row, release, *, override=True):
         if not self._trusted(db, release):
@@ -324,7 +372,7 @@ class OtaStore:
         row = self._device(db, device)
         sha, assigned_as = None, None
         if row["enabled"] and row["enrollment_board"] == BOARD:
-            target = row["pin"] or self._channel(db, BOARD, row["channel"])
+            target = row["pin"] or row["channel_sha"]
             if target and self._allowed_target(db, row, self._release(db, target)):
                 sha = target
                 assigned_as = "pin" if row["pin"] else row["channel"]
@@ -337,13 +385,18 @@ class OtaStore:
         db.execute("UPDATE device SET sha = ?, assigned_as = ?, assignment_id = ?, offer_now = 0 WHERE id = ?",
                    (sha, assigned_as, uuid.uuid4().hex if sha else None, device))
 
-    def assignment(self, device, *, observed_version=None, observation=None):
+    def assignment(self, device, *, observed_version=None, observation=None, require_fresh=False):
         with self._db() as db:
-            if observation is not None:
-                self._observe(db, device, observed_version, observation)
+            accepted = observation is not None and self._observe(db, device, observed_version, observation)
             row = self._device(db, device)
             if not row or not row["sha"]:
                 return None
+            if require_fresh:
+                if observation is not None:
+                    if not accepted or row["running"] is None:
+                        return None
+                elif row["boot_observed_at"] is None or not 0 <= self.clock() - row["boot_observed_at"] < BOOT_VERSION_TTL:
+                    return None
             release = self._release(db, row["sha"])
             if not self._allowed_target(db, row, release):
                 return None
@@ -354,13 +407,37 @@ class OtaStore:
     def image_for(self, device, sha):
         with self._db() as db:
             row = self._device(db, device)
-            if (not row or (row["sha"] != sha and not db.execute(
-                    "SELECT 1 FROM previous WHERE device = ? AND sha = ? AND until > ?",
-                    (device, sha, self.clock())).fetchone())):
+            assignment = self._image_assignment(db, row, sha)
+            if assignment is None:
                 return None
             release = self._release(db, sha)
             if self._allowed_target(db, row, release, override=row["sha"] == sha):
-                return self._image(release)
+                return TransferGrant(sha, release["generation"], device, assignment=assignment), self._image(release)
+
+    def _image_assignment(self, db, row, sha):
+        if not row:
+            return None
+        if row["sha"] == sha:
+            return "current", row["assignment_id"]
+        previous = db.execute("SELECT until FROM previous WHERE device = ? AND sha = ? AND until > ?",
+                              (row["id"], sha, self.clock())).fetchone()
+        if previous:
+            return "previous", previous["until"]
+
+    def transfer_allowed(self, grant):
+        if not self.known(grant.device):
+            return False
+        with self._db() as db:
+            release = self._release(db, grant.sha)
+            if not release or release["generation"] != grant.generation or not self._trusted(db, release):
+                return False
+            row = self._device(db, grant.device)
+            if grant.digest is not None:
+                arm = db.execute("SELECT * FROM bootstrap WHERE digest = ? AND until > ?",
+                                 (grant.digest, self.clock())).fetchone()
+                return bool(arm and arm["sha"] == grant.sha and self._bootstrap_allowed(db, row, release, arm))
+            return (self._image_assignment(db, row, grant.sha) == grant.assignment
+                    and self._allowed_target(db, row, release, override=row["sha"] == grant.sha))
 
     def _image(self, release):
         sha = release["sha256"]
@@ -380,15 +457,18 @@ class OtaStore:
             running = None
         db.execute("INSERT OR IGNORE INTO device (id) VALUES (?)", (device,))
         if legacy_post:
-            updated = db.execute("UPDATE device SET board = ?, running = ?, observation = ?, slot = ? "
+            updated = db.execute("UPDATE device SET board = ?, running = ?, observation = ?, slot = ?, boot_observed_at = ? "
                                  "WHERE id = ? AND observation < ?",
                                  (board if board == BOARD else None, running, order,
-                                  slot if slot in ("ota_0", "ota_1") else None, device, order))
+                                  slot if slot in ("ota_0", "ota_1") else None,
+                                  self.clock() if running is not None else None, device, order))
         else:
-            updated = db.execute("UPDATE device SET running = ?, observation = ? WHERE id = ? AND observation < ?",
-                                 (running, order, device, order))
+            updated = db.execute("UPDATE device SET boot_observed_at = CASE WHEN running IS ? THEN boot_observed_at END, "
+                                 "running = ?, observation = ? WHERE id = ? AND observation < ?",
+                                 (running, running, order, device, order))
         if updated.rowcount:
             self._invalidate_bootstrap(db, device, running)
+            self._assign(db, device)
         return bool(updated.rowcount)
 
     def report(self, device, event):
@@ -424,7 +504,7 @@ class OtaStore:
                              (device, self.clock())).fetchone()
             if arm:
                 release = self._release(db, arm["sha"])
-                if not self._trusted(db, release) or not self._legacy_upgrade(arm["source_version"], version_tuple(release["version"])):
+                if not self._bootstrap_allowed(db, self._device(db, device), release, arm):
                     return None
                 token = self._token(device, arm["salt"])
                 digest = self._digest(token)
@@ -444,6 +524,11 @@ class OtaStore:
     def _digest(token):
         return hashlib.sha256(token.encode("ascii")).digest()
 
+    def _bootstrap_allowed(self, db, row, release, arm):
+        return (row and row["board"] == BOARD and row["running"] == arm["source_version"]
+                and release and release["version"] == BOOTSTRAP_VERSION and self._trusted(db, release)
+                and self._legacy_upgrade(row["running"], version_tuple(BOOTSTRAP_VERSION)))
+
     def reserve_bootstrap(self, token):
         if not BOOTSTRAP_TOKEN.fullmatch(token):
             return None
@@ -456,12 +541,10 @@ class OtaStore:
                 return None
             row = self._device(db, arm["device"])
             release = self._release(db, arm["sha"])
-            if (not row or row["board"] != BOARD or row["running"] != arm["source_version"]
-                    or not self._trusted(db, release)
-                    or not self._legacy_upgrade(row["running"], version_tuple(release["version"]))):
+            if not self._bootstrap_allowed(db, row, release, arm):
                 return None
             self._inflight[digest] = self._inflight.get(digest, 0) + 1
-            return digest, self._image(release)
+            return TransferGrant(arm["sha"], release["generation"], arm["device"], digest=digest), self._image(release)
 
     def finish_bootstrap(self, digest, success):
         with self._db() as db:
@@ -481,8 +564,8 @@ class OtaStore:
             row = self._device(db, device)
             release = self._release(db, sha)
             if (not row or row["board"] != BOARD or not self._trusted(db, release)
-                    or version_tuple(release["version"]) < BOOTSTRAP_MIN
-                    or not self._legacy_upgrade(row["running"], version_tuple(release["version"]))):
+                    or release["version"] != BOOTSTRAP_VERSION
+                    or not self._legacy_upgrade(row["running"], version_tuple(BOOTSTRAP_VERSION))):
                 raise ValueError("Device or release is ineligible for bootstrap")
             salt = secrets.token_bytes(32)
             digest = self._digest(self._token(device, salt))
@@ -496,13 +579,14 @@ class OtaStore:
         with self._db() as db:
             if pin is not None and not self._trusted(db, self._release(db, pin)):
                 raise ValueError("Release is unavailable")
-            target = pin or self._channel(db, board, channel)
+            channel_sha = self._channel(db, board, channel)
+            target = pin or channel_sha
             if allow_downgrade and (not enabled or not self._trusted(db, self._release(db, target))):
                 raise ValueError("A downgrade override requires a trusted release")
             db.execute("INSERT OR IGNORE INTO device (id) VALUES (?)", (device,))
-            db.execute("UPDATE device SET enabled = ?, enrollment_board = ?, channel = ?, pin = ?, "
+            db.execute("UPDATE device SET enabled = ?, enrollment_board = ?, channel = ?, pin = ?, channel_sha = ?, "
                        "downgrade_sha = ? WHERE id = ?",
-                       (enabled, board, channel, pin, target if allow_downgrade else None, device))
+                       (enabled, board, channel, pin, channel_sha, target if allow_downgrade else None, device))
             self._assign(db, device)
 
     def offer_now(self, device):
@@ -522,7 +606,7 @@ class OtaStore:
                               "AND channel = ? AND pin IS NULL ORDER BY id", (board, channel)):
             allowed = self._allowed_target(db, row, release)
             planned = (sha, channel) if allowed else (None, None)
-            if (row["sha"], row["assigned_as"]) != planned and self.known(row["id"]):
+            if (row["channel_sha"] != sha or (row["sha"], row["assigned_as"]) != planned) and self.known(row["id"]):
                 affected.append(row["id"])
         return dict(board=board, channel=channel, sha=sha, current=current, affected=affected)
 
@@ -542,6 +626,7 @@ class OtaStore:
             for device in preview["affected"]:
                 db.execute("UPDATE device SET downgrade_sha = NULL WHERE id = ? AND downgrade_sha IS NOT ?",
                            (device, sha))
+                db.execute("UPDATE device SET channel_sha = ? WHERE id = ?", (sha, device))
                 self._assign(db, device)
 
     def view(self):
@@ -551,9 +636,9 @@ class OtaStore:
             releases = [self._release(db, row["sha"]) for row in db.execute("SELECT sha FROM release")]
             release_by_sha = {release["sha256"]: release for release in releases}
             for release in releases:
-                release["key_revoked"] = not self._trusted(db, release)
-            bootstrap_releases = [release for release in releases if not release["key_revoked"]
-                                  and version_tuple(release["version"]) >= BOOTSTRAP_MIN]
+                release["key_revoked"] = not self._key_trusted(db, release)
+            bootstrap_ready = any(release["version"] == BOOTSTRAP_VERSION and not release["key_revoked"]
+                                  and release["board_verified"] and not release["admin_revoked"] for release in releases)
             devices = {}
             rows = {row["id"]: dict(row) for row in db.execute("SELECT * FROM device")}
             for device in sorted(rows.keys() | roster.keys()):
@@ -564,9 +649,8 @@ class OtaStore:
                 arm = db.execute("SELECT sha, until, downloads FROM bootstrap WHERE device = ? AND until > ?",
                                  (device, now)).fetchone()
                 row["bootstrap"] = dict(arm) if arm else None
-                row["bootstrap_eligible"] = row.get("board") == BOARD and any(
-                    self._legacy_upgrade(row.get("running"), version_tuple(release["version"]))
-                    for release in bootstrap_releases)
+                row["bootstrap_eligible"] = (bootstrap_ready and row.get("board") == BOARD
+                                              and self._legacy_upgrade(row.get("running"), version_tuple(BOOTSTRAP_VERSION)))
                 row["assignment_eligible"] = bool(row.get("sha") and self._allowed_target(db, row, release_by_sha.get(row["sha"])))
                 row["history"] = [dict(json.loads(event["data"]), received_at=event["received"]) for event in db.execute(
                     "SELECT received, data FROM event WHERE device = ? ORDER BY rowid DESC", (device,))]
@@ -574,6 +658,10 @@ class OtaStore:
             for release in releases:
                 release.pop("revoked_at")
                 release.pop("key_stamp")
-            return dict(enabled=True, boards=[BOARD], releases=sorted(releases, key=lambda r: version_tuple(r["version"]),
+                release.pop("generation")
+                release["admin_revoked"] = bool(release["admin_revoked"])
+                release["board_verified"] = bool(release["board_verified"])
+            return dict(enabled=True, boards=[BOARD], bootstrap_version=BOOTSTRAP_VERSION,
+                        releases=sorted(releases, key=lambda r: version_tuple(r["version"]),
                                                                      reverse=True), devices=devices,
                         channels={BOARD: {channel: self._channel(db, BOARD, channel) for channel in CHANNELS}})

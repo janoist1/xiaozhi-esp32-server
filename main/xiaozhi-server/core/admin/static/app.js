@@ -740,9 +740,15 @@ async function firmware(view) {
   const data = await api("ota");
   if (!data.enabled) return;
   const {releases, devices} = data;
+  const releaseStatus = release => {
+    if (release.admin_revoked) return "kiadás visszavonva";
+    if (release.key_revoked) return "kulcs visszavonva";
+    if (!release.board_verified) return "hardver-ellenőrzés szükséges";
+    return "";
+  };
   const versions = Object.fromEntries(releases.map(release =>
-    [release.sha256, release.version + (release.key_revoked ? " · kulcs visszavonva" : "")]));
-  const trusted = releases.filter(release => !release.key_revoked);
+    [release.sha256, [release.version, releaseStatus(release)].filter(Boolean).join(" · ")]));
+  const trusted = releases.filter(release => !releaseStatus(release));
   const bundle = input("file", "", {accept: ".tar"});
   const upload = button("Csomag feltöltése", async () => {
     if (!bundle.files.length) throw new Error("Válassz egy aláírt .tar csomagot.");
@@ -760,11 +766,16 @@ async function firmware(view) {
   }, "primary");
   const releaseList = el("ul", "", ...releases.map(r => el("li", "",
     versions[r.sha256] + " · " + r.board + " · " + r.size.toLocaleString("hu-HU") + " bájt · " + r.key_id,
-    ...(r.key_revoked ? [button("Újraellenőrzés és engedélyezés", async () => {
+    ...(releaseStatus(r) ? [button("Újraellenőrzés és engedélyezés", async () => {
       if (confirm(r.version + " újbóli engedélyezése az aktuális aláírókulccsal?")) {
         await change("ota/releases/" + r.sha256 + "/reverify", "PUT", {});
       }
-    })] : []))));
+    })] : []),
+    ...(r.admin_revoked ? [] : [button("Kiadás visszavonása", async () => {
+      if (confirm(r.version + " visszavonása? A folyamatban lévő letöltések is leállnak.")) {
+        await change("ota/releases/" + r.sha256 + "/revoke", "PUT", {});
+      }
+    }, "danger")]))));
   view.append(card(title("Kiadások"), row(field("Aláírt .tar csomag", bundle), upload),
     releaseList.children.length ? releaseList : small("Még nincs feltöltött kiadás.")));
 
@@ -833,14 +844,7 @@ async function firmware(view) {
         + " · Letöltés " + arm.downloads + "/3"),
       button("Hatástalanítás", () => change(path + "bootstrap", "PUT", {sha: null}))));
     } else {
-      const runningVersion = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/.exec(device.running || "");
-      const bootChoices = trusted.filter(r => r.board === device.board).filter(r => {
-        const [major, minor, patch] = r.version.split(".").map(Number);
-        const supported = major > 2 || major === 2 && (minor > 6 || minor === 6 && patch >= 36);
-        if (!supported || !runningVersion) return supported;
-        const [, a, b, c] = runningVersion.map(Number);
-        return major > a || major === a && (minor > b || minor === b && patch > c);
-      });
+      const bootChoices = trusted.filter(r => r.board === device.board && r.version === data.bootstrap_version);
       const boot = select([["", "Válassz kiadást"], ...bootChoices.map(r => [r.sha256, r.version])], "");
       const armButton = button("Élesítés", () => {
         if (confirm(device.name + " (" + id + ") → " + versions[boot.value]

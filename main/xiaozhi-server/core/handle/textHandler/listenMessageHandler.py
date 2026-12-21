@@ -155,7 +155,9 @@ class ListenTextMessageHandler(TextMessageHandler):
             )
         if msg_json["state"] == "start":
             if consent.blocked(conn) or consent.reply_for(conn):
-                consent.listen_start(conn, msg_json.get("mode"))
+                consent.listen_start(conn, msg_json.get("mode"), msg_json.get("session_id"))
+                if consent.current(conn) is None and consent.quiet(conn):
+                    return
             # 设备从播放模式切回录音模式,清除所有音频状态和缓冲区
             conn.discard_queued_audio()
             if getattr(conn, "client_listen_mode", None) == "manual":
@@ -195,7 +197,12 @@ class ListenTextMessageHandler(TextMessageHandler):
         elif msg_json["state"] == "detect":
             if consent.current(conn):
                 return
-            consent.resume(conn)
+            if consent.quiet(conn):
+                text = msg_json.get("text")
+                if (not isinstance(text, str) or remove_punctuation_and_length(text)[1]
+                        not in (conn.config.get("wakeup_words") or ())):
+                    return
+                consent.resume(conn)
             conn.client_have_voice = False
             conn.reset_audio_states()
             if "text" in msg_json:

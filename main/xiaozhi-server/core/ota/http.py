@@ -19,6 +19,7 @@ from core.ota.workers import OtaBusy
 
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_REPORT = 4096
+MAX_REPORTS = 8
 MAX_TRANSFERS = 2
 BOOTSTRAP_IP_LIMIT = 10
 UNVERIFIED_IP_LIMIT = 10
@@ -32,6 +33,7 @@ class OtaHttp:
         self.config = config
         self.store = store
         self._transfers = 0
+        self._reports = 0
         self._idle = asyncio.Event()
         self._idle.set()
         self._active_sources = set()
@@ -72,32 +74,29 @@ class OtaHttp:
             finally:
                 timer.cancel()
             try:
-                revoked = await self.store.workers.run(self.store.scan_revocations)
+                active = tuple(self._active_sends.items())
+                invalid = await self.store.workers.run(self._invalid_senders, active)
             except OtaBusy:
                 # The sender also checks trust before reading each chunk.
                 continue
             except Exception as exc:
                 log.error("OTA trust scan failed (%s)", type(exc).__name__)
                 continue
-            for sender, (sha, transport) in tuple(self._active_sends.items()):
-                if sha in revoked and not sender.done():
+            for sender, transport in invalid:
+                if not sender.done():
                     if transport is not None:
                         transport.abort()
                     sender.cancel()
 
+    def _invalid_senders(self, active):
+        revoked = self.store.scan_revocations()
+        return [(sender, transport) for sender, (grant, transport) in active
+                if grant.sha in revoked or not self.store.transfer_allowed(grant)]
+
     def _source(self, request):
         return _client_ip(request.headers, request.remote, self._trusted_proxies) or "unknown"
 
-    def _auth_decision(self, scope, headers, device, remote):
-        scopes = self.store.scopes
-        private = private_logs.set(bool(scopes and scopes.private_device(device)))
-        try:
-            allowed = self.store.known(device)
-            return device_auth.check(self.config, scope, headers, device, remote, allowed=allowed)
-        finally:
-            private_logs.reset(private)
-
-    async def _device(self, request):
+    def _device(self, request):
         raw = single_header(request.headers, "Device-Id")
         client = single_header(request.headers, "Client-Id")
         device = households.normalize(raw)
@@ -107,10 +106,14 @@ class OtaHttp:
             self._limit_source(self._unverified_windows, self._source(request), UNVERIFIED_IP_LIMIT)
             raise web.HTTPUnauthorized(headers=NO_STORE)
 
-        # Upstream verifies a fresh proof before consulting its failure limiter.
-        decision = await self.store.workers.run_queued(
-            self._auth_decision, "http:" + request.path, request.headers, device, request.remote
-        )
+        # Verify against the in-memory key snapshot. Only verified proofs reach the worker
+        # for the live allowlist and store. Keep the inline path free of logging I/O.
+        private = private_logs.set(True)
+        try:
+            decision = device_auth.check(self.config, "http:" + request.path, request.headers,
+                                         device, request.remote)
+        finally:
+            private_logs.reset(private)
         if decision.status == 200:
             return device
         if decision.status == 429:
@@ -121,13 +124,29 @@ class OtaHttp:
         self._limit_source(self._unverified_windows, self._source(request), UNVERIFIED_IP_LIMIT)
         raise web.HTTPUnauthorized(headers=NO_STORE)
 
+    def _work_for(self, device, work, *args, **kwargs):
+        if not self.store.known(device):
+            raise web.HTTPUnauthorized(headers=NO_STORE)
+        return work(*args, **kwargs)
+
+    @staticmethod
+    def _unavailable():
+        return web.HTTPServiceUnavailable(headers={**NO_STORE, "Retry-After": "1"})
+
+    async def _run(self, work, *args, **kwargs):
+        try:
+            return await self.store.workers.run(work, *args, **kwargs)
+        except OtaBusy:
+            raise self._unavailable() from None
+
     async def check(self, request):
         reported = header_values(request.headers, "Device-Version")
         observation = self.store.next_observation() if reported else None
-        device = await self._device(request)
-        assignment = await self.store.workers.run_queued(
-            self.store.assignment, device, observed_version=reported[0] if len(reported) == 1 else None,
-            observation=observation,
+        device = self._device(request)
+        assignment = await self._run(
+            self._work_for, device, self.store.assignment, device,
+            observed_version=reported[0] if len(reported) == 1 else None,
+            observation=observation, require_fresh=True,
         )
         return web.json_response({"schema": 1, "assignment": assignment}, headers=NO_STORE)
 
@@ -141,23 +160,44 @@ class OtaHttp:
         if not SHA256.fullmatch(sha):
             raise web.HTTPNotFound(headers=NO_STORE)
         self._no_range(request)
-        device = await self._device(request)
+        device = self._device(request)
         return await self._download(request, device=device, sha=sha)
 
     async def report(self, request):
-        device = await self._device(request)
+        device = self._device(request)
+        if self._reports >= MAX_REPORTS:
+            raise self._unavailable()
+        self._reports += 1
+        try:
+            with self.store.workers.reserve() as run:
+                return await self._report(request, device, run)
+        except OtaBusy:
+            raise self._unavailable() from None
+        finally:
+            self._reports -= 1
+
+    async def _report(self, request, device, run):
+        # Carry out invalidation before returning a rejection. A missing or unreadable
+        # running version cannot preserve an arm.
         if request.content_type != "application/json":
+            await run(self._work_for, device, self.store.invalidate_bootstrap, device)
             raise web.HTTPUnsupportedMediaType(headers=NO_STORE)
         payload = None
         try:
+            if request.content_length is not None and request.content_length > MAX_REPORT:
+                raise web.HTTPRequestEntityTooLarge(max_size=MAX_REPORT, actual_size=request.content_length)
             body = await asyncio.wait_for(request.clone(client_max_size=MAX_REPORT).read(), timeout=5)
             payload = json.loads(body, object_pairs_hook=unique_object)
             event = validate_report(payload)
+        except web.HTTPRequestEntityTooLarge as exc:
+            await run(self._work_for, device, self.store.invalidate_bootstrap, device)
+            exc.headers.update(NO_STORE)
+            raise
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, asyncio.TimeoutError):
             reported = payload.get("running") if isinstance(payload, dict) else None
-            await self.store.workers.run_queued(self.store.invalidate_bootstrap, device, reported)
+            await run(self._work_for, device, self.store.invalidate_bootstrap, device, reported)
             raise web.HTTPBadRequest(headers=NO_STORE) from None
-        await self.store.workers.run_queued(self.store.report, device, event)
+        await run(self._work_for, device, self.store.report, device, event)
         return web.json_response({"ok": True}, headers=NO_STORE)
 
     async def bootstrap(self, request):
@@ -190,30 +230,27 @@ class OtaHttp:
         return web.HTTPTooManyRequests(headers={**NO_STORE, "Retry-After": str(seconds)})
 
     def _prepare_image(self, device, sha, token):
-        digest = None
         if token is not None:
             reservation = self.store.reserve_bootstrap(token)
-            if not reservation:
-                return None
-            digest, image = reservation
         else:
-            image = self.store.image_for(device, sha)
-        if not image:
+            reservation = self._work_for(device, self.store.image_for, device, sha)
+        if not reservation:
             return None
+        grant, image = reservation
         try:
-            return VerifiedImage(*image), digest
+            return VerifiedImage(*image), grant
         except (OSError, ValueError):
-            if digest is not None:
-                self.store.finish_bootstrap(digest, False)
+            if grant.digest is not None:
+                self.store.finish_bootstrap(grant.digest, False)
             return None
 
     def _dispose(self, opened, success):
-        image, digest = opened
+        image, grant = opened
         try:
             image.close()
         finally:
-            if digest is not None:
-                self.store.finish_bootstrap(digest, success)
+            if grant.digest is not None:
+                self.store.finish_bootstrap(grant.digest, success)
 
     def _release_admission(self, source):
         self._transfers -= 1
@@ -240,7 +277,7 @@ class OtaHttp:
         if source is not None and source in self._active_sources:
             raise self._busy()
         if self._transfers >= MAX_TRANSFERS:
-            raise web.HTTPServiceUnavailable(headers={**NO_STORE, "Retry-After": "1"})
+            raise self._unavailable()
         self._transfers += 1
         self._idle.clear()
         if source is not None:
@@ -248,7 +285,10 @@ class OtaHttp:
         opened = None
         success = delegated_cleanup = False
         try:
-            job = await self.store.workers.enqueue(self._prepare_image, device, sha, token)
+            try:
+                job = self.store.workers.submit(self._prepare_image, device, sha, token)
+            except OtaBusy:
+                raise self._unavailable() from None
             try:
                 opened = await asyncio.shield(job)
             except asyncio.CancelledError:
@@ -263,16 +303,16 @@ class OtaHttp:
                 raise
             if opened is None:
                 raise web.HTTPNotFound(headers=NO_STORE)
-            image, _ = opened
-            if not await self.store.workers.run_queued(self.store.release_trusted, image.sha256):
+            image, grant = opened
+            if not await self._run(self.store.transfer_allowed, grant):
                 raise web.HTTPNotFound(headers=NO_STORE)
             headers = {**NO_STORE, "Content-Type": "application/octet-stream"}
             if token is not None:
                 headers["Referrer-Policy"] = "no-referrer"
             response = web.StreamResponse(headers=headers)
             response.content_length = image.size
-            sender = asyncio.create_task(self._send_image(request, response, image))
-            self._active_sends[sender] = (image.sha256, request.transport)
+            sender = asyncio.create_task(self._send_image(request, response, image, grant))
+            self._active_sends[sender] = (grant, request.transport)
             try:
                 await asyncio.wait_for(sender, timeout=60)
                 success = True
@@ -288,16 +328,17 @@ class OtaHttp:
                 if cleanup is not None:
                     await asyncio.shield(cleanup)
 
-    async def _send_image(self, request, response, image):
+    async def _send_image(self, request, response, image, grant):
         await response.prepare(request)
         while image.remaining:
-            chunk = await self.store.workers.run_queued(self._read_trusted_chunk, image)
+            # At most two transfers can submit one continuation apiece, even at capacity.
+            chunk = await self.store.workers.run(self._read_trusted_chunk, image, grant, essential=True)
             await response.write(chunk)
-        if not await self.store.workers.run_queued(self.store.release_trusted, image.sha256):
-            raise ValueError("OTA release revoked during transfer")
+        if not await self.store.workers.run(self.store.transfer_allowed, grant, essential=True):
+            raise ValueError("OTA transfer authorization revoked")
         await response.write_eof()
 
-    def _read_trusted_chunk(self, image):
-        if not self.store.release_trusted(image.sha256):
-            raise ValueError("OTA release revoked during transfer")
+    def _read_trusted_chunk(self, image, grant):
+        if not self.store.transfer_allowed(grant):
+            raise ValueError("OTA transfer authorization revoked")
         return image.read_chunk()

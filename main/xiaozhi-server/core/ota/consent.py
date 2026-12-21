@@ -41,6 +41,7 @@ class Consent:
     setup_deadline: float = 0
     timer: asyncio.TimerHandle | None = None
     listening: bool = False
+    listen_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,7 +135,8 @@ def _clear_audio(conn):
 def begin(conn, offer_id):
     conn.ota_epoch = snapshot(conn).epoch + 1
     _clear_audio(conn)
-    session = Consent(offer_id, setup_deadline=time.monotonic() + SETUP_TIMEOUT)
+    session = Consent(offer_id, setup_deadline=time.monotonic() + SETUP_TIMEOUT,
+                      listen_id=getattr(conn, "session_id", None))
     conn.ota_session = conn.ota_reply = session
     _arm(conn, session, SETUP_TIMEOUT)
     return session
@@ -147,19 +149,23 @@ def _arm(conn, session, seconds):
     session.timer = loop.call_later(seconds, lambda: loop.create_task(expire(conn, session)))
 
 
-def listen_start(conn, mode):
+def listen_start(conn, mode, listen_id=None):
     session = current(conn)
     if session:
         if mode == "manual" and session.deadline is None and time.monotonic() < session.setup_deadline:
             session.deadline = time.monotonic() + TIMEOUT
             session.listening = True
+            if isinstance(listen_id, str) and listen_id:
+                session.listen_id = listen_id
             _arm(conn, session, TIMEOUT)
         return
-    resume(conn)
+    reply = reply_for(conn)
+    if reply and reply.listen_id and isinstance(listen_id, str) and listen_id and listen_id != reply.listen_id:
+        resume(conn)
 
 
 def resume(conn):
-    """A fresh wake or listen ends the post-session quarantine for new input."""
+    """Release the quarantine for a fresh wake or an explicitly new listen session."""
     if current(conn) is None and (quiet(conn) or isinstance(getattr(conn, "ota_reply", None), Consent)):
         conn.ota_reply = None
         conn.ota_quiet_until = 0
