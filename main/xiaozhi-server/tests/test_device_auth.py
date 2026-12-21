@@ -436,51 +436,111 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
 
     async def test_overdue_eligibility_completion_cannot_win_timer_race(self):
         challenge = await self.ota_challenge()
-        wait_for = asyncio.wait_for
+        wait = asyncio.wait
 
-        async def late_delivery(awaitable, timeout):
-            result = await wait_for(awaitable, timeout)
-            if isinstance(awaitable, asyncio.Future):
-                # Simulate the loop delivering success before an overdue timer.
-                resume = asyncio.Event()
-                asyncio.get_running_loop().call_later(timeout, resume.set)
-                await resume.wait()
+        async def late_delivery(jobs, *, timeout):
+            result = await wait(jobs, timeout=timeout)
+            if timeout > 0.1:
+                return result  # The body read has the whole boot budget.
+            # Simulate the loop delivering success before an overdue timer.
+            resume = asyncio.Event()
+            asyncio.get_running_loop().call_later(timeout, resume.set)
+            await resume.wait()
             return result
 
         with patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 0.1), \
-                patch.object(asyncio, "wait_for", late_delivery):
+                patch.object(asyncio, "wait", late_delivery):
             self.assert_uncharged_challenge(await self.retry(challenge), challenge)
 
-    async def test_loaded_revocation_is_final_even_if_another_reader_fails(self):
+    async def test_replaced_allowlist_snapshot_is_read_again(self):
         path, scopes = self.boot_scopes()
         households = self.ota.known_devices
         load = households._data
-        loop = asyncio.get_running_loop()
+
+        def fail_then_recover():
+            path.unlink()
+            failed = load(self.config)
+            path.write_text(DEVICE + "\n")
+            load(self.config)  # Another reader recovers before classification.
+            return failed
+
+        def revoke_then_fail():
+            path.write_text("")
+            revoked = load(self.config)
+            path.unlink()
+            load(self.config)  # Another reader fails before classification.
+            path.write_text("")
+            return revoked
+
+        def allow_then_revoke():
+            path.write_text(DEVICE + "\n")
+            allowed = load(self.config)
+            path.write_text("")
+            load(self.config)
+            return allowed
+
         for registry in (None, scopes):
             self.ota_handler.scopes = registry
-            challenge = await self.ota_challenge()
+            for race, admitted in ((fail_then_recover, True), (revoke_then_fail, False), (allow_then_revoke, False)):
+                with self.subTest(race=race.__name__, scoped=registry is not None):
+                    path.write_text(DEVICE + "\n")
+                    challenge = await self.ota_challenge()
+                    pending = [race]
+                    with patch.object(households, "_data", side_effect=lambda config: (
+                            pending.pop()() if pending else load(config))), \
+                            patch.object(self.ota_handler, "_observe"):
+                        result = await self.retry(challenge)
+                    if admitted:
+                        self.assertEqual(result[0].status, 200)
+                        self.assertIn("websocket", result[1])
+                    else:
+                        self.assert_uncharged_challenge(result, challenge)
+        self.assertFalse(self.service._limiter._failures)
+
+    async def test_revocation_after_snapshot_denies_scoped_boot(self):
+        path, scopes = self.boot_scopes()
+        resolve = scopes.resolve_ota_snapshot
+
+        def revoked_after(device, data):
+            result = resolve(device, data)
             path.write_text("")
-            loaded = asyncio.Event()
-            release = threading.Event()
+            return result
 
-            def paused_read(config):
-                data = load(config)
-                loop.call_soon_threadsafe(loaded.set)
-                release.wait(5)
-                return data
+        challenge = await self.ota_challenge()
+        with patch.object(scopes, "resolve_ota_snapshot", side_effect=revoked_after) as lookup:
+            self.assert_uncharged_challenge(await self.retry(challenge), challenge)
+        self.assertEqual(lookup.call_count, 2)  # The second read decides.
 
-            with patch.object(households, "_data", side_effect=paused_read) as read:
-                boot = asyncio.create_task(self.retry(challenge))
-                try:
-                    await asyncio.wait_for(loaded.wait(), 1)
-                    path.unlink()
-                    await asyncio.to_thread(load, self.config)
-                    self.assertIsNone(households._cache["mtime"])
-                    path.write_text(DEVICE + "\n")  # An erroneous retry would now succeed.
-                finally:
-                    release.set()
-                self.assert_uncharged_challenge(await boot, challenge)
-                read.assert_called_once()
+    async def test_cancellation_racing_with_completion_is_not_swallowed(self):
+        loop = asyncio.get_running_loop()
+        job = loop.create_future()
+        waiter = asyncio.create_task(self.ota._wait_until(job, loop.time() + 5))
+        await asyncio.sleep(0)
+        job.set_result("done")
+        waiter.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiter
+
+    async def test_blocked_store_never_starves_eligibility_or_starts_late(self):
+        handler = self.ota_handler
+        handler.ota = Mock()
+        handler.signed_ota_enabled = True
+        handler.ota.next_observation.side_effect = range(1, 10)
+        release = threading.Event()
+        handler.ota.legacy_post.side_effect = lambda *args, **kwargs: release.wait(5) and None
+        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 0.2):
+            try:
+                for _ in range(4):
+                    response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+                    self.assertEqual(response.status, 200)
+                    self.assertIn("websocket", body)
+                self.assertEqual(handler.ota.legacy_post.call_count, 2)
+            finally:
+                release.set()
+            while handler._verified._pending:
+                await asyncio.sleep(0.01)
+        # The queued reports expired with their responses and must not run now.
+        self.assertEqual(handler.ota.legacy_post.call_count, 2)
 
     async def test_verified_eligibility_retries_scope_exception_and_failed_file_load(self):
         path, scopes = self.boot_scopes()
@@ -490,13 +550,13 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         path.write_text(DEVICE + "\n# updated\n")
         with patch.object(self.ota, "VERIFIED_ELIGIBILITY_BUDGET", 1.0), \
                 patch.object(scopes, "resolve_ota_snapshot", wraps=resolve,
-                             side_effect=[DEFAULT, OSError(), DEFAULT]) as lookup, \
+                             side_effect=[OSError(), DEFAULT]) as lookup, \
                 patch.object(self.ota.known_devices, "_load_txt", wraps=load, side_effect=[OSError(), DEFAULT]) as read, \
                 patch.object(self.ota_handler, "_observe"):
             response, body = await self.retry(await self.ota_challenge())
         self.assertEqual(response.status, 200)
         self.assertIn("websocket", body)
-        self.assertEqual(lookup.call_count, 3)
+        self.assertEqual(lookup.call_count, 2)  # The failed file load never reaches it.
         self.assertEqual(read.call_count, 2)
         self.assertFalse(self.service._limiter._failures)
 
@@ -547,8 +607,9 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(handler._eligibility_jobs)
         self.assertFalse(self.service._limiter._failures)
 
-    async def test_v1_order_is_allocated_inline_and_cap_still_answers_401(self):
+    async def test_v1_order_is_allocated_inline_and_full_pool_only_omits_the_offer(self):
         handler = self.ota_handler
+        handler.logger = Mock()
         handler.ota = Mock()
         handler.ota.legacy_post.return_value = None
         handler.signed_ota_enabled = True
@@ -562,14 +623,16 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             release = threading.Event()
             busy = handler._verified.submit(release.wait, 5)
             try:
-                nonce = await self.ota_challenge()
-                self.assert_uncharged_challenge(await self.retry(nonce), nonce)
+                response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+                self.assertEqual(response.status, 200)
+                self.assertIn("websocket", body)
             finally:
                 release.set()
                 await busy
-        # The order is taken right after the proof, before eligibility refuses.
         self.assertEqual(handler.ota.next_observation.call_count, 3)
         self.assertEqual(handler.ota.legacy_post.call_count, 2)
+        handler.logger.bind.return_value.warning.assert_called_once_with(
+            "OTA legacy offer skipped (verified pool full)")
 
     async def test_verified_body_timeout_gives_fresh_challenge_before_eligibility(self):
         challenge = await self.ota_challenge()
@@ -939,7 +1002,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await send(owner, revoked=True)).status, 401)
                 self.assertEqual(successes, [(False, f"device auth ok ota {OTHER_DEVICE}")])
                 pools = [call.args[0] for call in submit.call_args_list]
-                self.assertEqual(set(pools), {handler._verified._pool, handler._status_workers._pool})
+                self.assertEqual(set(pools), {handler._eligibility_workers._pool, handler._status_workers._pool})
                 self.assertEqual(pools.count(handler._status_workers._pool), 2)
                 self.assertFalse(any(job.done() for job in blocked))
         finally:
@@ -947,6 +1010,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*blocked)
             handler._legacy.close()
             handler._verified.close()
+            handler._eligibility_workers.close()
             handler._status_workers.close()
 
     async def drain_observations(self):
@@ -1072,13 +1136,12 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         handler.ota = Mock()
         handler.signed_ota_enabled = True
         handler.ota.next_observation.return_value = 7
-        handler.ota.legacy_post.side_effect = RuntimeError("private message")
+        handler.ota.legacy_post.side_effect = RuntimeError(f"disk error for {DEVICE.upper()}\nmore")
         response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
         self.assertEqual(response.status, 200)
         self.assertIn("websocket", body)
         warnings = [c.args[0] for c in handler.logger.bind.return_value.warning.call_args_list]
-        self.assertIn("OTA bootstrap lookup failed: RuntimeError", warnings)
-        self.assertFalse(any(DEVICE in w or "private" in w for w in warnings))
+        self.assertEqual(warnings, ["OTA bootstrap lookup failed: RuntimeError: disk error for <device> more"])
 
     async def test_blocked_observations_keep_futures_and_coalesce_without_delaying_boot(self):
         handler = self.ota_handler

@@ -558,7 +558,7 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     try:
         with patch.object(enabled._verified, "submit", wraps=enabled._verified.submit) as submit:
             response = await asyncio.wait_for(verified_post(payload), 1)
-            jobs = [call.args[0] for call in submit.call_args_list]
+            jobs = [call.args[2] for call in submit.call_args_list]  # (_start_before, cutoff, func, ...)
             assert environment.store.legacy_post in jobs
             assert environment.store.next_observation not in jobs
             assert all(call.kwargs.get("essential") for call in submit.call_args_list)
