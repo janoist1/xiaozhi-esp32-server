@@ -4,7 +4,7 @@ import asyncio
 import functools
 from copy import deepcopy
 from contextvars import copy_context
-from core.agent_policy import HUMOR_TOOLS, allowed
+from core.agent_policy import allowed
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -45,8 +45,6 @@ class ServerPluginExecutor(ToolExecutor):
                 if tool_name in ("family_memory", "voice_profile"):
                     from core.voiceid import VoiceTurn
                     arguments = dict(arguments, _voice=speaker if isinstance(speaker, VoiceTurn) else None)
-                elif tool_name in HUMOR_TOOLS:
-                    arguments = dict(arguments, _speaker=speaker)
                 call = functools.partial(func_item.func, conn, **arguments)
             else:  # WAIT 等不传conn（含 type 未指定的插件）
                 call = functools.partial(func_item.func, **arguments)
@@ -125,11 +123,9 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 合并所有需要的函数
         # Adding a set element can reorder unrelated tools and change the cached prompt.
-        ordinary = [n for n in config_functions if n != "board_show" and n not in HUMOR_TOOLS]
-        all_required_functions = list(set(necessary_functions + ordinary))
+        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n != "board_show"]))
         if getattr(self.conn, "intent_type", self.config["selected_module"]["Intent"]) == "function_call":
             all_required_functions.append("board_show")
-        all_required_functions.extend(HUMOR_TOOLS)
 
         for func_name in all_required_functions:
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):

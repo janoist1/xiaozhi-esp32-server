@@ -73,8 +73,6 @@ class PhraseTests(unittest.TestCase):
                 }},
             }},
             {"name": "camera", "description": "Use 'fotózd le'."},
-            {"function": {"name": "get_riddle", "description": 'Use "találós kérdés".'}},
-            {"function": {"name": "tell_joke", "parameters": {"enum": ["animals"]}}},
         ]
         self.assertEqual(list(extract_tool_phrases(tools)),
                          ["tedd fel a táskára", "Kamilla táskája", "Viola", "Nándi", "7E", "M2", "fotózd le"])

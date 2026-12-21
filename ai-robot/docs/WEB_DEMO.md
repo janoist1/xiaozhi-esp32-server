@@ -108,7 +108,9 @@ In this table `U` = `core/utils/`, `H` = `core/handle/`, `P` = `core/providers/`
 
 ### Jokes and riddles
 
-After the sleep check, `core/demo/humor_route.py` uses the shared rules in `core/utils/humor.py`. Direct requests such as “Mondasz egy találós kérdést?” and “Mesélsz egy viccet?” start an activity. Quotes, negations and passing mentions go to chat. During a riddle, the router accepts an exact normalized answer or alias, a short guess, a hint request or an explicit give-up. A wrong guess never reveals the answer, even after both hints. Unrelated speech such as “Ki vagy?” clears the game and goes to chat.
+After the sleep check, `core/demo/humor_route.py` uses the shared rules in `core/utils/humor.py`. Direct requests such as “Mondasz egy találós kérdést?”, “Mesélsz egy viccet?” and “Találós kérdést tudsz feltenni?” start an activity. Quotes, negations and passing mentions go to chat.
+
+During a riddle, repeating the clue or saying “Fejtsd meg!” repeats the question and preserves the hint and guess counts. “Tippet kérek!” asks for a hint. An exact normalized answer or alias solves the riddle. A wrong guess invites another try or an explicit “Feladom” and offers a hint if one remains. The game and its pending offer expire after 60 seconds without a move on the session clock. Unrelated speech such as “Ki vagy?” clears the game and goes to chat.
 
 The server remembers a hint, joke or riddle offer for one reply. A short “igen” accepts it, including when the fixed fallback asks “Kérsz egy találós kérdést?” A refusal gets a short acknowledgement and leaves any riddle open for another guess. After “Feladod?”, a bare “igen” prompts the visitor to say “Feladom” explicitly. The model names the exact request to say when suggesting humor. Its output never sets a pending offer.
 

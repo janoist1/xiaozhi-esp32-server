@@ -124,7 +124,7 @@ class IntentProvider(IntentProviderBase):
         )
         return prompt
 
-    async def replyResult(self, text: str, original_text: str, *, raise_on_error=False):
+    async def replyResult(self, text: str, original_text: str):
         """使用 asyncio.to_thread 避免阻塞事件循环"""
         try:
             user_prompt = (
@@ -140,8 +140,6 @@ class IntentProvider(IntentProviderBase):
             return llm_result
         except Exception as e:
             logger.bind(tag=TAG).error(f"Error in generating reply result: {e}")
-            if raise_on_error:
-                raise
             return get_system_error_response(self.config)
 
     async def detect_intent(
@@ -164,9 +162,7 @@ class IntentProvider(IntentProviderBase):
         cache_key = hashlib.md5((owner + text).encode()).hexdigest()
 
         # 检查缓存
-        # "One more" depends on this connection's preceding activity.
-        humor_tools = humor.turn_tools(conn, text)
-        cached_intent = None if humor_tools else self.cache_manager.get(self.CacheType.INTENT, cache_key)
+        cached_intent = self.cache_manager.get(self.CacheType.INTENT, cache_key)
         if cached_intent is not None:
             cache_time = time.time() - total_start_time
             logger.bind(tag=TAG).debug(
@@ -174,24 +170,20 @@ class IntentProvider(IntentProviderBase):
             )
             return cached_intent
 
-        prompt = self.promot
-        if not prompt or humor_tools:
-            functions = list(conn.func_handler.get_functions() or [])
+        if self.promot == "":
+            functions = conn.func_handler.get_functions()
             if hasattr(conn, "mcp_client"):
                 mcp_tools = conn.mcp_client.get_available_tools()
                 if mcp_tools is not None and len(mcp_tools) > 0:
+                    if functions is None:
+                        functions = []
                     functions.extend(mcp_tools)
 
-            functions, rule = humor.filter_tools(functions, humor_tools)
-            prompt = self.get_intent_system_prompt(functions)
-            if rule:
-                prompt += "\n" + rule
-            elif not humor_tools:
-                self.promot = prompt
+            self.promot = self.get_intent_system_prompt(functions)
 
         music_config = initialize_music_handler(conn)
         music_file_names = music_config["music_file_names"]
-        prompt_music = f"{prompt}\n<musicNames>{music_file_names}\n</musicNames>"
+        prompt_music = f"{self.promot}\n<musicNames>{music_file_names}\n</musicNames>"
 
         plugin_config = _hass_plugin_config(conn.config.get("plugins", {}))
         devices_text = _devices_text(plugin_config.get("devices", ""))
@@ -292,8 +284,7 @@ class IntentProvider(IntentProviderBase):
                     logger.bind(tag=TAG).info(f"检测到函数调用意图: {function_name}")
 
             # 统一缓存处理和返回
-            if not humor_tools:
-                self.cache_manager.set(self.CacheType.INTENT, cache_key, intent)
+            self.cache_manager.set(self.CacheType.INTENT, cache_key, intent)
             postprocess_time = time.time() - postprocess_start_time
             logger.bind(tag=TAG).debug(f"意图后处理耗时: {postprocess_time:.4f}秒")
             return intent

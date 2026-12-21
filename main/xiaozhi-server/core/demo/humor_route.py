@@ -1,16 +1,20 @@
 """Route recognized speech to curated humor using only this socket's game state."""
 
+import re
 import time
+from dataclasses import replace
 
 from core.utils import humor
 
 _YES = {"igen", "kerek", "jo", "persze"}
 _NO = {"nem", "nem kerek", "ne aruld el"}
+_POLITE_VERBS = re.compile(r"\b(?:mondasz|meselsz)\b")
 
 
 class HumorRoute:
-    def __init__(self, limit):
+    def __init__(self, limit, clock=time.monotonic):
         self.limit = limit
+        self.clock = clock
         self.recent = {"jokes": [], "riddles": []}
         self.last = self.game = self.pending = None
 
@@ -27,13 +31,18 @@ class HumorRoute:
             # Public speech is never a robot's JSON transcript envelope.
             self.game = self.last = self.pending = None
             return None
-        if self.game and self.game.expired:
-            self.game = self.last = self.pending = None
+        if self.game:
+            now = self.clock()
+            if self.game.expired_at(now):
+                self.game = self.last = self.pending = None
+            else:
+                # Offer replies also count as moves. Ordinary chat clears the game below.
+                self.game = replace(self.game, last_move=now)
 
         # Only the very next utterance can answer a server-made offer.
         offer, self.pending = self.pending, None
+        words = humor.request_words(text)
         if offer or self.game:
-            words = humor.request_words(text)
             if offer and words in _NO:
                 return "🙂", "Rendben, tippelj tovább!" if self.game else "Rendben!"
             if words in _YES:
@@ -50,17 +59,25 @@ class HumorRoute:
             move = humor.route_riddle(self.game, text)
             self.game = move.game
             if move.action == "wrong":
+                retry = move.text
                 if self.game.hints_given < len(self.game.item["hints"]):
                     self.pending = "hint"
-                elif len(move.text) > self.limit:
-                    return "🤔", "Tippelj újra! Ha feladod, mondd, hogy feladom."
-            elif move.action == "no_hints":
+                    retry += " Kérsz egy tippet?"
+                if len(retry) > self.limit:
+                    retry = "Tippelj újra, vagy mondd, hogy feladom!"
+                    if self.pending:
+                        retry += " Súgjak?"
+                return "🤔", retry
+            if move.action == "no_hints":
                 self.pending = "give_up"
             if move.text:
                 return ("🤔" if self.game else "🙂"), move.text
             request = move.action
         else:
             request = humor.requested_tool(text, self.last)
+        # Match the demo's extra polite forms through the same full-request check.
+        if _POLITE_VERBS.search(words):
+            request = humor.requested_tool(_POLITE_VERBS.sub("mondanal", words))
         if request not in humor.HUMOR_TOOLS:
             self.last = None
             return None
@@ -80,5 +97,5 @@ class HumorRoute:
         self.recent[kind] = [key for key in recent if key != item["id"]] + [item["id"]]
         if kind == "jokes":
             return "😆", f'{item["setup"]}\n{item["punchline"]}'
-        self.game = humor.Riddle(item, time.monotonic())
+        self.game = humor.Riddle(item, self.clock())
         return "🤔", item["question"]

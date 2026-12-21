@@ -88,51 +88,11 @@ def robot(tool):
     conn.func_handler = handler(conn)
     from core.providers.tools.base import ToolType
     conn.func_handler.tool_manager.executors = {ToolType.SERVER_PLUGIN: conn.func_handler.server_plugin_executor}
-    conn.dialogue.get_llm_dialogue_with_memory.side_effect = lambda *a, turn_context=None: [
-        {"role":"system", "content":"static"}, {"role":"system", "content":turn_context or "dynamic"}]
+    conn.dialogue.get_llm_dialogue_with_memory.side_effect = lambda *a: [
+        {"role":"system", "content":"static"}, {"role":"system", "content":"dynamic"}]
     b = board.hub.board(conn.device_id)
     b.reset(conn.session_id)
     return module, conn, b
-
-
-def test_board_and_humor_share_the_turn_prompt(robot):
-    module, conn, b = robot
-    b.subscribe()
-    schemas = [{"function": {"name": name}} for name in module.humor.HUMOR_TOOLS]
-    conn.func_handler.get_functions = Mock(return_value=schemas)
-    conn.llm.response_with_functions.return_value = iter([("OK", None)])
-    conn.chat("Mondj egy viccet!")
-    request = conn.llm.response_with_functions.call_args
-    assert [f["function"]["name"] for f in request.kwargs["functions"]] == [
-        "tell_joke", "direct_answer", "board_show",
-    ]
-    context = request.args[1][-1]["content"]
-    assert "tell_joke" in context and context.endswith(board.INSTRUCTION)
-    assert len(schemas) == len(module.humor.HUMOR_TOOLS)
-
-
-@pytest.mark.parametrize("reply", ["empty", "interrupted", "unadvertised"])
-def test_board_followup_preserves_humor_fallback(robot, reply):
-    module, conn, b = robot
-    b.subscribe()
-
-    def stream():
-        if reply == "interrupted":
-            yield "Mi ", None
-            raise TimeoutError
-        if reply == "unadvertised":
-            yield '<tool_call>{"name":"get_riddle","arguments":{}}</tool_call>', None
-
-    conn.llm.response_with_functions.return_value = stream()
-    conn.chat(None, depth=1, current_sentence_id=conn.sentence_id, tool_fallback="Mi zöld?")
-    module.enqueue_tool_report.assert_not_called()
-    expected = "zöld?" if reply == "interrupted" else "Mi zöld?"
-    conn.tts.tts_one_sentence.assert_called_once_with(
-        conn, "text", content_detail=expected, sentence_id=conn.sentence_id
-    )
-    conn.tts.store_tts_text.assert_called_once_with(conn.sentence_id, "Mi zöld?")
-    assert conn.dialogue.put.call_args.args[0].content == "Mi zöld?"
-    assert all(m.sentence_type == "middle" for m in conn.tts.tts_text_queue.queue)
 
 
 @pytest.mark.parametrize("joins", [False, True])
@@ -327,8 +287,7 @@ def test_isolated_prompt_and_cached_tools_follow_viewers(tool, tmp_path, granted
     prompt = conn.config["prompt"]
     assert "board_show" not in (ROOT / "prompts/agent-prompt.txt").read_text()
     assert "board_show" not in prompt
-    conn.dialogue.get_llm_dialogue_with_memory.side_effect = lambda *a, turn_context=None: [
-        {"role":"system", "content":prompt}]
+    conn.dialogue.get_llm_dialogue_with_memory.side_effect = lambda *a: [{"role":"system", "content":prompt}]
     conn.llm.response_with_functions.side_effect = lambda *a, **k: iter([("Rendben.", None)])
     target = board.hub.board("b", board.assignment(conn.scope))
     original = [f for f in conn.func_handler.tool_manager.get_function_descriptions() if f != plugin.DESC]

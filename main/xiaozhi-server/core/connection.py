@@ -12,6 +12,7 @@ import queue
 import asyncio
 import threading
 from contextvars import copy_context
+from dataclasses import replace
 from functools import cached_property
 import traceback
 import subprocess
@@ -43,6 +44,7 @@ from core.providers.asr.dto.dto import InterfaceType
 from core.handle.textHandle import handleTextMessage
 from core.handle.sendAudioHandle import send_tts_message
 from core.providers.tools.unified_tool_handler import UnifiedToolHandler
+from plugins_func.functions.humor import get_riddle, tell_joke
 from plugins_func.loadplugins import auto_import_modules
 from plugins_func.register import Action, ActionResponse, all_function_registry, module_func_map
 from core.auth import AuthenticationError
@@ -170,7 +172,7 @@ class ConnectionHandler:
         with self._turn_lock:
             self._sentence_id = value
             self._humor_cancelled = False
-            self._humor_request = None
+            self._humor_starter = False
 
     @property
     def client_abort(self):
@@ -182,6 +184,9 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
+                # An abort can drain the queue while the starter is saving history.
+                if self._humor_starter and not spoken_history.spoken_texts(self, self.sentence_id):
+                    self.active_riddle = self.last_humor = None
 
     def __init__(
             self,
@@ -1421,68 +1426,52 @@ class ConnectionHandler:
         self.dialogue.update_system_message(self.prompt)
 
     def _turn_cancelled(self, current_sentence_id):
-        if self._humor_request and (self._humor_closed or self._humor_cancelled):
-            return True
         return self.client_abort or current_sentence_id != self.sentence_id
 
-    def _humor_stale(self, sid):
-        return self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid)
-
-    def _commit_humor(self, sid, commit):
-        with self._turn_lock:
-            if self._humor_stale(sid):
-                return False
-            if not isinstance(commit, humor.PickCommit):
-                return commit() is not False
-            commit.activate()
-        # Never nest the history lock (including cache misses and disk writes) under the turn lock.
-        commit.remember()
-        return True
-
-    def _publish_humor(self, sid, text, *, riddle, first=False, last=False, prefix=""):
-        remaining = voiceid.output(self, text).removeprefix(prefix)
-        if riddle:
+    def _reply_humor(self, move, sid, query, speaker):
+        joke = move.action == "tell_joke"
+        if not joke:
+            # Keep riddles out of model prompts, including the memory digest.
             turn_record.flag(self, sid, "riddle")
-        # Close, wake and abort can all race the commit. Publish the in-memory
-        # queue entries and dialogue together while this turn still owns them.
-        with self._turn_lock:
-            if self._humor_stale(sid):
-                return False
-            text = prefix + remaining
-            self.tts.store_tts_text(sid, text)
-            if first:
-                self.tts.tts_text_queue.put(TTSMessageDTO(
-                    sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
-            if remaining:
-                self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=remaining, sentence_id=sid)
-            # sentence_start still records actual playback for turn history and aborts.
-            if not riddle:
-                self.dialogue.put(Message(role="assistant", content=text))
-                spoken_history.after_put(self, sid)
-            if last:
-                self.tts.tts_text_queue.put(TTSMessageDTO(
-                    sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
-        return True
-
-    def _reply_to_riddle(self, move, sid, speaker):
-        def advance():
-            self.active_riddle = move.game
-            self.last_humor = "get_riddle" if move.text else None
-            self.story_active = False
-
-        text, commit = move.text, advance
+        turn_timing.begin_reply(self, sid)
+        text, commit = move.text, None
         if move.action in humor.HUMOR_TOOLS:
-            # Switch activities directly, using the same policy and catalog as the starter tools.
-            if not allowed(self, "server_plugin", move.action) or not self.func_handler.has_tool(move.action):
-                self._commit_humor(sid, advance)
+            if not allowed(self, "server_plugin", move.action):
                 return True
-            result = all_function_registry[move.action].func(self, _speaker=speaker)
-            text, commit = result.response, result.commit or advance
-        if self._commit_humor(sid, commit):
-            self._publish_humor(sid, text, riddle=move.action != "tell_joke", first=True, last=True)
+            starter = tell_joke if joke else get_riddle
+            reply = starter(self, _speaker=speaker)
+            text, commit = reply.response, reply.commit
+
+        text = voiceid.output(self, text)
+        # Publish state and the entire playback turn under one ownership check.
+        with self._turn_lock:
+            if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
+                return True
+            self.story_active = False
+            self.tts.store_tts_text(sid, text)
+            self.tts.tts_text_queue.put(TTSMessageDTO(
+                sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
+            self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sid)
+            self.tts.tts_text_queue.put(TTSMessageDTO(
+                sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+            if commit:
+                commit.activate()
+                self._humor_starter = True
+            else:
+                self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
+                self.last_humor = "get_riddle" if move.text else None
+            if joke:
+                self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
+                self.dialogue.put(Message(role="assistant", content=text))
+                self._playback_only_sid = None
+                spoken_history.after_put(self, sid)
+
+        # The device history lock and disk I/O must never delay abort, wake or close.
+        if commit:
+            commit.remember()
         return True
 
-    def chat(self, query, depth=0, speaker=None, current_sentence_id=None, *, tool_fallback=None):
+    def chat(self, query, depth=0, speaker=None, current_sentence_id=None):
         # speaker: 本轮声纹身份快照，随工具调用下传
         # 保存当前任务的sentence_id到局部变量，避免被新任务覆盖
         # Only direct top-level callers can claim a turn. A delayed worker must
@@ -1504,19 +1493,20 @@ class ConnectionHandler:
                 story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
 
         # 为最顶层时新建会话ID和发送FIRST请求
-        humor_tools = set()
         if depth == 0:
             self.turn_count = getattr(self, "turn_count", 0) + 1
             move = humor.current_move(self, query)
-            if move.action in ("ordinary", "tell_joke"):
-                self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
-            else:
-                # The playback record retains both sides of local riddle moves.
-                # An abort must not truncate the preceding conversation.
-                self._playback_only_sid = current_sentence_id
+            with self._turn_lock:
+                if self._turn_cancelled(current_sentence_id):
+                    return True
+                if move.action == "ordinary":
+                    self.active_riddle = self.last_humor = None
+                else:
+                    # An abort while picking must not truncate the preceding conversation.
+                    self._playback_only_sid = current_sentence_id
             if move.action != "ordinary":
-                turn_timing.begin_reply(self, current_sentence_id)
-                return self._reply_to_riddle(move, current_sentence_id, speaker)
+                return self._reply_humor(move, current_sentence_id, query, speaker)
+            self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
             self.tts.tts_text_queue.put(
                 TTSMessageDTO(
                     sentence_id=current_sentence_id,
@@ -1525,12 +1515,6 @@ class ConnectionHandler:
                 )
             )
             turn_timing.begin_reply(self, current_sentence_id)
-            humor_tools = humor.turn_tools(self, query)
-            with self._turn_lock:
-                if self._turn_cancelled(current_sentence_id):
-                    return True
-                self._humor_request = next(iter(humor_tools), None)
-                self.active_riddle = self.last_humor = None
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
 
         # 设置最大递归深度，避免无限循环，可根据实际需求调整
@@ -1552,42 +1536,37 @@ class ConnectionHandler:
 
         # Snapshot ordinary tools before the memory wait, including direct_answer.
         functions = None
-        turn_context = None
         if (
                 self.intent_type == "function_call"
                 and hasattr(self, "func_handler")
                 and not force_final_answer
         ):
-            functions, turn_context = humor.filter_tools(self.func_handler.get_functions(), humor_tools)
+            functions = list(self.func_handler.get_functions())
             if depth == 0 and not isolated(self):
                 functions.append(DIRECT_ANSWER_TOOL)
 
         response_message = []
-        queued = []
-
-        def queue_text(text):
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.TEXT,
-                    content_detail=text,
-                )
-            )
-            # The response buffer can also contain unspoken tool fragments.
-            if tool_fallback:
-                queued.append(text)
 
         def queue_llm_error():
             turn_record.flag(self, current_sentence_id, "error")  # ai-robot: LLM failure
             if self._turn_cancelled(current_sentence_id):
                 return
-            if tool_fallback:
-                self._publish_humor(current_sentence_id, tool_fallback, riddle=self._humor_request == "get_riddle",
-                                    prefix="".join(queued), last=depth == 0)
-                return
-            queue_text(get_system_error_response(self.config))
-            self._finish_response(queued, depth, current_sentence_id)
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(
+                    sentence_id=current_sentence_id,
+                    sentence_type=SentenceType.MIDDLE,
+                    content_type=ContentType.TEXT,
+                    content_detail=get_system_error_response(self.config),
+                )
+            )
+            if depth == 0 and not self._turn_cancelled(current_sentence_id):
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.LAST,
+                        content_type=ContentType.ACTION,
+                    )
+                )
 
         try:
             # 使用带记忆的对话
@@ -1624,8 +1603,7 @@ class ConnectionHandler:
                 speaker_for_system = cs
 
             messages = self.dialogue.get_llm_dialogue_with_memory(
-                memory_str, self.config.get("voiceprint", {}), speaker_for_system,
-                turn_context=turn_context,
+                memory_str, self.config.get("voiceprint", {}), speaker_for_system
             )
             if functions is not None and board.hub.connected(
                 getattr(self, "device_id", None), getattr(self, "scope", None)
@@ -1652,8 +1630,8 @@ class ConnectionHandler:
             return None
 
         if "board_show" in advertised_tools:
-            return self._board_response(llm_responses, advertised_tools, response_message, queue_text,
-                                        queue_llm_error, tool_fallback, depth, speaker, current_sentence_id)
+            return self._board_response(llm_responses, advertised_tools, response_message, queue_llm_error,
+                                        depth, speaker, current_sentence_id)
 
         # Keep the no-board stream and dispatch in sync with 065b053d.
         # Only unsolicited board_show calls need privacy and permission checks.
@@ -1707,7 +1685,14 @@ class ConnectionHandler:
                                         if self._turn_cancelled(current_sentence_id):
                                             return True
                                         tc["_da_sent"] = safe_end
-                                        queue_text(new_part)
+                                        self.tts.tts_text_queue.put(
+                                            TTSMessageDTO(
+                                                sentence_id=current_sentence_id,
+                                                sentence_type=SentenceType.MIDDLE,
+                                                content_type=ContentType.TEXT,
+                                                content_detail=new_part,
+                                            )
+                                        )
                 else:
                     content = response
                     if content:
@@ -1731,7 +1716,14 @@ class ConnectionHandler:
                         if self._turn_cancelled(current_sentence_id):
                             return True
                         response_message.append(content)
-                        queue_text(content)
+                        self.tts.tts_text_queue.put(
+                            TTSMessageDTO(
+                                sentence_id=current_sentence_id,
+                                sentence_type=SentenceType.MIDDLE,
+                                content_type=ContentType.TEXT,
+                                content_detail=content,
+                            )
+                        )
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
@@ -1759,10 +1751,6 @@ class ConnectionHandler:
                 self.dialogue.put(Message(role="assistant", content=partial))
                 spoken_history.after_put(self, current_sentence_id)
             return True
-
-        if tool_fallback and not tool_call_flag and not "".join(response_message).strip():
-            queue_llm_error()
-            return
 
         # Handle tool calls.
         if tool_call_flag:
@@ -1796,14 +1784,7 @@ class ConnectionHandler:
                     self.logger.bind(tag=TAG).error(
                         f"function call error: {redact(content_arguments)}"
                     )
-                    if tool_fallback:
-                        queue_llm_error()
-                        return
 
-            if any(call["name"] in humor.HUMOR_TOOLS and call["name"] not in advertised_tools
-                   for call in tool_calls_list):
-                queue_llm_error()
-                return True
             if isolated(self) and (bHasError or any(
                     not self.func_handler.has_tool(call["name"]) for call in tool_calls_list)):
                 queue_llm_error()
@@ -1831,7 +1812,14 @@ class ConnectionHandler:
                                 if remaining:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
-                                    queue_text(remaining)
+                                    self.tts.tts_text_queue.put(
+                                        TTSMessageDTO(
+                                            sentence_id=current_sentence_id,
+                                            sentence_type=SentenceType.MIDDLE,
+                                            content_type=ContentType.TEXT,
+                                            content_detail=remaining,
+                                        )
+                                    )
                             # Store the reply in history.
                             if self._turn_cancelled(current_sentence_id):
                                 return True
@@ -1976,13 +1964,12 @@ class ConnectionHandler:
                     self._handle_function_result(
                         tool_results, depth=depth, streamed_text=streamed_text,
                         speaker=speaker, current_sentence_id=current_sentence_id,
-                        tool_fallback=tool_fallback,
                     )
 
         return self._finish_response(response_message, depth, current_sentence_id)
 
-    def _board_response(self, llm_responses, advertised_tools, response_message, queue_text,
-                        queue_llm_error, tool_fallback, depth, speaker, current_sentence_id):
+    def _board_response(self, llm_responses, advertised_tools, response_message, queue_llm_error,
+                        depth, speaker, current_sentence_id):
         """Scan framed calls only for requests that advertised board_show."""
         tool_calls_list = []
         tool_call_flag = False
@@ -2007,7 +1994,14 @@ class ConnectionHandler:
             if not content:
                 return True
             response_message.append(content)
-            queue_text(content)
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(
+                    sentence_id=current_sentence_id,
+                    sentence_type=SentenceType.MIDDLE,
+                    content_type=ContentType.TEXT,
+                    content_detail=content,
+                )
+            )
             return True
 
         try:
@@ -2047,7 +2041,14 @@ class ConnectionHandler:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
                                     tc["_da_sent"] = safe_end
-                                    queue_text(new_part)
+                                    self.tts.tts_text_queue.put(
+                                        TTSMessageDTO(
+                                            sentence_id=current_sentence_id,
+                                            sentence_type=SentenceType.MIDDLE,
+                                            content_type=ContentType.TEXT,
+                                            content_detail=new_part,
+                                        )
+                                    )
 
                 if tool_calls_list:
                     emotion(content)
@@ -2096,10 +2097,6 @@ class ConnectionHandler:
                 spoken_history.after_put(self, current_sentence_id)
             return True
 
-        if tool_fallback and not tool_call_flag and not "".join(response_message).strip():
-            queue_llm_error()
-            return
-
         # 处理function call
         if tool_call_flag:
             if not tool_calls_list:
@@ -2110,10 +2107,6 @@ class ConnectionHandler:
                     queue_llm_error()
                     return True
 
-            if any(call["name"] in humor.HUMOR_TOOLS and call["name"] not in advertised_tools
-                   for call in tool_calls_list):
-                queue_llm_error()
-                return True
             if isolated(self) and any(
                     not self.func_handler.has_tool(call["name"], advertised_tools=advertised_tools)
                     for call in tool_calls_list):
@@ -2142,7 +2135,14 @@ class ConnectionHandler:
                                 if remaining:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
-                                    queue_text(remaining)
+                                    self.tts.tts_text_queue.put(
+                                        TTSMessageDTO(
+                                            sentence_id=current_sentence_id,
+                                            sentence_type=SentenceType.MIDDLE,
+                                            content_type=ContentType.TEXT,
+                                            content_detail=remaining,
+                                        )
+                                    )
                             # 写入对话历史
                             if self._turn_cancelled(current_sentence_id):
                                 return True
@@ -2304,13 +2304,12 @@ class ConnectionHandler:
                     self._handle_function_result(
                         tool_results, depth=depth, streamed_text=streamed_text,
                         speaker=speaker, current_sentence_id=current_sentence_id,
-                        tool_fallback=tool_fallback,
                     )
 
         return self._finish_response(response_message, depth, current_sentence_id)
 
     def _finish_response(self, response_message, depth, current_sentence_id):
-        # Store exactly the queued text and close only the outer playback turn.
+        # 存储对话内容
         if self._turn_cancelled(current_sentence_id):
             return True
         if len(response_message) > 0:
@@ -2338,7 +2337,7 @@ class ConnectionHandler:
         return True
 
     def _handle_function_result(
-        self, tool_results, depth, streamed_text="", speaker=None, *, current_sentence_id, tool_fallback=None
+        self, tool_results, depth, streamed_text="", speaker=None, *, current_sentence_id
     ):
         need_llm_tools = []
         record_tools = []
@@ -2346,21 +2345,11 @@ class ConnectionHandler:
         for result, tool_call_data in tool_results:
             if self._turn_cancelled(current_sentence_id):
                 return
-            commit = getattr(result, "commit", None)
-            if commit:
-                if not self._commit_humor(current_sentence_id, commit):
-                    return
             if result.action in [
                 Action.RESPONSE,
                 Action.NOTFOUND,
                 Action.ERROR,
             ]:
-                name = tool_call_data.get("name")
-                if commit or name in humor.HUMOR_TOOLS:
-                    if not self._publish_humor(current_sentence_id, result.response or result.result,
-                                                riddle=name != "tell_joke"):
-                        return
-                    continue
                 text = voiceid.output(self, result.response or result.result)
                 if streamed_text and text in streamed_text:
                     self.logger.bind(tag=TAG).debug(
@@ -2465,14 +2454,10 @@ class ConnectionHandler:
                         )
                     )
 
-            follow_up = dict(depth=depth + 1, speaker=speaker, current_sentence_id=current_sentence_id)
-            fallbacks = [humor.spoken_fallback(call["name"], result) for result, call in need_llm_tools]
-            fallback = "\n".join(filter(None, fallbacks))
-            if not fallback and tool_fallback:
-                fallback = tool_fallback.removeprefix(streamed_text)
-            if fallback:
-                follow_up["tool_fallback"] = fallback
-            self.chat(None, **follow_up)
+            self.chat(
+                None, depth=depth + 1, speaker=speaker,
+                current_sentence_id=current_sentence_id,
+            )
 
     def _report_worker(self):
         """聊天记录上报工作线程"""

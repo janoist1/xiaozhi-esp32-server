@@ -184,7 +184,7 @@ class DemoSession:
         self.wall = service.wall
         self.lease = self.media = None
         self.dialogue = deque(maxlen=3)
-        self.humor = HumorRoute(self.settings.reply_chars)
+        self.humor = HumorRoute(self.settings.reply_chars, self.clock)
         self.controls = deque()
         self.turns = 0
         self.speaking = self.closed = False

@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from weakref import WeakValueDictionary
@@ -30,14 +31,16 @@ CATEGORIES = {
 _SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answer")}
 _lock = threading.Lock()
 _MAX_DEVICES = 128
+_RIDDLE_IDLE_SECONDS = 60
 _QUOTES = re.compile("[\"'„“”‚‘’«»‹›]")
+_INFINITIVE = r"(?:mondani|meselni|feladni|feltenni)"
+_POSTPOSED = rf"(?:kerek|szeretnek|mondanal|meselnel|mondj|meselj|(?:tudsz|tudnal) {_INFINITIVE})"
 _REQUEST = re.compile(
-    r"(?:(?:mondj|meselj|kerek|szeretnek|adj fel|tegyel fel|jatsszunk|mondanal|meselnel|mondasz|meselsz|"
-    r"(?P<modal>tudsz|tudnal)(?: mondani| meselni)?) )?"
+    r"(?:(?:mondj|meselj|kerek|szeretnek|adj fel|tegyel fel|jatsszunk|mondanal|meselnel|"
+    rf"(?P<modal>tudsz|tudnal)(?: {_INFINITIVE})?) )?"
     r"(?:meg )?(?:egy )?(?:(?:jo|rovid|konnyu|nehez|\w+os|\w+es) )?"
     r"(?:(?P<joke>viccet|vicceket|poent|valami vicceset)|talalost|talalos ?kerdest|rejtvenyt|fejtorot)"
-    r"(?(modal)(?: mondani| meselni| feladni| feltenni)?|"
-    r"(?: kerek| szeretnek| mondanal| meselnel| mondasz| meselsz| mondj| meselj)?)"
+    rf"(?(modal)(?: {_INFINITIVE})?|(?: {_POSTPOSED})?)"
 )
 _POLITE = re.compile(r"\b(?:kerlek|legyszi|mikrobi|robi|nekem)\b")
 _AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
@@ -46,8 +49,10 @@ _GIVE_UP = re.compile(
     r"(?:(?:feladom|nem tudom) )?(?:mondd meg|aruld el)(?: a (?:megfejtest|valaszt))?"
 )
 _HINT = re.compile(
-    r"(?:sugj|segits)(?: egy kicsit)?|segitseg|(?:kerek|adj) (?:egy )?(?:kis )?(?:tippet|segitseget)"
+    r"(?:sugj|segits)(?: egy kicsit)?|segitseg|(?:kerek|adj) (?:egy )?(?:kis )?(?:tippet|segitseget)|"
+    r"(?:egy )?(?:kis )?(?:tippet|segitseget) kerek"
 )
+_REPEAT = re.compile(r"fejtsd meg|mi volt a kerdes|(?:mondd ujra|ismeteld meg)(?: a kerdest)?")
 _GUESS_PREFIX = re.compile(r"^(?:(?:a|az|egy|ez|szerintem|talan|biztos|hat|tippem|valasz|megfejtes)(?: |$))+")
 # Use the ASR command vocabulary even when punctuation or accents were lost.
 _COMMANDS = frozenset(fold(p) for p in (*DEFAULT_STOP_PHRASES, *turn_end.QUICK_PHRASES, "csönd"))
@@ -56,7 +61,7 @@ _NON_GUESS_WORDS = frozenset(word for phrase in (
     *turn_end.OPEN_VERBS, *turn_end.MEG_IMPERATIVES, *turn_end.QUESTION_WORDS, *turn_end.OPEN_WORDS,
     "ne nem se sem soha sose nincs sincs semmi vagyok van vannak volt lesz mennyibe kérlek légyszi kérek",
     "tudsz fel le be még másik másikat újra tovább rendben vége alvás ébresztő éjszakát",
-    "lassan gyorsan hang hangot némán feljebb lejjebb számot következő előző kell",
+    "lassan gyorsan hang hangot némán feljebb lejjebb számot következő előző kell micsoda pápá",
 ) for word in fold(phrase).split())
 # Also catch unaccented ASR and inflected forms of control and activity names.
 _CONTROL = re.compile(
@@ -77,10 +82,15 @@ class Riddle:
     started: float
     hints_given: int = 0
     misses: int = 0
+    last_move: float | None = None
 
     @property
     def expired(self):
-        return time.monotonic() >= self.started + 15 * 60
+        return self.expired_at(time.monotonic())
+
+    def expired_at(self, now):
+        since = self.started if self.last_move is None else self.last_move
+        return now >= since + _RIDDLE_IDLE_SECONDS
 
 
 def _transcript(text):
@@ -116,36 +126,6 @@ def _requested_tool(words, previous=None):
 def requested_tool(text, previous=None):
     """Return the requested activity, with optional context for 'one more'."""
     return _requested_tool(request_words(_transcript(text)), previous)
-
-
-def turn_tools(conn, text):
-    previous = getattr(conn, "last_humor", None)
-    game = getattr(conn, "active_riddle", None)
-    if getattr(conn, "story_active", False) or (game and game.expired):
-        previous = None
-    request = requested_tool(text, previous)
-    return {request} if request else set()
-
-
-def filter_tools(functions, names):
-    """Keep the original order of all other schemas, including external tools."""
-    visible, offered = [], []
-    for schema in functions:
-        name = schema.get("function", {}).get("name")
-        if name not in HUMOR_TOOLS:
-            visible.append(schema)
-        elif name in names:
-            offered.append(schema)
-    if not offered:
-        return visible, None
-    starters = " or ".join(schema["function"]["name"] for schema in offered)
-    return visible + offered, f"Jokes/riddles: never invent them. Call {starters} immediately."
-
-
-def spoken_fallback(name, result):
-    if name in HUMOR_TOOLS and getattr(result, "spoken_fallback", False) is True:
-        return result.response
-    return None
 
 
 def listener_age(conn, speaker):
@@ -227,6 +207,8 @@ def correct_guess(item, guess):
 
 
 def _short_guess(text):
+    # During a live riddle a lone noun like "Lámpa!" or "Anna" is ambiguous.
+    # Count it as a guess, invite a retry and stop guessing after a minute of inactivity.
     guess = _guess_words(text)
     words = guess.split()
     if not 1 <= len(words) <= 3 or "," in text or _NON_GUESS_WORDS.intersection(words):
@@ -249,19 +231,35 @@ def riddle_reveal(item):
     return f'A megfejtés: {answer}{end} {item["explanation"]}'
 
 
+def _repeats_clue(question, text):
+    clue, said = fold(question).split(), fold(text).split()
+    if clue == said:
+        return True
+    # Six consecutive words identify a phrase even in a long clue. Allow ASR
+    # omissions across half the clue, but never match just a shared "Mi az?".
+    if len(said) < 4:
+        return False
+    blocks = SequenceMatcher(None, said, clue).get_matching_blocks()
+    longest = max(block.size for block in blocks)
+    return longest >= 6 or (longest >= 4 and sum(b.size for b in blocks) >= len(clue) / 2)
+
+
 def route_riddle(game, transcript):
     """Decide one move from a live game and the listener's words. No I/O or state changes."""
     if game is None:
         return RiddleMove("ordinary")
     text = _transcript(transcript)
     words = request_words(text)
+    item = game.item
+    # Two repeat commands are also quick ASR phrases. Keep them in the game.
+    if _REPEAT.fullmatch(words) or _repeats_clue(item["question"], text):
+        return RiddleMove("repeat", item["question"], game)
     # A standalone stop wins even over an alias such as "csend" in r0159.
     if not words or words in _COMMANDS or is_exit_phrase(words):
         return RiddleMove("ordinary")
     request = _requested_tool(words, "get_riddle")
     if request:
         return RiddleMove(request)
-    item = game.item
     if _GIVE_UP.fullmatch(words):
         return RiddleMove("reveal", riddle_reveal(item))
     hints = item["hints"]
@@ -276,18 +274,18 @@ def route_riddle(game, transcript):
         return RiddleMove("correct", f'{praise[variant % len(praise)]} {item["explanation"]}')
     if not _short_guess(text):
         return RiddleMove("ordinary")
-    if game.hints_given < len(hints):
-        retry = ("Jó próbálkozás! Segítsek?", "Próbáld újra! Kérsz egy tippet?", "Még nem az. Súgjak?")
-        feedback = retry[variant % len(retry)]
-    else:
-        feedback = "Próbáld újra! Ha azt mondod, hogy feladom, elárulom a megfejtést."
+    retry = ("Nem talált. Próbáld újra, vagy mondd, hogy feladom!",
+             "Még nem az. Tippelj újra, vagy mondd, hogy feladom!",
+             "Most nem találtad el. Próbálkozz újra, vagy mondd, hogy feladom!")
+    feedback = retry[variant % len(retry)]
     return RiddleMove("wrong", feedback, replace(game, misses=game.misses + 1))
 
 
 def current_move(conn, text):
     game = getattr(conn, "active_riddle", None)
     if not game or game.expired:
-        return RiddleMove("ordinary")
+        previous = None if game or getattr(conn, "story_active", False) else getattr(conn, "last_humor", None)
+        return RiddleMove(requested_tool(text, previous) or "ordinary")
     config = getattr(conn, "config", {})
     commands = (config.get("wakeup_words"), getattr(conn, "cmd_exit", config.get("exit_commands")),
                 (config.get("barge_in") or {}).get("phrases"))
