@@ -10,12 +10,13 @@ import hmac
 import os
 import re
 import glob
+import threading
 from typing import Dict, List, Tuple
 from aiohttp import web
 
 from core.auth import AuthManager
 from core.demo import reserved_identity
-from core.device_auth import device_auth
+from core.device_auth import device_auth, mode
 from core.utils import turn_record  # ai-robot: local turn observation
 from core import households as known_devices
 from core.utils.log_redact import redact
@@ -74,14 +75,17 @@ class OTAHandler(BaseHandler):
             "ttl": config.get("firmware_cache_ttl", 30),
             "files_by_model": {},
         }
+        self._bin_cache_lock = threading.Lock()
+        self._bin_scan_generation = 0
 
     def _refresh_bin_cache_if_needed(self):
-        now = int(time.time())
-        ttl = int(self._bin_cache.get("ttl", 30))
-        if now - int(
-            self._bin_cache.get("updated_at", 0)
-        ) < ttl and self._bin_cache.get("files_by_model"):
-            return
+        with self._bin_cache_lock:
+            now = int(time.time())
+            ttl = int(self._bin_cache["ttl"])
+            if now - self._bin_cache["updated_at"] < ttl and self._bin_cache["files_by_model"]:
+                return
+            self._bin_scan_generation += 1
+            generation = self._bin_scan_generation
 
         files_by_model: Dict[str, List[Tuple[str, str]]] = {}
         try:
@@ -105,8 +109,10 @@ class OTAHandler(BaseHandler):
             for model, items in files_by_model.items():
                 items.sort(key=lambda it: _parse_version(it[0]), reverse=True)
 
-            self._bin_cache["files_by_model"] = files_by_model
-            self._bin_cache["updated_at"] = now
+            with self._bin_cache_lock:
+                if generation != self._bin_scan_generation:
+                    return
+                self._bin_cache.update(files_by_model=files_by_model, updated_at=now)
             self.logger.bind(tag=TAG).info(
                 f"Firmware cache refreshed: {len(files_by_model)} models"
             )
@@ -158,8 +164,8 @@ class OTAHandler(BaseHandler):
         This handler will:
         - read device id/client id (as before)
         - attempt to determine device model and current firmware version (prefer headers, fallback to body)
-        - include an armed bootstrap offer when signed OTA is enabled
-        - otherwise use the original data/bin firmware selection
+        - include an armed bootstrap offer after a verified OTA proof when signed OTA is enabled
+        - otherwise use data/bin firmware selection when signed OTA is disabled
         """
         if reserved_identity(request):
             response = web.json_response({"success": False, "message": "unknown device"}, status=403)
@@ -171,13 +177,14 @@ class OTAHandler(BaseHandler):
             scope, private = self.scopes.resolve_ota(request.headers.get("device-id", ""))
             token = private_logs.set(private)
         try:
-            return await self._robot_post(request, scope)
+            response = await self._robot_post(request, scope)
+            self._add_cors_headers(response)
+            return response
         finally:
             if self.scopes:
                 private_logs.reset(token)
 
     async def _robot_post(self, request, scope):
-        response = None
         try:
             data = await request.text()
             self.logger.bind(tag=TAG).debug(f"OTA请求方法: {request.method}")
@@ -195,16 +202,19 @@ class OTAHandler(BaseHandler):
             else:
                 raise Exception("OTA请求ClientID为空")
 
-            known = scope and scope.current() if self.scopes else known_devices.is_known(self.config, device_id)
-            if not known:
+            active = mode(self.config) != "off"
+            if self.scopes:
+                allowed = bool(scope and scope.current())
+            elif active:
+                allowed = await asyncio.to_thread(known_devices.is_known, self.config, device_id)
+            else:
+                allowed = known_devices.is_known(self.config, device_id)
+            if not active and not allowed:
                 self.logger.bind(tag=TAG).warning(f"OTA: unknown device {log_device_id}, refused")
-                # the `finally` below returns `response`, so set it instead of returning another object
-                response = web.json_response({"success": False, "message": "unknown device"}, status=403)
-                return response
+                return web.json_response({"success": False, "message": "unknown device"}, status=403)
 
-            decision = await asyncio.to_thread(
-                device_auth.check, self.config, "ota", request.headers, device_id, getattr(request, "remote", None)
-            )
+            decision = device_auth.check(self.config, "ota", request.headers, device_id,
+                                         getattr(request, "remote", None), allowed=allowed)
             if decision.status not in (None, 200):
                 response = web.json_response(decision.payload, status=decision.status)
                 response.headers["Cache-Control"] = "no-store"
@@ -361,7 +371,7 @@ class OTAHandler(BaseHandler):
                 except Exception as exc:
                     self.logger.bind(tag=TAG).error(f"OTA bootstrap lookup failed: {type(exc).__name__}")
             elif not self.signed_ota_enabled:
-                self._legacy_firmware(return_json, device_model, device_version, log_device_id)
+                await self._legacy_firmware(return_json, device_model, device_version, log_device_id, active)
 
             response = web.Response(
                 text=json.dumps(return_json, separators=(",", ":")),
@@ -376,15 +386,14 @@ class OTAHandler(BaseHandler):
                 text=json.dumps(return_json, separators=(",", ":")),
                 content_type="application/json",
             )
-        finally:
-            if response is not None:
-                self._add_cors_headers(response)
         return response
 
-    def _legacy_firmware(self, return_json, device_model, device_version, log_device_id):
-        # Now check firmware files for updates
+    async def _legacy_firmware(self, return_json, device_model, device_version, log_device_id, active):
         try:
-            self._refresh_bin_cache_if_needed()
+            if active:
+                await asyncio.to_thread(self._refresh_bin_cache_if_needed)
+            else:
+                self._refresh_bin_cache_if_needed()
             files_by_model = self._bin_cache.get("files_by_model", {})
             candidates = files_by_model.get(device_model, [])
 

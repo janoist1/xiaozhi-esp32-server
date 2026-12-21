@@ -1,9 +1,11 @@
 """Offline protocol and handler tests using public test keys."""
 
+import asyncio
 import importlib.util
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,9 +13,10 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import yaml
 from multidict import CIMultiDict
-from websockets.datastructures import Headers
+from websockets.datastructures import Headers, MultipleValuesError
 
-from core import device_auth as protocol
+from config import config_loader
+from core import device_auth as protocol, device_keys
 from core.auth import AuthManager, AuthenticationError
 from core.device_keys import b64url
 from tests.ai_robot_paths import patch_path
@@ -30,8 +33,8 @@ SIGNATURE = "kNTMtk2DHq8vNJ33vXMUavRf4iQmLnI8EVqrZccMX9E"
 BAD_SIGNATURE = "A" * 43
 
 
-def load_handler(name, stubs):
-    spec = importlib.util.spec_from_file_location(name, patch_path(name))
+def load_handler(name, stubs, *, module_name=None):
+    spec = importlib.util.spec_from_file_location(module_name or name, patch_path(name))
     module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, stubs):
         spec.loader.exec_module(module)
@@ -104,7 +107,16 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.departures.device_auth = self.service
         self.departures_handler = self.departures.DeparturesLineHandler(self.config)
 
-    def write_keys(self, *, require=False, devices=(DEVICE, OTHER_DEVICE)):
+    async def asyncSetUp(self):
+        # conftest accelerates asyncio.sleep. Refresh explicitly except in the watcher test.
+        task = await self.service.start(self.config)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    def refresh(self):
+        self.service._store.refresh(str(self.key_path), self.logs)
+
+    def write_keys(self, *, require=False, devices=(DEVICE, OTHER_DEVICE), refresh=True):
         temp = self.key_path.with_suffix(".new")
         temp.write_text(yaml.safe_dump({"devices": {
             device: {"key": b64url(KEY if device == DEVICE else OTHER_KEY),
@@ -113,6 +125,8 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         }}), encoding="utf-8")
         temp.chmod(0o600)
         temp.replace(self.key_path)
+        if refresh and hasattr(self, "service"):
+            self.refresh()
 
     async def ota_post(self, *, headers=None, capability=True, **extra):
         headers = CIMultiDict(self.headers if headers is None else headers)
@@ -151,6 +165,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         headers.update(extra)
         ws = SimpleNamespace(request=SimpleNamespace(headers=headers), remote_address=(self.peer, 54321))
         await self.ws_handler._handle_auth(ws, from_headers=from_headers)
+        return ws
 
     async def http_get(self, value=None, **extra):
         headers = CIMultiDict(self.headers, **extra)
@@ -168,6 +183,229 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         canonical = f"xiaozhi-devauth-v1\nws\n{DEVICE}\n{CLIENT}\n{TS}\n{NONCE}".encode()
         self.assertEqual(protocol.canonical("ws", "AA-BB-CC-DD-EE-FF", CLIENT, TS, NONCE), canonical)
         self.assertEqual(protocol.sign(KEY, "ws", DEVICE, CLIENT, TS, NONCE), SIGNATURE)
+
+    async def assert_closed(self):
+        self.elapsed += 301
+        self.assertEqual((await self.ota_post(capability=False))[0].status, 401)
+        challenge = await self.ota_challenge()
+        self.assertEqual((await self.retry(challenge))[0].status, 401)
+        with self.assertRaises(AuthenticationError):
+            await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
+        with self.assertRaises(AuthenticationError):
+            await self.ws_auth(proof("ws", TS))
+        self.assertEqual((await self.http_get(Authorization=f"Bearer {self.legacy}")).status, 401)
+        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
+
+    async def test_manager_startup_and_reload_preserve_local_policy(self):
+        self.ws_handler.config = self.config
+        self.config["manager-api"] = {"url": "https://example.invalid"}
+        with patch.object(config_loader, "init_service"), patch.object(
+            config_loader, "get_server_config", AsyncMock(side_effect=lambda: {"server": {}})
+        ):
+            for policy in ("grace", "enforce"):
+                self.auth_config["device_auth"]["mode"] = policy
+                self.config["server"]["auth"] = self.auth_config
+                for _ in range(2):
+                    self.config.update(await config_loader.get_config_from_api_async(self.config))
+                    self.assertEqual(protocol.mode(self.config), policy)
+                self.assertIsNone(await self.service.start(self.config))
+                self.assertIn("manager-api", self.logs.error.call_args.args[0])
+                await self.assert_closed()
+
+    async def test_unsupported_platform_refuses_only_active_modes(self):
+        with patch.object(protocol, "os", SimpleNamespace(name="nt")):
+            self.auth_config["device_auth"]["mode"] = "off"
+            self.assertIsNone(await self.service.start(self.config))
+            await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
+            self.logs.error.assert_not_called()
+            for policy in ("grace", "enforce"):
+                self.auth_config["device_auth"]["mode"] = policy
+                self.assertIsNone(await self.service.start(self.config))
+                self.assertIn("POSIX", self.logs.error.call_args.args[0])
+                await self.assert_closed()
+
+    async def test_off_preserves_ws_headers_and_duplicate_errors(self):
+        self.auth_config["device_auth"]["mode"] = "off"
+        headers = Headers({**self.headers, "Authorization": f"Bearer {self.legacy}",
+                           "Device-Auth": "ignored", "Device-Auth-Version": "1"})
+        ws = SimpleNamespace(request=SimpleNamespace(path="/xiaozhi/v1/", headers=headers))
+        with patch.object(self.ws, "single_header", side_effect=AssertionError), \
+                patch.object(self.service, "check", side_effect=AssertionError):
+            await self.ws_handler._handle_auth(ws)
+            self.assertEqual(headers["Device-Auth"], "ignored")
+            headers["Device-Auth-Version"] = "2"
+            for handler in (self.ws_handler._handle_connection, self.ws_handler._handle_auth):
+                with self.assertRaises(MultipleValuesError):
+                    await handler(ws)
+
+    async def test_active_ws_upgrades_require_robot_path_and_refuse_gateway_framing(self):
+        respond = Mock(side_effect=lambda status, body: status)
+        ws = SimpleNamespace(respond=respond)
+
+        async def upgrade(path):
+            request = SimpleNamespace(path=path, headers=Headers({"Connection": "Upgrade"}))
+            return await self.ws_handler._http_response(ws, request)
+
+        settings = self.auth_config["device_auth"]
+        for policy in ("enforce", "grace"):
+            settings.clear()
+            settings["mode"] = policy
+            for path in ("/xiaozhi/v1/", "/xiaozhi/v1", "/xiaozhi/v1/?health=1"):
+                self.assertIsNone(await upgrade(path))
+            for path in ("/", "/other", "/xiaozhi/v1/?from=mqtt_gateway", "/xiaozhi/v1/?from=mqtt_gateway&x=1",
+                         "/xiaozhi/v1/?fr%6fm=mqtt_gateway", "/xiaozhi/v1/?x=?from=mqtt_gateway"):
+                self.assertEqual(await upgrade(path), 403)
+            settings["ws_paths"] = ["/custom/", "/other"]
+            self.assertIsNone(await upgrade("/custom"))
+            self.assertIsNone(await upgrade("/other/"))
+            self.assertEqual(await upgrade("/xiaozhi/v1/"), 403)
+            settings["ws_paths"] = []
+            self.assertEqual(await upgrade("/custom/"), 403)
+        settings["mode"] = "off"
+        self.assertIsNone(await upgrade("/other?from=mqtt_gateway"))
+
+    async def test_cold_store_failure_blocks_grace_until_recovery(self):
+        self.auth_config["device_auth"]["mode"] = "grace"
+        for failure in ("mode", "malformed", "permission"):
+            self.write_keys(refresh=False)
+            self.service._store = device_keys.DeviceKeyStore()
+            self.logs.reset_mock()
+            if failure == "mode":
+                self.key_path.chmod(0o644)
+            if failure == "malformed":
+                self.key_path.write_text("devices: [broken", encoding="utf-8")
+            with patch.object(device_keys, "_read_store",
+                              side_effect=PermissionError if failure == "permission" else device_keys._read_store):
+                self.refresh()
+                self.refresh()
+            self.logs.error.assert_called_once()
+            await self.assert_closed()
+            self.write_keys()
+            self.assertEqual((await self.ota_post(capability=False))[0].status, 200)
+
+    async def test_snapshot_primed_and_reloaded_off_loop(self):
+        service = protocol.DeviceAuth()
+        loop_thread = threading.get_ident()
+        workers = []
+        read_store = device_keys._read_store
+
+        def read(path):
+            workers.append(threading.get_ident())
+            return read_store(path)
+
+        with patch.object(device_keys, "_read_store", read):
+            task = await service.start(self.config, interval=0.01)
+            try:
+                self.assertIn(DEVICE, service.snapshot(self.config).records)
+                self.write_keys(devices=(), refresh=False)
+                with patch.object(device_keys.os, "lstat", side_effect=AssertionError):
+                    result = service.check(self.config, "ws", {**self.headers, "Device-Auth": proof("ws", TS)},
+                                           DEVICE, self.peer)
+                    self.assertEqual(result.status, 200)
+
+                async def wait_for_reload():
+                    while service.snapshot(self.config).records:
+                        await asyncio.sleep(0.01)
+
+                await asyncio.wait_for(wait_for_reload(), 2)
+                self.assertEqual(len(workers), 2)
+                self.assertNotIn(loop_thread, workers)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_vision_rechecks_verified_subject_and_strict_revocation(self):
+        vision = load_handler("vision_handler", {
+            "config.logger": SimpleNamespace(setup_logging=lambda: self.logs),
+            "core.utils.util": Mock(), "core.utils.vllm": Mock(), "core.utils.auth": Mock(),
+            "plugins_func.register": Mock(),
+        })
+        vision.device_auth = self.service
+        self.config["server"]["vision_test_client"] = True
+        handler = vision.VisionHandler(self.config)
+        handler.auth.verify_token.return_value = (True, DEVICE)
+        test = SimpleNamespace(headers={"Client-Id": "web_test_client", "Device-Id": DEVICE})
+        req = SimpleNamespace(headers={"Authorization": "Bearer fixture", "Device-Id": DEVICE})
+        allowlist = Path(self.auth_config["known_devices_file"])
+        for policy in ("enforce", "grace"):
+            self.auth_config["device_auth"]["mode"] = policy
+            self.write_keys(require=policy == "grace")
+            self.assertFalse(handler._verify_auth_token(test)[0])
+            self.assertEqual(handler._verify_auth_token(req), (True, DEVICE))
+            handler.auth.verify_token.assert_called_with("fixture", key_fingerprint=device_keys.fingerprint(KEY, full=True))
+            req.headers["Device-Id"] = OTHER_DEVICE
+            self.assertFalse(handler._verify_auth_token(req)[0])
+            req.headers["Device-Id"] = DEVICE
+            allowlist.write_text("", encoding="utf-8")
+            self.assertFalse(handler._verify_auth_token(req)[0])
+            allowlist.write_text(DEVICE, encoding="utf-8")
+            self.write_keys(devices=())
+            self.assertFalse(handler._verify_auth_token(req)[0])
+            self.assertFalse(handler._verify_auth_token(test)[0])
+        self.write_keys(require=False)
+        self.assertTrue(handler._verify_auth_token(test)[0])
+        self.assertTrue(handler._verify_auth_token(req)[0])
+        handler.auth.verify_token.assert_called_with("fixture", key_fingerprint=None)
+
+    async def test_mcp_uses_key_at_ws_authentication_for_vision_token(self):
+        auth = Mock()
+        mcp = load_handler("mcp_handler", {
+            "config.logger": SimpleNamespace(setup_logging=lambda: self.logs),
+            "core.utils.util": SimpleNamespace(get_vision_url=lambda _: "https://example.invalid/vision"),
+            "core.utils.auth": SimpleNamespace(AuthToken=Mock(return_value=auth)),
+            "core.providers.tools.device_mcp.mcp_client": Mock(),
+        }, module_name="core.providers.tools.device_mcp.mcp_handler")
+        mcp.send_mcp_message = AsyncMock()
+        conn = SimpleNamespace(config=self.config, headers={"device-id": DEVICE})
+        conn.websocket = await self.ws_auth(proof("ws", TS))
+        self.assertNotIn("Device-Auth", conn.websocket.request.headers)
+
+        self.key_path.write_text(self.key_path.read_text().replace(b64url(KEY), b64url(OTHER_KEY)))
+        self.refresh()
+        await mcp.send_mcp_initialize_message(conn)
+        auth.generate_token.assert_called_with(DEVICE, key_fingerprint=device_keys.fingerprint(KEY, full=True))
+        conn.websocket = await self.ws_auth(proof("ws", TS, "rotated", key=OTHER_KEY))
+        await mcp.send_mcp_initialize_message(conn)
+        auth.generate_token.assert_called_with(DEVICE, key_fingerprint=device_keys.fingerprint(OTHER_KEY, full=True))
+
+        for policy in ("off", "grace"):
+            self.auth_config["device_auth"]["mode"] = policy
+            conn.websocket = await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
+            await mcp.send_mcp_initialize_message(conn)
+            auth.generate_token.assert_called_with(DEVICE, key_fingerprint=None)
+
+    async def test_dummy_challenge_cannot_verify_even_after_provisioning(self):
+        self.write_keys(devices=())
+        with patch.object(protocol.hmac, "digest", wraps=protocol.hmac.digest) as digest:
+            challenge = await self.ota_challenge()
+            work = digest.call_count
+            self.assertGreater(work, 0)
+            response, _ = await self.retry(challenge, key=bytes(32))
+            self.assertEqual(response.status, 401)
+            self.assert_reason("no_key")
+            dummy_work = digest.call_count
+            self.write_keys()
+            digest.reset_mock()
+            real = await self.ota_challenge()
+            self.assertEqual(digest.call_count, work)
+            await self.retry(real, key=OTHER_KEY)
+            self.assertEqual(digest.call_count, dummy_work)
+        self.assertEqual((await self.retry(challenge))[0].status, 401)
+        self.assert_reason("bad_challenge")
+
+    def test_proxy_peers_and_header_validation(self):
+        forwarded = "198.51.100.1"
+        headers = Headers({"CF-Connecting-IP": forwarded})
+        peers = protocol._trusted_proxies(self.config)
+        self.assertEqual(protocol._client_ip(headers, "127.0.0.2", peers), "127.0.0.2")
+        self.config["demo"] = {"trusted_proxies": ["192.0.2.0/24"]}
+        peers = protocol._trusted_proxies(self.config)
+        self.assertEqual(protocol._client_ip(headers, (self.peer, 54321), peers), forwarded)
+        self.assertEqual(protocol._client_ip(headers, "::1", peers), "::1")
+        self.auth_config["device_auth"]["trusted_proxies"] = []
+        self.assertEqual(protocol._client_ip(headers, self.peer, protocol._trusted_proxies(self.config)), self.peer)
+        headers["CF-Connecting-IP"] = "198.51.100.2"
+        self.assertEqual(protocol._client_ip(headers, self.peer, peers), self.peer)
 
     async def test_off_accepts_quoted_and_unquoted_yaml(self):
         for value in ('"off"', "off"):
@@ -202,6 +440,48 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assert_reason("replay")
         self.assertNotIn(challenge, str(self.logs.mock_calls))
         self.assertNotIn(b64url(KEY), str(self.logs.mock_calls))
+
+    async def test_ota_cancellation_keeps_newest_firmware_scan(self):
+        self.auth_config["device_auth"]["mode"] = "grace"
+        old_scanning = asyncio.Event()
+        old_finished = asyncio.Event()
+        release_old = threading.Event()
+        loop = asyncio.get_running_loop()
+        refresh = self.ota_handler._refresh_bin_cache_if_needed
+        first = True
+
+        def scan(_):
+            nonlocal first
+            if first:
+                first = False
+                loop.call_soon_threadsafe(old_scanning.set)
+                release_old.wait(5)
+                return ["robot_1.0.bin"]
+            return ["robot_2.0.bin"]
+
+        def refresh_and_signal():
+            try:
+                refresh()
+            finally:
+                if release_old.is_set():
+                    loop.call_soon_threadsafe(old_finished.set)
+
+        with patch.object(self.ota.glob, "glob", scan), patch.object(
+            self.ota_handler, "_refresh_bin_cache_if_needed", refresh_and_signal
+        ):
+            old_request = asyncio.create_task(self.ota_post(capability=False))
+            try:
+                await asyncio.wait_for(old_scanning.wait(), 2)
+                old_request.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await old_request
+                self.now += 1
+                self.assertEqual((await self.ota_post(capability=False))[0].status, 200)
+            finally:
+                release_old.set()
+                await asyncio.wait_for(old_finished.wait(), 2)
+            self.assertEqual(self.ota_handler._bin_cache["files_by_model"], {"robot": [("2.0", "robot_2.0.bin")]})
+            self.assertEqual(self.ota_handler._bin_cache["updated_at"], self.now)
 
     async def test_ota_expired_and_future_challenge(self):
         challenge = await self.ota_challenge()
@@ -347,7 +627,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
             await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
         self.assertEqual((await self.http_get(Authorization=f"Bearer {self.legacy}")).status, 401)
         self.write_keys(devices=())
-        self.assertEqual((await self.ota_post())[0].status, 403)
+        await self.ota_challenge()
         with self.assertRaises(AuthenticationError):
             await self.ws_auth(proof("ws", TS))
         self.assert_reason("no_key")
@@ -431,31 +711,65 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers["X-Departures-Stale"], "1")
         self.lookup.assert_awaited_once_with(self.config, self.headers["Device-Id"], route="15")
 
-    async def test_allowlist_is_checked_before_proof(self):
+    async def test_allowlist_refusal_matches_failed_proof(self):
         Path(self.auth_config["known_devices_file"]).write_text("", encoding="utf-8")
-        response, result = await self.ota_post()
-        self.assertEqual((response.status, result["message"]), (403, "unknown device"))
+        challenge = await self.ota_challenge()
+        self.assertEqual((await self.retry(challenge))[0].status, 401)
         with self.assertRaisesRegex(AuthenticationError, "Unknown device"):
             await self.ws_auth(proof("ws", TS))
-        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 403)
-        self.logs.debug.assert_not_called()
+        self.assertEqual((await self.http_get(proof(HTTP_SCOPE, TS))).status, 401)
+        self.lookup.assert_not_awaited()
+        self.auth_config["device_auth"]["mode"] = "grace"
+        await self.ota_challenge()
+        self.assertEqual((await self.http_get(Authorization=f"Bearer {self.legacy}")).status, 401)
+        self.auth_config["device_auth"]["mode"] = "off"
+        self.assertEqual((await self.ota_post())[0].status, 403)
+        self.assertEqual((await self.http_get(Authorization=f"Bearer {self.legacy}")).status, 403)
 
     async def test_missing_and_broken_key_store(self):
         self.key_path.unlink()
-        self.assertEqual((await self.ota_post())[0].status, 403)
+        self.service._store = device_keys.DeviceKeyStore()
+        self.refresh()
+        await self.ota_challenge()
         self.auth_config["device_auth"]["mode"] = "grace"
         self.assertEqual((await self.ota_post())[0].status, 200)
         self.logs.warning.assert_any_call(f"device auth: legacy ota access for {DEVICE}")
-        self.logs.error.assert_called_once()
+        self.logs.error.assert_not_called()
         self.auth_config["device_auth"]["mode"] = "enforce"
         self.write_keys(require=True)
         self.assertEqual((await self.ota_post())[0].status, 401)
         self.key_path.write_text("devices: [broken", encoding="utf-8")
+        self.refresh()
         await self.ws_auth(proof("ws", TS))
         self.auth_config["device_auth"]["mode"] = "grace"
         self.assertEqual((await self.ota_post(capability=False))[0].status, 401)
         with self.assertRaises(AuthenticationError):
             await self.ws_auth(extra={"Authorization": f"Bearer {self.legacy}"})
-        self.assertEqual(self.logs.error.call_count, 2)
+        self.logs.error.assert_called_once()
         self.write_keys(devices=())
         self.assertEqual((await self.ota_post())[0].status, 200)
+
+    async def test_require_store_cold_start_defaults_and_override(self):
+        settings = self.auth_config["device_auth"]
+        self.key_path.unlink()
+        for policy, required, unavailable in (("enforce", None, True), ("enforce", False, False),
+                                               ("grace", None, False), ("grace", True, True)):
+            with self.subTest(policy=policy, required=required):
+                settings.clear()
+                settings["mode"] = policy
+                if required is not None:
+                    settings["require_store"] = required
+                self.service._store = device_keys.DeviceKeyStore()
+                self.logs.reset_mock()
+                task = await self.service.start(self.config)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                self.assertEqual(self.service.snapshot(self.config) is None, unavailable)
+                self.assertEqual(self.logs.error.call_count, int(unavailable))
+                if policy == "grace" and unavailable:
+                    await self.assert_closed()
+        self.write_keys()
+        self.assertEqual((await self.ota_post(capability=False))[0].status, 200)
+        self.key_path.unlink()
+        self.service._store.refresh(str(self.key_path), self.logs, require_store=True)
+        self.assertIn(DEVICE, self.service.snapshot(self.config).records)

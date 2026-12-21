@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import fcntl
 import hashlib
 import os
 import re
@@ -11,7 +10,6 @@ import stat
 import sys
 import tempfile
 import threading
-from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -43,8 +41,9 @@ def decode_key(value: str) -> bytes:
     return key
 
 
-def fingerprint(key: bytes) -> str:
-    return hashlib.sha256(key).hexdigest()[:8]
+def fingerprint(key: bytes, *, full=False) -> str:
+    digest = hashlib.sha256(key).hexdigest()
+    return digest if full else digest[:8]
 
 
 def key_path(auth_config) -> str:
@@ -100,11 +99,12 @@ def _read_store(path):
     return records
 
 
-@dataclass
+@dataclass(frozen=True)
 class _StoreSnapshot:
     version: tuple = ()
     bad_mtime: tuple = ()
-    records: dict[str, DeviceKey] = field(default_factory=dict, repr=False)
+    records: dict[str, DeviceKey] | None = field(default=None, repr=False)
+    revoked_required: frozenset = frozenset()
 
 
 class DeviceKeyStore:
@@ -112,41 +112,55 @@ class DeviceKeyStore:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._snapshots = defaultdict(_StoreSnapshot)
+        self._snapshots = {}
 
-    def lookup(self, path, device_id, logger):
+    def snapshot(self, path, *, require_store=False):
+        """Memory only. None means unavailable, including before startup."""
+        if not isinstance(path, (str, Path)):
+            return None
+        snapshot = self._snapshots.get(path)
+        if snapshot and snapshot.records is not None and (snapshot.version or not require_store):
+            return snapshot
+
+    def refresh(self, path, logger, *, require_store=False):
+        """Serialize writers only. Readers keep the old snapshot during disk I/O."""
+        if not isinstance(path, (str, Path)):
+            path = None
         with self._lock:
-            try:
-                path = os.path.abspath(path)
-            except (TypeError, ValueError):
-                path = None
+            previous = self._snapshots.get(path, _StoreSnapshot())
+            version = (None,)
             try:
                 info = os.lstat(path)
-                version = (info.st_mtime_ns, info.st_dev, info.st_ino, info.st_ctime_ns)
-            except (OSError, TypeError, ValueError):
-                version = (None,)
+                version = (info.st_mtime_ns, info.st_size, info.st_dev, info.st_ino, info.st_ctime_ns)
+                if previous.version == version:
+                    return
+                records = _read_store(path)
+            except FileNotFoundError:
+                # Only a missing file at stat time is an empty, unprovisioned store.
+                if version == (None,) and not previous.version and not require_store:
+                    self._snapshots[path] = _StoreSnapshot(records={})
+                    return
+            except Exception:
+                # YAML errors can contain keys. Never log exception text.
+                pass
+            else:
+                # A still-valid vision JWT must not become a legacy credential on revocation.
+                strict = {name for name, entry in (previous.records or {}).items() if entry.require}
+                revoked = (previous.revoked_required | strict).difference(records)
+                self._snapshots[path] = _StoreSnapshot(version, records=records, revoked_required=revoked)
+                return
 
-            snapshot = self._snapshots[path]
-            if snapshot.version != version:
-                snapshot.version = version
-                records = None
-                if version[0] is not None:
-                    try:
-                        records = _read_store(path)
-                    except (OSError, ValueError, RecursionError, yaml.YAMLError, KeyStoreError,
-                            AttributeError, LookupError):
-                        # YAML constructors can also raise built-in exceptions for invalid values.
-                        pass
-                if records is not None:
-                    snapshot.records = records
-                elif snapshot.bad_mtime != version[:1]:
-                    snapshot.bad_mtime = version[:1]
-                    logger.error("device auth: could not load device key store")
-            return snapshot.records.get(device_id)
+            if previous.bad_mtime != version[:1]:
+                logger.error("device auth: could not load device key store")
+            # Only a successfully validated file qualifies as a fallback.
+            records = previous.records if previous.version else None
+            self._snapshots[path] = _StoreSnapshot(previous.version, version[:1], records, previous.revoked_required)
 
 
 @contextmanager
 def _locked_store(path):
+    import fcntl
+
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path.with_name(path.name + ".lock"), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as lock:

@@ -1,5 +1,6 @@
 """Offline tests for key provisioning, atomic reload and console output."""
 
+import importlib.util
 import os
 import stat
 import subprocess
@@ -7,8 +8,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from core import device_keys
 from core.device_keys import DeviceKeyStore, b64url, decode_key, fingerprint
 
 DEVICE = "aa:bb:cc:dd:ee:ff"
@@ -33,8 +35,37 @@ class TestDeviceKeys(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stderr)
         return result
 
-    def lookup(self):
-        return self.store.lookup(self.path, DEVICE, self.logs)
+    def lookup(self, path=None, device=DEVICE):
+        path = path or self.path
+        self.store.refresh(path, self.logs)
+        snapshot = self.store.snapshot(path)
+        return snapshot.records.get(device) if snapshot else None
+
+    def test_import_without_posix_provisioning(self):
+        spec = importlib.util.spec_from_file_location("keys_without_fcntl", device_keys.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"fcntl": None, spec.name: module}):
+            spec.loader.exec_module(module)
+            self.assertIsNone(module.DeviceKeyStore().snapshot(self.path))
+
+    def test_docker_context_excludes_runtime_data_and_key_files(self):
+        ignore = Path(__file__).resolve().parents[3] / ".dockerignore"
+        patterns = ignore.read_text(encoding="utf-8").splitlines()
+        self.assertIn("main/xiaozhi-server/data/", patterns)
+        self.assertIn("**/device_keys*.yaml", patterns)
+
+    def test_missing_is_not_a_validated_fallback(self):
+        self.store.refresh(self.path, self.logs)
+        self.assertEqual(self.store.snapshot(self.path).records, {})
+        self.logs.error.assert_not_called()
+        self.path.write_text("devices: [broken", encoding="utf-8")
+        self.path.chmod(0o600)
+        self.store.refresh(self.path, self.logs)
+        self.assertIsNone(self.store.snapshot(self.path))
+        self.logs.error.assert_called_once()
+        self.path.write_text("devices: {}", encoding="utf-8")
+        self.store.refresh(self.path, self.logs)
+        self.assertEqual(self.store.snapshot(self.path).records, {})
 
     def test_import_require_reload_rotate_and_revoke(self):
         self.assertEqual(self.cli("import", "AA-BB-CC-DD-EE-FF", input=KEY + "\n").stdout, "")
@@ -68,7 +99,7 @@ class TestDeviceKeys(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.cli("add", "11:22:33:44:55:66", "--out", self.output, status=1)
         self.assertEqual(self.output.read_text(encoding="ascii").strip(), output)
-        self.assertIsNone(self.store.lookup(self.path, "11:22:33:44:55:66", self.logs))
+        self.assertIsNone(self.lookup(device="11:22:33:44:55:66"))
         listing = self.cli("list")
         self.assertNotIn(output, listing.stdout + listing.stderr)
         self.cli("add", "11:22:33:44:55:66", status=2)
@@ -94,7 +125,7 @@ class TestDeviceKeys(unittest.TestCase):
         store_text = self.path.read_text(encoding="utf-8")
         self.path.write_text(store_text.replace(DEVICE, "demo-browser"), encoding="utf-8")
         self.assertIsNone(self.lookup())
-        self.assertIsNone(self.store.lookup(self.path, "demo:browser", self.logs))
+        self.assertIsNone(self.lookup(device="demo:browser"))
         self.assertEqual(self.logs.error.call_count, 2)
 
     def test_failed_reload_keeps_keys_and_logs_once_per_mtime(self):
@@ -128,11 +159,11 @@ class TestDeviceKeys(unittest.TestCase):
         other_path = self.path.with_name("other_keys.yaml")
         other_path.write_text("devices: {}", encoding="utf-8")
         other_path.chmod(0o600)
-        self.assertIsNone(self.store.lookup(other_path, DEVICE, self.logs))
+        self.assertIsNone(self.lookup(other_path))
         self.path.unlink()
         self.assertEqual(self.lookup(), snapshot)
         other_path.unlink()
-        self.assertIsNone(self.store.lookup(other_path, DEVICE, self.logs))
+        self.assertIsNone(self.lookup(other_path))
         self.assertEqual(self.lookup(), snapshot)
         self.assertEqual(self.logs.error.call_count, 2)
 

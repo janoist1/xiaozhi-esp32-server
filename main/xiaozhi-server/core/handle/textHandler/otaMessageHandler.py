@@ -33,16 +33,16 @@ class OtaTextMessageHandler(TextMessageHandler):
         offer_id = msg_json.get("offer_id")
         if not isinstance(offer_id, str) or not consent.OFFER_ID.fullmatch(offer_id):
             return
+        verified = getattr(conn, "ota_verified", False) is True
         if op == "end":
-            active = getattr(conn, "ota_session", None)
-            if active and active.offer_id == offer_id:
+            if verified and (active := consent.current(conn)) and active.offer_id == offer_id:
                 consent.end(conn, active)
             return
         action, version = msg_json.get("action"), msg_json.get("version")
         if op != "begin" or action not in ("install", "rollback") or version_tuple(version) is None:
             return
         device = households.normalize(conn.device_id)
-        if not getattr(conn, "ota_verified", False) or _busy(conn) or not await asyncio.to_thread(store.known, device):
+        if not verified or _busy(conn) or not await asyncio.to_thread(store.known, device):
             await consent.send(conn, "busy", offer_id)
             return
         if action == "install":

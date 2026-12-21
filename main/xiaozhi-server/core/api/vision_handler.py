@@ -4,7 +4,10 @@ import json
 import copy
 from aiohttp import web
 from config.logger import setup_logging
+from core import households
 from core.demo import reserved_identity
+from core.device_auth import device_auth, mode
+from core.device_keys import fingerprint
 from core.api.base_handler import BaseHandler
 from core.utils.util import get_vision_url, is_valid_image_file
 from core.utils.vllm import create_instance
@@ -38,25 +41,49 @@ class VisionHandler(BaseHandler):
             return False, None
         auth_header = request.headers.get("Authorization", "")
         client_id = request.headers.get("Client-Id", "")
+        device_id = request.headers.get("Device-Id", "test_device")
+        policy = mode(self.config)
+        strict = False
+        record = None
+        if policy != "off":
+            snapshot = device_auth.snapshot(self.config)
+            if snapshot is None:
+                return False, None
+            name = households.normalize(device_id)
+            record = snapshot.records.get(name)
+            strict = policy == "enforce" or name in snapshot.revoked_required or bool(record and record.require)
 
         # ai-robot patch: the upstream "web_test_client" bypass (no token needed) is off unless
         # server.vision_test_client is true; the endpoint is public (mikrobi) and the vision LLM costs money.
-        if client_id == "web_test_client" and self.config["server"].get("vision_test_client", False):
-            device_id = request.headers.get("Device-Id", "test_device")
+        if not strict and client_id == "web_test_client" and self.config["server"].get("vision_test_client", False):
             return True, device_id
 
         if not auth_header.startswith("Bearer "):
             return False, None
 
+        expected_fingerprint = None
+        if strict:
+            if not record or not households.enabled(self.config):
+                return False, None
+            expected_fingerprint = fingerprint(record.key, full=True)
         token = auth_header[7:]  # 移除"Bearer "前缀
-        return self.auth.verify_token(token)
+        valid, subject = self.auth.verify_token(token, key_fingerprint=expected_fingerprint)
+        if policy != "off":
+            if not valid or not subject or subject != request.headers.get("Device-Id"):
+                return False, None
+            if not households.is_known(self.config, subject):
+                return False, None
+        return valid, subject
 
     async def handle_post(self, request):
         """处理 MCP Vision POST 请求"""
         response = None  # 初始化response变量
         try:
             # 验证token
-            is_valid, token_device_id = self._verify_auth_token(request)
+            if mode(self.config) == "off":
+                is_valid, token_device_id = self._verify_auth_token(request)
+            else:
+                is_valid, token_device_id = await asyncio.to_thread(self._verify_auth_token, request)
             if not is_valid:
                 response = web.Response(
                     text=json.dumps(

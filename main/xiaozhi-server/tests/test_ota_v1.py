@@ -7,14 +7,16 @@ import io
 import json
 import secrets
 import struct
+import sys
 import tarfile
 import time
 import unicodedata
 import uuid
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+import pytest_asyncio
 import yaml
 from aiohttp import web
 from aiohttp.streams import StreamReader
@@ -74,8 +76,8 @@ def offline_logging(monkeypatch):
     monkeypatch.setattr(base_handler, "setup_logging", lambda *args, **kwargs: sink)
 
 
-@pytest.fixture
-def environment(tmp_path, monkeypatch):
+@pytest_asyncio.fixture
+async def environment(tmp_path, monkeypatch):
     monkeypatch.delenv("AI_ROBOT_ADMIN_ALLOW_ANY", raising=False)
     allowlist = tmp_path / "allowlist"
     allowlist.write_text(f"{DEVICE}\n{OTHER}\n")
@@ -96,6 +98,10 @@ def environment(tmp_path, monkeypatch):
                   "known_devices_file": str(allowlist), "device_keys_file": str(keys),
                   "device_auth": {"mode": "grace"},
               }}}
+    # Startup primes the in-memory key store before either listener accepts requests.
+    watcher = await device_auth.device_auth.start(config)
+    watcher.cancel()
+    await asyncio.gather(watcher, return_exceptions=True)
     clock = SimpleNamespace(now=10000)
     store = OtaStore(config, clock=lambda: clock.now)
 
@@ -265,6 +271,15 @@ async def test_auth_assignment_and_report(environment):
     environment.clock.now += 1
     assert (await request(app, "GET", path, headers=headers(path))).status == 404
 
+    allowlist = store.root.parent / "allowlist"
+    allowlist.write_text(f"{DEVICE}\n")
+    for mode in ("grace", "enforce"):
+        environment.config["server"]["auth"]["device_auth"]["mode"] = mode
+        refused = await request(app, "GET", check, headers=headers(check, OTHER))
+        missing = await request(app, "GET", check, headers=unsigned)
+        assert refused.status == missing.status == 401
+        assert refused.body == missing.body
+
     environment.config["server"]["auth"]["device_auth"]["mode"] = "off"
     assert (await request(app, "GET", check, headers=headers(check))).status == 401
 
@@ -409,7 +424,9 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
         timestamp = challenge.split(".")[0]
         signature = device_auth.sign(KEY, "ota", DEVICE, "test-client", timestamp, challenge)
         proof = f"v1 ts={timestamp} nonce={challenge} sig={signature}"
-        return await request(app, "POST", "/enabled", headers={**capable, "Device-Auth": proof}, data=body)
+        response = await request(app, "POST", "/enabled", headers={**capable, "Device-Auth": proof}, data=body)
+        assert response.status == 200
+        return response
 
     await verified_post(payload)
     environment.store.bootstrap(DEVICE, sha)
@@ -426,6 +443,53 @@ async def test_legacy_post_and_old_download_route(environment, monkeypatch, offl
     assert environment.store.view()["devices"][DEVICE]["bootstrap"] is None
     assert (await request(app, "GET", "/enabled/" + name)).status == 404
     assert isinstance(await request(app, "GET", "/disabled/" + name), web.FileResponse)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verified,expected", [(False, "busy"), (True, "ready")])
+async def test_ws_upgrade_proof_controls_ota_begin(environment, monkeypatch, offline_logging, verified, expected):
+    from websockets.datastructures import Headers
+    from core.handle.textHandler.otaMessageHandler import OtaTextMessageHandler
+    from tests.ai_robot_paths import load_module
+
+    transport_handler = Mock()
+    with patch.dict(sys.modules, {"core.connection": SimpleNamespace(ConnectionHandler=transport_handler)}):
+        websocket_server = load_module("websocket_server", "ota_consent_websocket_server")
+    environment.config["server"]["auth"]["enabled"] = True
+    monkeypatch.setattr(websocket_server, "initialize_modules", Mock(return_value={}))
+    monkeypatch.setattr(websocket_server.turn_record, "disconnected", Mock())
+    server = websocket_server.WebSocketServer({**environment.config, "selected_module": {}}, ota=environment.store)
+    client_id = "test-client"
+    token = server.auth.generate_token(client_id, DEVICE)
+    ws_headers = Headers({"Device-Id": DEVICE, "Client-Id": client_id, "Authorization": f"Bearer {token}"})
+    if verified:
+        timestamp = int(time.time())
+        nonce = secrets.token_hex(16)
+        signature = device_auth.sign(KEY, "ws", DEVICE, client_id, timestamp, nonce)
+        ws_headers["Device-Auth"] = f"v1 ts={timestamp} nonce={nonce} sig={signature}"
+    ws = SimpleNamespace(request=SimpleNamespace(path="/xiaozhi/v1/", headers=ws_headers),
+                         remote_address=("127.0.0.1", 12345), send=AsyncMock(), close=AsyncMock())
+    conn = SimpleNamespace(device_id=DEVICE, websocket=ws)
+    offer_id = "a" * 32
+
+    async def begin(socket):
+        assert socket is ws
+        await OtaTextMessageHandler().handle(conn, {
+            "type": "ota", "op": "begin", "offer_id": offer_id, "action": "rollback", "version": "2.6.36",
+        })
+
+    conn.handle_connection = begin
+    transport_handler.return_value = conn
+    upgrade = SimpleNamespace(path="/xiaozhi/v1/", headers={"connection": "upgrade"})
+    try:
+        assert await server._http_response(ws, upgrade) is None
+        await server._handle_connection(ws)
+        assert conn.ota_verified is verified
+        ws.send.assert_awaited_once()
+        assert json.loads(ws.send.await_args.args[0]) == {"type": "ota", "op": expected, "offer_id": offer_id}
+        assert (consent.current(conn) is not None) is verified
+    finally:
+        consent.end(conn)
 
 
 @pytest.mark.asyncio

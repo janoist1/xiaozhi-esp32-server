@@ -1,20 +1,22 @@
 """Device proof verification shared by OTA, WebSocket and device HTTP endpoints."""
 
+import asyncio
 import hashlib
 import heapq
 import hmac
 import math
+import os
 import re
 import secrets
 import threading
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 
 from loguru import logger
 
-from core.device_keys import DeviceKeyStore, b64url, key_path
+from core.device_keys import DeviceKeyStore, b64url, fingerprint, key_path
 from core.households import normalize
 from core.utils.log_redact import redact
 
@@ -39,20 +41,27 @@ def sign(key, scope, device_id, client_id, ts, nonce) -> str:
     return b64url(hmac.digest(key, canonical(scope, device_id, client_id, ts, nonce), hashlib.sha256))
 
 
-def _challenge_mac(auth_key, device_id, client_id, ts, random):
-    key = hmac.digest(auth_key.encode("utf-8"), b"devauth-challenge", hashlib.sha256)
+def _challenge_mac(auth_key, device_id, client_id, ts, random, *, dummy=False):
+    domain = b"devauth-dummy" if dummy else b"devauth-challenge"
+    key = hmac.digest(auth_key.encode("utf-8"), domain, hashlib.sha256)
     message = f"chal|{device_id}|{client_id}|{ts}|{random}".encode("utf-8")
     return b64url(hmac.digest(key, message, hashlib.sha256)[:16])
 
 
-def _new_challenge(auth_key, device_id, client_id, now):
+def _new_challenge(auth_key, device_id, client_id, now, *, dummy=False):
     ts = str(int(now))
     random = b64url(secrets.token_bytes(16))
-    return f"{ts}.{random}.{_challenge_mac(auth_key, device_id, client_id, ts, random)}"
+    mac = _challenge_mac(auth_key, device_id, client_id, ts, random, dummy=dummy)
+    return f"{ts}.{random}.{mac}"
 
 
 def _auth_config(config):
     return config["server"].get("auth") or {}
+
+
+def _settings(config):
+    settings = _auth_config(config).get("device_auth")
+    return settings if isinstance(settings, dict) else {}
 
 
 def mode(config):
@@ -74,6 +83,10 @@ def mode(config):
     return "enforce"
 
 
+def _require_store(config):
+    return _settings(config).get("require_store", mode(config) == "enforce") is not False
+
+
 def header_values(headers, name):
     if hasattr(headers, "getall"):  # aiohttp
         return headers.getall(name, ())
@@ -87,26 +100,52 @@ def single_header(headers, name):
     return values[0] if len(values) == 1 else None
 
 
-def _client_ip(headers, peer):
+def _unsupported(config):
+    if config.get("read_config_from_api"):
+        return "manager-api mode uses legacy Java OTA tokens"
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_NONBLOCK"):
+        return "device key files require POSIX file permissions and O_NOFOLLOW"
+
+
+def _trusted_proxies(config):
+    settings = _auth_config(config).get("device_auth")
+    demo = config.get("demo")
+    peers = ("127.0.0.1", "::1")
+    if isinstance(demo, dict):
+        peers = demo.get("trusted_proxies", peers)
+    if isinstance(settings, dict):
+        peers = settings.get("trusted_proxies", peers)
+    if isinstance(peers, (list, tuple)):
+        try:
+            return tuple(ip_network(peer.strip()) for peer in peers)
+        except (ValueError, AttributeError):
+            pass
+    logger.error("device auth: invalid trusted_proxies, ignoring CF-Connecting-IP")
+    return ()
+
+
+def _client_ip(headers, peer, trusted_proxies):
     if isinstance(peer, tuple):
         peer = peer[0]
     try:
         address = ip_address(peer)
     except ValueError:
         return None
-    if address.is_loopback:
+    address = getattr(address, "ipv4_mapped", None) or address
+    if any(address in network for network in trusted_proxies):
         forwarded = single_header(headers, "CF-Connecting-IP")
-        if forwarded:
+        if forwarded and "%" not in forwarded:
             try:
-                return str(ip_address(forwarded))
+                address = ip_address(forwarded)
+                return str(getattr(address, "ipv4_mapped", None) or address)
             except ValueError:
                 pass
     return str(address)
 
 
-def _rate_keys(device_id, headers, peer):
+def _rate_keys(device_id, headers, peer, trusted_proxies):
     # Never a device-id-only key: the MAC is public, so anyone could lock the real robot out with bad proofs.
-    address = _client_ip(headers, peer)
+    address = _client_ip(headers, peer, trusted_proxies)
     if not address:
         return [("device", device_id)] if device_id else []
     keys = [("ip", address)]
@@ -176,18 +215,43 @@ class Decision:
     status: int | None = None
     payload: dict | None = field(default=None, repr=False)
     retry_after: int = 0
+    key_fingerprint: str | None = field(default=None, repr=False)
 
 
 class DeviceAuth:
     def __init__(self, capacity=16384):
         self._store = DeviceKeyStore()
+        self._trusted_proxies = ()
         self._challenges = _ReplayCache(capacity)
         self._nonces = _ReplayCache(capacity)
         self._limiter = _FailureLimiter(capacity)
         self._lock = threading.Lock()
 
-    def check(self, config, scope, headers, device_id, peer, *, from_headers=True):
-        """Check device proof after the endpoint's allowlist check."""
+    async def start(self, config, interval=2):
+        """Prime the snapshot before either listener starts, then poll off-loop."""
+        if mode(config) == "off":
+            return
+        if reason := _unsupported(config):
+            logger.error(f"device auth: {reason}, refusing robot access")
+            return
+        self._trusted_proxies = _trusted_proxies(config)
+        path = key_path(_auth_config(config))
+        require_store = _require_store(config)
+
+        async def watch():
+            while True:
+                await asyncio.sleep(interval)
+                await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
+
+        await asyncio.to_thread(self._store.refresh, path, logger, require_store=require_store)
+        return asyncio.create_task(watch())
+
+    def snapshot(self, config):
+        if not _unsupported(config):
+            return self._store.snapshot(key_path(_auth_config(config)), require_store=_require_store(config))
+
+    def check(self, config, scope, headers, device_id, peer, *, from_headers=True, allowed=True):
+        """Unknown IDs follow the same challenge and failure limits as known IDs."""
         active_mode = mode(config)
         if active_mode == "off":
             return Decision()
@@ -195,15 +259,13 @@ class DeviceAuth:
         device_id = normalize(device_id)
         log_scope = "http" if scope.startswith("http:") else scope
         log_id = redact(device_id)
-        if device_id.startswith("demo:"):
-            logger.debug(f"device auth: no_key {log_scope} {log_id}")
-            return Decision(403, {"success": False, "error": "device_auth_required"})
-
-        record = self._store.lookup(key_path(_auth_config(config)), device_id, logger)
-        strict = active_mode == "enforce" or (record is not None and record.require)
+        snapshot = self.snapshot(config)
+        eligible = allowed and snapshot is not None and not device_id.startswith("demo:")
+        record = snapshot.records.get(device_id) if eligible else None
+        strict = not eligible or active_mode == "enforce" or (record is not None and record.require)
         proof = header_values(headers, "Device-Auth")
         capable = "1" in header_values(headers, "Device-Auth-Version")
-        rate_keys = _rate_keys(device_id, headers, peer)
+        rate_keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
 
         with self._lock:
             clock = time.monotonic()
@@ -221,9 +283,7 @@ class DeviceAuth:
             now = time.time()
             client_id = single_header(headers, "Client-Id")
             auth_key = config["server"]["auth_key"] if scope == "ota" else None
-            if record is None:
-                reason = "no_key"
-            elif (not from_headers or not single_header(headers, "Device-Id")
+            if (not from_headers or not single_header(headers, "Device-Id")
                   or not client_id or not device_id or _INVALID_ID_CHARACTERS.search(client_id)):
                 reason = "bad_format"
             elif not proof:
@@ -233,11 +293,12 @@ class DeviceAuth:
             elif len(proof) != 1 or len(proof[0]) > 512 or not (fields := _PROOF.fullmatch(proof[0])):
                 reason = "bad_format"
             else:
-                reason = self._verify(record.key, scope, auth_key, device_id, client_id, fields.groups(), now)
+                reason = self._verify(record.key if record else None, scope, auth_key,
+                                      device_id, client_id, fields.groups(), now)
 
             if reason is None:
                 logger.info(f"device auth ok {scope} {log_id}")
-                return Decision(200)
+                return Decision(200, key_fingerprint=fingerprint(record.key, full=True) if scope == "ws" else None)
             logger.debug(f"device auth: {reason} {log_scope} {log_id}")
 
             if scope != "ota" or reason != "missing":
@@ -246,12 +307,10 @@ class DeviceAuth:
                 return Decision(429, {"success": False, "error": "rate_limited"}, retry or 1)
 
             payload = {"success": False, "error": "device_auth_required"}
-            if scope == "ota" and record is None:
-                return Decision(403, payload)
             if scope == "ota" and client_id and not _INVALID_ID_CHARACTERS.search(client_id):
                 payload["device_auth"] = {
                     "version": 1,
-                    "challenge": _new_challenge(auth_key, device_id, client_id, now),
+                    "challenge": _new_challenge(auth_key, device_id, client_id, now, dummy=record is None),
                     "expires_in": CHALLENGE_TTL,
                     "server_time": int(now * 1000),
                 }
@@ -262,7 +321,7 @@ class DeviceAuth:
         if mode(config) != "grace":
             return 0
         device_id = normalize(device_id)
-        keys = _rate_keys(device_id, headers, peer)
+        keys = _rate_keys(device_id, headers, peer, self._trusted_proxies)
         with self._lock:
             clock = time.monotonic()
             retry = self._limiter.retry_after(keys, clock) or self._limiter.fail(keys, clock)
@@ -278,7 +337,7 @@ class DeviceAuth:
             challenge = _CHALLENGE.fullmatch(nonce)
             if challenge is None or challenge[1] != ts_text:
                 return "bad_challenge"
-            expected = _challenge_mac(auth_key, device_id, client_id, ts_text, challenge[2])
+            expected = _challenge_mac(auth_key, device_id, client_id, ts_text, challenge[2], dummy=key is None)
             if not hmac.compare_digest(challenge[3], expected):
                 return "bad_challenge"
             past, future = CHALLENGE_TTL, CHALLENGE_FUTURE
@@ -293,8 +352,11 @@ class DeviceAuth:
             return "expired"
         if ts - seconds > future:
             return "future"
-        expected = sign(key, scope, device_id, client_id, ts_text, nonce)
-        if not hmac.compare_digest(signature, expected):
+        expected = sign(key or bytes(32), scope, device_id, client_id, ts_text, nonce)
+        matches = hmac.compare_digest(signature, expected)
+        if key is None:
+            return "no_key"
+        if not matches:
             return "bad_sig"
         return cache.consume((device_id, nonce), ts, now, expiry)
 

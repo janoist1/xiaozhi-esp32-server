@@ -31,16 +31,16 @@ class OtaHttp:
         device = single_header(request.headers, "Device-Id")
         if not device or reserved_identity(request):
             raise web.HTTPUnauthorized(headers=NO_STORE)
-        if not await asyncio.to_thread(self.store.known, device):
-            raise web.HTTPForbidden(headers=NO_STORE)
+        allowed = await asyncio.to_thread(self.store.known, device)
         decision = await asyncio.to_thread(
-            device_auth.check, self.config, "http:" + request.path, request.headers, device, request.remote
+            device_auth.check, self.config, "http:" + request.path, request.headers, device, request.remote,
+            allowed=allowed,
         )
         if decision.status != 200:
             headers = dict(NO_STORE)
             if decision.retry_after:
                 headers["Retry-After"] = str(decision.retry_after)
-            error = {429: web.HTTPTooManyRequests, 403: web.HTTPForbidden}.get(decision.status, web.HTTPUnauthorized)
+            error = web.HTTPTooManyRequests if decision.status == 429 else web.HTTPUnauthorized
             raise error(headers=headers)
         return households.normalize(device)
 

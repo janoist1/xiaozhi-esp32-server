@@ -8,8 +8,10 @@ server:
   timezone_offset: +1
 
 # Optional public demo. Requires file allowlisting, bearer auth, vision test bypass off,
-# selected Azure speech entries (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION fallback),
-# and a stateless OpenAI-compatible gateway. Restart to apply changes.
+# and a stateless OpenAI-compatible gateway. Without demo.azure, use Azure ASR and TTS
+# (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION fallback). With type: multi TTS, the demo
+# uses the first Azure engine in default/fallback order. If the chain has no Azure
+# engine, set both demo.azure and demo.voice. Restart to apply changes.
 demo:
   enabled: false  # Explicitly opt in only after checking proxy trust and provider quotas
   origin: https://mikrobi.istvan.io
@@ -24,7 +26,7 @@ demo:
   #   asr_endpoint_env: DEMO_AZURE_ASR_ENDPOINT  # Optional full wss:// endpoint
   #   tts_endpoint_env: DEMO_AZURE_TTS_ENDPOINT  # Optional full https:// synthesis URL
   model_name: null  # Optional demo-only model override, e.g. a faster model on the same gateway
-  voice: hu-HU-NoemiNeural
+  voice: hu-HU-NoemiNeural  # Overrides the selected Azure voice. Omit to inherit it.
   max_sessions: 3  # Also the size of the demo speech worker pool
   ticket_s: 10  # At most one unclaimed ticket per source
   hello_s: 2

@@ -53,6 +53,79 @@ class Admission(f.Case):
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(make(cfg).available)
 
+    def test_multi_tts_projects_first_azure_engine_in_chain(self):
+        cfg = f.profile()
+        azure = {"type": "azure", "api_key": "engine-fixture", "region": "engine-region",
+                 "voice": "hu-HU-TamasNeural", "private_voice": "hu-HU-NoemiNeural",
+                 "rate": 8, "pitch": -5, "robot_fx": {"gain": 1.5}}
+        engines = {"other": dict(azure, voice="en-US-AndrewMultilingualNeural"),
+                   "local": {"type": "piper"}, "cloud": azure}
+        expected = f.config.DemoSettings.from_config({**cfg, "TTS": {"tts": azure}})
+        self.assertTrue(expected.available)
+        for chain in ({"default": "cloud", "fallback": ["other"]},
+                      {"default": "local", "fallback": ["missing", "cloud", "other"]},
+                      {"default": "local", "fallback": "cloud"}):
+            with self.subTest(chain=chain):
+                cfg["TTS"]["tts"] = {"type": "multi", "engines": engines, **chain}
+                self.assertEqual(f.config.DemoSettings.from_config(cfg), expected)
+
+        implicit_azure = dict(azure)
+        del implicit_azure["type"]
+        cfg["TTS"]["tts"] = {"type": "multi", "engines": {"azure": implicit_azure, "other": engines["other"]}}
+        self.assertEqual(f.config.DemoSettings.from_config(cfg), expected)
+
+        implicit_azure["region"] = "Invalid region with fixture text"
+        with self.assertLogs("core.demo.config", "WARNING") as logs:
+            self.assertFalse(f.config.DemoSettings.from_config(cfg).available)
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("type: multi", logs.output[0])
+        self.assertNotIn(implicit_azure["region"], logs.output[0])
+        self.assertNotIn(azure["api_key"], logs.output[0])
+
+    async def test_multi_tts_without_azure_in_chain_logs_once_and_returns_503(self):
+        cfg = f.profile()
+        cfg["TTS"]["tts"] = {"type": "multi", "default": "local", "engines": {
+            "local": {"type": "piper"}, "unused": {"type": "azure", "api_key": "fixture-key"},
+        }}
+        with self.assertLogs("core.demo", "WARNING") as logs:
+            service = f.admission.DemoAdmission.start(cfg)
+            self.assertFalse(service.settings.available or service.sweeper)
+            handler = f.handler.DemoHandler(service)
+            for _ in range(2):
+                response = await handler.handle_post(request())
+                self.assertEqual((response.status, response.data["reason"]), (503, "unavailable"))
+            await service.shutdown()
+        self.assertEqual(len(logs.records), 1)
+        for text in ("selected_module.TTS", "type: multi", "no Azure engine", "demo.azure", "demo.voice"):
+            self.assertIn(text, logs.output[0])
+        self.assertNotIn("fixture-key", logs.output[0])
+
+    def test_multi_tts_dedicated_speech_and_voice_take_precedence(self):
+        cfg = f.profile(azure={"api_key_env": "TEST_SPEECH", "region_env": "TEST_REGION"},
+                        voice="hu-HU-NoemiNeural")
+        cfg["ASR"]["asr"] = {"type": "other"}
+        engines = {"cloud": {"type": "azure", "api_key": "<missing>", "region": "INVALID",
+                             "voice": "invalid", "rate": 8, "pitch": -5, "robot_fx": {"gain": 1.5}},
+                   "local": {"type": "piper", "voice": "local-voice"}}
+        cfg["TTS"]["tts"] = tts = {"type": "multi", "default": "cloud", "engines": engines}
+        with patch.dict(os.environ, {"TEST_SPEECH": "override-fixture", "TEST_REGION": "override-region"}):
+            settings = f.config.DemoSettings.from_config(cfg)
+            self.assertTrue(settings.available)
+            self.assertEqual((settings.asr_key, settings.tts_key), ("override-fixture", "override-fixture"))
+            self.assertEqual((settings.asr_region, settings.tts_region), ("override-region", "override-region"))
+            self.assertEqual((settings.voice, settings.rate, settings.pitch, settings.robot_fx),
+                             ("hu-HU-NoemiNeural", 8, -5, (("gain", 1.5),)))
+
+            del engines["cloud"]
+            tts["default"] = "local"
+            settings = f.config.DemoSettings.from_config(cfg)
+            self.assertTrue(settings.available)
+            self.assertEqual((settings.voice, settings.rate, settings.pitch, settings.robot_fx),
+                             ("hu-HU-NoemiNeural", 0, 0, ()))
+            del cfg["demo"]["voice"]
+            with self.assertLogs("core.demo.config", "WARNING"):
+                self.assertFalse(f.config.DemoSettings.from_config(cfg).available)
+
     async def test_explicit_opt_in_only(self):
         missing = f.profile()
         del missing["demo"]
@@ -109,6 +182,24 @@ class Admission(f.Case):
         self.assertEqual(len(logs.records), 1)
         self.assertIn("Azure Speech SDK", logs.output[0])
         self.assertNotIn("fake", logs.output[0])
+
+    async def test_other_start_failures_log_stage_without_exception_details(self):
+        for module, attribute, stage in ((f.admission, "DailyBudget", "demo.daily"),
+                                         (f.providers, "ProviderPool", "Azure Speech and Opus")):
+            with self.subTest(stage=stage):
+                failure = RuntimeError("credential-shaped fixture")
+                with (patch.object(module, attribute, side_effect=failure),
+                      self.assertLogs("core.demo", "WARNING") as logs):
+                    service = f.admission.DemoAdmission.start(f.profile())
+                    handler = f.handler.DemoHandler(service)
+                    response = await handler.handle_post(request())
+                    self.assertEqual((response.status, response.data["reason"]), (503, "unavailable"))
+                    await service.shutdown()
+                self.assertFalse(service.budget or service.providers or service.sweeper)
+                self.assertEqual(len(logs.records), 1)
+                self.assertIn(stage, logs.output[0])
+                self.assertIsNone(logs.records[0].exc_info)
+                self.assertNotIn(str(failure), logs.output[0])
 
     def test_dedicated_profiles_and_missing_override_fail_closed(self):
         cfg = f.profile(azure={"api_key_env": "TEST_SPEECH", "region": "testregion"},

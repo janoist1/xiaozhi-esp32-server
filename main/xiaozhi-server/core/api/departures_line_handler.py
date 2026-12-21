@@ -1,5 +1,7 @@
 """Authenticated, plain-text departures for the robot's eyes display."""
 
+import asyncio
+
 from aiohttp import web
 
 from core import households
@@ -40,11 +42,10 @@ class DeparturesLineHandler:
         if not device_id or (not active and not client_id):
             return self._response(401)
         # Household data always requires an allowlist entry.
-        if active and not self._is_known(device_id):
-            return self._response(403)
+        allowed = not active or await asyncio.to_thread(self._is_known, device_id)
         decision = device_auth.check(
             self.config, "http:/xiaozhi/departures/line", request.headers, device_id,
-            request.remote if active else None,
+            request.remote if active else None, allowed=allowed,
         )
         if decision.status not in (None, 200):
             return self._response(decision.status, retry_after=decision.retry_after)

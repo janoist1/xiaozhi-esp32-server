@@ -100,18 +100,27 @@ class DemoAdmission:
         settings = DemoSettings.from_config(config)
         service = cls(settings)
         if settings.available:
-            from core.demo.providers import ProviderPool, SpeechUnavailable
-
+            component = "demo.daily budget"
             try:
-                service.budget = DailyBudget(settings)
-                service.providers = ProviderPool(settings)
-                service.sweeper = asyncio.create_task(service._sweep_loop())
-            except SpeechUnavailable:
-                service.budget = None
-                logging.getLogger(__name__).error(
-                    "Web demo unavailable: Azure Speech SDK could not load. Check azure-cognitiveservices-speech.")
-            except Exception:
-                service.budget = None
+                budget = DailyBudget(settings)
+                component = "Azure Speech and Opus providers"
+                from core.demo.providers import ProviderPool, SpeechUnavailable
+
+                try:
+                    providers = ProviderPool(settings)
+                except SpeechUnavailable:
+                    logging.getLogger(__name__).error(
+                        "Web demo unavailable: Azure Speech SDK could not load. Check azure-cognitiveservices-speech.")
+                    return service
+                component = "demo admission sweeper"
+                loop = asyncio.get_running_loop()
+                service.sweeper = loop.create_task(service._sweep_loop())
+            except Exception as exc:
+                logging.getLogger(__name__).error("Web demo unavailable: could not start %s (%s).",
+                                                  component, type(exc).__name__)
+            else:
+                service.budget = budget
+                service.providers = providers
         return service
 
     def check_enabled(self):

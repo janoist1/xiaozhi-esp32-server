@@ -78,6 +78,10 @@ async def get_config_from_api_async(config):
             "auth_key": config["server"].get("auth_key", ""),
         }
     config_data["server"]["auth"] = {"enabled": auth_enabled}
+    # Preserve the local request across manager reloads so it cannot silently become off.
+    local_auth = (config.get("server") or {}).get("auth") or {}
+    if "device_auth" in local_auth:
+        config_data["server"]["auth"]["device_auth"] = local_auth["device_auth"]
     # 如果服务器没有prompt_template，则从本地配置读取
     if not config_data.get("prompt_template"):
         config_data["prompt_template"] = config.get("prompt_template")
