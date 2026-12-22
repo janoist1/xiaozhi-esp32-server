@@ -28,7 +28,9 @@ _ASK = frozenset("jatsszunk jatszunk jatszhatnank jatszhatunk jatszani jatszanal
 _ASK_FILLERS = _ASK | frozenset("a az egy egyet meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk "
                                 "jatek jatekot jatekkal kicsit masik uj valami valamit lehetne lehet is ujra tudsz tudunk".split())
 _MENU = re.compile(r"(?:(?:na|jo|gyere|akkor|hat|most|unatkozom) )*(?:jatsszunk|jatszunk|jatszhatnank|(?:szeretnek|akarok) jatszani)"
-                   r"(?: (?:valamit|egyet|egyutt|velem|most|egy kicsit|egy jot))*|(?:mit|milyen jatekot|milyen jatekokat) (?:tudsz jatszani|jatszhatunk|tudsz|jatsszunk)")
+                   r"(?: (?:valamit|egyet|egyutt|velem|most|egy kicsit|egy jot))*|(?:mit|milyen jatekot|milyen jatekokat) (?:tudsz jatszani|jatszhatunk|jatsszunk)|milyen jatekokat tudsz")
+_QUIT = re.compile(r"(?:(?:na|jo|akkor|en) )*(?:kilepes|kilepek|kilepni|lepj(?:unk)? ki)(?: a jatekbol)?")
+_SURRENDER = re.compile(r"(?:(?:na|jo|akkor|en) )*feladom")
 _WHERE = re.compile(r"(?:hol tartunk|mi a helyzet|ki jon|mit latsz|hogy allunk|mi van a tablan|mondd el a tablat)(?: most)?")
 _NOTHING = dict(question="", answer="-", accept=[], hints=[])
 
@@ -98,7 +100,7 @@ def menu(viewer):
 
 _LINES = ((0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6))
 CHILD, ROBOT = "X", "O"
-_CELL = re.compile(r"(?:^| )(a|be?|ce?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
+_CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|ce?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
          "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2)}
@@ -207,7 +209,7 @@ PICTURES = {"🍎": "alma", "🐶": "kutya", "🚗": "autó", "🌞": "nap", "�
 _PAIRS = {"4-6": 3, "7-9": 4}
 _CARDS = ("", "az egyes", "a kettes", "a hármas", "a négyes", "az ötös", "a hatos", "a hetes", "a nyolcas", "a kilences", "a tízes", "a tizenegyes", "a tizenkettes")
 _CARD_FORMS = {form: n for n, forms in enumerate((
-    "", "1 egy egyes elso", "2 ketto kettes ket masodik", "3 harom harmas harmadik", "4 negy negyes negyedik", "5 ot otos otodik", "6 hat hatos hatodik",
+    "", "1 egy egyes elso", "2 ketto kettes ket masodik", "3 harom harmat harmas harmadik", "4 negy negyes negyedik", "5 ot otos otodik", "6 hat hatos hatodik",
     "7 het hetes hetedik", "8 nyolc nyolcas nyolcadik", "9 kilenc kilences kilencedik", "10 tiz tizes tizedik", "11 tizenegy tizenegyes tizenegyedik",
     "12 tizenketto tizenkettes tizenkettedik")) for form in forms.split()}
 _CARD_FILLERS = frozenset("a az es meg vagy en akkor most na jo legyen kerem kerek kartya kartyat lap lapot szamu forditsd forditom forditsuk fordits fel "
@@ -227,6 +229,7 @@ class Memory(Live):
 def cards_said(text, count):
     """The card numbers named in the sentence, None when it is about something else."""
     text = re.sub(r"\bhát\b", " ", text.lower())  # Folded, "hát" (well) and "hat" (six) are the same.
+    text = re.sub(r"(\d)-?(?:[aeoö]?s?t|[aeoö]s)\b", r"\1", text)  # "3-at", "a 12-est"
     numbers = []
     for word in fold(text).split():
         if word in _CARD_FILLERS:
@@ -341,6 +344,8 @@ def _word_move(game, text):
         game = replace(game, letters=game.letters | {letter}, unclear=0)
         if game.letters >= set(letters):
             return move("game_won", f"Megvan az összes betű! {game.riddle.item['explanation']}", replace(game, over=True))
+        if (game.band or {}).get("id") == "4-6":  # They do not spell yet.
+            return move("game_letter", f"Igen, van benne {letter.upper()}" + (f", {quiz._NUMBERS[len(at)]} is!" if len(at) > 1 else "!"), game)
         return move("game_letter", f"Igen, van benne {letter.upper()}: {_listed([_ORDINALS[n] for n in at])} betű.", game)
     step = humor.route_riddle(game.riddle, text, numbers=False)
     if step.action == "correct":
@@ -437,6 +442,8 @@ def route(game, transcript, *, rng=random):
             return move("game", game=Request(wanted=game.kind, robot_first=game.kind == TICTACTOE and not game.robot_first))
         return move("ordinary")
     if said & (quiz._NO - {"nem", "ne", "be"}) and said <= quiz._NO | quiz._TURN_FILLERS:
+        return move("game_end", "Rendben, abbahagyjuk. Köszönöm a játékot!")
+    if _QUIT.fullmatch(plain) or (_SURRENDER.fullmatch(plain) and not isinstance(game, WordGame)):
         return move("game_end", "Rendben, abbahagyjuk. Köszönöm a játékot!")
     if isinstance(game, WordGame):
         return _word_move(game, text)

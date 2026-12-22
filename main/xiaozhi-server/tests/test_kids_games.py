@@ -48,6 +48,19 @@ def test_menu_offers_only_what_works_now(conn):  # noqa: F811
     assert route("Hány óra van?").action == route("Igen").action == "ordinary" and route("Nem, köszönöm.").action == "game_end"
 
 
+@pytest.mark.parametrize("text", ["Mit tudsz?", "Mikrobi, mit tudsz?", "Mit tudsz csinálni?", "Mit tudsz a Holdról?", "Szeretsz játszani?"])
+def test_ordinary_questions_get_no_menu(conn, text):  # noqa: F811
+    assert ask(conn, text).move.action == "ordinary"
+    assert games.menu_requested("Mit tudsz játszani?") and games.menu_requested("Milyen játékokat tudsz?")
+
+
+def test_plain_request_wins_over_a_lesson(conn):  # noqa: F811
+    """The same as asking for a riddle in a lesson. Only the vague "játsszunk valamit" stays with the lesson."""
+    conn.lesson, conn.kids_asked = object(), True
+    assert ask(conn, "Játsszunk amőbát!").move.action == "game"
+    assert ask(conn, "Játsszunk valamit!").move.action == "ordinary"
+
+
 def test_game_asks_the_age_once_and_uses_it(conn):  # noqa: F811
     assert ask(conn, "Játsszunk amőbát!").move.action == "ask_age"
     plan = ask(conn, "Nyolc éves vagyok.")
@@ -67,7 +80,7 @@ def test_board_games_need_a_viewer():
 
 @pytest.mark.parametrize("text, cell", [
     ("B2-re teszek", "B2"), ("A 2", "A2"), ("bé kettő", "B2"), ("C egyre!", "C1"), ("b hármasra", "B3"), ("Középre", "B2"), ("A jobb felső sarokba!", "C1"),
-    ("bal oldalra középre", "A2"), ("felülre középre", "B1"), ("B2 és C3", None), ("Hány óra van?", None), ("Kapcsold fel a B2-t!", None), ("Bálint", None)])
+    ("bal oldalra középre", "A2"), ("felülre középre", "B1"), ("a kettőre", "A2"), ("a kettesre", None), ("b kettesre", "B2"), ("B2 és C3", None), ("Hány óra van?", None), ("Kapcsold fel a B2-t!", None), ("Bálint", None)])
 def test_place(text, cell):
     index = games.place(text)
     assert (None if index is None else games.cell_name(index)) == cell
@@ -103,7 +116,7 @@ def test_tictactoe_always_finishes(age):
 
 @pytest.mark.parametrize("text, cards", [
     ("Kettő és öt", [2, 5]), ("A kettest és az ötöst!", [2, 5]), ("25", [2, 5]), ("2, 5", [2, 5]), ("Hát, a hatos", [6]), ("nyolcas meg a harmadik", [8, 3]),
-    ("Mi az?", None), ("Állíts be öt perces időzítőt!", None)])
+    ("Hármat és hatot", [3, 6]), ("3-at és 5-öt", [3, 5]), ("a 12-est", [12]), ("a 4-es meg a 2-es", [4, 2]), ("Mi az?", None), ("Állíts be öt perces időzítőt!", None)])
 def test_cards(text, cards):
     assert games.cards_said(text, 8) == cards
 
@@ -164,6 +177,7 @@ def test_word_letters():
     assert games.split(WORD) == ["k", "a", "cs", "a"] and "négy betűs" in game.riddle.item["question"]
     move = games.route(game, "Van benne A betű?")
     assert "második és negyedik" in move.text and games.ops(move.game)[-1]["text"] == "_ A _ A"
+    assert games.route(word_game(), "Van benne A betű?").text == "Igen, van benne A, két is!"
     assert "Nincs benne C." in games.route(game, "Van benne cé?").text
     for letter in ("ká", "csé"):
         move = games.route(move.game, f"Van benne {letter}?")
@@ -178,7 +192,8 @@ def test_other_requests_leave_the_game(kind):
     game = word_game() if kind == "word" else fresh(kind).game
     for text in ("Hány óra van?", "Kapcsold fel a lámpát!", "Mesélj egy mesét!", "Stop"):
         assert games.route(game, text).action == "ordinary", text
-    assert games.route(game, "Hagyjuk abba!").action == "game_end"
+    assert games.route(game, "Hagyjuk abba!").action == games.route(game, "Kilépés.").action == "game_end"
+    assert games.route(game, "Feladom!").action == ("game_reveal" if kind == "word" else "game_end")
     assert games.route(game, "Mondj egy viccet!").action == "tell_joke"
     assert games.route(game, "Várj, gondolkodom.").game is not None
     if kind != "word":
