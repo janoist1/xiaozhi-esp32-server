@@ -35,7 +35,7 @@ def board_text(items):
         for key in ("text", "question", "tex", "alt"):
             parts.append(str(item.get(key, "")))
         parts += item.get("choices", []) + [str(n.get("label", "")) for n in item.get("nodes", [])] + [str(c) for c in item.get("cells", [])]
-        parts += [str(part).partition(" ")[0] for part in item.get("parts", [])]
+        parts += [" ".join(word for word in str(part).split(" ") if not word.isdigit()) for part in item.get("parts", [])]  # With its mood.
     return "\n".join(filter(None, parts))
 
 

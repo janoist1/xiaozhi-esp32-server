@@ -17,12 +17,12 @@ _REQUEST = re.compile(
     rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami|par|nehany|nekem|nekunk) )*{_QUIZ}"
     rf"|(?:(?:egy|uj) )?{_QUIZ}(?: (?:kerek|kerunk|johet|legyen|szeretnek|szeretnenk|akarok))?)")
 _YES = frozenset("igen jo johet mehet mehetunk persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
-                 "feltehetsz tegyel".split())
+                 "feltehetsz tegyel mondj mondjal".split())
 _NO = frozenset("nem ne nincs eleg hagyjuk abba abbahagyjuk vege befejeztuk fejezzuk be".split())
 ENOUGH = _NO - {"nem", "ne", "nincs", "be"}  # These also end an open question.
 _TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj fel egyhez "
-                                 "kedvem ujabb ujabbat uj".split())
-_FILLERS = frozenset("a az egy ez azt szerintem talan biztos biztosan na jo legyen valasz valaszom tipp tippem betu lesz lehet mondjuk robi mikrobi "
+                                 "kedvem ujabb ujabbat uj valamit".split())
+_FILLERS = frozenset("a az egy ez azt ugye szerintem talan biztos biztosan na jo legyen valasz valaszom tipp tippem betu lesz lehet mondjuk robi mikrobi "
                      "mondom hogy es persze gondolom hiszem tuti tutira vagyok benne van volt biztosra en asszem akkor hoppa ja jaj o oh".split())
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
 _LETTER = re.compile(r"(?:(?:szerintem|a valasz|valaszom|legyen|hat|na|jo|az|a|tippem|talan) )*"
@@ -34,6 +34,24 @@ _GIVE_UP = re.compile(r"(?:(?:(?:hat|ezt|sajnos|de|akkor|inkabb|na|jo|en|te|kerl
                       r"(?: (?:a |az )?(?:helyes )?(?:valaszt|megfejtest|megoldast)| mi az| mi a (?:helyes )?valasz)?)"
                       r"(?: (?:sajnos|kerlek|legyszi|robi|mikrobi|sem))*(?: |$))+")
 _ENDINGS = frozenset("t at et ot ra re rol tol ba be ban ben bol nak nek on en an nal nel val vel e".split())
+_ASIDES = frozenset("konnyu egyszeru nehez megvan tudom ezt igen hu hihi jee hmm hm".split())  # Beside an answer these change nothing.
+# "A tüdőd? Nem, várj, a szíved!": what comes after one of these replaces what was said before.
+_CORRECTS = re.compile(r"\b(varj|varjal|inkabb|megis|hanem|jaj|vagy nem)\b")
+_UNFINISHED = re.compile(r" (?:varj|varjal|inkabb|megis|hanem|jaj|vagy nem)$")  # "A Gellért-hegy? Jaj," was cut off before the correction.
+_BARE_NO = re.compile(r"(?:(?:de|ja|vagy|o|nem) )*nem(?: (?:jo|az|is))?")
+_SMALL = frozenset("csak is mert hogy nem ne se sem".split())  # In an option these do not name it.
+_NOT = frozenset("nem ne se sem".split())
+# Going on, with a remark: "Jee, eltaláltam! Igen, mehet!"
+_GO = _YES - {"jo", "van", "egy", "oke", "ok"}
+_KEEP_ASKING = frozenset("kerdezz kerdezzel".split())
+_OTHER_WISH = re.compile(
+    r"\b(?:nem|ne|nincs|se|sem|eleg|vege|hagyjuk|inkabb|elobb|elotte|varj\w*|kepzeld\w*|tud(?:od|tad|sz|nal)|hallod|legyen|szeretne\w*|akar(?:ok|om|unk)|kerek|kell"
+    r"|kviz\w*|amoba\w*|memoria\w*|memory\w*|parkereso\w*|szokitalal\w*|akasztofa\w*|mese\w*|talalos|rajzol\w*|jatsz\w*|jatek\w*|tanul\w*|idozito\w*|enekel\w*"
+    r"|de (?!jo\b|gyors|szep|ugyes|klassz|szuper))\b")
+# "Csak ne legyen nagyon nehéz!": the age decides that, so the next one can come at once.
+_HARD = frozenset("nehez nehezet nehezebb nehezebbet konnyu konnyut konnyebb konnyebbet".split())
+_HOW_HARD = _HARD | frozenset("csak ne legyen de ez tul nagyon kicsit ugye remelem valami is".split())
+_MAX_REMARK = 12
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
 MODE = "quiz"
 
@@ -53,6 +71,7 @@ class Quiz:
     last_move: float | None = None
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)
+    talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
@@ -60,7 +79,7 @@ class Quiz:
         return self.expired_at(time.monotonic())
 
     def expired_at(self, now):
-        return now >= (self.started if self.last_move is None else self.last_move) + humor._RIDDLE_IDLE_SECONDS
+        return humor.idle(self, now) >= humor._RIDDLE_IDLE_SECONDS
 
 
 def requested(text):
@@ -136,6 +155,10 @@ def _names(phrase, common=frozenset()):
 
 def choice(game, text):
     """The index of the chosen option, None when it is not clear."""
+    if (last := decided(game, text)) is not None:
+        return last
+    if _UNFINISHED.search(fold(text)):
+        return None
     said = _choice(game, text)
     if nth := _NTH.fullmatch(text.strip()):
         place = _choice(game, f"a {('első', 'második', 'harmadik')[int(nth[3]) - 1]}")
@@ -144,6 +167,76 @@ def choice(game, text):
         if nth[2] and said != place:
             return None
     return said
+
+
+def telling(game):
+    """Per option the words that name it alone: not "király", when it is also in the question or in another option."""
+    options, asked = [set(fold(option).split()) for option in game.options], set(fold(game.item["question"]).split())
+    return [{word for word in option - _FILLERS - _SMALL - asked if sum(word in other for other in options) == 1} for option in options]
+
+
+def decided(game, text, *, loose=False):
+    """The option that is left after "nem", "várj", "inkább" and the like, None without such a word or when it stays open. Only plain words may stand
+    beside it; loose: any words may, but another option was named, too."""
+    words_of, asked = telling(game), fold(game.item["question"]).split()
+    order = [i for i in range(len(game.options)) if i != game.gone]
+    places = {word: order[n] if n < len(order) else n for word, n in _LETTERS.items() if len(word) > 2 and word not in asked}
+    known = [{*fold(option).split(), *asked} for option in game.options]
+    for i, option in enumerate(game.options):
+        if option == game.item["answer"]:
+            known[i] |= {word for form in game.item["accept"] for word in fold(form).split()}
+    last, plain, open_, marked, seen = None, False, False, False, set()
+    for part in re.split(r"[.,!?;:…]+", re.sub(r"\bhát\b", " ", text.lower())):
+        for n, piece in enumerate(_CORRECTS.split(fold(part))):
+            words = piece.split()
+            if n % 2 or _BARE_NO.fullmatch(piece.strip()):
+                marked = open_ = True
+                continue
+            named = {i for i, own in enumerate(words_of) if any(_same(word, name) for word in words for name in own)} | {places[w] for w in words if w in places}
+            named |= {i for i, option in enumerate(game.options) if option == game.item["answer"] and any(
+                (form := _names(accepted)) and all(any(_same(word, name) for word in words) for name in form) for accepted in game.item["accept"])}
+            seen |= named
+            if _NOT.intersection(words):  # "Nem a ló, a gepárd"
+                if named:
+                    marked = True
+                if not named or last in named:
+                    last = None
+            elif len(named) > 1 or named and last not in (None, *named) and not open_:
+                last, open_ = -1, False  # Two of them: only a correction can decide.
+            elif named:
+                last, open_ = next(iter(named)), False
+                plain = all(w in _FILLERS | _ASIDES or w in places or any(_same(w, k) for k in known[last]) for w in words)
+            elif "vagy" in words:
+                open_ = True
+    if last in (None, -1) or not marked or open_ or not (len(seen) > 1 if loose else plain and not humor._QUESTION.intersection(fold(text).split())):
+        return None
+    return last
+
+
+def goes_on(text, more=frozenset()):
+    """Whether "Kérsz még egyet?" got a yes, perhaps beside a remark: "Jee, eltaláltam! Igen, mehet!" Another wish or a question is for the model."""
+    agreed, rest = False, []
+    for said, mark in re.findall(r"([^.,!?;:…]+)([.,!?;:…]*)", text):
+        words = humor.request_words(said).split()
+        if words and set(words) <= _TURN_FILLERS | more:
+            agreed = agreed or bool(set(words) & (_GO | more))
+            continue
+        if _HARD.intersection(words) and set(words) <= _HOW_HARD | _TURN_FILLERS | more:
+            agreed = agreed or bool(set(words) & (_GO | more))
+            continue
+        if words[:1] == ["igen"]:
+            agreed, words = True, words[1:]
+        if "?" in mark and not re.search(r"\b(?:kerdes|kovetkezo|ugye)", " ".join(words)) or humor.ended(" ".join(words)):
+            return False
+        rest += words
+    remark = " ".join(rest)
+    return (agreed and len(rest) <= _MAX_REMARK and not humor._QUOTES.search(text) and not humor._QUESTION.intersection(rest)
+            and not any(len(word) > 4 and word.endswith(humor._IMPERATIVE_ENDINGS) for word in rest) and not asks_else(remark))
+
+
+def asks_else(words):
+    """Whether folded words beside a move or a yes hold a wish of their own."""
+    return any(pattern.search(words) for pattern in (_OTHER_WISH, humor._CONTROL, humor._TOPIC, humor._FEELING, humor._DECLINES))
 
 
 def _choice(game, text):
@@ -169,7 +262,7 @@ def _choice(game, text):
         for form in forms:
             names, every = _names(form, common) or _names(form), fold(form).split()
             if names and all(any(_same(s, name) for s in said) for name in names):
-                found.add((index, all(any(_same(s, known) for known in (*every, *asked)) for s in said)))
+                found.add((index, all(any(_same(s, known) for known in (*every, *asked)) or s in _ASIDES for s in said)))
     if len({index for index, _ in found}) == 1 and any(whole for _, whole in found):
         return next(iter(found))[0]
     return None
@@ -206,7 +299,7 @@ def route(game, transcript):
     if game.solved:
         if said & _NO and said <= _NO | _TURN_FILLERS:
             return move("quiz_end", _score(game))
-        if said & _YES and said <= _TURN_FILLERS or plain == "meg":
+        if said & _YES and said <= _TURN_FILLERS or plain == "meg" or goes_on(text, _KEEP_ASKING):
             return move("quiz")
         return move("ordinary")
     if humor._REPEAT.fullmatch(words):

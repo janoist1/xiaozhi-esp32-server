@@ -298,6 +298,7 @@ class ConnectionHandler:
         self.lesson = None
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
+        self.kids_left = None  # the finished game whose offer of another round got another answer
         self._refused_move = None  # the turn in which the model passed on a move that the child did not make
         self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
@@ -1478,7 +1479,7 @@ class ConnectionHandler:
 
         elif move.action == "quiz":
             band = plan.listener.band if plan.listener else self.kids_quiz_band
-            text, commit = kids_quiz.start(self, band, previous if isinstance(previous, kids_quiz.Quiz) else None)
+            text, commit = kids_quiz.start(self, band, next((game for game in (previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None))
             self.kids_quiz_band = band
 
         elif move.action == "game":
@@ -1494,6 +1495,8 @@ class ConnectionHandler:
                 return True
             self.story_active = False
             kids_modes.settle(self, plan)
+            if not plan.routine:
+                self.kids_left = None
             # "Rendben, két perc." is a segment of its own and confirms the timer. Other modes begin with a question, and
             # their short first sentence ("Jó, játsszunk!") may be the model's own preamble.
             timer = plan.routine is not None and plan.routine.note == "timer"
@@ -1623,6 +1626,7 @@ class ConnectionHandler:
                 if self._turn_cancelled(current_sentence_id):
                     return True
                 if move.action == "ordinary":
+                    kids_state.leave(self, getattr(self, "active_riddle", None), current_sentence_id)
                     self.active_riddle = self.last_humor = None
                 elif move.action == "game_talk":
                     self.active_riddle = move.game
@@ -2710,7 +2714,7 @@ class ConnectionHandler:
         with self._turn_lock:
             self._humor_closed = True
             self._pending_riddle = self._pending_board = self.kids_question = None
-            self.active_riddle = self.last_humor = None
+            self.active_riddle = self.last_humor = self.kids_left = None
         thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)
         lesson.finish(self)

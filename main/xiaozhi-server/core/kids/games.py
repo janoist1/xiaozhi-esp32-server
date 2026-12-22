@@ -16,6 +16,7 @@ WORD, MEMORY, TICTACTOE = "word", "memory", "tictactoe"
 NAMES = {WORD: "szókitaláló", MEMORY: "memória", TICTACTOE: "amőba"}
 NEEDS_BOARD = (MEMORY, TICTACTOE)
 IDLE_SECONDS = 300
+MAX_REMARK = 10  # words beside a move
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.
 
 _NAMED = {
@@ -26,7 +27,8 @@ _NAMED = {
 _ASK = frozenset("jatsszunk jatszunk jatszhatnank jatszhatunk jatszani jatszanal kerek kerunk johet legyen inditsd inditsunk kezdjunk".split())
 _ASK_FILLERS = _ASK | frozenset("a az egy egyet meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk "
                                 "jatek jatekot jatekkal kicsit masik uj valami valamit lehetne lehet is ujra tudsz tudunk".split())
-_ONCE_MORE = frozenset("jatsszunk jatszunk jatszanek kezdjuk ujra megint kor kort uj menet jatekhoz".split())
+_ONCE_MORE = frozenset("jatsszunk jatszunk jatszanek jatszom jatszok kezdjuk kezdhetjuk ujra megint egyszer kor kort uj menet jatekhoz nekifutunk nekifussunk fussunk "
+                       "futunk neki gyerunk szivesen veled".split())
 _MENU = re.compile(r"(?:(?:na|jo|gyere|akkor|hat|most|unatkozom) )*(?:jatsszunk|jatszunk|jatszhatnank|(?:szeretnek|akarok) jatszani)"
                    r"(?: (?:valamit|egyet|egyutt|velem|most|egy kicsit|egy jot))*|(?:mit|milyen jatekot|milyen jatekokat) (?:tudsz jatszani|jatszhatunk|jatsszunk)|milyen jatekokat tudsz")
 _SURRENDER = re.compile(r"(?:(?:na|jo|akkor|en) )*feladom")
@@ -43,6 +45,7 @@ class Live:
     over: bool = False
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)
+    talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     kind = ""
@@ -52,7 +55,7 @@ class Live:
         return self.expired_at(time.monotonic())
 
     def expired_at(self, now):
-        return now >= (self.started if self.last_move is None else self.last_move) + IDLE_SECONDS
+        return humor.idle(self, now) >= IDLE_SECONDS
 
     @property
     def item(self):
@@ -162,7 +165,7 @@ def winner(cells):
 
 def place(text):
     """The one cell named in the sentence, or None."""
-    words = fold(text)
+    words = re.sub(r"\b(te(?:dd|gyed|szem|szek)|rak(?:d|om|ok)) be egy\b", r"\1", fold(text))  # "Tedd be egy sarokba" names no B1.
     found = {_COLUMN[m[1]] + 3 * _ROW[m[2]] for m in _CELL.finditer(words)}
     rest = _CELL.sub(" ", words).split()
     if not found:
@@ -199,8 +202,25 @@ def _put(cells, index, who):
     return (*cells[:index], who, *cells[index + 1:])
 
 
+def _place_beside(text):
+    """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
+    if "?" in text or humor._QUOTES.search(text):
+        return None
+    for ends in (r"[.!…]+", r"[.,;:!…]+"):
+        parts = [part for part in re.split(ends, text) if fold(part)]
+        cells = [place(part) for part in parts]
+        rest = [fold(part) for part, cell in zip(parts, cells) if cell is None]
+        words = " ".join(rest).split()
+        if len(set(cells) - {None}) == 1 and not any(_CELL.search(part) or humor.ended(part) for part in rest) and len(words) <= MAX_REMARK \
+                and not humor._QUESTION.intersection(words) and "vagy" not in words and not quiz.asks_else(" ".join(words)):
+            return next(cell for cell in cells if cell is not None)
+    return None
+
+
 def _place_move(game, text, rng):
     index = place(text)
+    if index is None:
+        index = _place_beside(text)
     if index is None:
         return None
     if game.cells[index]:
@@ -321,8 +341,9 @@ def _open_cards(game, text):
         return humor.RiddleMove("game_won", _join(said, won, say("game.again")), replace(game, over=True))
     recalled = before.seen.issuperset(opened[len(waiting):])  # Both cards of one move, or the one said to an open card.
     praise = say("memory.streak" if game.streak > 1 else "memory.recall" if recalled else "memory.pair")
-    ahead = say("memory.last") if left == 1 else f"Még {quiz.count(left)} pár van hátra." if random.random() < 0.3 else ""
-    return humor.RiddleMove("game_move", _join(said, praise, ahead), game)
+    first = not before.found
+    ahead = say("memory.last") if left == 1 else f"Még {quiz.count(left)} pár van hátra." if not first and random.random() < 0.3 else ""
+    return humor.RiddleMove("game_move", _join(said, praise, say("memory.done") if first else "", ahead), game)
 
 
 def _miss(game, opened):
@@ -400,7 +421,12 @@ def _word_reminder(game):
     return humor.riddle_reminder(game.riddle) if game.riddle.hints_given == len(game.riddle.item["hints"]) else game.lines.say("word.remind")
 
 
-def _word_move(game, text):
+def guess(game, text):
+    """A guess that the model has understood as one."""
+    return _word_move(game, text, sure=True)
+
+
+def _word_move(game, text, sure=False):
     move, letters, say = humor.RiddleMove, split(game.word), game.lines.say
     small = (game.band or {}).get("id") == "4-6"  # They do not spell yet.
     solved = lambda action, said: move(action, _join(said, say("game.again")), replace(game, over=True))  # noqa: E731
@@ -415,7 +441,7 @@ def _word_move(game, text):
             return move("game_letter", say("word.letter.yes.small", letter=letter.upper()), game)
         places = _listed([_ORDINALS[n] for n in at])
         return move("game_letter", f"{say('word.letter.yes', letter=letter.upper())} {'Az' if at[0] in (1, 5) else 'A'} {places} betű.", game)
-    step = humor.route_riddle(game.riddle, text, numbers=False)
+    step = humor.route_riddle(game.riddle, text, numbers=False, sure=sure)
     if step.action == "correct":
         return solved("game_won", say("word.right"))
     if step.action == "reveal":
@@ -498,6 +524,13 @@ def _chosen(offer, words):
     return None
 
 
+def again(game):
+    """The request for another round of a finished game."""
+    if game.kind == "language":
+        return Request(wanted=f"{game.kind}:{game.lesson['lang']}")
+    return Request(wanted=game.kind, robot_first=game.kind == TICTACTOE and not game.robot_first)
+
+
 def reminder(game):
     """The words that say how to go on, or None when no move is expected."""
     from core.kids import languages
@@ -533,12 +566,14 @@ def route(game, transcript, *, rng=random):
             return chosen
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", "Rendben, akkor máskor játszunk.")
+        if len(game.kinds) < 2 and quiz.goes_on(text):
+            return _chosen(game, "igen")
         return move("ordinary")
     if game.over:
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", game.lines.say("game.end"))
-        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE:
-            return move("game", game=Request(wanted=game.kind, robot_first=game.kind == TICTACTOE and not game.robot_first))
+        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE or plain == "meg" or quiz.goes_on(text, _ONCE_MORE):
+            return move("game", game=again(game))
         return move("ordinary")
     if said & quiz.ENOUGH and said <= quiz._NO | quiz._TURN_FILLERS or humor._LEAVES.fullmatch(plain) \
             or _SURRENDER.fullmatch(plain) and not isinstance(game, WordGame):

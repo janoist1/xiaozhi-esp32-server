@@ -887,3 +887,8 @@ def test_recogniser_expects_requests_and_open_choices_but_no_riddle_answer():
         assert games.phrase_hints(humor.Riddle(item, 0.0)) == idle and not {item["answer"], *item["accept"]} & set(idle)
     for word in library.everything("word"):
         assert not {word["word"], *word["accept"]} & set(idle)
+
+
+def test_a_tale_that_teaches_is_a_tale():
+    assert modes.wants_tale("Mesélj egy mesét, amiben megtanítasz számolni!")
+    assert not modes.wants_tale("Ne mesélj, taníts meg számolni!")
