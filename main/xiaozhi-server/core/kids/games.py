@@ -128,7 +128,8 @@ def _join(*parts):
 
 _LINES = ((0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6))
 CHILD, ROBOT = "X", "O"
-_CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|ce?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
+_COLUMN = {"a": 0, "b": 1, "be": 1, "p": 1, "pe": 1, "c": 2, "ce": 2, "sz": 2, "sze": 2}  # also as misheard
+_CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|pe?|ce?|sze?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
          "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2)}
@@ -162,7 +163,7 @@ def winner(cells):
 def place(text):
     """The one cell named in the sentence, or None."""
     words = fold(text)
-    found = {"abc".index(m[1][0]) + 3 * _ROW[m[2]] for m in _CELL.finditer(words)}
+    found = {_COLUMN[m[1]] + 3 * _ROW[m[2]] for m in _CELL.finditer(words)}
     rest = _CELL.sub(" ", words).split()
     if not found:
         sides, rest = [], []
