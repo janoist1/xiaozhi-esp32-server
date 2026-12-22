@@ -229,10 +229,13 @@ def _beside(text, read, moves):
 
 
 def _place_move(game, text, rng):
-    index = place(text)
+    counts = quiz.left_of(text)
+    index = place(counts)
     if index is None:
-        index = _place_beside(text)
+        index = _place_beside(counts)
     if index is None:
+        if counts != text and _CELL.search(fold(text)) and not _CELL.search(fold(counts)):  # "B2! Mégse!"
+            return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
         return None
     if game.cells[index]:
         return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken", cell=cell_name(index)), replace(game, unclear=0))
@@ -356,6 +359,12 @@ def _open_cards(game, text):
     read = lambda said: tuple(cards_said(said, len(game.cards)) or ()) or None  # noqa: E731
     waiting = game.shown if len(game.shown) == 1 else ()
     say = game.lines.say
+    if (counts := quiz.left_of(text)) != text:
+        if read(quiz.TAKES_BACK.split(text.lower())[0]) is None and not read(counts):
+            return None
+        if not read(counts):  # "Egy és kettő! Mégse!"
+            return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
+        text = counts
     numbers = read(text)
     if not numbers and (numbers := _card_or_picture(game, text)) and None in numbers:
         free = [i for i in range(len(game.cards)) if i not in game.found and i not in waiting]
@@ -622,7 +631,7 @@ def route(game, transcript, *, rng=random):
     if game.over:
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", game.lines.say("game.end"))
-        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE or plain == "meg" or quiz.goes_on(text, _ONCE_MORE):
+        if quiz.agrees(said, _ONCE_MORE) or plain == "meg" or quiz.goes_on(text, _ONCE_MORE):
             return move("game", game=again(game))
         return move("ordinary")
     if said & quiz.ENOUGH and said <= quiz._NO | quiz._TURN_FILLERS or humor._LEAVES.fullmatch(plain) \
