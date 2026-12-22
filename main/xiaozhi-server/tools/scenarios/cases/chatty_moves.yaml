@@ -20,3 +20,7 @@ steps:
     expect: {mode: quiz, model_calls: 1, solution_hidden: true}
   - say: "Jaj, akkor {answer}! Mondtam már ezerszer, nem érted?"
     expect: {mode: quiz, model_calls: 1, board_has: Megfejtés}
+  - say: Kérek egy találós kérdést!
+    expect: {mode: riddle, solution_hidden: true}
+  - say: "{answer}? Na, ez már jobb, mint a babás találós kérdések!"
+    expect: {mode: riddle, item: correct, model_calls: 1}

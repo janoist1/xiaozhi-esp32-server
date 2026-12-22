@@ -592,8 +592,8 @@ def route_riddle(game, transcript, *, numbers=True):
     if number is None and (not _short_guess(text) or _near_answer(item, text)):
         if _leaves_game(item, text):
             return RiddleMove("ordinary", talk=True)
-        if _RIDDLE_TALK.search(words):
-            return RiddleMove("repeat", item["question"], game)
+        if _RIDDLE_TALK.search(words):  # An answer may stand beside it: "Jég? Ez jobb, mint a babás találós kérdések."
+            return RiddleMove("repeat", item["question"], game, talk=True)
         return _ask_again(game, unclear, bool(_UNSURE.search(words)), lines)
     missed = replace(game, misses=game.misses + 1)
     if lines:

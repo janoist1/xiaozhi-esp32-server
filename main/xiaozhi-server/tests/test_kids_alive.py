@@ -236,6 +236,13 @@ def test_what_the_game_does_not_understand_goes_to_the_model(kind):
     assert humor.current_move(player(replace(game, last_move=time.monotonic() - 1000)), "Nem értem.").action == "ordinary"
 
 
+def test_a_remark_about_riddles_does_not_read_the_riddle_again():
+    text = "Kavics? Na, ez már jobb, mint a babás találós kérdések."
+    assert humor.current_move(player(riddle()), text).action == "game_talk"
+    assert humor.current_move(player(riddle(), intent="intent_llm"), text).action == "repeat"
+    assert humor.current_move(player(riddle()), "Ismételd meg!").action == "repeat"
+
+
 def test_finished_games_and_offers_end_silently():
     for game in (memory(over=True), question(solved=True), games.Offer(kinds=("word",))):
         assert humor.current_move(player(game), "Képzeld, ma láttam egy kutyát!").action == "ordinary"
