@@ -2,7 +2,7 @@
 from core import kids
 from core.utils.stop_phrases import fold
 
-_PET_ENDINGS = ("cska", "cske", "csi", "ka", "ke", "ko", "ci", "us", "i")  # Zsófika, Zsombi
+_PET_ENDINGS = ("uska", "cska", "cske", "ika", "csi", "ka", "ke", "ko", "ci", "us", "i")  # Zsófika, Zsombi
 
 
 def _stems(key, shortest):
@@ -29,14 +29,14 @@ def _same(key, other):
     """The same name, slightly misheard, cut or as a pet name."""
     short, long = sorted((key, other), key=len)
     return (len(short) >= 3 and long.startswith(short) and len(long) - len(short) <= 2 or len(long) >= 4 and _distance(key, other) == 1
-            or any(other.startswith(stem) for stem in _stems(key, 4)))
+            or any(other.startswith(stem) for stem in _stems(key, 3)))
 
 
 def _perhaps(key, other):
     """Near enough to ask."""
     short, long = sorted((key, other), key=len)
     return (key in other.split() or len(short) >= 3 and long.startswith(short) or _distance(key, other) <= (2 if len(long) >= 5 else 1)
-            or any(b.startswith(stem) for a, b in ((key, other), (other, key)) for stem in _stems(a, 3)))
+            or any(key.startswith(stem) for stem in _stems(other, 3)))
 
 
 def match(name, known):
@@ -46,6 +46,6 @@ def match(name, known):
         return others[key], ""
     same = [other for other in others if _same(key, other)]
     near = same + [other for other in others if other not in same and _perhaps(key, other)]
-    if len(near) == 1 and same and key not in kids.names():
+    if len(same) == 1 and key not in kids.names():
         return others[same[0]], ""
     return "", others[min(near, key=lambda other: (other not in same, _distance(key, other)))] if near else ""

@@ -36,7 +36,7 @@ def is_line(text, *keys, **slots):
 @pytest.mark.parametrize("name, known, means, maybe", [
     ("Anna", ["Anna", "Hanna"], "Anna", ""), ("anna", ["Anna"], "Anna", ""), ("Hanna", ["Anna"], "", "Anna"), ("Anna", ["Hanna"], "", "Hanna"),
     ("Matyi", ["Máté"], "", "Máté"), ("Máté", ["Matyi"], "", "Matyi"), ("Benedek", ["Bence"], "", ""), ("Bence", ["Benedek"], "", ""),
-    ("Zsombi", ["Zsombor"], "Zsombor", ""), ("Zsófika", ["Zsófi"], "Zsófi", ""), ("Bense", ["Bence"], "Bence", ""), ("Zsófi", ["Zsófia"], "", "Zsófia"),
+    ("Zsombi", ["Zsombor"], "Zsombor", ""), ("Zsombi", ["Zsófi", "Zsombor"], "Zsombor", ""), ("Annuska", ["Anna", "Bence"], "Anna", ""), ("Ferkó", ["Ferenc"], "Ferenc", ""), ("Zsombi", ["Zsombor", "Zsombék"], "", "Zsombor"), ("Hana", ["Anna", "Hanna"], "Hanna", ""), ("Zsófika", ["Zsófi"], "Zsófi", ""), ("Bense", ["Bence"], "Bence", ""), ("Zsófi", ["Zsófia"], "", "Zsófia"),
     ("Bense", ["Bence", "Benke"], "", "Bence"), ("Lili", ["Bence"], "", ""), ("Ada", ["Ida"], "", "Ida"), ("Bence", [], "", "")])
 def test_which_person_a_name_means(name, known, means, maybe):
     assert first_names.match(name, known) == (means, maybe)
@@ -159,6 +159,33 @@ def test_a_refusal_starts_at_the_easiest_level_and_is_final(conn, reply, key):
     plan = ask(conn, reply)
     assert plan.move.action == "get_riddle" and is_line(plan.lead, key) and plan.listener.band["id"] == "4-6"
     assert ask(conn, "Kvízezzünk!").move.action == "quiz"
+
+
+def test_a_filler_is_no_age(conn):
+    ask(conn, RIDDLE)
+    assert is_line(ask(conn, "Hát én a Lili vagyok.").move.text, "who.age", name="Lili")
+    assert ask(conn, "Hát.").listener.age == 6  # What the recogniser often makes of "hat".
+    assert who.answered_age("Hát, hét.", "") == 7 and who.answered_age("Hát én nem is tudom", "") is None
+
+
+@pytest.mark.parametrize("reply, name", [("Lilivel.", "Lili"), ("Annával!", "Anna"), ("Péterrel", "Péter"), ("Bencének.", "Bence"), ("Hát Mátéval.", "Máté")])
+def test_an_inflected_name_is_an_answer(conn, reply, name):
+    ask(conn, TALE)
+    assert is_line(ask(conn, reply).move.text, "who.age", name=name)
+
+
+@pytest.mark.parametrize("reply", ["Pizzával.", "Az autóval."])
+def test_an_inflected_thing_is_no_name(conn, reply):
+    ask(conn, RIDDLE)
+    assert ask(conn, reply).move.action == "ordinary" and not getattr(conn, "kids_person", None)
+
+
+@pytest.mark.parametrize("text", ["Mesélj a Jancsinak meg a Juliskának a kalandjairól!", "Mesélj Jancsinak és Juliskának a történetéről!",
+                                  "Mesélj egy mesét Jancsinak és Juliskának a kalandjairól!", "Mesélj egy mesét Annának az új kutyájáról!", "Mesélj egy mesét Jancsiról!"])
+def test_a_character_of_a_tale_is_nobody_here(conn, text):
+    ask(conn, text)
+    person = getattr(conn, "kids_person", None)
+    assert not (person and person.name) and not (conn.kids_question and conn.kids_question.step == who.AGE)
 
 
 def test_a_refused_age_starts_too(conn):

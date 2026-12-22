@@ -83,8 +83,8 @@ round "engem is kérdezz!" starts the round that was offered.
 | No answer or a refusal | starts at the youngest level (`who.skip`, `who.skip.name`) and does not ask again on this connection |
 
 The request survives the questions; a clear request for something else wins. Meanwhile the board says "Kivel játszom?".
-A slip ("Bense" for Bence) or a pet name ("Zsombi") is taken for the one person it fits, but never when it is a common first name itself. A wrong
-merge is worse than one question.
+A slip ("Bense" for Bence) or a pet name ("Zsombi") is taken for the one person it fits, but never when it is a common first name itself,
+and with two that fit it asks. A wrong merge is worse than one question.
 
 A visitor lives only on the connection. Only a member of the family list without an age gets the one that was said, and only when the name was
 clear. Lessons write no notes about a visitor. A probable voice only sets the level, and one of somebody over 16 is ignored. A known adult is not asked

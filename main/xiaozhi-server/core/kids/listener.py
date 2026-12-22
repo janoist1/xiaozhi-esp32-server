@@ -40,7 +40,7 @@ _NAME_PATTERNS = (re.compile(rf"\bnevem (?:az, hogy )?(?:{_NAME.replace('(', '(?
                   re.compile(rf"\b(?:vagyok|én) {_NAME}\b"), _WEAK_NAME)
 _WORD = r"[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+"
 _DATIVE = re.compile(rf"\b{_NAME[:-1]}n[ae]k)(?: is)? h[ií]vnak\b")
-_WITH = re.compile(r"\W*(?:[Aa]z? )?([A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{1,16}(?:v|(\w)\2)[ae]l)\W*")
+_WITH = re.compile(r"\W*(?:(?:[Hh]át|[Aa]z?),? )*([A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{1,16}(?:v|(\w)\2)[ae]l)\W*")
 _NO_NAMES = frozenset(
     "en te mar meg csak most pont szia hello igen nem jo na hat eves vagyok kislany nagylany lany kisfiu nagyfiu fiu gyerek ovis "
     "ovodas iskolas kicsi nagy ehes faradt majdnem robi mikrobi titok mindegy hogy szerintem kerek talan elsos masodikos harmadikos "
@@ -232,6 +232,8 @@ def age_from_grade(grade):
 
 def answered_age(text, name=""):
     """An age in the reply to our question, where "Hét." or "Bence, hét" is enough."""
+    if len(text.split()) > 1:
+        text = re.sub(r"\b[Hh]át\b,?", "", text)  # Without its accent it means six.
     text = re.sub(r"^\s*[Őő]\b", "", text)  # "Ő hat éves", about the child they ask for.
     age = find_age(text)
     if age is not None:
@@ -337,7 +339,8 @@ _CHILD = r"(?:kis|nagy|kereszt)?(?:unoka|lany|fi|gyerek|gyermek)(?:am|om|em|m)"
 _MY_CHILD = re.compile(rf"{_CHILD}(?:at|et)?")
 _LINKS = frozenset("pedig neve meg a az".split())  # "a kisunokám pedig Bence"
 _FOR_CHILD = re.compile(rf"(?:{_CHILD}|(?:kis)?(?:teso|testver|hug|unokahug)(?:om|em|m)|(?:unoka)?ocsem|barat(?:om|nom)|gyerek(?:ek|eim)?|unokaim|kicsi(?:k)?)n[ae]k")
-_NOT_FOR = re.compile(r"(?:hivnak|hivjak)\b|az? \w+(?:ja|je|jai|jei)(?:t|rol|val|vel)?\b")  # "Annának a kutyájáról"
+_NOT_FOR = re.compile(r"(?:hivnak|hivjak)\b|(?:(?:meg|es) (?:az? )?\w+n[ae]k )*(?:az? (?:\w+ )?\w+(?:ja|je|ai|ei)(?:t|rol|val|vel)?|(?:az? )?(?:\w+ )?\w+(?:ja|je|ai|ei|ete)rol)\b")
+# "Annának az új kutyájáról", "Jancsinak meg a Juliskának a kalandjairól"
 
 
 def _name_only(text, name):
@@ -493,19 +496,21 @@ def answer(conn, services, text, speaker, asked):
     name = clearly = introduction(said, known)
     if not name and len(words.split()) <= _MAX_ANSWER_WORDS:
         name = answered_name(said)
+        clearly = name if _WITH.fullmatch(said) else ""
     if no and fold(name) == fold(asked.maybe):  # "Nem Anna vagyok, hanem Hanna."
         name = clearly = m[1] if (m := _RATHER.search(text)) else ""
-    age = answered_age(said, name)
+    unsure = words == "hat" and "hát" in said.lower() and asked.step != AGE  # "Hát..." is six only as an answer about the age.
+    age = None if unsure else answered_age(said, name)
     refused = _DECLINE.fullmatch(words) or not no and words in ("nem", "nem koszonom")
     if no and not name and age is None and not refused:
         return None if _wants_else(words) else Reply(resolve(conn, services), AGAIN)
     if asked.step == CONFIRM and not no and (fold(name) == fold(asked.maybe) or not name and set(words.split()) <= _YES):
         name = clearly = asked.maybe
-    silent = not humor.without_hesitation(text)
+    silent = unsure or not humor.without_hesitation(text)
     if age is None and not refused and _wants_else(words) and not (name and _name_only(text, name)):
         return None
     if age is None and re.fullmatch(_NAME, said.strip(" .,!?")) and not (first_names.is_name(name) or any(first_names.match(name, known))):
-        name = ""  # "Pizza." and "Tényleg." have the shape of a name too.
+        name = clearly = ""  # "Pizza." and "Tényleg." have the shape of a name too.
     listener = resolve(conn, services, said, speaker, name=name, sure=settled and bool(name), clear=not name or _said_clearly(said, name))
     if age is not None and listener.source != SAID:
         listener = replace(listener, age=age, grade=None, source=SAID, person=replace(listener.person, age=age, grade=None))

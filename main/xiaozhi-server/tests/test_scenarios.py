@@ -39,3 +39,14 @@ def test_drift_names_settings_but_no_values_or_credentials():
             "ASR": {"x": 1}, "extra": {"password": "s3cret", "size": 5}}
     ours = {"story_mode": {"pause_ms": 1000}, "selected_module": {"TTS": "A"}, "TTS": {"A": {"rate": 1}}}
     assert list(drift.differences(live, ours)) == ["only live  extra.size", "differs    story_mode.pause_ms"]
+
+
+def test_the_question_about_the_person_is_found_without_its_marks():
+    """The voice text has no full stops or exclamation marks at the ends of sentences."""
+    from core.kids import lines
+    from tools.scenarios import checks
+
+    for step, keys in checks._WHO.items():
+        for line in (line for key in keys for line in lines.catalog()[key]):
+            assert checks.asked_who(line.format(name="Lili").replace("!", "").replace(".", "") + " Valami más") == step, line
+    assert checks.asked_who("Szia Lili Hány lába van egy póknak?") == "no" and checks.asked_who("És te hány éves vagy?") == "free"
