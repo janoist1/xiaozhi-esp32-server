@@ -7,7 +7,7 @@ _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legy
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
 # "Megtanítasz számolni?" is a request, "Te tanítasz olvasni?" a question about the robot.
-_TEACH = r"(?:(?:meg)?tanit(?:s|sal|anal)|megtanitasz|tanitasz(?= (?:meg|engem|nekem|minket)\b))"
+_TEACH = r"(?:(?:meg)?tanit(?:s|sal|satok|anal|hatnal|hatsz)|megtanitasz|tanitasz(?= (?:meg|engem|nekem|minket)\b))"
 _START = re.compile(
     r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk|nal velem|nank veled)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
     r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni|matekozni|kvizezni)|matekozzunk|kvizezzunk"
@@ -19,7 +19,7 @@ _START = re.compile(
 )
 # Directly before the request: "ne tanuljunk", "nem kérek kvízt", "hogyan tanuljunk". Elsewhere in the sentence a "nem" is
 # usually about something else: "nem értem", "ne legyen nehéz".
-_NOT_START = re.compile(r"\b(?:ne|nem|se|sem|soha|hogyan|miert|amikor|kit|kiket|kinek)(?: (?:most|ma|mar|is|robi))?$")
+_NOT_START = re.compile(r"\b(?:ne|nem|se|sem|soha|sose|sosem|hogyan|miert|mikor|amikor|kit|kiket|kinek)(?: (?:most|ma|mar|is|robi))?$")
 
 _STUDY = r"(?:tanul|gyakorol|gyakorl|kviz|lecke|tanora|matekoz)\w*"
 _SUBJECT = r"(?:matek|matematika|angol|tori|tortenelem|magyar|nyelvtan|kornyezet|informatika)\w*"
