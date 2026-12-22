@@ -127,6 +127,16 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         await self.frame(1.36, data=b"w" * 1920)
         self.stream.speech_lead_in.assert_called_once()
 
+    async def test_the_lead_in_searches_a_bounded_tail(self):
+        """The VAD can latch without opening a turn, and then the base class no longer trims."""
+        self.stream.tail_bytes = Mock(side_effect=lambda frames, preroll_ms: frames[-30:])
+        self.stream.speech_lead_in = Mock(side_effect=lambda frames, preroll_ms: frames)
+        self.conn.asr_audio = [bytes(1920)] * 500
+        turn = await self.frame(1)
+        self.assertEqual(self.stream.tail_bytes.call_args.args[1], self.provider.preroll_ms)
+        self.assertEqual(self.stream.speech_lead_in.call_args.args[1], 660)  # 600 ms and the frame with the voice
+        self.assertEqual(turn.audio_bytes, 30 * 1920)
+
     async def test_push_to_talk_keeps_every_frame(self):
         self.stream.speech_lead_in = Mock()
         self.conn.client_listen_mode = "manual"

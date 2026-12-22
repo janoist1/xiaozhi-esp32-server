@@ -379,9 +379,10 @@ class ASRProvider(ASRProviderBase):
         now = time.monotonic()
         turn = self._turn
         if turn is None and audio_have_voice and conn.client_listen_mode != "manual":
-            conn.asr_audio = speech_lead_in(tail_bytes(conn.asr_audio, self.preroll_ms), ASRProviderBase.preroll_ms)
+            usual = ASRProviderBase.preroll_ms + len(pcm_frame) // 32  # the pre-roll and the frame with the voice
+            conn.asr_audio = speech_lead_in(tail_bytes(conn.asr_audio, self.preroll_ms), usual)
             lead_in = sum(map(len, conn.asr_audio)) // 32
-            if lead_in > ASRProviderBase.preroll_ms:
+            if lead_in > usual:
                 logger.info(f"longer lead-in: {lead_in} ms (voice detected late, or loud background)")
         if self.isolated and (audio_have_voice or turn or (owner and owner.reply)):
             # Reserve whole seconds before opening the stream or crossing the
