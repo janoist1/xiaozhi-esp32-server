@@ -1766,7 +1766,7 @@ class ConnectionHandler:
             else:
                 lesson.with_lesson(self, messages, "board_show" in advertised_tools)
                 kids_modes.with_story(self, messages)
-            if not self.story_active and (varied := variety.note(self.dialogue.dialogue)):
+            if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue)):
                 board.with_instruction(messages, varied)
             if functions is not None:
                 llm_responses = self.llm.response_with_functions(

@@ -27,7 +27,9 @@ def open_game(conn):
         return None
     if isinstance(game, humor.Riddle):
         return game
-    return None if game.solved else game if isinstance(game, quiz.Quiz) else None if not game.kind or game.over else game
+    if isinstance(game, quiz.Quiz):
+        return None if game.solved else game
+    return game if game.kind and not game.over else None
 
 
 def _riddle(game):

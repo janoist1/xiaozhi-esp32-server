@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from core.kids import boards, entry, games, languages, listener as who, modes, quiz, routines
+from core.kids import boards, entry, games, languages, lines, listener as who, modes, quiz, routines
 from core.learning import lesson
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -62,7 +62,7 @@ def test_every_kind_starts_something(conn):  # noqa: F811
     conn.tts, conn.kids_asked = NS(speaks_foreign=lambda: True), True
     actions = {}
     for kind in entry.KINDS:
-        if kind == entry.LESSON:
+        if kind in (entry.LESSON, entry.STOP):
             continue
         with patch.object(boards, "connected", return_value=True):
             actions[kind] = enter(conn, "Azt!", kind=kind, minutes=2 if kind == "timer" else None).move.action
@@ -136,11 +136,11 @@ def test_the_model_starts_a_game_in_its_own_turn(talk):
     real.kids_asked = True
     say("Egy amővelt.", [("start_mode", dict(kind="tic_tac_toe"))])
     assert real.llm.response_with_functions.call_count == 1 and borders(real) == ["FIRST", "LAST"]
-    assert "Te vagy az X" in real.said[0] and real.active_riddle is None and "B2" not in shown(b)
+    assert real.said[0] in lines.catalog()["ttt.start"] and real.active_riddle is None and "B2" not in shown(b)
     play(real)
     assert isinstance(real.active_riddle, games.TicTacToe) and "B2" in shown(b)
     kept = json.dumps([vars(m) for m in real.dialogue.dialogue], ensure_ascii=False, default=vars)
-    assert "Te vagy az X" not in kept and entry.STARTED in kept
+    assert real.said[0] not in kept and entry.STARTED in kept
     say("B2")
     assert real.active_riddle.cells[4] == "X" and not real.llm.response_with_functions.called
 
@@ -158,7 +158,7 @@ def test_a_sound_before_the_mode_does_not_open_it(talk):
 
 
 @pytest.mark.parametrize("asked", [False, True])
-@pytest.mark.parametrize("kind", [k for k in entry.KINDS if k not in (entry.TALE, entry.LESSON, entry.MENU)])
+@pytest.mark.parametrize("kind", [k for k in entry.KINDS if k not in (entry.TALE, entry.LESSON, entry.MENU, entry.STOP)])
 def test_every_mode_opens_with_its_own_words(talk, kind, asked):
     real, b, say = talk
     real.kids_asked = asked

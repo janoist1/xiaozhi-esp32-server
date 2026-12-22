@@ -288,7 +288,7 @@ def _open_cards(game, text):
     if twice:  # Named once, it is open now and waits for another one.
         return humor.RiddleMove("game_unclear", _join(said, say("memory.same")), replace(game, shown=opened, unclear=0))
     if len(opened) == 1:
-        return humor.RiddleMove("game_move", _join(said, _cue(game, "memory.first.teach", "memory.first", "memory.remind")),
+        return humor.RiddleMove("game_move", _join(said, _cue(game, "memory.first.teach", "memory.first", "memory.first.teach")),
                                 replace(game, shown=opened, unclear=0))
     before, game = game, replace(game, tries=game.tries + 1, unclear=0, seen=game.seen | set(opened))
     if game.cards[opened[0]] != game.cards[opened[1]]:

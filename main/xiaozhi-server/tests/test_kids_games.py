@@ -1,12 +1,14 @@
 """Spoken games of the children's modes. No provider, robot or network."""
 import random
+import re
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from core import board, kids
 from core.admin import kids as admin
-from core.kids import boards, games, library, listener as who, modes
+from core.kids import boards, games, library, lines, listener as who, modes
 from core.learning import catalog
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -19,12 +21,17 @@ WORD = dict(id="w1", band="4-6", category="állat", word="kacsa", syllables=["ka
 
 
 def fresh(kind, band=SMALL, viewer=True, conn=None, **kwargs):  # noqa: F811
-    move, commit = games.start(conn, games.Request(band=band, wanted=kind, **kwargs), viewer, rng=random.Random(1))
+    move, commit = games.start(conn or SimpleNamespace(), games.Request(band=band, wanted=kind, **kwargs), viewer, rng=random.Random(1))
     return move
 
 
+def one_of(text, *keys):
+    """Whether the text has a line of one of these keys, whatever its slots say."""
+    return any(re.search(re.sub(r"\\{\w+\\}", ".+", re.escape(line)), text) for key in keys for line in lines.catalog()[key])
+
+
 def word_game(band=SMALL):
-    return games.WordGame(band=band, word=WORD, riddle=games._word_riddle(WORD, band))
+    return games.WordGame(band=band, word=WORD, riddle=games._word_riddle(WORD, band, lines.Lines()))
 
 
 # --- Requests ----------------------------------------------------------------------------------------------------------
@@ -70,7 +77,7 @@ def test_game_asks_the_age_once_and_uses_it(conn):  # noqa: F811
 
 def test_board_games_need_a_viewer():
     for kind in games.NEEDS_BOARD:
-        move, commit = games.start(None, games.Request(band=SMALL, wanted=kind), False)
+        move, commit = games.start(SimpleNamespace(), games.Request(band=SMALL, wanted=kind), False)
         assert commit is None and "táblával" in move.text
         assert games.route(move.game, "Jó, játsszuk azt!").action in ("game", "ordinary")
         assert games.route(move.game, "Igen!").game.wanted == "word"
@@ -124,16 +131,16 @@ def test_cards(text, cards):
 def test_memory_round():
     game = games.Memory(band=SMALL, cards=("🍎", "🐶", "🍎", "🐶"))
     miss = games.route(game, "Egy és kettő")
-    assert "nem pár" in miss.text and miss.game.shown == (0, 1) and miss.game.tries == 1
+    assert one_of(miss.text, "memory.miss.teach") and miss.game.shown == (0, 1) and miss.game.tries == 1
     assert games.ops(miss.game)[-1]["cells"] == ["🍎", "🐶", "3", "4"]
     one = games.route(miss.game, "Hármas")
     assert one.game.shown == (2,) and games.ops(one.game)[-1]["cells"] == ["1", "2", "🍎", "4"]
     pair = games.route(one.game, "Az egyes!")
-    assert "Ez egy pár! Még egy" in pair.text and pair.game.found == {0, 2}
+    assert one_of(pair.text, "memory.pair", "memory.recall") and one_of(pair.text, "memory.last") and pair.game.found == {0, 2}
     for text in ("Egyes és kettes", "Kilenc és tíz", "Kettő és kettő", "Kettő, négy, öt"):
         assert games.route(pair.game, text).action == "game_unclear" and games.route(pair.game, text).game.found == {0, 2}
     done = games.route(pair.game, "Kettő és négy")
-    assert done.action == "game_won" and "3 próbálkozásból" in done.text and done.game.over
+    assert done.action == "game_won" and one_of(done.text, "memory.won.quick") and one_of(done.text, "game.again") and done.game.over
 
 
 @pytest.mark.parametrize("age, count", [(5, 6), (8, 8), (12, 12)])
@@ -152,7 +159,7 @@ def test_words_are_valid_and_never_named_too_early():
         assert len([w for w in library.active("word") if w["band"] == band["id"]]) >= 15
     for word in words:
         band = next(b for b in kids.data()["bands"] if b["id"] == word["band"])
-        game = games.WordGame(band=band, word=word, riddle=games._word_riddle(word, band))
+        game = games.WordGame(band=band, word=word, riddle=games._word_riddle(word, band, lines.Lines()))
         item = game.riddle.item
         assert not humor.names_answer(item, " ".join([item["question"], *item["hints"][:2]])), word["word"]
         assert games.route(game, word["word"].capitalize() + "!").action == "game_won"
@@ -177,8 +184,9 @@ def test_word_letters():
     assert games.split(WORD) == ["k", "a", "cs", "a"] and "négy betűs" in game.riddle.item["question"]
     move = games.route(game, "Van benne A betű?")
     assert "második és negyedik" in move.text and games.ops(move.game)[-1]["text"] == "_ A _ A"
-    assert games.route(word_game(), "Van benne A betű?").text == "Igen, van benne A, két is!"
-    assert "Nincs benne C." in games.route(game, "Van benne cé?").text
+    small = games.route(word_game(), "Van benne A betű?").text
+    assert small in [line.format(letter="A") for line in lines.catalog()["word.letter.yes.small"]]
+    assert games.route(game, "Van benne cé?").text in [line.format(letter="C") for line in lines.catalog()["word.letter.no"]]
     for letter in ("ká", "csé"):
         move = games.route(move.game, f"Van benne {letter}?")
     assert move.action == "game_won" and "kacsa" in move.text
@@ -191,7 +199,7 @@ def test_word_letters():
 def test_other_requests_leave_the_game(kind):
     game = word_game() if kind == "word" else fresh(kind).game
     for text in ("Hány óra van?", "Kapcsold fel a lámpát!", "Mesélj egy mesét!", "Stop"):
-        assert games.route(game, text).action == "ordinary", text
+        assert (games.route(game, text).action, games.route(game, text).talk) == ("ordinary", text != "Stop"), text
     assert games.route(game, "Hagyjuk abba!").action == games.route(game, "Kilépés.").action == "game_end"
     assert games.route(game, "Feladom!").action == ("game_reveal" if kind == "word" else "game_end")
     assert games.route(game, "Mondj egy viccet!").action == "tell_joke"
@@ -199,9 +207,9 @@ def test_other_requests_leave_the_game(kind):
     if kind != "word":
         for _ in range(games.MAX_UNCLEAR):
             move = games.route(game, "Brekeke.")
-            assert move.action == "game_unclear"
+            assert move.action == "game_unclear" and move.talk
             game = move.game
-        assert games.route(game, "Brekeke.").action == "ordinary"
+        assert games.route(game, "Brekeke.").action == "ordinary" and games.route(game, "Brekeke.").talk
 
 
 def test_game_through_the_chat(live):  # noqa: F811
@@ -214,7 +222,7 @@ def test_game_through_the_chat(live):  # noqa: F811
     play(real)
     assert isinstance(real.active_riddle, games.TicTacToe) and "B2" in shown(b)
     real.chat("B2-re teszek.")
-    assert "Te jössz!" in said[-1] and real.active_riddle.cells[4] == "X"
+    assert one_of(said[-1], "ttt.put") and one_of(said[-1], "ttt.turn.teach") and real.active_riddle.cells[4] == "X"
     play(real)
     assert '"X"' in shown(b) and '"O"' in shown(b)
     real.llm.response_with_functions.assert_not_called()

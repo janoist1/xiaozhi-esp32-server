@@ -298,7 +298,7 @@ def route(conn, text, listener, *, busy=False):
         return None
     item, index = desk.item, desk.index
     note = dict(item=item["id"])
-    if _QUIT.fullmatch(words) or games._QUIT.fullmatch(words):
+    if _QUIT.fullmatch(words) or humor._LEAVES.fullmatch(words):
         return Step("Rendben, itt abbahagyjuk.", _drop(conn), lambda: _CLEARED, note="routine_stop", **note)
     if _DONE.fullmatch(words) or _SKIP.fullmatch(words):
         return _next(conn, item, index, "Rendben." if _SKIP.fullmatch(words) else ("Szuper!", "Ügyes!", "Remek!")[index % 3])

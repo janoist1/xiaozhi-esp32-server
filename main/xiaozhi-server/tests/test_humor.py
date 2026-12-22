@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from core import voiceid
 from core.agent_policy import AgentPolicy
+from core.kids import lines
 from core.utils import humor
 from plugins_func.functions import family_core
 from tests.ai_robot_paths import load_module
@@ -213,7 +214,7 @@ class CatalogTests(unittest.TestCase):
         for guess in ("Kavics", "Kő", "Szerintem kis barna kutya"):
             move = humor.route_riddle(game, guess)
             self.assertEqual(move.action, "wrong")
-            self.assertIn("feladom", move.text.lower())
+            self.assertTrue(move.text.startswith(tuple(lines.catalog()["riddle.wrong"])))
             self.assertNotIn("csiga", move.text.lower())
             self.assertEqual(move.game.hints_given, 2)
             game = move.game
@@ -718,12 +719,11 @@ class HumorTests(unittest.TestCase):
         for text in ("Lámpa!", "Anna", "Villany!", "Kamera!", "Időjárás!"):
             move = humor.route_riddle(game, text)
             self.assertEqual(move.action, "wrong", text)
-            self.assertIn("újra", move.text)
-            self.assertIn("feladom", move.text)
+            self.assertTrue(move.text.startswith(tuple(lines.catalog()["riddle.wrong"])))
             self.assert_private(move.text)
             feedback.add(move.text)
             game = move.game
-        self.assertGreater(len(feedback), 1)
+        self.assertEqual(len(feedback), 5)
 
     def test_riddle_expires_when_idle(self):
         conn = self.chat_connection()
@@ -1002,7 +1002,7 @@ class HumorTests(unittest.TestCase):
         lock = conn._turn_lock
         riddle = humor.Riddle
 
-        def activate(item, started):
+        def activate(item, started, lines):
             self.assertTrue(lock.locked())
             conn.tts.tts_one_sentence.assert_called_once()
             return riddle(item, started)
@@ -1283,7 +1283,7 @@ class HumorTests(unittest.TestCase):
             conn.chat(text)
             llm.assert_called_once()
             self.assertEqual(llm.call_args.kwargs["functions"], [{"function": {"name": "story_tempo"}}])
-            self.assertEqual([m["content"] for m in llm.call_args.args[1][:2]], ["static", "context"])
+            self.assertEqual([m["content"].partition("\n")[0] for m in llm.call_args.args[1][:2]], ["static", "context"])
 
         for text in ("Milyen idő lesz?", "Még egyet!", "Másikat", "Egy vicces történet volt.", "„Mondj egy viccet!”"):
             ordinary(text)

@@ -6,13 +6,14 @@ _OPENING = 3  # words
 
 
 def _content(message):
-    return message.content if isinstance(message.content, str) else ""
+    content = getattr(message, "content", None)
+    return content if isinstance(content, str) else ""
 
 
 def _drew(turn):
     """Whether the board tool drew something in this turn."""
     for message in turn:
-        for call in message.tool_calls or ():
+        for call in getattr(message, "tool_calls", None) or ():
             called = call.get("function", {}) if isinstance(call, dict) else {}
             if called.get("name") == "board_show" and '"draw"' in str(called.get("arguments", "")).replace("\\", ""):
                 return True
@@ -34,7 +35,7 @@ def note(dialogue):
             openings.append(" ".join(said[:_OPENING])[:40])
     if not openings:
         return ""
-    text = (f"Your last replies began (data): {json.dumps(openings, ensure_ascii=False)}. Begin differently, and repeat no sentence of yours word for word.")
+    text = f"Your last replies began (data): {json.dumps(openings, ensure_ascii=False)}. Begin differently, and repeat no sentence of yours word for word."
     rounds = 0
     for turn in reversed(turns[:-1]):
         if not _drew(turn):
