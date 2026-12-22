@@ -167,10 +167,14 @@ def overheard(conn, services, text, speaker):
     return None
 
 
-def without_age(text):
-    """The rest of "Mondj egy találós kérdést, hét éves vagyok!", or "" when no age was given."""
+_HELLO = r"(?:szia|sziasztok|szervusz|hello|hali|hallo|jo (?:reggelt|napot|estet)|robi|mikrobi|en)"
+_INTRODUCTION = re.compile(rf"(?:{_HELLO} )*(?:{_HELLO}|(?!nem )(?:\w+ )?\w+ vagyok|(?:az? )?(?:en )?nevem (?:\w+ )?\w+|(?:\w+ )?\w+n[ae]k hivnak)")
+
+
+def request_only(text):
+    """The rest of "Szia! Zsófi vagyok. Mondj egy találós kérdést, hét éves vagyok!", or "" when nobody was introduced."""
     parts = [part.strip() for part in re.split(r"[,.!?;]+", text) if part.strip()]
-    rest = [part for part in parts if find_age(part) is None and find_grade(part) is None]
+    rest = [part for part in parts if find_age(part) is None and find_grade(part) is None and not _INTRODUCTION.fullmatch(_words(part))]
     return ", ".join(rest) if len(rest) < len(parts) else ""
 
 

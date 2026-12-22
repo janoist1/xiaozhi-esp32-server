@@ -1501,7 +1501,7 @@ class ConnectionHandler:
             if commit and joke:
                 commit.activate()
                 self._humor_starter = True
-            elif plan.routine:  # An open riddle or game stays open.
+            elif plan.routine:  # A timer leaves an open riddle or game alone.
                 if plan.routine.apply:
                     self._pending_riddle = plan.routine.apply
                     self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None

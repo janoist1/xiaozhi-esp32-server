@@ -210,6 +210,13 @@ def test_a_failure_never_stops_the_hearing(conn):  # noqa: F811
         assert listen(conn) is None
 
 
+def test_a_routine_ends_an_open_game_and_lesson(conn, clock):  # noqa: F811
+    conn.active_riddle, conn.lesson = games.TicTacToe(), NS(ending=True)
+    say(conn, "Rakjunk rendet!")
+    assert conn.active_riddle is None and conn.lesson is None
+    assert routines.desk_of(conn).item["steps"][1]["say"] in say(conn, "Kész")
+
+
 def test_every_picture_is_valid(clock):
     for item in ALL:
         for index in range(len(item["steps"])):
