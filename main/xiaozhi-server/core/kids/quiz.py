@@ -48,6 +48,9 @@ _OTHER_WISH = re.compile(
     r"\b(?:nem|ne|nincs|se|sem|eleg|vege|hagyjuk|inkabb|elobb|elotte|varj\w*|kepzeld\w*|tud(?:od|tad|sz|nal)|hallod|legyen|szeretne\w*|akar(?:ok|om|unk)|kerek|kell"
     r"|kviz\w*|amoba\w*|memoria\w*|memory\w*|parkereso\w*|szokitalal\w*|akasztofa\w*|mese\w*|talalos|rajzol\w*|jatsz\w*|jatek\w*|tanul\w*|idozito\w*|enekel\w*"
     r"|de (?!jo\b|gyors|szep|ugyes|klassz|szuper))\b")
+# "Csak ne legyen nagyon nehéz!": the age decides that, so the next one can come at once.
+_HARD = frozenset("nehez nehezet nehezebb nehezebbet konnyu konnyut konnyebb konnyebbet".split())
+_HOW_HARD = _HARD | frozenset("csak ne legyen de ez tul nagyon kicsit ugye remelem valami is".split())
 _MAX_REMARK = 12
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
 MODE = "quiz"
@@ -216,6 +219,9 @@ def goes_on(text, more=frozenset()):
     for said, mark in re.findall(r"([^.,!?;:…]+)([.,!?;:…]*)", text):
         words = humor.request_words(said).split()
         if words and set(words) <= _TURN_FILLERS | more:
+            agreed = agreed or bool(set(words) & (_GO | more))
+            continue
+        if _HARD.intersection(words) and set(words) <= _HOW_HARD | _TURN_FILLERS | more:
             agreed = agreed or bool(set(words) & (_GO | more))
             continue
         if words[:1] == ["igen"]:

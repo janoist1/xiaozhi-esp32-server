@@ -15,7 +15,7 @@ steps:
   - say: "{answer}!"
     expect: {mode: quiz, item: quiz_right, model_calls: 0}
   - say: Igen, jöhet! Csak ne legyen nagyon nehéz!
-    expect: {mode: quiz, item: quiz, model_calls: 1, tools: start_mode, board: {quiz: 1}}
+    expect: {mode: quiz, item: quiz, model_calls: 0, board: {quiz: 1}}
   - say: "{answer}!"
     expect: {mode: quiz, item: quiz_right, model_calls: 0}
   - say: Igen, dinós kvíz! Jee, a T-rex a kedvencem!

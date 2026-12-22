@@ -353,7 +353,7 @@ def test_the_model_may_pass_on_only_the_corrected_option():
 
 GO_ON = ("Jee, eltaláltam! Igen, mehet még egy kérdés!", "Jee, eltaláltam! Igen, mehet", "Igen, mehetünk! Jött egy új kérdés? Hihi, a Merkúr tényleg pici!",
          "Igen, mehetünk! Jött egy új kérdés? Hihi,", "Igen, még egyet! Jaj, ezertizennégy méter, az nagyon magas! Jöhet!", "Igen, folytassuk! Jaj, én tudtam, hogy Párizs! Jöhet a következő!",
-         "Igen, folytassuk! Jaj, én tudtam, hogy")
+         "Igen, folytassuk! Jaj, én tudtam, hogy", "Igen, jöhet! Csak ne legyen nagyon nehéz!", "Jöhet! De ez nehéz lesz, ugye? Mondj egy nehezet!", "Igen, kérek még egyet! Csak most nehezebbet, jó?")
 AGAIN = {
     "Játsszunk még egyet?": "Játsszunk! / Még egyet!", "Jöhet egy új kör?": "Jöhet! / Jöhet egy új kör! / Új kör!", "Kezdjük újra?": "Kezdjük! / Kezdjük újra! / Újra!",
     "Van kedved még egy játékhoz?": "Van! / Van kedvem! / Még egy játékhoz van!", "Még egyszer?": "Még egyszer! / Még! / Igen! Még egyszer!",
@@ -569,7 +569,7 @@ def test_the_same_quiz_goes_on_through_the_model(talk, call):  # noqa: F811
     start(real, say, "Kvízezzünk!")
     say(real.active_riddle.item["answer"])
     assert real.active_riddle.solved
-    say("Jöhet, csak ne legyen nehéz!", [("start_mode", call)])
+    say("Jöhet, de valami viccesebb!", [("start_mode", call)])
     assert "another one" in json.dumps(real.llm.response_with_functions.call_args.args[1])
     play(real)
     assert (real.active_riddle.asked, real.active_riddle.right) == (2, 1) and real.kids_left is None and "No game is open" not in results(real)
@@ -582,7 +582,8 @@ def test_the_quiz_goes_on_after_small_talk_but_not_after_a_no(talk):  # noqa: F8
     say("Várj, tudtad, hogy van egy kutyám?", "Nem tudtam! Folytassuk?")
     say("Akkor B2!", [("start_mode", dict(kind="move", topic="B2"))], "Mit szeretnél?")
     assert real.active_riddle is None and "No game is open" in results(real)
-    assert "another one" not in json.dumps(real.llm.response_with_functions.call_args_list[0].args[1])
+    sent = json.dumps(real.llm.response_with_functions.call_args_list[0].args[1])
+    assert "another one" not in sent and "finished a moment ago" in sent
     say("Igen, jöhet a következő!", [("start_mode", dict(kind="move", topic="jöhet"))])
     play(real)
     assert real.active_riddle.asked == 2
@@ -604,7 +605,7 @@ def test_a_finished_board_game_goes_on_through_the_model(talk):  # noqa: F811
     b.subscribe()
     start(real, say, "Játsszunk amőbát!")
     real.active_riddle = tictactoe(over=True, last_move=time.monotonic())
-    say("Jöhet, csak ne legyen nehéz!", [("start_mode", dict(kind="move", topic="jöhet"))])
+    say("Jöhet, de valami viccesebb!", [("start_mode", dict(kind="move", topic="jöhet"))])
     play(real)
     assert real.active_riddle.robot_first and "O" in real.active_riddle.cells
 

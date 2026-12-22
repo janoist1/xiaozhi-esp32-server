@@ -102,8 +102,11 @@ def _word(game):
 _KINDS = {games.TICTACTOE: "tic_tac_toe", games.MEMORY: "memory", games.WORD: "word_guessing", languages.KIND: "language"}  # in start_mode
 
 
-def _offer(game):
+def _offer(game, just_asked):
     kind = "quiz" if isinstance(game, quiz.Quiz) else _KINDS[game.kind]
+    if not just_asked:
+        return (f"<game>\nA round ({kind}) was finished a moment ago. When they want to go on with it, call start_mode with kind \"{kind}\" at once: only the "
+                "server can bring the next question or round. Never announce or promise one without that call.\n</game>")
     return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one.\n"
             "- They ask something or begin to tell something, also beside a yes: answer that first, briefly, or let them finish, then ask whether to go on.\n"
             f"- Otherwise, a yes or a wish to go on: call start_mode with kind \"{kind}\" at once and say nothing yourself. Only the server can ask the next "
@@ -125,8 +128,8 @@ def block(conn):
     game = open_game(conn) if kids.enabled(conn) else None
     if not game:
         busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)
-        over = left(conn, now=True) if kids.enabled(conn) and not busy else None
-        return _offer(over) if over else ""
+        over = left(conn) if kids.enabled(conn) and not busy else None
+        return _offer(over, just_asked=over is left(conn, now=True)) if over else ""
     name, move, state = _describe(game)
     hints = isinstance(game, (humor.Riddle, games.WordGame))
     band = getattr(game, "band", None) or {}
