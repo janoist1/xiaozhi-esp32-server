@@ -277,10 +277,11 @@ def report_input(call):
 
 
 INSTRUCTION = (
-    "When a board viewer is connected, use board_show for explanations, diagrams, math and quizzes. "
+    "A picture board is connected right now and the user can see it. Use board_show for explanations, diagrams, math and quizzes. "
     "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
-    "To draw a thing or a scene use one draw op, never shapes. "
-    'Say "Nézd a táblát!" only with a connected viewer. Otherwise explain verbally without mentioning the board.'
+    'You can draw on it: any wish for a drawing or a picture ("rajzolj...", "rajzolsz...?", "rajzolj valamit") means this board unless a bag is named, '
+    "so call board_show in this same response with one draw op, never shapes. For a drawing never say that you cannot draw, never only describe it, "
+    "and do not offer the bag instead."
 )
 
 

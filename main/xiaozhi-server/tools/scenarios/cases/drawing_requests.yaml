@@ -1,0 +1,14 @@
+about: Every plain wish for a drawing is drawn, also as the first sentence of a conversation
+owner: product
+board: true
+each:
+  expect: {tools: board_show, drawings: 1}
+  say:
+    - "Rajzolj egy kutyát!"
+    - "Rajzolj egy várat!"
+    - "Rajzolsz egy cicát?"
+    - "Rajzolj egy szomorú robotot!"
+    - "Kérek egy autót a táblára!"
+    - "Rajzolj valamit!"
+    - "Rajzolj egy sárkányt!"
+    - "Lerajzolnád a napot?"

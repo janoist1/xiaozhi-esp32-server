@@ -93,3 +93,10 @@ cd main/xiaozhi-server && python3 tools/board_demo.py --port 8013
 ```
 
 The script binds only to 127.0.0.1 and prints an ephemeral URL. The first viewer starts the fixture and four more steps spaced 1.5 seconds apart. Restart the script for a fresh walkthrough.
+
+## Drawings: replace or add
+
+The server decides (`Board.redraw`), whatever the model remembered to clear: a new drawing clears the board first. It is an addition only when the model
+sends the ID of a drawing on the board and keeps at least one of its pictures. All `board_show` calls of one reply belong together and never wipe each
+other. The model gets the drawing on the board in the dynamic part of the prompt (`drawing_note`), so that "rajzolj mellé egy fát" works.
+Drawings are not stored; the note tells the model to say so. Scenarios: `drawing_requests`, `drawing_replaced`, `drawing_in_parts`.
