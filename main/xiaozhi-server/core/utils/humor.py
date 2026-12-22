@@ -499,6 +499,12 @@ def _sure_guess(words):
     return 1 <= len(said) <= _MAX_REPLY_WORDS and not (_NON_GUESS_WORDS - _GUESS_FILLERS).intersection(said) and not _DECLINES.search(words)
 
 
+def _asks_help(text):
+    """Whether it ends with a wish for a hint, as in "Piac? Az öt betű... Kérek egy segítséget!"."""
+    said = [part for part in re.split(r"[.,!?;:…]+", text) if fold(part)]
+    return len(said) > 1 and bool(_HINT.fullmatch(request_words(said[-1])))
+
+
 _CALLS = frozenset("gyere haha hihi hehe hopp jee juhu siess varj".split())  # "Gyere, gyere!"
 
 
@@ -594,15 +600,17 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
     if game.asked_give_up and words in OFFER_NO:
         return RiddleMove("continue", "Rendben, tippelj tovább!",
                           replace(game, asked_give_up=False, no_reveal_turns=2))
+    if _asks_help(text) and not names_answer(item, text):
+        words = "segitseg"
     # Two repeat commands are also quick ASR phrases. Keep them in the game.
     again = _REPEAT.match(words)
     if (_REPEAT.fullmatch(words) or _repeats_clue(item["question"], text)
-            or (again and _repeats_clue(item["question"], words[again.end():]))):
+            or (again and _repeats_clue(item["question"], words[again.end():]))) and words != "segitseg":
         return RiddleMove("repeat", item["question"], game)
     for hint in item["hints"][:game.hints_given]:
         # "Miért habzik a víz?" asks about the hint instead of repeating it.
         asks = _QUESTION.intersection(fold(text).split()) - set(fold(hint).split())
-        if not asks and _repeats_clue(hint, text):
+        if not asks and words != "segitseg" and _repeats_clue(hint, text):
             return RiddleMove("repeat", hint, game)
     # A standalone stop wins even over an alias such as "csend" in r0159.
     if _waits(words):

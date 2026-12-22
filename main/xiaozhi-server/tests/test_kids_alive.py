@@ -672,7 +672,7 @@ def test_an_unknown_quiz_topic_is_refused_honestly(talk):  # noqa: F811
     assert isinstance(real.active_riddle, quiz.Quiz)
 
 
-@pytest.mark.parametrize("text, topic", [("Kvízezzünk valamit most!", "általános tudás"), ("Valami kvízes!", "állatok"), ("Kicsit nehezebb jöhet!", "kicsit nehezebb"), ("Valami kvízes!", "kvíz")])
+@pytest.mark.parametrize("text, topic", [("Kvízezzünk valamit most!", "általános tudás"), ("Valami kvízes!", "állatok"), ("Kicsit nehezebb jöhet!", "kicsit nehezebb"), ("Általános kvízt kérek!", "általános tudás"), ("Nagyon nehéz kvízt kérek!", "nagyon nehéz"), ("Valami kvízes!", "kvíz")])
 def test_a_topic_the_child_did_not_name_does_no_harm(talk, text, topic):  # noqa: F811
     real, b, say = talk
     real.kids_asked = True
@@ -1052,3 +1052,26 @@ def test_withdrawn_cards_stay_closed():
         assert move.action == "game_unclear" and move.game.tries == 0 and move.game.seen == game.seen, text
     assert humor.current_move(player(game), "Egy és kettő! Tévedtem! Egy és három!").game.seen == {0, 2}
     assert humor.current_move(player(humor.Riddle(SECOND, time.monotonic())), "Második! Mégse!").action != "correct"
+
+
+MARKET = dict(WORD, word="vásár", syllables=["vá", "sár"], accept=[], clues=["Hangosan kínálják rajta az árut.", "Sok a bódé.", "Öt betű."])
+
+
+@pytest.mark.parametrize("text, hinted", [
+    ("Hangosan kínálják... Piac? Az öt betű... Kérek egy segítséget!", True), ("Piac? Segítség!", True), ("Nem kérek segítséget!", False), ("Segítség! Elestem!", False),
+    ("Vásár! Kérek egy segítséget!", False)])
+def test_a_wish_for_help_after_thinking_aloud_gives_a_hint(text, hinted):
+    game = games.WordGame(band=SMALL, word=MARKET, riddle=games._word_riddle(MARKET, SMALL, lines.Lines()))
+    move = humor.current_move(player(game), text)
+    assert (move.action == "game_hint" and move.game.riddle.hints_given == game.riddle.hints_given + 1) is hinted
+    if hinted:
+        assert humor.current_move(player(riddle()), text).action == "hint"
+
+
+@pytest.mark.parametrize("text, topic", [("Űrös kvízt kérek!", "űr"), ("Űrös kvízt kérek!", "űrkutatás"), ("Lovas kvízt!", "ló"), ("Lovas kvízt!", "lovak"), ("Egyszarvús kvízt!", "egyszarvúk"),
+                                         ("Nagymamás kvízt kérek!", "nagymamák")])
+def test_a_short_or_unusual_quiz_topic_is_refused_too(talk, text, topic):  # noqa: F811
+    real, b, say = talk
+    real.kids_asked = True
+    say(text, [("start_mode", dict(kind="quiz", topic=topic))], "Olyan kvízem nincs. Jó lesz vegyes?")
+    assert real.active_riddle is None and "quizzes have no topics" in results(real)

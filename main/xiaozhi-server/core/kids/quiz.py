@@ -59,7 +59,7 @@ _JOY = frozenset("jaj jee je juhu hurra hihi haha hehe hu huha wow yes ez az ann
                  "tetszik tetszett joo juj".split())
 _PRAISED = frozenset("okos ugyes szuper klassz kiraly meno vicces jo".split())
 # "B2! Mégse!", "Bocsi, tévedtem": what was said before it no longer counts. "Mégse B2" denies what comes after.
-TAKES_BACK = re.compile(r"\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|visszavonom(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
+TAKES_BACK = re.compile(r"(?:\b(?:bocs\w*|jaj|ja|hoppá)[\s,.!]+)*\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|visszavonom(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
 MODE = "quiz"
 

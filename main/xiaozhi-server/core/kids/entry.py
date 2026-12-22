@@ -129,10 +129,17 @@ def _next_round(conn, services, text, speaker):
 _NO_TOPICS = ("kviz", "kerd", "vegy", "alta", "barm", "tuda", "mind", "nehe", "konn", "egys", "kics", "nagy", "ujab", "masi", "kove")
 
 
+_RATHER = re.compile(r"nagy(?:mam|pap|szul)|egyszarv")  # topics that begin like "nagyon" and "egyszerű"
+
+
 def _wants_topic(conn, topic, text):
     """Whether the child asked for a quiz about something. A topic the model adds by itself, or repeats after the child took mixed questions, is none."""
-    stems = {word[:4] for word in fold(topic).split() if len(word) > 2} - set(_NO_TOPICS)
     said = fold(text).split()
+    named = [word for word, after in zip(said, said[1:]) if after.startswith("kviz") and word.endswith("s")]  # "űrös kvíz", "lovas kvíz"
+    stems = {word[:4] for word in fold(topic).split() if word[:4] not in _NO_TOPICS and len(word) > 2 or _RATHER.match(word)}
+    if short := {word[:4] for word in fold(topic).split() for name in named if word[:2] == name[:2] and (name[:4] not in _NO_TOPICS or _RATHER.match(name))}:
+        stems |= short
+        said += short
     if not stems or not (any(word.startswith(stem) for word in said for stem in stems)
                          or getattr(conn, "kids_no_topic", None) != stems and not any("kviz" in word for word in said)):
         return False
