@@ -1,0 +1,23 @@
+about: A wish for a drawing with a feeling puts that feeling on the character's face
+owner: board-visuals
+board: true
+steps:
+  - say: "Rajzolj egy szomorú robotot!"
+    expect: {tools: board_show, drawings: 1, board_has: "🤖 (flip )?sad"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy mérges cicát!"
+    expect: {tools: board_show, drawings: 1, board_has: "(🐱|🐈) (flip )?angry"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy álmos macit az ágyban!"
+    expect: {tools: board_show, drawings: 1, board_has: "(🧸|🐻) (flip )?sleepy"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy meglepett kisfiút, aki ajándékot kap!"
+    expect: {tools: board_show, drawings: 1, board_has: "(👦|🧒)\\S* (flip )?surprised"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy boldog kutyát a réten!"
+    expect: {tools: board_show, drawings: 1, board_has: "(🐶|🐕) (flip )?happy"}
+    shot: true

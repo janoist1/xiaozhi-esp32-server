@@ -12,7 +12,7 @@ from pathlib import Path
 
 ART = Path(__file__).resolve().parents[1] / "core/board/art"
 SVG = "http://www.w3.org/2000/svg"
-# Part -> picture. Which emoji a part stands for is in static/board.js. part-tree.svg was drawn on its own.
+# Part -> picture. Which emoji a part stands for is in static/board.js. Parts that are not listed were drawn on their own.
 PARTS = {
     "sun": "story-meadow", "cloud": "story-meadow",
     "pine": "story-forest", "flower": "story-meadow", "rose": "story-castle", "mushroom": "story-forest",

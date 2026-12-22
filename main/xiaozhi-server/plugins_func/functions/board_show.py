@@ -1,5 +1,6 @@
 """Publish a typed board batch on the robot's event loop."""
 from core import board
+from core.board import faces
 from core.kids import boards as kids_boards
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
@@ -52,7 +53,8 @@ async def board_show(conn, /, ops=None, **extra):
         else:
             board.require(isinstance(ops, list) and 1 <= len(ops) <= 12, "ops: require 1-12 operations")
             turn = getattr(conn, "turn_count", 1)
-            ops = target.redraw(turn, ops, held=kids_boards.held(conn), keep=kids_boards.keeps(conn))
+            undrawn = faces.undrawn(ops)
+            ops = target.redraw(turn, faces.tidied(ops), held=kids_boards.held(conn), keep=kids_boards.keeps(conn))
             if kids_boards.hold(conn, target, ops):
                 result = "queued"
             else:
@@ -62,8 +64,12 @@ async def board_show(conn, /, ops=None, **extra):
     except board.Invalid as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
     if result == "queued":
+        plain = faces.faceless(ops)
+        note = f" {' '.join(plain)} cannot show a feeling and looks as usual: do not claim one." if plain else ""
+        if undrawn:
+            note += f" The picture does not show: {', '.join(undrawn)}. Do not claim it."
         spoken = getattr(conn, "board_spoken_sid", None)
         if spoken and spoken == conn.sentence_id:
-            return ActionResponse(Action.RECORD, "queued: on the board.")
-        return ActionResponse(Action.REQLLM, "queued: on the board. Explain it aloud now without another call.")
+            return ActionResponse(Action.RECORD, "queued: on the board." + note)
+        return ActionResponse(Action.REQLLM, "queued: on the board." + note + " Explain it aloud now without another call.")
     return ActionResponse(Action.REQLLM, f"{result}: explain everything verbally. Do not mention the board or retry.")
