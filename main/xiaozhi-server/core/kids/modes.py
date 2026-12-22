@@ -12,7 +12,7 @@ from core.utils.exit_phrases import _words
 
 log = logging.getLogger(__name__)
 # "Köszönöm a mesét" and "Szereted a meséket?" only mention one.
-_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal?)|kerek|kerunk|kernek|szeretnek|szeretnenk|akarok|johet|legyen|halljunk|hallgassunk"
+_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal)|kerek|kerunk|kernek|szeretnek|szeretnenk|akarok|johet|legyen|halljunk|hallgassunk"
                    r"|tudsz|tudnal|olvass|olvasnal)\b")
 _TALE = re.compile(r"\b\w*mese(?:t|ket)\b|\bmeselj\w* (?:\w+ ){0,4}(?:tortenetet|sztorit|legendat|mondat|balladat)\b")
 _BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mese(?:t|ket)(?: (?:kerlek|legyszi|robi|mikrobi))*")
@@ -52,7 +52,7 @@ def wants_tale(text):
     words = _words(text)
     if re.search(r"\b(?:ne|nem|se|sem|soha)\b", words):
         return False
-    return bool(_ASKS.search(words) and _TALE.search(words) or _BARE_TALE.fullmatch(words)) or set(words.split()) <= _TALE_ABOUT_NOTHING
+    return bool((_ASKS.search(words) or story_mode.asks_politely(text)) and _TALE.search(words) or _BARE_TALE.fullmatch(words)) or set(words.split()) <= _TALE_ABOUT_NOTHING
 
 
 def pick_tale(conn, listener, text):
@@ -97,7 +97,8 @@ def _route(conn, query, speaker, move, asked):
         text = humor.without_hesitation(humor._transcript(query)) or humor._transcript(query)
         plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
         story = story_mode.enabled(conn) and story_mode.is_story_request(text)
-        if asked and move.action == "ordinary" and not story and not who.moves_on(text):
+        # After a turn of talk "Igen." or "Tíz." may answer something the model has asked.
+        if asked and not asked.turns and move.action == "ordinary" and not story and not who.moves_on(text):
             if reply := who.answer(conn, services, text, asked):
                 return resume(conn, services, asked, reply)
         playing = getattr(conn, "active_riddle", None)

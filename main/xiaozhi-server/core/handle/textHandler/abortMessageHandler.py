@@ -13,4 +13,6 @@ class AbortTextMessageHandler(TextMessageHandler):
         return TextMessageType.ABORT
 
     async def handle(self, conn, msg_json: Dict[str, Any]) -> None:
+        with conn._turn_lock:  # The button, unlike speech: whatever waited behind a question of ours is not wanted any more.
+            conn.kids_question = None
         await handleAbortMessage(conn)

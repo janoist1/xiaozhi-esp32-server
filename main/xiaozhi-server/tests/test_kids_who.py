@@ -1,15 +1,16 @@
 """Who the robot is talking to: names, ages and people taking over, without voice recognition. Invented names only."""
+import asyncio
 import json
 import logging
 from types import SimpleNamespace as NS
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from core.kids import boards, entry, first_names, games, languages, lines, listener as who, modes, quiz
+from core.kids import boards, entry, first_names, games, languages, lines, listener as who, modes, passed_on, quiz
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
-from tests.test_kids_entry import enter, talk  # noqa: F401 (fixture)
+from tests.test_kids_entry import enter, play as play_inside, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import HOME, LEGS, ask, checked, conn as voiced, live, play, shown  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import heard, say as teach, scope
 
@@ -298,6 +299,92 @@ def test_only_what_the_child_said_is_taken_from_the_model(conn, text, told):
     assert plan.move.action == "get_riddle" and not plan.listener.known and not plan.listener.name
 
 
+def test_after_a_turn_of_talk_nothing_is_an_answer_without_the_model(conn):
+    family(conn, Lili=None)
+    ask(conn, RIDDLE)
+    ask(conn, "Lili.")
+    ask(conn, "Szerinted hány foga van a cápának?")
+    for text in ("Tíz.", "Igen."):
+        conn.kids_question = who.replace(conn.kids_question, turns=1)
+        assert ask(conn, text).waits
+    assert not conn.services.family.members(HOME)[0].get("age") and not conn.kids_person.told
+
+
+@pytest.mark.parametrize("told", [dict(age=7), dict(who="Lili", age=7), {}])
+def test_what_came_through_the_model_is_never_stored(conn, told):
+    family(conn, Lili=None)
+    ask(conn, RIDDLE)
+    ask(conn, "Hát nekem Lili a becsületes nevem, tudod?") if "who" in told else ask(conn, "Lili.")
+    plan = through_the_model(conn, "Hét lettem, Lili meg én is örülünk!", **told)
+    modes.finish(conn, plan)
+    assert plan.listener.age == 7 and not conn.services.family.members(HOME)[0].get("age")
+
+
+def test_an_age_said_locally_after_a_name_from_the_model_is_not_stored(conn):
+    family(conn, Lili=None)
+    ask(conn, RIDDLE)
+    through_the_model(conn, "Már mondtam, hogy Lili!", who="Lili")
+    assert ask(conn, "Hét.").listener.age == 7 and not conn.services.family.members(HOME)[0].get("age")
+
+
+def test_a_whole_answer_is_stored(conn):
+    family(conn, Lili=None)
+    ask(conn, RIDDLE)
+    ask(conn, "Lili.")
+    ask(conn, "Hét.")
+    assert conn.services.family.members(HOME)[0]["age"] == 7
+
+
+@pytest.mark.parametrize("said, sentence, name", [
+    ("Anna", "Már mondtam, hogy Hanna!", "Hanna"), ("Anna", "A Hannának szeretném", "Hanna"), ("Bence", "Bencét hívd így", "Bence"), ("Bence", "Az unokám Bencének hívják", "Bence"),
+    ("Anna", "Nem Anna vagyok, hanem Hanna!", ""), ("Anna", "Én nem vagyok Anna!", ""), ("Hanna", "Nem Anna, Hanna!", "Hanna"), ("Hanna", "Nem, Hanna!", "Hanna"),
+    ("Zoli", "Kezdjük végre!", ""), ("", "Lili", ""), (None, "Lili", ""), ("Kovács Lili", "Mondtam, Lili!", "Lili")])
+def test_the_name_is_the_word_the_child_said(said, sentence, name):
+    assert passed_on.name(said, sentence) == name
+
+
+def test_a_name_the_model_writes_like_a_known_one_is_asked_about(conn):
+    family(conn, Anna=12)
+    ask(conn, RIDDLE)
+    assert is_line(through_the_model(conn, "Már mondtam, hogy Hanna!", who="Anna").move.text, "who.confirm", name="Anna")
+    plan = through_the_model(conn, "Nem én vagyok Anna, te butus!", who="Anna")
+    assert is_line(plan.move.text, "who.name.again")
+
+
+@pytest.mark.parametrize("text, age", [
+    ("A tesóm neve Bence, öt éves.", None), ("Van egy kutyám, hét éves.", None), ("Nem vagyok hat, hanem hét!", 7), ("Hét, vagy nyolc.", None), ("Hét, nyolc.", None),
+    ("Hat, de a húgom négy.", 6), ("A tesóm öt, én hét.", 7), ("Másodikba járok, és tudok olvasni!", 8), ("Van egy hörcsögöm, két éves.", None),
+    ("A tesóm neve Bence, de én hét éves vagyok.", 7), ("Nem vagyok hat!", None)])
+def test_the_age_that_the_model_leaves_out(conn, text, age):
+    ask(conn, RIDDLE)
+    assert through_the_model(conn, text).listener.age == age
+
+
+@pytest.mark.parametrize("text", ["Másodikba járok.", "Második osztályba járok.", "Másodikos vagyok.", "2. osztályos vagyok."])
+def test_a_grade_is_an_answer(conn, text):
+    ask(conn, RIDDLE)
+    assert ask(conn, text).listener.age == 8
+
+
+@pytest.mark.parametrize("told", [{}, dict(who="Robi")])
+def test_an_introduction_that_the_model_leaves_out(conn, told):
+    ask(conn, RIDDLE)
+    assert is_line(through_the_model(conn, "Lili vagyok, és szeretem a dinókat!", **told).move.text, "who.age", name="Lili")
+
+
+@pytest.mark.parametrize("reply, key", [("Bence vagyok.", "who.age"), ("Bencének hívnak.", "who.age"), ("Bencének.", "who.age.other"), ("Bence.", "who.age.other")])
+def test_the_grandchild_answers_himself(conn, reply, key):
+    ask(conn, "Mesélj egy mesét az unokámnak!")
+    assert is_line(ask(conn, reply).move.text, key, name="Bence")
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("Mondana egy mesét?", True), ("Kedves Robi, mondana nekünk egy rövid népmesét?", True), ("Az óvó néni mondana egy mesét.", False), ("A nagyi mondana egy népmesét.", False),
+    ("Ki mondana egy mesét?", False), ("Mondana egy mesét az óvó néni?", False), ("Olvastunk egy népmesét.", False)])
+def test_only_the_robot_is_asked_politely(text, asks):
+    assert modes.wants_tale(text) == modes.story_mode.is_story_request(text) == asks
+
+
 def test_the_waiting_tale_keeps_its_topic(conn):
     ask(conn, "Mesélj egy mesét az unokámnak a sárkányról!")
     text = "Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem."
@@ -314,7 +401,7 @@ def test_another_mode_does_not_use_the_answer(conn):
 def test_talk_that_was_not_answered_yet_shows_no_note_later(conn):
     ask(conn, RIDDLE)
     ask(conn, "Szép az idő ma.")
-    ask(conn, "Lili, hét.")
+    ask(conn, "Kvízezzünk!")
     assert entry.waiting(conn) == "" and conn.kids_question is None
 
 
@@ -548,3 +635,79 @@ def test_the_waiting_tale_is_told_and_nothing_else_is_done(talk):  # noqa: F811
     assert real.story_active and "story_tempo" in offered() and not offered() & {"family_memory", "start_mode"}
     say("Hány óra van?", "Három.")
     assert {"family_memory", "start_mode"} <= offered()
+
+
+# --- Through the whole turn, with a model that is played ---------------------------------------------------------------
+
+def _asked(talk, request=RIDDLE):  # noqa: F811
+    real, b, say = talk
+    real.func_handler.get_functions = lambda: [{"function": {"name": name}} for name in ("family_memory", "start_mode")]
+    say(request)
+    play(real)
+    note = lambda: "<waiting>" in json.dumps(real.llm.response_with_functions.call_args.args[1], ensure_ascii=False)  # noqa: E731
+    return real, say, note
+
+
+def test_yes_to_the_model_starts_no_riddle(talk):  # noqa: F811
+    real, say, note = _asked(talk)
+    say("Fáj a hasam.", "Szóljak anyának?")
+    play(real)
+    say("Igen.", "Jó, szólok neki.")
+    assert note() and not real.active_riddle and not real._pending_riddle and real.kids_question
+
+
+def test_a_number_for_the_model_is_no_age(talk):  # noqa: F811
+    real, say, note = _asked(talk)
+    family(real, Lili=None)
+    say("Lili.")
+    play(real)
+    say("Szerinted hány foga van?", "Tippelj!")
+    say("Tíz.", "Annál több!")
+    assert note() and not real.kids_person.told and not real.services.family.members(HOME)[0].get("age")
+
+
+def test_the_model_starts_what_waits_and_stores_nothing(talk):  # noqa: F811
+    real, say, note = _asked(talk)
+    family(real, Lili=None)
+    say("Lili.")
+    play(real)
+    say("Hét, de a húgom négy.", [("start_mode", dict(kind="riddle", who="Lili"))])
+    play_inside(real)
+    assert real.active_riddle and real.kids_person.age == 7 and real.kids_question is None and not real.services.family.members(HOME)[0].get("age")
+
+
+def test_the_name_in_the_sentence_wins_over_the_models(talk):  # noqa: F811
+    real, say, note = _asked(talk)
+    family(real, Anna=12)
+    say("Már mondtam, hogy Hanna!", [("start_mode", dict(kind="riddle", who="Anna"))])
+    play_inside(real)
+    assert not real.active_riddle and real.kids_question.step == who.CONFIRM
+
+
+def test_the_time_keeps_the_request_and_no_wish_to_play_drops_it(talk):  # noqa: F811
+    real, say, note = _asked(talk)
+    say("Hány óra van?", "Három.")
+    play(real)
+    assert note() and real.kids_question
+    say("Hagyjuk!", "Rendben.")
+    play(real)
+    assert not note() and real.kids_question is None
+
+
+def test_no_note_without_the_tool(talk):  # noqa: F811
+    real, say, note = _asked(talk)
+    real.func_handler.get_functions = lambda: [{"function": {"name": "family_memory"}}]
+    say("Fáj a hasam.", "Szólj egy felnőttnek!")
+    assert not note() and real.kids_question
+
+
+def test_the_button_drops_the_request(live):  # noqa: F811
+    from core.handle.textHandler import abortMessageHandler as handler
+
+    real, _ = live
+    real.tts.tts_one_sentence = lambda *a, **k: None
+    real.chat(RIDDLE)
+    play(real)
+    with patch.object(handler, "handleAbortMessage", AsyncMock()) as abort:
+        asyncio.run(handler.AbortTextMessageHandler().handle(real, {}))
+    assert real.kids_question is None and abort.await_count == 1

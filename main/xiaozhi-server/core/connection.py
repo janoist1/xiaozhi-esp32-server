@@ -1791,7 +1791,7 @@ class ConnectionHandler:
             else:
                 lesson.with_lesson(self, messages, "board_show" in advertised_tools)
                 kids_modes.with_story(self, messages)
-            if waiting := kids_entry.waiting(self):
+            if "start_mode" in advertised_tools and (waiting := kids_entry.waiting(self)):
                 board.with_instruction(messages, waiting)
             if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, getattr(self, "told_own_name", False))):
                 board.with_instruction(messages, varied)

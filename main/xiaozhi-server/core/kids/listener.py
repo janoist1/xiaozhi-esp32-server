@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from core import kids, voiceid
 from core.agent_policy import allowed
 from core.kids import first_names, lines
-from core.learning.catalog import find_grade
+from core.learning.catalog import _GRADE, find_grade
 from core.utils import turn_record
 from core.utils.exit_phrases import _words, is_exit_phrase
 from core.utils.stop_phrases import fold
@@ -48,7 +48,7 @@ _ALMOST = "(?:majdnem|mindjart|lassan|nemsokara|hamarosan)"
 _AGE_ANSWER = re.compile(rf"\b(?:(?:majdnem|pont|nemreg|most) )*({_NUMBER})(?: es (?:fel|negyed|haromnegyed))?(?: ?eves)?(?: (?:vagyok|lettem|multam))?"
                          rf"(?: (?:(?:de|es|mar) )*{_ALMOST} ({_NUMBER})(?: ?eves)?(?: leszek)?)?\b")
 _AROUND = frozenset("a az ez o en itt is mar meg csak most pont de vagyok nevem hivnak engem hogy szia sziasztok szervusz hello hali jo reggelt napot estet na "
-                    "robi mikrobi kerlek kosz koszi koszonom szepen bocsi bocs bocsanat kislany kisfiu tessek szoval akkor igen ja aha oke persze ugyes".split())
+                    "robi mikrobi kerlek kosz koszi koszonom szepen bocsi bocs bocsanat kislany kisfiu tessek szoval akkor igen ja aha oke persze ugyes jarok".split())
 _FILL = r"(?:(?:na|hat|jo|az|ez|de|csak|mar|akkor|inkabb|kerlek|legyszi|robi|mikrobi) )*"
 _DECLINE = re.compile(rf"{_FILL}(?:nem (?:mondom|tudom|akarom|szeretnem|arulom)(?: (?:meg|el|megmondani|elmondani|elarulni|(?:hogy )?hany eves vagyok))?"
                       r"|titok|mindegy|nem(?: koszonom)?)(?: (?:robi|mikrobi|kerlek))?")
@@ -75,6 +75,7 @@ class Person:
     grade: int | None = None
     sure: bool = False        # the name was understood exactly or confirmed; without it nothing is stored
     introduced: bool = False  # by words, so no voice result replaces them
+    relayed: bool = False     # name or age came through the model, so neither is ever stored
     other: bool = False       # the child somebody asks for, not the one who speaks
 
     @property
@@ -263,22 +264,23 @@ def understood(text, known=(), maybe=""):
 
 def _name_and_age(said, known):
     words = " ".join(map(fold, said))
+    grade = find_grade(words)  # "Másodikba járok", "2. osztályos vagyok"
+    words = _GRADE.sub(" ", words) if grade else words
     ages = list(_AGE_ANSWER.finditer(words))
     age = number(ages[0][1]) if ages else None
     if len(ages) > 1 or ages and ages[0][2] and number(ages[0][2]) != age + 1:
         return None
     around = _AROUND | {"es"} if re.search(r"\b(?:vagyok|nevem|hivnak|\w*eves)\b", words) else _AROUND
     left = [word for word in _AGE_ANSWER.sub(" ", words).split() if word not in around]
-    grade = None
     for word in list(left):
-        school = _ORDINALS.get(word) or find_grade(word)
-        nursery = find_age(f"{word} vagyok")
+        school = _ORDINALS.get(word)
+        nursery = find_age(f"{word} vagyok") or find_age(f"{word} jarok")
         if school or nursery:  # The age itself says more.
             left.remove(word)
-            age, grade = age or nursery, None if age else school
+            age, grade = age or nursery, grade or school
     spoken = [word for word in said if fold(word) in left]
     name = _called(spoken, known, told="nevem" in words.split() or "hivnak" in words.split()) if spoken else ""
-    return Said(name, age, grade) if name or not spoken and (age or grade) else None
+    return Said(name, age, None if age else grade) if name or not spoken and (age or grade) else None
 
 
 def _called(said, known, told=False):
@@ -293,10 +295,10 @@ def _called(said, known, told=False):
     word = said[0][:1].upper() + said[0][1:]
     if fold(word) in _ADULTS:
         return word
-    for form in (word, _nominative(word)) if _ENDING.search(word) else (word,):
+    for form in (word, nominative(word)) if inflected(word) else (word,):
         if form and (first_names.is_name(form) or fold(form) not in _NO_NAMES and any(first_names.match(form, known))):
             return form
-    return (_nominative(word) if _TO.search(word) else word) if told and word.isalpha() else ""
+    return (nominative(word) if _TO.search(word) else word) if told and word.isalpha() else ""
 
 
 def bare_number(text):
@@ -305,7 +307,11 @@ def bare_number(text):
     return value if value and value <= 10 else None
 
 
-def _nominative(said):
+def inflected(word):
+    return bool(_ENDING.search(word))
+
+
+def nominative(said):
     """"Bencének", "Annával" or "Péterrel" without the ending."""
     name = said[:-3]
     return name if name in _FINAL_E else name[:-1] + {"á": "a", "é": "e"}.get(name[-1:], name[-1:])
@@ -322,7 +328,7 @@ def introduction(text, known=()):
             before = re.split(r"[.!?;]", text[:m.start()])[-1]
             if _PRETENDS.search(_words(before)) or re.search(r"\b(?:nem|sem)\b", _words(before.split(",")[-1])):
                 continue
-            said = _nominative(m[1]) if pattern is _DATIVE else m[1]
+            said = nominative(m[1]) if pattern is _DATIVE else m[1]
             if fold(said) in spoken or fold(said) not in _NO_NAMES and (first_names.is_name(said) or any(first_names.match(said, known))):
                 return said
     return ""
@@ -339,7 +345,7 @@ def _whom(text, names, *, near=True):
         """The name at this place, or "". Beside "az unokámnak" a rare name counts, too."""
         if not 0 <= i < len(said) or not said[i][0].isupper() or words[i] in _NO_NAMES:
             return ""
-        forms = [said[i]] + [_nominative(said[i])] * bool(_TO.search(said[i]))
+        forms = [said[i]] + [nominative(said[i])] * bool(_TO.search(said[i]))
         return next((form for form in forms if fold(form) in names or relative and first_names.is_name(form)), forms[1] if relative and len(forms) > 1 else "")
 
     for i, word in enumerate(words):
@@ -436,13 +442,11 @@ def resolve(conn, services, text="", speaker=None, *, request=False, lesson=Fals
     if person:
         if fold(person.name) in _ADULTS and not any(fold(n) == fold(person.name) for n in known):
             person, told = Person(introduced=True), (kids.data()["adult_age"], None)
-        if before.other and not before.name and name:
-            person = replace(person, other=True)  # "Mesélj az unokámnak!" "Bencének."
         if person.name:
             means, maybe = ("", "") if sure else first_names.match(person.name, known)
             person = replace(person, name=means or person.name, sure=not maybe)
             if person.key == before.key:
-                person = replace(person, sure=person.sure or before.sure, other=before.other)
+                person = replace(person, sure=person.sure or before.sure)
                 maybe = "" if before.sure else maybe
         name = person.name
     elif before.introduced:
@@ -525,13 +529,34 @@ def answer(conn, services, text, asked):
     if said.no and not (said.name or said.age or said.grade):
         return Reply(resolve(conn, services), AGAIN)
     name, before = asked.maybe if said.yes else said.name, getattr(conn, "kids_person", None) or Person()
-    if asked.step == AGE and name and fold(name) != fold(before.name) and (said.age or said.grade) and not re.search(r"\b(?:vagyok|nevem|hivnak|en)\b", _words(text)):
+    speaks = bool(_FIRST_PERSON.search(_words(text)))
+    if asked.step == AGE and name and fold(name) != fold(before.name) and (said.age or said.grade) and not speaks:
         return None  # "Zsombi öt éves."
-    return reply(conn, settled_as(conn, services, asked, name, (said.age, said.grade)), asked, named=bool(name), refused=_DECLINE.fullmatch(_words(text)))
+    return reply(conn, settled_as(conn, services, asked, name, (said.age, said.grade), speaks), asked, named=bool(name), refused=_DECLINE.fullmatch(_words(text)))
 
 
-def settled_as(conn, services, asked, name, told):
-    return resolve(conn, services, name=name, sure=bool(name) and asked.step in (AGAIN, CONFIRM), told=told if any(told) else None)
+def settled_as(conn, services, asked, name, told, speaks):
+    """The listener with the answer. speaks: "Bence vagyok" comes from Bence himself, "Bencének" from whoever asked for him."""
+    before = getattr(conn, "kids_person", None) or Person()
+    listener = resolve(conn, services, name=name, sure=bool(name) and asked.step in (AGAIN, CONFIRM), told=told if any(told) else None)
+    if not name:
+        return listener
+    other = before.other and not speaks and (not before.name or before.key == listener.person.key)
+    return replace(listener, person=replace(listener.person, other=other))
+
+
+def age_in(text, name=""):
+    """The (age, grade) of the speaker, or of the named child, in a sentence that says more: "Hat, de a húgom négy.". Behind words about
+    somebody or something else ("Van egy kutyám, hét éves.") only the first person counts, and of two ages none."""
+    found, elsewhere = set(), False
+    for part in filter(str.strip, re.split(r"[.,!?;:]+", text)):
+        words = _words(part)
+        said, own = understood(re.sub(r"^\s*(?:hanem|de|és|vagy)\b", "", part, flags=re.I)), _FIRST_PERSON.search(words)
+        if _OTHER.search(words) or not said and not own:
+            elsewhere = True
+        elif said and (said.age or said.grade) and (fold(said.name) == fold(name) if said.name else own or not elsewhere):
+            found.add((said.age, said.grade))
+    return found.pop() if len(found) == 1 else (None, None)
 
 
 def reply(conn, listener, asked, *, named=True, refused=False):
@@ -544,19 +569,21 @@ def reply(conn, listener, asked, *, named=True, refused=False):
     return Reply(listener, lead=say("who.skip.name" if refused and asked.step in (NAME, AGAIN) else "who.skip"))
 
 
-_STOP = re.compile(r"(?:allj(?:al)?(?: meg)?|stop|eleg(?: lesz)?|hagyd abba|fejezd be|csend|hagyjuk(?: abba)?|megse\w*(?: kerem)?|kesobb|ne (?:mesel|mondj|kerdez)\w*|nem akarok jatszani)(?: (?:robi|mikrobi|kerlek))?")
+_FIRST_PERSON = re.compile(r"\b(?:en|vagyok|lettem|multam|jarok|nevem|hivnak)\b")
+# A stop, or no wish to play any more.
+_STOP = re.compile(rf"{_FILL}(?:allj(?:al)?(?: meg)?|stop|eleg(?: lesz)?|hagyd abba|fejezd be|csend|hagyjuk(?: abba)?|megse\w*(?: kerem)?|kesobb|ne (?:mesel|mondj|kerdez)\w*|nem akarok (?:mar |most )?jatszani)(?: (?:inkabb|most|mar|robi|mikrobi|kerlek))*")
 
 
 def moves_on(text):
     """Requests that are never an answer to our question and end what waits behind it."""
     from core.learning import phrases
 
-    return is_exit_phrase(text) or _STOP.fullmatch(_words(text)) is not None or phrases.aside(text) or phrases.starts(text)
+    return is_exit_phrase(text) or _STOP.fullmatch(_words(text)) is not None or phrases.starts(text)
 
 
 def save(conn, services, listener):
     """Add the age to somebody the family already knows. A stranger who only plays is not stored, and a stored age never replaced."""
-    if (listener.source != SAID or not listener.person.sure or not listener.name or not 3 <= listener.age <= 99
+    if (listener.source != SAID or not listener.person.sure or listener.person.relayed or not listener.name or not 3 <= listener.age <= 99
             or listener.grade or not listener.household or not allowed(conn, "server_plugin", "family_memory")):
         return
     try:

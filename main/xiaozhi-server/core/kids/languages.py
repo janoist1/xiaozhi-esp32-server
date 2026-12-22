@@ -140,7 +140,7 @@ def save(conn, services, wanted, listener):
     if not lang:
         return
     conn.kids_language = lang
-    if not _profile_allowed(conn, listener):
+    if not _profile_allowed(conn, listener) or listener.person.relayed:
         return
     try:
         member = _member(services, listener)

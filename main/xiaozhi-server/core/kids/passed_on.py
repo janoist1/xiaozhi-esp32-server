@@ -47,9 +47,19 @@ def supported(game, move, sentence):
 
 
 def name(said, sentence):
-    """The name (without a family name before it) when it is in the sentence, else ""."""
-    said = str(said or "").split()[-1:]
-    return said[0][:20] if said and any(_alike(fold(said[0]), word) for word in fold(sentence).split()) else ""
+    """The word of the sentence that the name means (Hanna, though the model wrote Anna), without its ending, else "". A denied one is refused."""
+    from core.kids import listener as who
+
+    wanted = str(said or "").split()[-1:]
+    key = fold(wanted[0]) if wanted else ""
+    spoken = [(word, clause) for clause in re.split(r"[.,!?;:]+", sentence) for word in re.findall(r"[^\W\d_]+", clause)]
+    same = re.compile(rf"{re.escape(key)}(?:[aeo]?t|n[ae]k|(?:v|(\w))[ae]l)?")
+    found = next((pair for pair in spoken if key and same.fullmatch(fold(pair[0]))), None) \
+        or next((pair for pair in spoken if key and any(_alike(key, fold(form)) for form in (pair[0], who.nominative(pair[0]) if who.inflected(pair[0]) else pair[0]))), None)
+    if not found or re.search(rf"\b(?:nem|sem|dehogy)(?: (?:vagyok|en|az?))* {fold(found[0])}\b|\b{fold(found[0])} (?:nem|sem)\b", fold(found[1])):
+        return ""
+    name = wanted[0][:20] if same.fullmatch(fold(found[0])) else who.nominative(found[0]) if who.inflected(found[0]) else found[0]
+    return name[:1].upper() + name[1:]
 
 
 def age(value, sentence):
@@ -57,7 +67,8 @@ def age(value, sentence):
     from core.kids.listener import numeral
 
     words = fold(re.sub(r"\bhát\b", " ", sentence.lower())).split()
-    said = {numeral(re.sub(r"eves\w*$", "", word)) for before, word in zip(("", *words), words) if before != "nem"}
+    words = re.sub(r"\b(?:nem|sem)(?: (?:vagyok|meg|mar|en|is))* \w+", " ", " ".join(words)).split()
+    said = {numeral(re.sub(r"eves\w*$", "", word)) for word in words}
     return value if isinstance(value, int) and not isinstance(value, bool) and 2 <= value <= 99 and value in said else None
 
 

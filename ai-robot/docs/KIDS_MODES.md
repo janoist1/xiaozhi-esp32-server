@@ -83,10 +83,12 @@ round "engem is kérdezz!" starts the round that was offered.
 | A name like one of the household's (`first_names.py`) | asks once whether it is them (`who.confirm`); after a no the name counts as new |
 | No answer or a refusal | starts at the youngest level (`who.skip`, `who.skip.name`) and does not ask again on this connection |
 
-**Answers.** The server reads an answer by itself only when the whole sentence is one (`understood`): a name, an age, both, yes or no to `who.confirm`,
+**Answers.** The server reads an answer by itself only in the turn right after the question, and only when the whole sentence is one (`understood`): a name, an age, both, yes or no to `who.confirm`,
 or a plain refusal. Anything else goes to the model with a `<waiting>` note (`entry.waiting`): what was asked, what waits and what is known. The model
 sees to pain, fear or another wish first; if the sentence does answer, it calls `start_mode` with the waiting kind, `who` and `age`. Both count only
-when they stand in the child's own sentence (`passed_on.py`). The request waits for two turns of ordinary talk. Another request, a stop or sleep drops it.
+when they stand in the child's own sentence (`passed_on.py`), in the child's own form (Hanna, though the model wrote Anna), and what came this way
+is never written to the family list. The request waits for two turns of ordinary talk. The time, lights and volume do not end it; another
+mode, a stop, "Hagyjuk", the button or sleep does.
 An open question ends with the first sound of the reply that answers it, so an aborted turn keeps it. The board says "Kivel játszom?" with each question.
 
 **Names** (`first_names.py`): the exact name, or a pair in the pet-name table of `names_hu.json` ("Zsombi", Zsombor) with exactly one member of the
