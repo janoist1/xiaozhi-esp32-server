@@ -335,6 +335,7 @@ def instruction(lesson, board=False):
     ]
     if board:
         lines.append("- A board is connected: show each step on it (drawing, sum or quiz card), and clear it when the topic changes. "
+                     "Open a topic with the ready picture that fits it best (image op, a learn- asset). "
                      "Never put the solution of an open question on it.")
     if lesson.turns == 1:
         lines.append("- This is the start: be brief, and mention once, in a few words, that you can make mistakes too.")

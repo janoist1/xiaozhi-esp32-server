@@ -1,0 +1,146 @@
+"""Pictures of the board: only harmless SVG, sizes, the draw operation, and covers that give nothing away."""
+import re
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from core import board, kids
+from core.board.routes import STATIC
+from core.board.validation import ART, ASSETS, BACKS, Invalid, Scene
+from core.kids import boards, library
+from tools.board_parts import PARTS
+
+SVG = "{http://www.w3.org/2000/svg}"
+TAGS = {SVG + tag for tag in ("svg defs linearGradient radialGradient stop g path circle ellipse rect line polyline polygon").split()}
+ATTRIBUTES = set("""viewBox id d cx cy r rx ry x y x1 y1 x2 y2 fx fy width height points transform fill fill-opacity fill-rule stroke
+    stroke-width stroke-linecap stroke-linejoin stroke-opacity stroke-dasharray stroke-miterlimit opacity offset stop-color stop-opacity
+    gradientUnits gradientTransform spreadMethod""".split())
+DRAW = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["☀️ 80 15 25", "🐕 30 70 25 flip"], "alt": "Kutya a réten"}
+
+
+@pytest.mark.parametrize("name", ART)
+def test_pictures_are_plain_shapes(name):
+    text = ART[name].read_text(encoding="utf-8")
+    assert "<!" not in text and "<?" not in text and len(text) <= 16384
+    root = ET.fromstring(text)
+    assert root.tag == SVG + "svg" and (name.startswith("part-") or root.get("viewBox") == "0 0 800 600")
+    ids = {node.get("id") for node in root.iter()}
+    for node in root.iter():
+        assert node.tag in TAGS and node.attrib.keys() <= ATTRIBUTES, (node.tag, node.attrib.keys())
+        for value in node.attrib.values():
+            if "(" in value and not re.fullmatch(r"(?:\s*(?:translate|rotate|scale|matrix|skewX|skewY)\([-\d., e]+\))+", value):
+                assert re.fullmatch(r"url\(#([\w-]+)\)", value) and value[5:-1] in ids
+
+
+def test_picture_set():
+    for mode in ("learn", "quiz", "riddle"):
+        assert sum(name.startswith(mode + "-") for name in ART) == 10
+    assert len(BACKS) == 14  # Ten illustrations and four plain backdrops.
+    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z]+)"', re.search(r"const ownParts = {(.*?)};", (STATIC / "board.js").read_text(), re.S)[1]))
+    assert set(own.values()) == {*PARTS, "tree"} == {name[5:] for name in ART if name.startswith("part-")}
+
+
+def test_only_reviewed_pictures_are_served():
+    import asyncio
+    from aiohttp.test_utils import make_mocked_request
+    from core.board import routes
+
+    def get(name):
+        request = make_mocked_request("GET", f"/board/static/art/{name}.svg", match_info={"name": name})
+        return asyncio.run(routes.art(request))
+    found = get("part-sun")
+    assert found.status == 200 and found.headers["Content-Type"] == "image/svg+xml" and "default-src 'none'" in found.headers["Content-Security-Policy"]
+    assert [get(name).status for name in ("README", "../validation", "part-nothing", "")] == [404] * 4
+
+
+def test_draw_operation():
+    assert Scene().apply([DRAW]).items["pic"] == DRAW
+    Scene().apply([dict(DRAW, parts=["👨‍👩‍👧 0 100 120", "❤️ 5 5 3", "⬆️ 50 50 10", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 1 1 9"][:3])])
+    bad = [[], "☀️ 1 1 9", ["☀️ 1 1 9"] * 17, [1], ["sun 1 1 9"], ["<b> 1 1 9"], ["☀️ 1 1"], ["☀️ 101 1 9"], ["☀️ 1 1 2"], ["☀️ 1 1 121"],
+           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 spin"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
+    for change in [*({"parts": parts} for parts in bad), {"back": "moonbase"}, {"back": "../x"}, {"back": ["sky"]}, {"alt": ""}, {"url": "x"}]:
+        with pytest.raises(Invalid):
+            Scene().apply([{**DRAW, **change}])
+    with pytest.raises(Invalid):  # A picture has no parts to point at.
+        Scene().apply([{"op": "image", "id": "x", "asset": "learn-water", "alt": "Víz"}, {"op": "highlight", "target": "x", "part": 1}])
+
+
+def test_every_prepared_question_has_a_cover():
+    riddles, quizzes = library.everything("riddle"), library.everything("quiz")
+    assert {"riddle-" + item["category"] for item in riddles} == {name for name in ART if name.startswith("riddle-")}
+    assert {item["id"] for item in quizzes} == kids.quiz_covers().keys()
+    assert set(kids.quiz_covers().values()) == {name for name in ASSETS["image"] if name.startswith("quiz-")}
+    question, solved = boards.riddle_ops(riddles[0]), boards.riddle_ops(riddles[0], solved=True)
+    assert [op["asset"] for op in question if op["op"] == "image"] == ["riddle-" + riddles[0]["category"]]
+    assert not any(op["op"] == "image" for op in solved)
+    for ops in (question, solved, boards.quiz_ops(quizzes[0], ("a", "b", "c")), boards.quiz_ops(quizzes[0], (), solved=True)):
+        Scene().apply(ops)
+    # An unknown category or question just has no picture.
+    assert boards.cover("riddle-other", "x") == boards.cover("", "x") == []
+
+
+# What a cover shows, in Hungarian. No question with that cover may ask for it.
+SHOWN = {
+    "riddle-animals": "bokor mancsnyom bogyó", "riddle-household": "lepel szőnyeg", "riddle-wordplay": "kirakó buborék szalag",
+    "riddle-food": "búra tálca abrosz gőz", "riddle-nature": "hátizsák távcső domb fű", "riddle-weather_seasons": "mutató oszlop",
+    "riddle-body": "figura keret", "riddle-objects": "ajándék doboz masni", "riddle-logic": "labirintus sövény égő",
+    "riddle-people_jobs": "kötény kabát fogas szerszámosláda",
+    "quiz-animals": "kalap távcső nagyító mancsnyom", "quiz-nature": "palánta cserép hőmérő asztal", "quiz-home": "óra tál polc",
+    "quiz-world": "bőrönd földgömb iránytű térkép", "quiz-history": "láda tekercs pajzs gyertya sisak", "quiz-science": "mikroszkóp lombik",
+    "quiz-arts": "paletta ecset könyv függöny", "quiz-body": "táska ragtapasz kötszer maci", "quiz-space": "távcső kupola csillag",
+    "quiz-tech": "fogaskerék égő tervrajz csavarhúzó rugó",
+}
+
+
+def test_covers_do_not_show_an_answer():
+    assert SHOWN.keys() == {name for name in ART if name.startswith(("riddle-", "quiz-"))}
+    covers = [(item, "riddle-" + item["category"]) for item in library.everything("riddle")]
+    covers += [(item, kids.quiz_covers()[item["id"]]) for item in library.everything("quiz")]
+    for item, cover in covers:
+        answers = set(re.findall(r"\w+", " ".join([item["answer"], *item["accept"]]).lower()))
+        assert not answers & set(SHOWN[cover].split()), (item["id"], cover)
+        # The page can be inspected: name and alt text depend on the category only, and the solution's picture is not there yet.
+        riddle = cover.startswith("riddle-")
+        ops = boards.riddle_ops(item, len(item["hints"])) if riddle else boards.quiz_ops(item, [item["answer"], *item["wrong"]])
+        assert [op for op in ops if op["op"] in ("image", "draw", "svg")] == [
+            {"op": "image", "id": "cover", "asset": cover, "alt": "Rejtély" if riddle else "Kvíz"}]
+        assert not answers & set(re.findall(r"[^\W_]+", cover)), (item["id"], cover)
+        assert not any(op.get("id") in ("answer", "why") for op in ops)
+
+
+def test_a_picture_waits_for_the_voice(monkeypatch):
+    from threading import RLock
+    from types import SimpleNamespace as NS
+    monkeypatch.setattr(board.hub, "boards", {})
+    target = board.hub.board("a")
+    conn = NS(device_id="a", session_id=None, sentence_id="new", voiced_sid="old", turn_count=3, _turn_lock=RLock(), _pending_board=None)
+    assert not boards.hold(conn, target, [DRAW])  # Nobody watches: the tool says so instead.
+    target.subscribe()
+    target.owner = "another connection"
+    assert not boards.hold(conn, target, [DRAW])
+    target.owner = None
+    assert boards.hold(conn, target, [{"op": "clear"}, DRAW]) and boards.hold(conn, target, [{"op": "text", "id": "t", "text": "Kutya"}])
+    for bad in ([dict(DRAW, back="nowhere")], [], [{"op": "text", "id": f"t{i}", "text": "x"} for i in range(11)]):
+        with pytest.raises(Invalid):
+            boards.hold(conn, target, bad)
+    assert not target.scene.items
+    boards.heard(conn, "old")
+    assert not target.scene.items
+    boards.heard(conn, "new")
+    assert list(target.scene.items) == ["pic", "t"] and conn._pending_board is None
+    assert not boards.hold(conn, target, [DRAW])  # The voice is on, so the next picture goes straight out.
+
+
+def test_story_scenes_can_be_drawn(monkeypatch):
+    from types import SimpleNamespace as NS
+    shown = []
+    monkeypatch.setattr(boards, "publish", lambda conn, ops: shown.append(ops))
+    conn = NS(sentence_id="s", voiced_sid="s", client_abort=False, board_spoken_text=("s", "x"), story_active=True, kids_tale=True)
+    monkeypatch.setattr(boards, "tale_told", lambda conn: True)
+    ops = [dict(DRAW, id="scene1"), dict(DRAW, id="scene2", back="nowhere"), {"op": "text", "id": "scene3", "text": "🐻 Maci"}, None]
+    assert boards.story_call(conn, ops) == ("queued: scenes", True)
+    assert len(conn.storyboard.scenes) == 2
+    assert shown[0][-1] == dict(DRAW, id="scene")
+    Scene().apply(shown[0])
+    assert boards.story_call(conn, [{"op": "quiz"}])[0] == "invalid: no scenes"
+    assert "draw" in boards.STORY_INSTRUCTION and board.SCENERY.keys() == BACKS

@@ -2,9 +2,14 @@
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
-# Part numbers are one-based, in drawing order. No remote or inline assets.
-ASSETS = {"svg": {"pizza4": 4, "halves": 2, "tenframe": 10, "line10": 11}, "image": {}}
+# Reviewed local pictures (see art/README.md). story-* are also backdrops, part-* replace single emojis in the viewer.
+ART = {path.stem: path for path in sorted((Path(__file__).parent / "art").glob("*.svg"))}
+BACKS = frozenset(name.partition("-")[2] for name in ART if name.startswith("story-"))
+# Part numbers are one-based, in drawing order. No remote or inline assets. Pictures have no parts to highlight.
+ASSETS = {"svg": {"pizza4": 4, "halves": 2, "tenframe": 10, "line10": 11},
+          "image": {name: 0 for name in ART if not name.startswith("part-")}}
 FIELDS = {
     "clear": "",
     "text": "id text",
@@ -16,9 +21,13 @@ FIELDS = {
     "image": "id asset alt",
     "quiz": "id question choices",
     "grid": "id columns cells marked",
+    "draw": "id back parts alt",
     "countdown": "id ends total",
     "highlight": "target part",
 }
+# "emoji x y size", optionally mirrored. Only symbol blocks: no letters or digits can pass as a picture.
+PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
+                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: flip)?", re.A)
 UNSAFE = re.compile(
     r"[\x00-\x1f\x7f-\x9f]|<\s*[/!?a-z]|://|//\S|\b(?:www\.|(?:data|javascript|mailto|file|https?|ftp):)"
     r"|\[[^\]]*\]\(", re.I
@@ -147,6 +156,12 @@ def validate_item(op, kind):
                     f"{pos},{size}: integers, positive size, inside 0-1000")
     elif kind == "diagram":
         diagram(op)
+    elif kind == "draw":
+        require(isinstance(op["back"], str) and op["back"] in BACKS, "back: unknown backdrop")
+        parts = op["parts"]
+        require(isinstance(parts, list) and 1 <= len(parts) <= 16, "parts: require 1-16 strings")
+        require(all(isinstance(part, str) and PART.fullmatch(part) for part in parts),
+                'parts: use "emoji x y size" with integers, x and y 0-100, size 3-120')
     elif kind == "grid":
         cells, marked = op["cells"], op["marked"]
         require(type(op["columns"]) is int and 2 <= op["columns"] <= 4, "columns: require 2-4")

@@ -113,8 +113,22 @@ for (const [asset, count] of Object.entries(assets)) {
   assert.equal(parts.at(-1).className.trim(), "selected");
   assert.equal(parts[0].className.trim(), "muted");
 }
+render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:["☀️ 50 50 50", "🐕 20 70 20 flip"], alt:"Kutya"}]);
+const scene = nodes.drawing.querySelectorAll(".scene")[0];
+assert.deepEqual(scene.children.map(n => n.attrs.href || n.attrs.transform),
+  ["/board/static/art/story-sky.svg", "translate(400 300)", "translate(160 420) scale(-1 1)"]);
+assert.equal(scene.children[1].children[0].attrs.href, "/board/static/art/part-sun.svg");
+assert.equal(scene.children[2].children[0].children[0], "🐕");
+assert.equal(nodes.title.textContent, "Kutya");
+const question = {op:"quiz", id:"q", question:"Mi?", choices:["a", "b", "c"]};
+render([{op:"clear"}, question]);
+assert.equal(nodes.title.textContent, "Kvíz");
+assert.equal(nodes.quizzes.children.length, 1);
+render([{op:"image", id:"c", asset:"quiz-space", alt:"Kvíz"}]);
+assert.equal(nodes.quizzes.children.length, 0);
+assert.equal(nodes.copy.querySelectorAll(".choice").length, 3);
 render([{op:"clear"}, {op:"text", id:"scene", text:"🕷️👨‍🍳 Pók a konyhában"}, {op:"text", id:"n", text:"3 alma"}]);
-assert.equal(nodes.copy.children[0].children[0].textContent || nodes.copy.children[0].children[0].children[0], "🕷️👨‍🍳");
+assert.deepEqual(nodes.copy.children[0].children[0].children, ["🕷️", "👨‍🍳"]);
 assert.equal(nodes.copy.children[0].children[1].children[0], "Pók a konyhában");
 assert.equal(nodes.copy.children[1].className, "number");
 sockets[1].onclose({});

@@ -16,8 +16,9 @@ TYPICAL_TALE = 1800  # when the model sends the scenes before the tale
 STORY_INSTRUCTION = (
     "A picture board is connected. Tell the whole story first, exactly as without a board, and never mention the board. "
     "Then, as the very last thing in the same response, call board_show exactly once with 3 to 5 ops in story order: "
-    '{"op":"text","id":"scene1","text":"🐻🌲 Maci az erdőben"}, then scene2 and so on. Each text is one to three emojis and a caption '
-    "of at most five Hungarian words. No other ops. The server shows each scene when the story gets there. Say nothing after the call."
+    '{"op":"draw","id":"scene1","back":"forest","parts":["🐻 35 70 45","🍯 60 80 20"],"alt":"Maci az erdőben"}, then scene2 and so on. '
+    f"{board.DRAWING} Use an alt of at most five Hungarian words. No other ops. "
+    "The server shows each scene when the story gets there. Say nothing after the call."
 )
 
 
@@ -38,11 +39,17 @@ def publish(conn, ops):
         return "invalid"
 
 
+def cover(name, alt):
+    """A ready picture beside the question. It belongs to the category and never shows an answer."""
+    return [{"op": "image", "id": "cover", "asset": name, "alt": alt}] if name in board.PICTURES else []
+
+
 def riddle_ops(item, hints_given=0, solved=False):
     """The whole riddle scene. The answer and its picture exist only in the solved one."""
     ops = [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés" if solved else "Találós kérdés"},
            {"op": "markdown", "id": "question", "text": item["question"]}]
     if not solved:
+        ops += cover("riddle-" + item.get("category", ""), "Rejtély")
         return ops + [{"op": "markdown", "id": f"hint{i}", "text": f"**{i}. tipp:** {hint}"}
                       for i, hint in enumerate(item["hints"][:hints_given], 1)]
     answer = item["answer"][:1].upper() + item["answer"][1:]
@@ -51,12 +58,13 @@ def riddle_ops(item, hints_given=0, solved=False):
 
 
 def quiz_ops(item, options, solved=False):
+    picture = cover(kids.quiz_covers().get(item["id"], ""), "Kvíz")
     if not solved:
-        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Kvíz"},
+        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Kvíz"}, *picture,
                 {"op": "quiz", "id": "question", "question": item["question"], "choices": list(options)}]
     answer = item["answer"][:1].upper() + item["answer"][1:]
-    return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés"}, {"op": "markdown", "id": "question", "text": item["question"]},
-            {"op": "text", "id": "answer", "text": answer}, {"op": "markdown", "id": "why", "text": item["explanation"]}]
+    return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés"}, *picture,
+            {"op": "markdown", "id": "question", "text": item["question"]}, {"op": "text", "id": "answer", "text": answer}, {"op": "markdown", "id": "why", "text": item["explanation"]}]
 
 
 def riddle_step(previous, move, item=None):
@@ -78,6 +86,31 @@ def riddle_step(previous, move, item=None):
     return None
 
 
+def hold(conn, target, ops):
+    """Before the first sound of a reply, keep its valid pictures for heard(). False: publish now, or let publish say why not."""
+    lock = getattr(conn, "_turn_lock", None)
+    if lock is None or not target.viewers or target.revoked or not isinstance(ops, list):
+        return False
+    if target.owner not in (None, getattr(conn, "session_id", None)):
+        return False
+    board.require(ops, "ops: require 1-12 operations")
+    with lock:
+        sid, pending = conn.sentence_id, getattr(conn, "_pending_board", None)
+        if getattr(conn, "voiced_sid", None) == sid:
+            return False
+        call = (conn.turn_count, board.call_id.get())
+        if call in target.calls:
+            return True
+        if pending and pending[0] == sid and isinstance(pending[1], list):
+            ops = ops if ops and ops[0] == {"op": "clear"} else pending[1] + ops
+        target.scene.apply(ops)
+        board.wire(target.frame(target.seq + 1, max(1, conn.turn_count), ops))
+        conn._pending_board = (sid, ops)
+        if call[1]:
+            target.calls.add(call)
+    return True
+
+
 def heard(conn, sid):
     """An audio packet of a reply was sent: show what waited for its first one. A late packet of an older reply changes nothing."""
     if getattr(conn, "voiced_sid", None) != sid:
@@ -96,7 +129,7 @@ def heard(conn, sid):
 @dataclass
 class Storyboard:
     sid: str
-    scenes: list
+    scenes: list    # one text or draw operation each
     length: int     # characters of the whole tale
     shown: int = 0
 
@@ -111,15 +144,27 @@ def telling(conn):
     return story_mode.active(conn) and getattr(conn, "kids_tale", False)
 
 
+def _scene(op):
+    """A usable scene under its own ID, or None. One bad scene does not cost the others."""
+    try:
+        if op["op"] not in ("text", "draw") or not _SCENE.fullmatch(op["id"]):
+            return None
+        scene = {**op, "id": "scene"}
+        if op["op"] == "text":
+            scene["text"] = op["text"].strip()[:160]
+        board.Scene().apply([scene])
+        return scene
+    except (board.Invalid, AttributeError, KeyError, TypeError):
+        return None
+
+
 def story_call(conn, ops):
     """board_show during a tale. Returns (status, told): only an untold tale needs another model round."""
     told = tale_told(conn)
-    scenes = [op for op in ops if isinstance(op, dict) and op.get("op") == "text" and isinstance(op.get("text"), str)
-              and isinstance(op.get("id"), str) and _SCENE.fullmatch(op["id"])] if isinstance(ops, list) else []
-    texts = [scene["text"].strip()[:160] for scene in scenes[:MAX_SCENES] if scene["text"].strip()]
-    if not texts:
+    scenes = [scene for op in ops if (scene := _scene(op))][:MAX_SCENES] if isinstance(ops, list) else []
+    if not scenes:
         return "invalid: no scenes", told
-    conn.storyboard = Storyboard(conn.sentence_id, texts, len(conn.board_spoken_text[1]) if told else TYPICAL_TALE)
+    conn.storyboard = Storyboard(conn.sentence_id, scenes, len(conn.board_spoken_text[1]) if told else TYPICAL_TALE)
     show_scene(conn)
     return "queued: scenes", told
 
@@ -149,5 +194,6 @@ def show_scene(conn, before=None):
     due = min(len(story.scenes), 1 + int(before / story.length * len(story.scenes)))
     if due > story.shown:
         story.shown = due
-        publish(conn, [{"op": "clear"}, {"op": "text", "id": "title", "text": "Mese"},
-                       {"op": "text", "id": "scene", "text": story.scenes[due - 1]}])
+        scene = story.scenes[due - 1]  # The caption of a drawn scene is its heading.
+        title = [] if scene["op"] == "draw" else [{"op": "text", "id": "title", "text": "Mese"}]
+        publish(conn, [{"op": "clear"}, *title, scene])

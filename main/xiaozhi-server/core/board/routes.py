@@ -17,7 +17,7 @@ else:
 
 from . import UINT32, hub
 from .links import links
-from .validation import unique_object
+from .validation import ART, unique_object
 
 STATIC = Path(__file__).parent / "static"
 SCOPES = web.AppKey("board_scopes", object)
@@ -238,6 +238,14 @@ async def asset(request):
     return web.FileResponse(STATIC / name, headers=headers(request))
 
 
+async def art(request):
+    path = ART.get(request.match_info["name"])
+    if path is None:
+        return web.Response(status=404, headers=headers(request))
+    # The same public pictures for everyone. A changed picture reaches an open tablet within the hour.
+    return web.FileResponse(path, headers={**headers(request), "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600"})
+
+
 async def watch_assignments(app):
     scopes = app[SCOPES]
     loop = asyncio.get_running_loop()
@@ -277,5 +285,6 @@ def register(app, scopes=None):
     if scopes is not None:
         app.cleanup_ctx.append(watch_assignments)
     app.router.add_get("/board/static/{name}", asset)
+    app.router.add_get("/board/static/art/{name}.svg", art)
     app.router.add_get("/board/{token}", handle)
     app.router.add_get("/board/{token}/live", handle, allow_head=False)
