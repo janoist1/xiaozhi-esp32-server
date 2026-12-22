@@ -4,6 +4,8 @@ import re
 
 from core.utils.stop_phrases import fold
 
+from . import poses
+
 MOODS = ("happy", "sad", "surprised", "angry", "sleepy")
 INK, WHITE, TEAR, ROSE, RED, THROAT = "#163935", "#FFFEFA", "#4AA8C7", "#F39C89", "#E8604C", "#7A2436"
 # Part -> from the middle to an eye, middle x, eye y, eye size, mouth y, half width of the mouth, cheeks (0: none).
@@ -125,6 +127,20 @@ def _feeling(word, known):
     return word if word in known else next((stem for end in ("an", "en", "n") if word.endswith(end) and (stem := word[:-len(end)]) in known), None)
 
 
+def _pose(emoji, words):
+    """(pose, words for one that this figure has no picture of)."""
+    found = [word for before, word in zip(["", *words], words) if word in poses.WORDS and before not in _NOT]
+    able = {"bed": CHARACTERS, "kick": poses.KICKING}
+    can = [poses.WORDS[word] for word in found if _plain(emoji) in set(able[poses.WORDS[word]]) and drawable(emoji)]
+    return (can[0], []) if can else (None, found[:1])
+
+
+def drawable(emoji):
+    """A figure of ours. Only a child has skin tones."""
+    plain = _plain(emoji)
+    return plain in set(CHILDREN) or plain in set(CHARACTERS) and plain == emoji.replace("\ufe0f", "")
+
+
 def _mood(words):
     """(mood, feelings we cannot draw, whether a feeling was denied). "nem szomorú" is no mood."""
     moods, unseen, denied = [], [], False
@@ -166,8 +182,10 @@ def _read(part):
     unseen += [other for other in others if other not in FACE_EMOJIS]  # "🐱 🐶 50 60 50" has room for one.
     if emoji in CAT_FACES:
         emoji, mood = "🐱", mood or CAT_FACES[emoji]
+    pose, unable = _pose(emoji, words)
+    unseen += unable
     flip = any(word == "flip" and before not in _NOT and after not in ("no", "false") for before, word, after in zip(["", *words], words, [*words[1:], ""]))
-    return " ".join(filter(None, (emoji, *numbers, "flip" if flip else None, mood))), unseen
+    return " ".join(filter(None, (emoji, *numbers, "flip" if flip else None, mood, pose))), unseen
 
 
 def _plain(emoji):
@@ -175,34 +193,44 @@ def _plain(emoji):
 
 
 def tidy(part):
-    """However the model wrote it, a part as "emoji x y size[ flip][ mood]": "🤖 sad 50 60 50", "🤖 50 60 50 Álmos, flip". Words that mean nothing here
+    """However the model wrote it, a part as "emoji x y size[ flip][ mood][ pose]": "🤖 sad 50 60 50", "🤖 50 60 50 Álmos, flip". Words that mean nothing here
     are left out. What has no three numbers stays as it is, for the validation to refuse."""
     read = _read(part)
     return read[0] if read else part
 
 
 def undrawn(ops):
-    """The feelings in the model's own parts that the picture does not show: "🤖 50 60 50 proud"."""
+    """The feelings and poses in the model's own parts that the picture does not show: "🤖 50 60 50 proud", "🐱 50 60 50 kick"."""
     if not isinstance(ops, list):
         return []
     reads = [_read(part) for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("parts"), list) for part in op["parts"]]
     return list(dict.fromkeys(word for read in reads if read for word in read[1]))[:5]
 
 
+def _drawn(op):
+    parts = arranged([tidy(part) for part in op["parts"]])
+    return dict(op, parts=parts, **({"back": poses.backdrop(op["back"], parts)} if "back" in op else {}))
+
+
 def tidied(ops):
-    """The same operations with tidy parts. Anything unexpected is left to the validation."""
+    """The same operations with tidy parts, sleepers in their beds and the ball at the foot. Anything unexpected is left to the validation."""
     if not isinstance(ops, list):
         return ops
-    return [dict(op, parts=[tidy(part) for part in op["parts"]]) if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("parts"), list)
+    return [_drawn(op) if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("parts"), list)
             else op for op in ops]
+
+
+def arranged(parts):
+    """Poses need their bed or ball in the right place. A part the validation will refuse leaves everything as it is."""
+    from .validation import PART
+    return poses.arrange(parts, set(CHARACTERS)) if all(isinstance(part, str) and PART.fullmatch(part) for part in parts) else parts
 
 
 def faceless(ops):
     """The emojis that got a mood but have no face of ours to show it. For valid, tidy operations."""
     found = []
     for part in (part for op in ops if op["op"] == "draw" for part in op["parts"]):
-        emoji, *_, last = part.split(" ")
-        plain = _plain(emoji)
-        if last in MOODS and (plain not in set(CHARACTERS) or plain not in set(CHILDREN) and plain != emoji.replace("\ufe0f", "")) and emoji not in found:
+        emoji, *words = part.split(" ")
+        if set(words) & set(MOODS) and not drawable(emoji) and emoji not in found:
             found.append(emoji)
     return found
