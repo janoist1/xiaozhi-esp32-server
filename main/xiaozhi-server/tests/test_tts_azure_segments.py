@@ -169,3 +169,22 @@ def test_an_open_quote_waits(provider):
     tts.is_first_sentence = False
     tts.tts_text_buff = ["„Gyere be! Van még hely. "]
     assert tts._get_segment_text() is None
+
+
+def test_a_reply_without_quotes_is_cut_as_before(provider):
+    """_sentence_cut only matters when there are quotes."""
+    text = ("Szia, Zsófi, örülök, hogy itt vagy! Ma 3,5 fok van, 19. december óta esik. Kérsz mesét, viccet vagy találós kérdést? "
+            "Az állatkertben zsiráfok, elefántok, oroszlánok, tigrisek, medvék, pingvinek, fókák és papagájok laknak, meg még sok más állat is… "
+            "Jó – mondjuk most ennyi. Vége")
+
+    def cuts(tts):
+        found = []
+        for ch in text:
+            tts.tts_text_buff.append(ch)
+            while segment := tts._get_segment_text():
+                found.append((segment, tts.processed_chars))
+        return found
+
+    now, before = provider(), provider()
+    before._sentence_cut = before._quote_safe_cut
+    assert cuts(now) == cuts(before) and len(cuts(provider())) > 4

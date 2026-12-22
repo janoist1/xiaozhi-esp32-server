@@ -262,7 +262,7 @@ class TTSProvider(TTSProviderBase):
                 cut = i
                 break
         if cut != -1:
-            cut = self._sentence_cut(current_text, cut, strong + (".",))
+            cut = self._sentence_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT)
         if cut == -1 and self.is_first_sentence:
             cut = self._forced_first_cut(current_text)
         if cut == -1:
