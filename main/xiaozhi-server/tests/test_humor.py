@@ -300,7 +300,7 @@ class HumorTests(unittest.TestCase):
         self.speaker = voiceid.VoiceTurn({"household": "home"}, NS(name="agi", level="sure"), None, 0, "")
 
     def robot(self, device):
-        scope = NS(device_id=device, path=self.root.joinpath, household="home", policy=AgentPolicy(), current=lambda: True)
+        scope = NS(_setup=None, device_id=device, path=self.root.joinpath, household="home", policy=AgentPolicy(), current=lambda: True)
         config = {"selected_module": {"Intent": "I"}, "Intent": {"I": {}},
                   "plugins": {"family_memory": {"file": str(self.root / "family.json")}}}
         return NS(scope=scope, device_id="ignored", config=config)

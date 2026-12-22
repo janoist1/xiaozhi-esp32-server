@@ -6,17 +6,19 @@ from dataclasses import dataclass
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import games, languages, library, listener as who, modes, routines
+from core.kids import games, languages, library, lines, listener as who, modes, quiz, routines, state
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
 
 log = logging.getLogger(__name__)
-RIDDLE, QUIZ, TALE, LESSON, TIMER, MENU = "riddle", "quiz", "tale", "lesson", "timer", "menu"
+RIDDLE, QUIZ, TALE, LESSON, TIMER, MENU, STOP = "riddle", "quiz", "tale", "lesson", "timer", "menu", "stop"
 _GAMES = {"tic_tac_toe": games.TICTACTOE, "memory": games.MEMORY, "word_guessing": games.WORD}
 _ROUTINES = {"morning_routine": "morning", "tooth_brushing": "teeth", "evening_routine": "evening", "tidying_up": "tidy", "school_bag": "bag"}
-KINDS = (QUIZ, RIDDLE, *_GAMES, languages.KIND, TALE, LESSON, *_ROUTINES, TIMER, MENU)
+KINDS = (QUIZ, RIDDLE, *_GAMES, languages.KIND, TALE, LESSON, *_ROUTINES, TIMER, MENU, STOP)
 LANGUAGES = {"english": "en", "german": "de"}
 STARTED = "Started. The server speaks and judges this mode by itself. Do not continue it from your head."
+STOPPED = "The game is over, and the server has said goodbye to it."
+NOTHING_OPEN = "No game is open. Just answer."
 FAILED = "Ez most nem sikerült. Játsszunk valami mást?"
 UNAVAILABLE = "Not available now. Say so kindly in one sentence and offer something else. Do not act it out yourself."
 
@@ -56,6 +58,10 @@ def plan(conn, wanted, text, speaker):
 
     text is what the child said: an age or a name in it counts as usual."""
     services, move = turn_record.bound(conn), humor.RiddleMove
+    if wanted.kind == STOP:
+        game = state.open_game(conn)
+        action = "end" if isinstance(game, humor.Riddle) else "quiz_end" if isinstance(game, quiz.Quiz) else "game_end"
+        return modes.Plan(move(action, lines.of(conn).say("game.end"))) if game else None
     listener = who.resolve(conn, services, text, speaker)
     if wanted.kind == MENU:
         return modes.Plan(games.menu(modes.boards.connected(conn)))
@@ -74,6 +80,13 @@ def plan(conn, wanted, text, speaker):
         return modes.enter(conn, services, move("quiz"), "quiz", listener, text) if library.active("quiz") else None
     kind = _GAMES.get(wanted.kind) or ":".join(filter(None, (languages.KIND, wanted.language)))
     return modes.enter(conn, services, move("game", game=games.Request(wanted=kind)), "game", listener, text)
+
+
+def told(wanted, started):
+    """What the model reads as the result of its call."""
+    if wanted.kind == STOP:
+        return STOPPED if started else NOTHING_OPEN
+    return STARTED if started else UNAVAILABLE
 
 
 _TALE_KINDS = dict(mese="mesét", nepmese="népmesét", monda="mondát", legenda="legendát", mitosz="mítoszt", ballada="balladát")

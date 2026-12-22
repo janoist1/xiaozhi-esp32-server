@@ -27,7 +27,7 @@ DESC = {
                     "description": (
                         "quiz: kvíz; riddle: találós kérdés; tic_tac_toe: amőba; memory: memória, párkereső; word_guessing: szókitaláló, "
                         "akasztófa; language: English or German words; tale: mese; lesson: practising a school subject or homework; "
-                        "timer: időzítő, szünet; menu: they want to play but not what."
+                        "timer: időzítő, szünet; menu: they want to play but not what; stop: they want to end the open game, quiz or riddle."
                     ),
                 },
                 "language": {"type": "string", "enum": list(entry.LANGUAGES), "description": "Only for language, only if they said it."},

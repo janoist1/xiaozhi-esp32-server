@@ -1,0 +1,517 @@
+{
+ "version": 1,
+ "lines": {
+  "who.name.play": [
+   "Jó, játsszunk! De előbb, kivel van dolgom?",
+   "Benne vagyok! Hogy hívnak?",
+   "Rendben, mehet! És te ki vagy?",
+   "Szívesen! Elárulod a neved?",
+   "Naná! Kivel fogok játszani?",
+   "De jó, ehhez van kedvem! Mi a neved?",
+   "Persze! Én Robi vagyok, hát te?",
+   "Máris! Csak még azt mondd meg, hogy szólíthatlak!"
+  ],
+  "who.name.story": [
+   "Jó, jöhet a mese! Kinek mesélek ma?",
+   "Szívesen mesélek! Téged hogy hívnak?",
+   "Egy mese mindig jól jön! És téged hogy szólíthatlak?",
+   "Rendben, mesélek! Előbb áruld el, mi a neved!",
+   "Örömmel! A nevedet is megsúgod?",
+   "Máris kezdem! Csak még azt nem tudom, ki vagy."
+  ],
+  "who.name.again": [
+   "Bocsi! Akkor hogy hívnak?",
+   "Jaj, összekevertelek valakivel! Mi a neved?",
+   "Hoppá, mellétrafáltam! Na, ki vagy?"
+  ],
+  "who.age": [
+   "Szia, {name}! Hány éves vagy? Akkor olyat választok, ami neked való.",
+   "Örülök, {name}! Mondd csak, hány éves vagy, hogy hozzád illőt keressek?",
+   "De jó, hogy itt vagy, {name}! Megmondod, hány éves vagy? Nem szeretnék túl könnyűt vagy túl nehezet hozni.",
+   "{name}, ez szép név! És hány éves vagy? Ettől függ, mit veszek elő neked.",
+   "Helló, {name}! Elárulod, hány éves vagy? Úgy könnyebb jót választanom neked.",
+   "Üdv nálam, {name}! Hány éves vagy? A korodhoz illőt szeretnék választani.",
+   "Akkor te vagy {name}! Mást választok egy kicsinek, és mást egy nagynak. Te hány éves vagy?",
+   "Szóval {name}, jól megjegyeztem! Még egy kérdés, hogy neked valót találjak: hány éves vagy?"
+  ],
+  "who.confirm": [
+   "Te vagy az, {name}?",
+   "{name}, ugye?",
+   "Csak nem {name}?",
+   "Jól hallom, {name} beszél?",
+   "Várj csak, {name} az?",
+   "Szia! Most {name} van itt?"
+  ],
+  "who.hello": [
+   "Szia, {name}!",
+   "Pont rád vártam, {name}!",
+   "Hurrá, itt van {name}!",
+   "{name}, de jó, hogy jöttél!",
+   "Örülök neked, {name}!",
+   "Helló, {name}, kezdjük is!",
+   "Nahát, {name}, megjöttél!",
+   "Csapjunk bele, {name}!"
+  ],
+  "who.skip": [
+   "Semmi baj, akkor is kezdhetjük!",
+   "Jó, ez maradjon titok!",
+   "Rendben, anélkül is megy!",
+   "Nem muszáj, vágjunk bele!",
+   "Oké, nem kérdezek többet, indulunk!"
+  ],
+  "memory.start": [
+   "Itt van {count} kártya lefordítva, és {pairs} pár bújt el köztük. Mondj két számot, én pedig megfordítom őket!",
+   "Van a táblán {count} kártya, az összesen {pairs} pár. Te két számot mondasz, én meg megmutatom, mi van alattuk.",
+   "Keressük meg az összes párt: {count} kártya vár, vagyis {pairs} pár! Melyik két számot fordítsam fel először?",
+   "Összekevertem {count} kártyát, {pairs} pár van köztük. Mondj két számot, a fordítás az én dolgom!",
+   "Lefelé fordítva vár rád {count} kártya, vagyis {pairs} pár. Mondd két kártya számát, és már fordítom is!"
+  ],
+  "memory.first.teach": [
+   "Ez az egyik. Mondj még egy számot, hátha ott lesz a párja!",
+   "Egy kártya már nyitva van. Szerinted hányas alatt lapul ugyanilyen?",
+   "Na, ennek kell a párja! Melyik számot fordítsam fel hozzá?"
+  ],
+  "memory.first": [
+   "És a másik?",
+   "Hol lehet a párja?",
+   "Melyik jöjjön mellé?",
+   "Kell hozzá még egy szám!",
+   "Hányast fordítsam még?",
+   "Na és a második?",
+   "Szerinted hányas a párja?",
+   "Keressük meg a párját!"
+  ],
+  "memory.miss.teach": [
+   "Ezek nem egyformák, de jó, ha megjegyzed, melyik hol van. Jöhet a következő két szám!",
+   "Nem pár, viszont most már tudjuk, mi van rajtuk. Melyik kettőt nézzük meg ezután?",
+   "Hm, ez két különböző kép. Vésd az eszedbe őket, aztán mondj másik két számot!",
+   "Visszafordítom őket, te pedig emlékezz rájuk, mert még jól jönnek! Hányas legyen a következő kettő?",
+   "Most nem találkoztak a párok. Próbáld fejben tartani, amit láttál, és válassz újra két számot!"
+  ],
+  "memory.miss": [
+   "Hoppá, ez nem pár.",
+   "Nem egyformák.",
+   "Ők ketten nem tartoznak össze.",
+   "Sebaj, ilyen is van!",
+   "Na, ezek nem rokonok.",
+   "Két kép, kétféle.",
+   "Huncutok ezek a kártyák!",
+   "Most nem jött össze.",
+   "Hm, ezek különböznek.",
+   "Jól elbújt a párjuk!",
+   "Egyik sem a másik párja.",
+   "Ez most nem talált.",
+   "Vissza velük, hadd aludjanak!",
+   "Ejha, ez felemás!",
+   "Legalább tudjuk, mik ezek.",
+   "Valahogy nem passzolnak."
+  ],
+  "memory.miss.seen": [
+   "Ennek a párját már láttuk valahol!",
+   "Várj csak, ez ismerős volt valahonnan!",
+   "Az egyiknek a párja már járt nálunk.",
+   "Hohó, ilyet már fordítottunk fel egyszer!",
+   "Emlékszel? Volt már ilyen képünk!",
+   "Mintha találkoztunk volna már a párjával!",
+   "Láttunk mi már ilyet ebben a játékban!",
+   "Egy ilyen kép korábban is felbukkant!"
+  ],
+  "memory.miss.long": [
+   "Makacs egy játék ez, de mi sem adjuk fel!",
+   "Nem adják könnyen magukat, de szép türelmesen keresed őket.",
+   "Jó hosszú kör ez, én szívesen játszom veled tovább!",
+   "Minden fordítással többet tudunk, úgyhogy haladunk ám!",
+   "Tetszik, hogy ilyen kitartó vagy!",
+   "Ravaszul megkevertem őket, de szépen sorban előkerülnek!"
+  ],
+  "memory.pair": [
+   "Ez egy pár!",
+   "Megvan!",
+   "Összeillenek!",
+   "Szép, megtaláltad a párját!",
+   "Hoppá, egyformák!",
+   "Igen, ők ketten összetartoznak!",
+   "Na, egymásra találtak!",
+   "Talált!",
+   "Jó kettőt választottál!",
+   "Két egyforma, pont ez kellett!",
+   "Stimmel, ez a párja!",
+   "Bizony, ez az!"
+  ],
+  "memory.streak": [
+   "Megint egy pár!",
+   "Egymás után találod őket!",
+   "Hű, ez már sorozat!",
+   "Nahát, újabb pár!",
+   "Sorra kerülnek elő a párok!",
+   "Belejöttél!",
+   "Tessék, még egy!",
+   "Ez is összeillik!"
+  ],
+  "memory.last": [
+   "Már csak egy pár maradt!",
+   "Jöhet az utolsó kettő!",
+   "Egyetlen pár van hátra!",
+   "Mindjárt kész, egy pár hiányzik!",
+   "Utolsó pár következik!",
+   "Még egy pár, és kész!"
+  ],
+  "memory.won": [
+   "Megvan az összes pár! Pontosan {tries} próbálkozás kellett hozzá.",
+   "Kész, elfogytak a kártyák! Összesen {tries} próbálkozás volt, és végig szépen figyeltél.",
+   "Minden kép megtalálta a párját! Számoltam ám, {tries} próbálkozás kellett hozzá.",
+   "Ez volt az utolsó pár, mindet megtaláltad! Nálam {tries} próbálkozás jött ki.",
+   "Hurrá, üres a tábla, nincs több rejtett pár! Ehhez {tries} próbálkozás kellett, meg jó sok figyelem.",
+   "Sikerült, minden pár előkerült! Ehhez {tries} próbálkozás kellett, és végig kitartottál."
+  ],
+  "memory.won.quick": [
+   "Máris megvan mind! Alig kellett próbálkoznod, úgy megjegyezted a képeket.",
+   "Azta, ez gyorsan ment! Nagyon figyeltél, hogy mi hol van.",
+   "Hiszen most kezdtük, és már kész is vagy! Nagyon jól ment!"
+  ],
+  "memory.remind": [
+   "Két számot várok tőled, például azt, hogy kettő és öt.",
+   "Mondd meg, melyik kártyákat fordítsam fel! Mondjuk az egyest és a négyest?",
+   "Válassz két kártyát, és mondd a számukat! Lehet például három és hat.",
+   "Minden kártyának van egy száma. Ha azt mondod, négy és kettő, azokat fordítom fel.",
+   "Szólj, hányasokat nyissam ki! Így is jó: az ötöst meg az egyest.",
+   "Bármelyik két szám jöhet, ami még játékban van. Én például a hatost és a hármast is szívesen felfordítom."
+  ],
+  "memory.range": [
+   "Olyan kártyánk nincs. Egytől {count}-ig válogathatsz!",
+   "Hű, addig nem érnek a kártyák! Egytől {count}-ig van számuk.",
+   "Ezt a számot hiába keresem. Egytől {count}-ig bármelyik jöhet, ami még nincs meg.",
+   "Egytől {count}-ig számoztam meg a kártyákat. Melyik legyen azok közül?"
+  ],
+  "memory.many": [
+   "Hé, ennyit nem tudok egyszerre! Melyik kettőt fordítsam fel?",
+   "Ez egy kicsit sok lesz egyszerre. Válassz közülük kettőt!",
+   "Egy körben két kártyát nézhetünk meg. Melyik kettő legyen az?",
+   "Lassan a testtel, csak kettő jöhet! Melyik két számmal kezdjem?"
+  ],
+  "memory.taken": [
+   "Annak már megvan a párja. Melyik másikat nézzük meg?",
+   "Azt már megtaláltad! Keressünk olyat, ami még rejtőzik.",
+   "Ő már boldogan ül a párja mellett. Mondj helyette egy másik számot!",
+   "Az a kártya már kiszállt a játékból. Van még másik, abból válassz!"
+  ],
+  "memory.same": [
+   "Ez kétszer ugyanaz a kártya! Melyik jöjjön mellé?",
+   "Önmagának senki sem lehet a párja. Mondj hozzá egy másik számot is!",
+   "Két különböző kártyából lehet csak pár. Melyik legyen a másik?",
+   "Ugyanazt nem tudom kétszer felfordítani. Adj mellé egy másikat!"
+  ],
+  "ttt.start": [
+   "Te vagy az X, én az O, és te kezdesz. Mondj egy betűt és egy számot, például azt, hogy B2!",
+   "Tiéd az X, enyém az O, és te lépsz először! Hová tegyem? A tábla közepe például B2.",
+   "Kezdj te, úgy izgalmasabb! X-et kapsz, nekem marad az O, a mezőt pedig így kérd: B2.",
+   "Az O az enyém, az X a tiéd, és tiéd a kezdés is. Minden mezőnek neve van, a középsőé például B2."
+  ],
+  "ttt.start.robot": [
+   "Most én kezdek! Enyém az O, tiéd az X.",
+   "Ezúttal enyém az első lépés, O-val vagyok. Te leszel az X.",
+   "Hadd kezdjek most én! Te X-szel játszol, én O-val.",
+   "Na, lássuk, hová tegyem az első O-t! Utána te jössz az X-szel."
+  ],
+  "ttt.turn.teach": [
+   "Te jössz! Mondd a mező betűjét és számát, például azt, hogy A1!",
+   "Most te teszel. Hová kerüljön az X, mondjuk C3-ra?",
+   "Rajtad a sor! Elég egy betű meg egy szám, ilyesmi: B1.",
+   "Hová tegyem az X-edet? Úgy mondd, mint egy címet: A3 vagy C2."
+  ],
+  "ttt.turn": [
+   "Te jössz!",
+   "Rajtad a sor!",
+   "Hová kerüljön az X?",
+   "Na, mit lépsz?",
+   "És te?",
+   "Most te teszel!",
+   "Melyik mező legyen?",
+   "Jöhet a te lépésed!"
+  ],
+  "ttt.put": [
+   "Én {cell} teszek.",
+   "{cell} teszek.",
+   "Akkor én {cell} teszek."
+  ],
+  "ttt.block": [
+   "Hohó, ezt észrevettem!",
+   "Majdnem meglett a hármas!",
+   "Ide bizony én ülök!",
+   "Kettő már megvolt, ravasz vagy!",
+   "Bocsi, ezt el kellett állnom!",
+   "Figyelek ám, jó terv volt!"
+  ],
+  "ttt.taken": [
+   "Sajnos {cell} már foglalt. Keress egy üres mezőt!",
+   "Ott már ül valaki, {cell} foglalt. Melyik legyen helyette?",
+   "Hoppá, {cell} már nem üres. Hová tegyem inkább?",
+   "Oda már nem férek be, {cell} foglalt! Válassz egy olyat, ami még üres."
+  ],
+  "ttt.won": [
+   "Három X egy sorban, te nyertél!",
+   "Megvan a hármas, tiéd a győzelem! Ezt jól kitervelted.",
+   "Nahát, kicseleztél! Kijött a három X.",
+   "Ez a te köröd volt, összeért a három X! Gratulálok!",
+   "Nyertél! Több lépéssel előre gondolkodtál, én meg csak pislogok.",
+   "Hogy ezt nem vettem észre! Három X, győztél."
+  ],
+  "ttt.lost": [
+   "Három O egy sorban, ezt most én vittem el. Jó kis meccs volt!",
+   "Kijött a hármas nekem! Jól megizzasztottál, pedig nem is tudok izzadni.",
+   "Most nekem jött ki a lépés, összeért a három O. Élveztem veled!",
+   "Ezt a kört én nyertem, három O-val. A következő még bárkié lehet!",
+   "Hopp, megvan a harmadik O is! Köszönöm, hogy ilyen jól játszottál velem.",
+   "Nálam lett meg előbb a három egy sorban. Voltak ám jó húzásaid!"
+  ],
+  "ttt.draw": [
+   "Betelt a tábla, döntetlen!",
+   "Nincs több üres mező, senki sem nyert. Jól figyeltünk mind a ketten!",
+   "Tele van minden, és egyikünknek sincs meg a hármas. Ez döntetlen.",
+   "Döntetlen lett! Egyikünk sem hagyta magát.",
+   "Elfogyott a hely, úgyhogy ezen a körön osztozunk."
+  ],
+  "ttt.remind": [
+   "Mondj egy betűt A-tól C-ig, meg egy számot egytől háromig! Például azt, hogy B3.",
+   "Minden mezőnek van neve, a középsőé B2. Melyikre tegyem az X-et?",
+   "Egy betű és egy szám kell nekem, mondjuk A2. Te melyiket választod?",
+   "Hová tegyem az X-et? A sarkok neve például A1, A3, C1 és C3.",
+   "Úgy találok oda, ha megmondod a mező nevét, például C2."
+  ],
+  "word.miss": [
+   "Nem erre gondoltam.",
+   "Hm, ez egy másik szó.",
+   "Jó ötlet, de nem az.",
+   "Még nem ez az.",
+   "Másra gondoltam, figyelj csak!",
+   "Ez a tipp most mellément!",
+   "Sebaj, segítek egy kicsit!",
+   "Tovább keressük, itt egy nyom!",
+   "Érdekes tipp, de más lesz.",
+   "Sajnos nem, de mondok még!"
+  ],
+  "word.right": [
+   "Igen, erre gondoltam!",
+   "Kitaláltad!",
+   "Ez az, megfejtetted!",
+   "Pontosan ez a szó!",
+   "Eltaláltad, jól figyeltél a nyomokra!",
+   "Bizony, ez volt az!",
+   "Hű, kiolvastad a gondolataimat!",
+   "Megvan a titkos szó!"
+  ],
+  "word.reveal": [
+   "Jó, elárulom a szót.",
+   "Akkor lehull a lepel!",
+   "Nehéz volt, megmondom.",
+   "Figyelj, mondom a megfejtést!",
+   "Semmi baj, most kiderül!"
+  ],
+  "word.letter.no": [
+   "Nincs benne {letter} betű.",
+   "Sajnos {letter} betű nincs a szóban.",
+   "Hiába keresek {letter} betűt, itt nincs.",
+   "Ebben a szóban nem találok {letter} betűt.",
+   "Jó kérdés, de {letter} betű most nincs benne."
+  ],
+  "word.letter.yes": [
+   "Igen, van benne {letter} betű!",
+   "Jól kérdeztél, tényleg van a szóban {letter} betű!",
+   "Bizony, {letter} betű is kell hozzá!",
+   "Találtam {letter} betűt, mondom is, hol!",
+   "Van bizony {letter} betű, figyeld a helyét!"
+  ],
+  "word.letter.yes.small": [
+   "Igen, van benne {letter} betű!",
+   "Jól kérdeztél, tényleg van a szóban {letter} betű!",
+   "Bizony, {letter} betű is kell hozzá!"
+  ],
+  "word.remind": [
+   "Mondd ki, mire gondolsz, vagy kérdezz rá egy betűre! Ha elakadtál, kérj segítséget.",
+   "Tippelhetsz egy szót, vagy megkérdezheted, van-e benne mondjuk K betű. Segíteni is szívesen segítek.",
+   "Van már ötleted? Ha nincs, kérdezz egy betűt, vagy szólj, hogy segítsek!",
+   "Szerinted mi lehet a szó? Betűt is kérdezhetsz, és segítséget is kérhetsz."
+  ],
+  "quiz.right": [
+   "Úgy van!",
+   "Eltaláltad!",
+   "Igen, ez a jó válasz!",
+   "Pontosan!",
+   "Bizony, így van!",
+   "Ezt jól tudtad!",
+   "Helyes!",
+   "Stimmel!",
+   "Ez az!",
+   "Jól gondoltad!",
+   "Telitalálat!",
+   "Nálam is ez a megoldás!"
+  ],
+  "quiz.right.streak": [
+   "Megint jó!",
+   "Zsinórban találod el őket!",
+   "Ezt is tudtad!",
+   "Újabb jó válasz!",
+   "Sorra megfejted a kérdéseimet!",
+   "Nahát, nem lehet téged megfogni!"
+  ],
+  "quiz.wrong": [
+   "Nem ez az, de próbáld újra!",
+   "Hm, más lesz a jó. Melyik lehet?",
+   "Ez most nem talált, tippelj még egyet!",
+   "Más a megoldás, de próbálkozhatsz még!",
+   "Sebaj, maradt még kettő!",
+   "Ezt kihúzhatjuk. Na, melyik a másik kettőből?",
+   "Egyet már kizártál, válassz újra!",
+   "Másik lesz az, gondold át még egyszer!",
+   "Jó tipp, de nem az. Újra?",
+   "Még egyszer nekifuthatsz, ez nem az volt."
+  ],
+  "quiz.out": [
+   "Ez most nem jött össze.",
+   "Fogós kérdés volt!",
+   "Semmi baj, mindjárt mondom!",
+   "Hát, ezt nehéz volt eltalálni.",
+   "Nem az, de mindjárt kiderül!",
+   "Sebaj, most megtudjuk együtt!"
+  ],
+  "quiz.giveup": [
+   "Rendben, elárulom!",
+   "Jó, akkor megmondom!",
+   "Semmi gond, itt a válasz!",
+   "Nem baj, ez nehéz volt.",
+   "Oké, nézzük meg együtt!",
+   "Persze, máris mondom!"
+  ],
+  "quiz.next": [
+   "Jöhet a következő?",
+   "Kérsz még egyet?",
+   "Mehetünk tovább?",
+   "Mondjak egy újabb kérdést?",
+   "Van kedved még egyhez?",
+   "Folytassuk?",
+   "Na, nézzünk még egyet?",
+   "Feltehetek még egy kérdést?"
+  ],
+  "quiz.unclear": [
+   "Nem értettem, melyiket választod.",
+   "Bocsi, melyik legyen?",
+   "Ezt nem hallottam jól.",
+   "Hogy mondtad, melyik az?",
+   "Elment a fülem mellett!",
+   "Melyikre gondoltál? Mondom újra!"
+  ],
+  "quiz.tried": [
+   "Azt már próbáltuk!",
+   "Az már volt, válassz mást!",
+   "Ezt egyszer már mondtad.",
+   "Ott már jártunk, keressünk másikat!"
+  ],
+  "lang.repeat": [
+   "Mondjuk ki együtt, hangosan:",
+   "Most te is, velem együtt:",
+   "Hadd halljam a te hangodon is:",
+   "Ismételjük el őket közösen:",
+   "Gyere, próbáljuk ki, hogyan hangzanak:",
+   "Szép hangosan, egyiket a másik után:"
+  ],
+  "lang.more": [
+   "Jöhet még három?",
+   "Tanuljunk még hármat?",
+   "Kérsz három új szót?",
+   "Mehet a következő három?",
+   "Van kedved még háromhoz?"
+  ],
+  "riddle.wrong": [
+   "Nem ez a megfejtés.",
+   "Hm, valami más lesz.",
+   "Jó gondolat, de nem az.",
+   "Még nem találtad el.",
+   "Ez most mellément.",
+   "Más a megoldás, gondolkodj még!",
+   "Sebaj, ez most nem talált.",
+   "Érdekes ötlet, de nem ez.",
+   "Ravasz kérdés, ugye? Más lesz.",
+   "Hát, ez még nem az."
+  ],
+  "riddle.right": [
+   "Megfejtetted!",
+   "Igen, ez a megfejtés!",
+   "Eltaláltad, jól kigondoltad!",
+   "Ez az, rájöttél!",
+   "Pontosan, erre voltam kíváncsi!",
+   "Úgy bizony!",
+   "Na, téged nem csaptalak be!",
+   "Így van, szépen végiggondoltad!"
+  ],
+  "riddle.more": [
+   "Mondjak még egyet?",
+   "Jöhet egy újabb találós kérdés?",
+   "Kérsz még egy fejtörőt?",
+   "Törjük még a fejünket?",
+   "Akarsz egy másikat is?",
+   "Van kedved még egy rejtvényhez?"
+  ],
+  "riddle.remind": [
+   "Tippelj bátran, vagy kérj segítséget! Ha inkább hallanád a megfejtést, mondd, hogy feladom.",
+   "Mi lehet a megfejtés? Súghatok is egy kicsit, vagy elárulom, ha feladod.",
+   "Bármilyen ötletet mondhatsz. Segítséget is kérhetsz, és feladni is szabad.",
+   "Van tipped, vagy inkább súgjak? Az is jó, ha azt mondod, hogy feladom."
+  ],
+  "game.again": [
+   "Játsszunk még egyet?",
+   "Jöhet egy új kör?",
+   "Kezdjük újra?",
+   "Van kedved még egy játékhoz?",
+   "Még egyszer?",
+   "Játszanál még velem?",
+   "Mehet még egy menet?",
+   "Na, nekifutunk megint?"
+  ],
+  "game.wait": [
+   "Nyugodtan gondolkodj, ráérünk!",
+   "Van időnk bőven.",
+   "Várok, nem sietünk sehová.",
+   "Csak szép kényelmesen!",
+   "Rendben, itt vagyok, megvárlak!",
+   "Jó, szólj, ha megvan!"
+  ],
+  "game.end": [
+   "Jó volt veled játszani!",
+   "Köszönöm a játékot!",
+   "Rendben, majd máskor is játszunk!",
+   "Oké, itt megállunk. Élveztem!",
+   "Szuper volt, legközelebb is játsszunk!",
+   "Akkor most pihen a játék!"
+  ],
+  "game.leave": [
+   "Abbahagyjuk, vagy segítsek egy kicsit?",
+   "Megálljunk itt, vagy adjak egy ötletet?",
+   "Segítsek, vagy inkább hagyjuk abba?",
+   "Kell egy kis segítség, vagy befejezzük?",
+   "Elég volt mára, vagy inkább segítsek?"
+  ],
+  "game.unclear": [
+   "Ezt nem értettem.",
+   "Bocsi, elvesztettem a fonalat!",
+   "Hoppá, becsapott a fülem!",
+   "Hm, nem tudom, mit mondtál.",
+   "Jaj, erről lemaradtam!",
+   "Várj, ezt nem jól hallottam."
+  ],
+  "who.skip.name": [
+   "Rendben, név nélkül is megy!",
+   "Jó, maradjon titok a neved!",
+   "Oké, titokzatos barátom, indulunk!"
+  ],
+  "memory.recall": [
+   "Erre jól emlékeztél!",
+   "Ügyesen megjegyezted!",
+   "Tudtad, hol a párja!",
+   "Fejben tartottad, hol van!",
+   "Jól az eszedbe vésted!"
+  ],
+  "board.wait": [
+   "Kivel játszom?"
+  ]
+ }
+}

@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz, routines as kids_routines  # ai-robot
+from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -68,7 +68,7 @@ from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: abort cuts the history back to what was said
 from core.utils import story_mode  # ai-robot
 from core.utils import barge_in  # ai-robot
-from core.utils import textUtils, turn_timing
+from core.utils import textUtils, turn_timing, variety
 
 
 TAG = __name__
@@ -1539,7 +1539,7 @@ class ConnectionHandler:
         text = humor._transcript(message.content) if message else ""
         try:
             if kids_entry.as_lesson(self, wanted, text, speaker):
-                if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending:  # chat() has counted this turn already.
+                if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending and not kids_state.open_game(self):  # chat() has counted this turn already.
                     return None, f"Learning mode is on already.{kids_entry.about(wanted.topic)} Go on with the <lesson> rules."
                 turn = lesson.on_user_turn(self, kids_entry.lesson_request(wanted, text), speaker, sid)
                 if not turn or not turn.current:
@@ -1547,6 +1547,7 @@ class ConnectionHandler:
                 with self._turn_lock:
                     if not lesson.commit(self, turn, sid, message):
                         return None, kids_entry.UNAVAILABLE
+                    self.active_riddle = self.last_humor = None
                 lesson.save_notes(self, turn)
                 lesson.record(self, sid)
                 return None, "Learning mode is on. Follow the <lesson> rules and begin now."
@@ -1558,7 +1559,7 @@ class ConnectionHandler:
                     kids_entry.begin_tale(self, plan, sid)
                 kids_modes.finish(self, plan)
                 return None, kids_entry.tell(plan, wanted.topic)
-            return plan, kids_entry.STARTED if plan else kids_entry.UNAVAILABLE
+            return plan, kids_entry.told(wanted, plan)
         except Exception as exc:
             self.logger.bind(tag=TAG).warning(f"start_mode failed ({type(exc).__name__})")
             return None, kids_entry.UNAVAILABLE
@@ -1583,7 +1584,7 @@ class ConnectionHandler:
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
             move = humor.current_move(self, query)
-            if move.action in ("wrong", "quiz_unclear", "game_unclear") and lesson.claims(self, query):
+            if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query):
                 move = humor.RiddleMove("ordinary")
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move
@@ -1592,7 +1593,7 @@ class ConnectionHandler:
                     return True
                 if move.action == "ordinary":
                     self.active_riddle = self.last_humor = None
-                else:
+                elif move.action != "game_talk":
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
 
@@ -1609,7 +1610,7 @@ class ConnectionHandler:
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
             self.turn_count = getattr(self, "turn_count", 0) + 1
-            if move.action != "ordinary":
+            if move.action not in ("ordinary", "game_talk"):  # The model answers a "game_talk", and the game stays open.
                 return self._reply_humor(move, current_sentence_id, query, speaker, plan)
             message = Message(role="user", content=voiceid.user_message(self, query, speaker))
             # The lesson hook read files: a newer turn, an abort, a wake or a close in the meantime owns the reply.
@@ -1740,8 +1741,13 @@ class ConnectionHandler:
                                        board.INSTRUCTION + board.drawing_note(board.hub.board(self.device_id)))
             else:
                 messages = board.without_board_calls(messages)
-            lesson.with_lesson(self, messages, "board_show" in advertised_tools)
-            kids_modes.with_story(self, messages)
+            if playing := kids_state.block(self):
+                board.with_instruction(messages, playing)
+            else:
+                lesson.with_lesson(self, messages, "board_show" in advertised_tools)
+                kids_modes.with_story(self, messages)
+            if not self.story_active and (varied := variety.note(self.dialogue.dialogue)):
+                board.with_instruction(messages, varied)
             if functions is not None:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,

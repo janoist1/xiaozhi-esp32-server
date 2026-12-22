@@ -6,8 +6,8 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.kids import library, played
+from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
-from core.utils.exit_phrases import is_exit_phrase
 from core.utils.stop_phrases import fold
 
 _ASK = r"(?:kerek|kerunk|szeretnek|szeretnenk|mondj|adj|tegyel fel|johet|legyen|csinaljunk|jatsszunk|inditsd el)"
@@ -16,9 +16,12 @@ _REQUEST = re.compile(
     rf"(?:(?:na|jo|akkor|most|gyere) )*(?:(?:kvizezzunk|kvizezhetnenk|kvizezunk)(?: (?:egyet|egy kicsit|egy jot))?"
     rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami|par|nehany|nekem|nekunk) )*{_QUIZ}"
     rf"|(?:(?:egy|uj) )?{_QUIZ}(?: (?:kerek|kerunk|johet|legyen|szeretnek|szeretnenk|akarok))?)")
-_YES = frozenset("igen jo johet mehet persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot".split())
-_NO = frozenset("nem ne eleg hagyjuk abba vege befejeztuk fejezzuk be".split())
-_TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj".split())
+_YES = frozenset("igen jo johet mehet mehetunk persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
+                 "feltehetsz tegyel".split())
+_NO = frozenset("nem ne nincs eleg hagyjuk abba abbahagyjuk vege befejeztuk fejezzuk be".split())
+ENOUGH = _NO - {"nem", "ne", "nincs", "be"}  # These also end an open question.
+_TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj fel egyhez "
+                                 "kedvem ujabb ujabbat uj".split())
 _FILLERS = frozenset("a az egy ez azt szerintem talan biztos biztosan na jo legyen valasz valaszom tipp tippem betu lesz lehet mondjuk robi mikrobi "
                      "mondom hogy es persze gondolom hiszem tuti tutira vagyok benne van volt biztosra en asszem akkor hoppa ja jaj o oh".split())
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
@@ -31,7 +34,6 @@ _GIVE_UP = re.compile(r"(?:(?:(?:hat|ezt|sajnos|de|akkor|inkabb|na|jo|en|te|kerl
                       r"(?: (?:a |az )?(?:helyes )?(?:valaszt|megfejtest|megoldast)| mi az| mi a (?:helyes )?valasz)?)"
                       r"(?: (?:sajnos|kerlek|legyszi|robi|mikrobi|sem))*(?: |$))+")
 _ENDINGS = frozenset("t at et ot ra re rol tol ba be ban ben bol nak nek on en an nal nel val vel e".split())
-_NEXT = "Jöhet a következő?"
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
 MODE = "quiz"
 
@@ -47,7 +49,10 @@ class Quiz:
     unclear: bool = False
     asked: int = 1
     right: int = 0
+    streak: int = 0  # right answers in a row
     last_move: float | None = None
+    hesitated: bool = False
+    lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
     def expired(self):
@@ -73,9 +78,24 @@ def _listed(options):
     return said[0].upper() + said[1:]
 
 
+def _open(game):
+    return _listed([o for i, o in enumerate(game.options) if i != game.gone])
+
+
 def spoken(game):
-    options = [o for i, o in enumerate(game.options) if i != game.gone]
-    return f'{game.item["question"]} {_listed(options)}'
+    return f'{game.item["question"]} {_open(game)}'
+
+
+def reminder(game):
+    return None if game.solved else lambda: _open(game)
+
+
+def count(n):
+    return _NUMBERS[n] if n < len(_NUMBERS) else str(n)
+
+
+def praise(game):
+    return game.lines.say("quiz.right.streak" if game.streak > 1 else "quiz.right")
 
 
 def start(conn, band, previous=None, *, rng=random):
@@ -87,7 +107,8 @@ def start(conn, band, previous=None, *, rng=random):
         previous = None
     options = [item["answer"], *item["wrong"]]
     rng.shuffle(options)
-    game = Quiz(item, tuple(options), time.monotonic(), asked=previous.asked + 1 if previous else 1, right=previous.right if previous else 0)
+    game = Quiz(item, tuple(options), time.monotonic(), asked=previous.asked + 1 if previous else 1, right=previous.right if previous else 0,
+                streak=previous.streak if previous else 0, lines=lines_of(conn))
 
     def activate():
         conn.last_humor, conn.story_active = MODE, False
@@ -154,14 +175,17 @@ def _choice(game, text):
 
 
 def _solution(game, lead):
-    answer = game.item["answer"]
-    return f'{lead} {game.item["explanation"]} {_NEXT}' if lead.endswith("!") else f'{lead} {answer}. {game.item["explanation"]} {_NEXT}'
+    return f'{lead} {game.item["explanation"]} {game.lines.say("quiz.next")}'
+
+
+def _reveal(game, key):
+    text = _solution(game, f'{game.lines.say(key)} A helyes válasz: {game.item["answer"]}.')
+    return humor.RiddleMove("quiz_reveal", text, replace(game, solved=True, streak=0))
 
 
 def _score(game):
     if game.asked == 1:
-        return "Rendben, köszönöm a játékot!"
-    count = lambda n: _NUMBERS[n] if n < len(_NUMBERS) else str(n)  # noqa: E731
+        return game.lines.say("game.end")
     asked = count(game.asked)
     if not game.right:
         return f"Rendben! {asked.capitalize()} kérdést néztünk meg, és mindből tanultunk valamit."
@@ -186,30 +210,29 @@ def route(game, transcript):
         return move("ordinary")
     if humor._REPEAT.fullmatch(words):
         return move("quiz_repeat", spoken(game), game)
-    if said & (_NO - {"nem", "ne", "be"}) and said <= _NO | _TURN_FILLERS:
-        return move("quiz_end", _score(replace(game, asked=game.asked - 1)) if game.asked > 1 else "Rendben, abbahagyjuk.")
+    if said & ENOUGH and said <= _NO | _TURN_FILLERS:
+        return move("quiz_end", _score(replace(game, asked=max(1, game.asked - 1))))
     if humor._waits(words):
-        return move("quiz_wait", "Rendben, gondolkodj csak!", game)
+        return move("quiz_wait", game.lines.say("game.wait"), game)
     picked = choice(game, text)
-    if picked is None and (not words or words in humor._COMMANDS or is_exit_phrase(words)):
-        return move("ordinary")
+    if picked is None and (not words or words in humor._COMMANDS or humor.ended(words)):
+        return move("ordinary", talk=not humor.ended(words))
     if picked is None and not _GIVE_UP.fullmatch(plain) and humor._leaves_game(dict(game.item, hints=[]), text):
-        return move("ordinary")
+        return move("ordinary", talk=True)
     if picked is None and (unsure := re.match(r"(?:hat |ezt )*(?:nem tudom|fogalmam sincs)(?: de)? (.+)", plain)):
         picked = choice(game, unsure[1])  # "Nem tudom, talán a kacsa" is a guess.
     if picked is None and _GIVE_UP.fullmatch(plain):
-        return move("quiz_reveal", _solution(game, "Semmi baj! A helyes válasz:"), replace(game, solved=True))
+        return _reveal(game, "quiz.giveup")
     if picked is None:
         if game.unclear:
-            return move("ordinary")
-        return move("quiz_unclear", f"Ezt nem értettem. {_listed([o for i, o in enumerate(game.options) if i != game.gone])}",
-                    replace(game, unclear=True))
+            return move("ordinary", talk=True)
+        return move("quiz_unclear", f'{game.lines.say("quiz.unclear")} {_open(game)}', replace(game, unclear=True), talk=True)
     if game.options[picked] == game.item["answer"]:
-        lead = ("Eltaláltad!", "Úgy van!", "Ügyes vagy!")[game.asked % 3]
-        return move("quiz_right", _solution(game, lead), replace(game, solved=True, right=game.right + 1))
+        game = replace(game, solved=True, right=game.right + 1, streak=game.streak + 1)
+        return move("quiz_right", _solution(game, praise(game)), game)
     if game.gone is not None:
         if picked == game.gone:
-            return move("quiz_unclear", f"Azt már próbáltad. {_listed([o for i, o in enumerate(game.options) if i != picked])}", game)
-        return move("quiz_reveal", _solution(game, "Most nem sikerült. A helyes válasz:"), replace(game, solved=True))
-    game = replace(game, gone=picked, unclear=False)
-    return move("quiz_wrong", f"Nem ez az, de kapsz még egy esélyt. {_listed([o for i, o in enumerate(game.options) if i != picked])}", game)
+            return move("quiz_unclear", f'{game.lines.say("quiz.tried")} {_open(game)}', game)
+        return _reveal(game, "quiz.out")
+    game = replace(game, gone=picked, unclear=False, streak=0)
+    return move("quiz_wrong", f'{game.lines.say("quiz.wrong")} {_open(game)}', game)

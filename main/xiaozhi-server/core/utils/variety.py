@@ -1,0 +1,46 @@
+"""One rule against repetition for the model's replies, read from the dialogue itself. The server's own lines follow core/kids/lines.py."""
+import json
+
+_REPLIES = 4
+_OPENING = 3  # words
+
+
+def _content(message):
+    return message.content if isinstance(message.content, str) else ""
+
+
+def _drew(turn):
+    """Whether the board tool drew something in this turn."""
+    for message in turn:
+        for call in message.tool_calls or ():
+            called = call.get("function", {}) if isinstance(call, dict) else {}
+            if called.get("name") == "board_show" and '"draw"' in str(called.get("arguments", "")).replace("\\", ""):
+                return True
+    return False
+
+
+def note(dialogue):
+    """A few words for the dynamic end of the prompt, or "". dialogue: the messages, the user's present one last or followed by tool calls."""
+    turns = []
+    for message in dialogue:
+        if message.role == "user":
+            turns.append([])
+        elif turns:
+            turns[-1].append(message)
+    openings = []
+    for turn in turns[:-1][-_REPLIES:]:
+        said = next((words for m in turn if m.role == "assistant" and (words := _content(m).split())), None)
+        if said:
+            openings.append(" ".join(said[:_OPENING])[:40])
+    if not openings:
+        return ""
+    text = (f"Your last replies began (data): {json.dumps(openings, ensure_ascii=False)}. Begin differently, and repeat no sentence of yours word for word.")
+    rounds = 0
+    for turn in reversed(turns[:-1]):
+        if not _drew(turn):
+            break
+        rounds += 1
+    if rounds >= 2:
+        text += (f" You have just made {rounds} drawings in a row. If this is one more, say at most a few words, such as \"Tessék!\" or \"Kész is van!\", "
+                 "or one remark about the picture; no announcement.")
+    return text
