@@ -1,12 +1,27 @@
 """Which person of the household a heard first name means. A wrong merge of two people is worse than one question."""
+import json
+from functools import lru_cache
+
 from core import kids
 from core.utils.stop_phrases import fold
 
-_PET_ENDINGS = ("uska", "cska", "cske", "ika", "csi", "ka", "ke", "ko", "ci", "us", "i")  # Zsófika, Zsombi
+
+@lru_cache(maxsize=1)
+def _table():
+    """({pet name: the full names it stands for}, family names), all folded."""
+    try:
+        data = json.loads((kids.ASSETS / "names_hu.json").read_text(encoding="utf-8"))
+        return {fold(pet): {fold(name) for name in full} for pet, full in data["pet_names"].items()}, {fold(name) for name in data["family_names"]}
+    except (OSError, ValueError, KeyError, AttributeError):
+        return {}, set()  # kids.names() has logged it.
 
 
-def _stems(key, shortest):
-    return [key[:-len(end)] for end in _PET_ENDINGS if key.endswith(end) and len(key) - len(end) >= shortest]
+def is_name(word):
+    return fold(word) in kids.names() or fold(word) in _table()[0]
+
+
+def is_family_name(word):
+    return fold(word) in _table()[1]
 
 
 def _distance(a, b):
@@ -19,33 +34,15 @@ def _distance(a, b):
     return row[-1]
 
 
-def is_name(word):
-    """A common first name or a pet form of one: "Zsombor", "Zsombi"."""
-    key, common = fold(word), kids.names()
-    return key in common or any(name.startswith(stem) for stem in _stems(key, 3) for name in common)
-
-
-def _same(key, other):
-    """The same name, slightly misheard, cut or as a pet name."""
-    short, long = sorted((key, other), key=len)
-    return (len(short) >= 3 and long.startswith(short) and len(long) - len(short) <= 2 or len(long) >= 4 and _distance(key, other) == 1
-            or any(other.startswith(stem) for stem in _stems(key, 3)))
-
-
-def _perhaps(key, other):
-    """Near enough to ask."""
-    short, long = sorted((key, other), key=len)
-    return (key in other.split() or len(short) >= 3 and long.startswith(short) or _distance(key, other) <= (2 if len(long) >= 5 else 1)
-            or any(key.startswith(stem) for stem in _stems(other, 3)))
-
-
 def match(name, known):
     """(the known person the name means, or else the one to ask about). Both are "" for somebody new."""
-    key, others = fold(name), {fold(other): other for other in known}
+    key, others, pets = fold(name), {fold(other): other for other in known}, _table()[0]
     if key in others:
         return others[key], ""
-    same = [other for other in others if _same(key, other)]
-    near = same + [other for other in others if other not in same and _perhaps(key, other)]
-    if len(same) == 1 and key not in kids.names():
-        return others[same[0]], ""
-    return "", others[min(near, key=lambda other: (other not in same, _distance(key, other)))] if near else ""
+    paired = [other for other in others if other in pets.get(key, ()) or key in pets.get(other, ())]
+    if len(paired) == 1:
+        return others[paired[0]], ""
+    if key in pets and not paired:
+        return "", ""  # Boti is not Bori, and Andi is not András.
+    near = paired or [other for other in others if key in other.split() or _distance(key, other) <= (2 if len(key) >= 6 else 1)]
+    return "", others[min(near, key=lambda other: _distance(key, other))] if near else ""

@@ -295,6 +295,7 @@ class ConnectionHandler:
         self.active_riddle = None
         self.last_humor = None
         self.lesson = None
+        self.kids_waits = False  # this turn is ordinary talk, and what the question was asked for still waits
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
@@ -1530,9 +1531,8 @@ class ConnectionHandler:
                 self.active_riddle = offer if goes_on else None
                 if offer and not goes_on:  # The offer may still wait behind a filler.
                     self._pending_riddle = lambda: setattr(self, "active_riddle", offer)
-                if plan.question:  # An unheard question must not claim the next turn.
-                    self._pending_riddle = lambda: kids_modes.arm(self, plan.question)
                 self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith(("quiz", "game")) else None
+            self._pending_riddle = kids_modes.when_heard(self, plan, self._pending_riddle)
             if in_dialogue:
                 if not inside:
                     self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
@@ -1585,6 +1585,7 @@ class ConnectionHandler:
                     if self._turn_cancelled(sid):
                         return None, kids_entry.UNAVAILABLE
                     kids_entry.begin_tale(self, plan, sid)
+                    self._pending_riddle = kids_modes.when_heard(self, plan)
                 try:
                     kids_modes.finish(self, plan)
                 except Exception as exc:  # The tale is on all the same.
@@ -1674,6 +1675,7 @@ class ConnectionHandler:
                         self._pending_board = (current_sentence_id, unask)
                     kids_modes.settle(self, plan)
                     kids_modes.begin_story(self, plan, current_sentence_id)
+                    self._pending_riddle = kids_modes.when_heard(self, plan)
             if ours:
                 kids_modes.finish(self, plan)
             turn_timing.begin_reply(self, current_sentence_id)
@@ -1789,6 +1791,8 @@ class ConnectionHandler:
             else:
                 lesson.with_lesson(self, messages, "board_show" in advertised_tools)
                 kids_modes.with_story(self, messages)
+            if waiting := kids_entry.waiting(self):
+                board.with_instruction(messages, waiting)
             if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, getattr(self, "told_own_name", False))):
                 board.with_instruction(messages, varied)
             if functions is not None:

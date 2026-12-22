@@ -34,6 +34,12 @@
    "Akkor te vagy {name}! Mást választok egy kicsinek, és mást egy nagynak. Te hány éves vagy?",
    "Szóval {name}, jól megjegyeztem! Még egy kérdés, hogy neked valót találjak: hány éves vagy?"
   ],
+  "who.age.other": [
+   "Hány éves {name}? Akkor olyat választok, ami neki való.",
+   "Örülök! És {name} hány éves? Szeretnék hozzá illőt keresni.",
+   "Szívesen! Hány éves most {name}? Ettől függ, mit veszek elő neki.",
+   "Rendben! Csak azt áruld el, hány éves {name}!"
+  ],
   "who.confirm": [
    "Te vagy az, {name}?",
    "{name}, ugye?",

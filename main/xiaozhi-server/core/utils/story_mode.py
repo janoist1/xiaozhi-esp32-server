@@ -17,7 +17,7 @@ import os
 import re
 import threading
 
-_STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
+_STORY = re.compile(r"\bmesél|\b(?:nép)?mesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
 _GO_ON = re.compile(r"\bfolytas|\bfolytatn|\btovább\b|\bmég\s+egy|\bmég\b|\bés\s+aztán\b|\bmi\s+történt\b",
                     re.IGNORECASE)

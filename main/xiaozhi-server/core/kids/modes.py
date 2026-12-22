@@ -12,14 +12,14 @@ from core.utils.exit_phrases import _words
 
 log = logging.getLogger(__name__)
 # "Köszönöm a mesét" and "Szereted a meséket?" only mention one.
-_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal)|kerek|kerunk|kernek|szeretnek|szeretnenk|akarok|johet|legyen|halljunk|hallgassunk"
+_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal?)|kerek|kerunk|kernek|szeretnek|szeretnenk|akarok|johet|legyen|halljunk|hallgassunk"
                    r"|tudsz|tudnal|olvass|olvasnal)\b")
 _TALE = re.compile(r"\b\w*mese(?:t|ket)\b|\bmeselj\w* (?:\w+ ){0,4}(?:tortenetet|sztorit|legendat|mondat|balladat)\b")
 _BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mese(?:t|ket)(?: (?:kerlek|legyszi|robi|mikrobi))*")
 _TALE_ABOUT_NOTHING = frozenset(
     "meselj mesel meselnel meseljel tudsz tudnal meselni szeretnem ha nekem nekunk meg egy egyet valamit most legyszi kerlek robi "
     "mikrobi na akkor jo szepet erdekeset rovidet hosszut izgalmasat vicceset vidamat inkabb is".split())
-_TALE_WORDS = frozenset("meset meseket nepmeset mondat legendat mitoszt balladat tortenetet sztorit esti mondj mondanal kerek kerunk olvass "
+_TALE_WORDS = frozenset("meset meseket nepmeset mondat legendat mitoszt balladat tortenetet sztorit esti mondj mondanal mondana kerek kerunk olvass "
                         "johet legyen egyik masik masikat ujat".split())
 
 
@@ -37,6 +37,7 @@ class Plan:
     tale: bool = False  # a story for a child, so an unknown age gets the youngest band
     request: str = field(default="", repr=False)  # the tale asked for before the question
     lead: str = field(default="", repr=False)  # a few words to the person before the mode begins
+    waits: bool = False  # ordinary talk: what was asked for before our question can still begin
 
     @property
     def asks_story(self):
@@ -77,7 +78,15 @@ def _from(tale, word):
 
 def route(conn, query, speaker, move):
     """Called once per top-level turn, before anything is published. Reads files, so never under the turn lock."""
-    pending = getattr(conn, "kids_question", None)  # settle() clears it, once the turn is ours.
+    asked = getattr(conn, "kids_question", None)
+    asked = asked if asked and not asked.expired else None
+    plan = _route(conn, query, speaker, move, asked)
+    if asked and plan.move.action == "ordinary" and not plan.listener and not who.moves_on(humor._transcript(query)):
+        return replace(plan, waits=True)
+    return plan
+
+
+def _route(conn, query, speaker, move, asked):
     if move.action == "game_talk" and story_mode.enabled(conn) and story_mode.is_story_request(humor._transcript(query)):
         move = humor.RiddleMove("ordinary")  # A tale ends the game.
     plan = Plan(move)
@@ -88,9 +97,9 @@ def route(conn, query, speaker, move):
         text = humor.without_hesitation(humor._transcript(query)) or humor._transcript(query)
         plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
         story = story_mode.enabled(conn) and story_mode.is_story_request(text)
-        if pending and not pending.expired and move.action == "ordinary" and not story and not who.moves_on(text):
-            if reply := who.answer(conn, services, text, speaker, pending):
-                return _after(conn, services, pending, reply)
+        if asked and move.action == "ordinary" and not story and not who.moves_on(text):
+            if reply := who.answer(conn, services, text, asked):
+                return resume(conn, services, asked, reply)
         playing = getattr(conn, "active_riddle", None)
         if move.action not in ("get_riddle", "quiz", "game") and plan.overheard and plan.overheard.person.introduced:
             move = _without_introduction(conn, text, who.changes(conn, plan.overheard)) or move
@@ -152,7 +161,7 @@ def _without_introduction(conn, text, changes):
     return found if found and found.action not in ("ordinary", "game_talk") and not found.talk else None
 
 
-def _after(conn, services, asked, reply):
+def resume(conn, services, asked, reply):
     """The answer to who is there leads to the next question, or at last to what was asked for."""
     listener, move = reply.listener, humor.RiddleMove
     if reply.step:
@@ -193,12 +202,23 @@ def settle(conn, plan):
         who.remember(conn, listener)
     if getattr(conn, "kids_question", None) and plan.listener and plan.listener.known:
         conn.kids_asked = False  # It was answered, so the next stranger may be asked, too.
-    conn.kids_question = None
+    conn.kids_waits = plan.waits and getattr(conn, "kids_question", None) is not None
+    if conn.kids_waits:
+        conn.kids_question = conn.kids_question.later()
 
 
-def arm(conn, question):
-    """The child has started to hear the question. Runs under the turn lock."""
-    conn.kids_question, conn.kids_asked = question, True
+def when_heard(conn, plan, activate=None):
+    """What the first sound of this turn does, under the turn lock. Until then the earlier question stays open: the turn may be aborted."""
+    if plan.waits or not plan.question and not getattr(conn, "kids_question", None):
+        return activate
+
+    def heard():
+        if activate:
+            activate()
+        conn.kids_question = plan.question
+        if plan.question:
+            conn.kids_asked = True
+    return heard
 
 
 def finish(conn, plan):

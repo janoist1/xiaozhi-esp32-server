@@ -46,6 +46,21 @@ def supported(game, move, sentence):
     return _named((*content, "".join(content)), words)
 
 
+def name(said, sentence):
+    """The name (without a family name before it) when it is in the sentence, else ""."""
+    said = str(said or "").split()[-1:]
+    return said[0][:20] if said and any(_alike(fold(said[0]), word) for word in fold(sentence).split()) else ""
+
+
+def age(value, sentence):
+    """The age when it is in the sentence as a number and not denied ("nem hat, hanem hét"), else None."""
+    from core.kids.listener import numeral
+
+    words = fold(re.sub(r"\bhát\b", " ", sentence.lower())).split()
+    said = {numeral(re.sub(r"eves\w*$", "", word)) for before, word in zip(("", *words), words) if before != "nem"}
+    return value if isinstance(value, int) and not isinstance(value, bool) and 2 <= value <= 99 and value in said else None
+
+
 def _named(wanted, words):
     """Whether one of the wanted words was said, perhaps in two parts."""
     said = [word for word in words if word not in _IGNORED]

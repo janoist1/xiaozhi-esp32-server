@@ -28,7 +28,7 @@ def conn(tmp_path):
     services = NS(config={}, learning=LearningStore(tmp_path / "learning.json"), memories=None, scope=None,
                   family=FamilyStore(tmp_path / "family.json"))
     return NS(config={"voiceprint_local": {"enabled": True}}, services=services, device_id="a", session_id="s", voice_household=HOME,
-              dialogue=NS(dialogue=[]), lesson=None, story_active=False, _turn_cancelled=lambda sid: False)
+              dialogue=NS(dialogue=[]), lesson=None, story_active=False, kids_question=None, _turn_cancelled=lambda sid: False)
 
 
 @pytest.fixture
@@ -46,8 +46,8 @@ def ask(conn, text, speaker=None):
     if plan.story:
         conn.story_active = True
     modes.settle(conn, plan)
-    if plan.question:  # Its first sound was played.
-        modes.arm(conn, plan.question)
+    if heard := modes.when_heard(conn, plan):  # Its first sound was played.
+        heard()
     modes.finish(conn, plan)
     return plan
 
@@ -83,10 +83,10 @@ def test_find_age(text, age):
 @pytest.mark.parametrize("text, name, age", [
     ("Bence vagyok, hét éves.", "Bence", 7), ("Hét.", "", 7), ("Hát hét.", "", 7), ("Hat.", "", 6), ("Bence, hét.", "Bence", 7),
     ("Bencének hívnak és nyolc éves vagyok.", "Bence", 8), ("Annának hívnak.", "Anna", None), ("A nevem Lili, és tizenhárom vagyok.", "Lili", 13),
-    ("Kislány vagyok, öt éves.", "", 5), ("Harmadikos vagyok.", "", None), ("Nem mondom meg.", "", None), ("12", "", 12),
+    ("12", "", 12),
 ])
 def test_answers(text, name, age):
-    assert who.answered_name(text) == name and who.answered_age(text, name) == age
+    assert who.understood(text) == who.Said(name, age)
 
 
 @pytest.mark.parametrize("text", ["Az anyukám harminc éves.", "Apukám negyven éves", "Mesélj egy sárkányról, aki ötven éves!", "Nem vagyok öt éves",
@@ -212,17 +212,25 @@ def test_no_answer_never_blocks(conn, reply):
     assert conn.services.family.members(HOME) == []
 
 
-@pytest.mark.parametrize("reply", ["Stop", "Stop.", "Csend!", "Elég.", "Jó reggelt!", "Jó reggelt.", "Köszönöm szépen!", "Köszi.", "Segíts!", "Később.",
-                                   "Blabla", "Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
-                                   "Ne mesélj!", "Hagyjuk!", "Mégsem kérem.", "Nem akarok játszani.", "Fáj a hasam.", "Hívd fel anyát!",
-                                   "Játsszunk barkochbát!", "Mondj egy mondókát!", "Várj, előbb kimegyek a mosdóba.",
-                                   "Tegnap voltunk az állatkertben, és láttunk egy zsiráfot"])
+@pytest.mark.parametrize("reply", ["Stop", "Stop.", "Csend!", "Elég.", "Később.",
+                                   "Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
+                                   "Ne mesélj!", "Hagyjuk!", "Mégsem kérem.", "Nem akarok játszani."])
 def test_another_request_is_simply_answered(conn, reply):
     ask(conn, "Mondj egy találós kérdést!")
     assert conn.kids_question
     plan = ask(conn, reply)
     assert plan.move.action not in ("get_riddle", "ask_age") and not plan.story
     assert conn.kids_question is None
+
+
+@pytest.mark.parametrize("reply", ["Jó reggelt!", "Köszönöm szépen!", "Köszi.", "Segíts!", "Blabla", "Fáj a hasam.", "Hívd fel anyát!", "Játsszunk barkochbát!",
+                                   "Mondj egy mondókát!", "Várj, előbb kimegyek a mosdóba.", "Tegnap voltunk az állatkertben, és láttunk egy zsiráfot"])
+def test_talk_leaves_the_request_waiting_for_two_turns(conn, reply):
+    ask(conn, "Mondj egy találós kérdést!")
+    for _ in range(2):
+        assert ask(conn, reply).move.action == "ordinary" and conn.kids_waits
+    ask(conn, reply)
+    assert conn.kids_question is None and not conn.kids_waits
 
 
 def test_name_in_the_answer_is_looked_up(conn):
@@ -311,7 +319,7 @@ def live(tool, robot, conn):  # noqa: F811
     module, real, b = robot
     real.services, real.voice_household, real.dialogue.dialogue = conn.services, HOME, []
     real.lesson = real.active_riddle = real.last_humor = None
-    real.story_active, real.turn_count = False, 0
+    real.story_active, real.turn_count, real.kids_question = False, 0, None
     return real, b
 
 

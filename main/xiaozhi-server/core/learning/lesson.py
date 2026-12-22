@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.device_scope import private_logs
-from core.kids.listener import (FAMILY, PROFILE, SAID, UNKNOWN, Listener, Person, age_from_grade, answered_age, bare_number, find_age, heard, introduced,
+from core.kids.listener import (FAMILY, PROFILE, SAID, UNKNOWN, Listener, Person, age_from_grade, answered_age, bare_number, changes, find_age, heard, introduced,
                                 introduction, known_names, resolve)
 from core.utils import turn_record
 from core.utils.exit_phrases import _words
@@ -60,6 +60,7 @@ class Lesson:
     age: int | None = None
     source: str = UNKNOWN      # where the level came from
     guess: bool = False        # from a probable voice
+    other: bool = False        # for somebody else than the one we talk to
     base: bool = False         # the children's modes are off: the first version of the learning mode
     subject: str | None = None
     homework: str = "explain"
@@ -94,11 +95,12 @@ def _begin(conn, services, text, speaker):
         household, name, certain, profile, grade = base.look_up(conn, services, text, speaker)
         who = Listener(household, name, bool(name) and certain, grade=grade, profile=profile)
     else:
-        who = resolve(conn, services, text, speaker, request=True)
+        who = resolve(conn, services, text, speaker, lesson=True)
     if not who.household:
         return None
     store, household, scope, subject = services.learning, who.household, getattr(conn, "scope", None), find_subject(text)
-    level = dict(grade=who.grade or grade_for_age(who.age), age=who.age, source=who.source, base=not kids.enabled(conn))
+    level = dict(grade=who.grade or grade_for_age(who.age), age=who.age, source=who.source, base=not kids.enabled(conn),
+                 other=who.person.other and changes(conn, who))
     stranger = who.person.introduced and who.name not in known_names(conn, services)  # Nothing is written down about a visitor.
     if not who.certain or stranger:  # A guess may pick the level of the lesson, nothing else.
         return Lesson(household, scope, subject=subject, guess=bool(who.name) and who.source in (PROFILE, FAMILY), **level)
@@ -270,7 +272,7 @@ def commit(conn, turn, sid, message):
         conn.story_active = False
     if turn.current:
         turn.current.question = message
-        if turn.current.source == SAID:
+        if turn.current.source == SAID and not turn.current.other:
             person = getattr(conn, "kids_person", None)
             if not person or not person.introduced:
                 person = Person(turn.current.child, sure=bool(turn.current.child))

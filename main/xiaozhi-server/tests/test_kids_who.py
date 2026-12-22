@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.kids import boards, first_names, games, languages, lines, listener as who, modes, quiz
+from core.kids import boards, entry, first_names, games, languages, lines, listener as who, modes, quiz
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_entry import enter, talk  # noqa: F401 (fixture)
@@ -27,6 +27,16 @@ def family(conn, **ages):
         conn.services.family.remember(HOME, name, age=age, source="introduced")
 
 
+def through_the_model(conn, text, kind="riddle", **told):
+    """The sentence is more than an answer: the model reads it and calls start_mode with what it has understood."""
+    assert ask(conn, text).waits and "<waiting>" in entry.waiting(conn)
+    plan = entry.plan(conn, entry.choice(kind, **told), text, None)
+    modes.settle(conn, plan)
+    if heard_ := modes.when_heard(conn, plan):
+        heard_()
+    return plan
+
+
 def is_line(text, *keys, **slots):
     return any(text == option.format(**slots) for key in keys for option in lines.catalog()[key])
 
@@ -35,8 +45,9 @@ def is_line(text, *keys, **slots):
 
 @pytest.mark.parametrize("name, known, means, maybe", [
     ("Anna", ["Anna", "Hanna"], "Anna", ""), ("anna", ["Anna"], "Anna", ""), ("Hanna", ["Anna"], "", "Anna"), ("Anna", ["Hanna"], "", "Hanna"),
-    ("Matyi", ["Máté"], "", "Máté"), ("Máté", ["Matyi"], "", "Matyi"), ("Benedek", ["Bence"], "", ""), ("Bence", ["Benedek"], "", ""),
-    ("Zsombi", ["Zsombor"], "Zsombor", ""), ("Zsombi", ["Zsófi", "Zsombor"], "Zsombor", ""), ("Annuska", ["Anna", "Bence"], "Anna", ""), ("Ferkó", ["Ferenc"], "Ferenc", ""), ("Zsombi", ["Zsombor", "Zsombék"], "", "Zsombor"), ("Hana", ["Anna", "Hanna"], "Hanna", ""), ("Zsófika", ["Zsófi"], "Zsófi", ""), ("Bense", ["Bence"], "Bence", ""), ("Zsófi", ["Zsófia"], "", "Zsófia"),
+    ("Matyi", ["Máté"], "", ""), ("Máté", ["Matyi"], "", ""), ("Benedek", ["Bence"], "", ""), ("Bence", ["Benedek"], "", ""),
+    ("Zsombi", ["Zsombor"], "Zsombor", ""), ("Zsombi", ["Zsófi", "Zsombor"], "Zsombor", ""), ("Annuska", ["Anna", "Bence"], "Anna", ""), ("Ferkó", ["Ferenc"], "Ferenc", ""), ("Bori", ["Borbála", "Boróka"], "", "Boróka"), ("Hana", ["Anna", "Hanna"], "", "Hanna"), ("Boti", ["Bori"], "", ""), ("Mati", ["Kati"], "", ""),
+    ("Andi", ["András"], "", ""), ("Andi", ["Andrea", "András"], "Andrea", ""), ("Zsombor", ["Zsombi"], "Zsombi", ""), ("Zsófika", ["Zsófi"], "Zsófi", ""), ("Bense", ["Bence"], "", "Bence"), ("Zsófi", ["Zsófia"], "Zsófia", ""),
     ("Bense", ["Bence", "Benke"], "", "Bence"), ("Lili", ["Bence"], "", ""), ("Ada", ["Ida"], "", "Ida"), ("Bence", [], "", "")])
 def test_which_person_a_name_means(name, known, means, maybe):
     assert first_names.match(name, known) == (means, maybe)
@@ -55,13 +66,14 @@ def test_only_a_clear_introduction_counts(text, name):
     ("Az unokám, Bence, szívesen hallana egy mesét.", "Bence", None), ("Mesélj a lányomnak!", "", None), ("Mesélj Annának egy mesét!", "Anna", None),
     ("Az öcsémnek, Zsombinak kérek egy mesét, öt éves.", "Zsombi", 5), ("Hetven éves vagyok, az unokámnak kérek egy mesét.", "", None)])
 def test_for_whom_a_request_is(text, name, age):
-    person, _ = who._whom(text)
+    person, _ = who._whom(text, {"anna", "bence"})
     assert (person.name, person.age) == (name, age) and person.introduced
 
 
-@pytest.mark.parametrize("text", ["Mesélj egy mesét!", "Mesélj Annának a kutyájáról!", "Bencének hívnak.", "Az unokám iskolás.", "Mesélj a sárkánynak!"])
+@pytest.mark.parametrize("text", ["Mesélj egy mesét!", "Mesélj Annának a kutyájáról!", "Bencének hívnak.", "Az unokám iskolás.", "Mesélj a sárkánynak!", "Rajzolj egy lovat Annának!",
+    "Mesélj egy mesét, ahol Bencének van egy sárkánya!", "Mesélj arról, hogy Annának szárnya nőtt!", "Mesélj egy mesét, ahol a hős azt mondja: Én Bence vagyok!"])
 def test_a_request_for_the_speaker(text):
-    assert who._whom(text) is None
+    assert who._whom(text, {"anna", "bence"}) is None
 
 
 # --- The person stays --------------------------------------------------------------------------------------------------
@@ -165,7 +177,7 @@ def test_a_filler_is_no_age(conn):
     ask(conn, RIDDLE)
     assert is_line(ask(conn, "Hát én a Lili vagyok.").move.text, "who.age", name="Lili")
     assert ask(conn, "Hát.").listener.age == 6  # What the recogniser often makes of "hat".
-    assert who.answered_age("Hát, hét.", "") == 7 and who.answered_age("Hát én nem is tudom", "") is None
+    assert who.answered_age("Hát, hét.") == 7 and who.answered_age("Hát én nem is tudom") is None
 
 
 @pytest.mark.parametrize("reply, name", [("Lilivel.", "Lili"), ("Annával!", "Anna"), ("Péterrel", "Péter"), ("Bencének.", "Bence"), ("Hát Mátéval.", "Máté")])
@@ -208,18 +220,8 @@ def test_a_request_for_the_grandchild(conn):
     conn.kids_person = None
     plan = ask(conn, "Mesélj egy mesét az unokámnak!")
     assert is_line(plan.move.text, "who.name.story")
-    assert is_line(ask(conn, "Bencének.").move.text, "who.age", name="Bence")
+    assert is_line(ask(conn, "Bencének.").move.text, "who.age.other", name="Bence")
     assert ask(conn, "Ő hat éves.").listener.age == 6
-
-
-@pytest.mark.parametrize("name, reply, age", [
-    ("Bence", "Jaj, köszönöm szépen, hogy megkérdezi! Bence hat éves, kedves kis robot.", 6), ("Panni", "Kilenc! Én kilenc vagyok! Zsombi öt, de ő is akar!", 9),
-    ("Eszter", "Tizennégy. De ne kezelj úgy, mint egy ovist, jó?", 14), ("Lili", "Hét. És neked van kutyád?", 7), ("Lili", "Lili hét éves, a tesója meg öt éves.", 7)])
-def test_an_age_among_other_words_starts_the_mode(conn, name, reply, age):
-    ask(conn, RIDDLE)
-    ask(conn, f"{name} vagyok.")
-    plan = ask(conn, reply)
-    assert plan.move.action == "get_riddle" and (plan.listener.name, plan.listener.age) == (name, age)
 
 
 @pytest.mark.parametrize("reply", ["A tesóm hat éves.", "Az öt perc letelt már? Mennyi idő van?", "Zsombi öt éves.", "Hat óra van?", "Mesélj a hatéves királyfiról!"])
@@ -230,22 +232,6 @@ def test_an_age_of_somebody_else_does_not_count(conn, reply):
     assert not conn.kids_person.told
 
 
-@pytest.mark.parametrize("reply", ["Én Dani vagyok! Te tényleg Robi vagy? Vicces név.", "Dani vagyok! Szép a hangod."])
-def test_a_name_among_other_words_is_an_answer(conn, reply):
-    ask(conn, "Játsszunk szókitalálót!")
-    plan = ask(conn, reply)
-    assert is_line(plan.move.text, "who.age", name="Dani") and plan.question.mode == "game"
-
-
-@pytest.mark.parametrize("reply", ["Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem.",
-                                   "Ilona vagyok, az unokám neve Bence, hat éves.", "Az unokámat Bencének hívják, hatéves."])
-def test_an_answer_with_two_people_starts_the_tale_for_the_child(conn, reply):
-    ask(conn, "Mesélj egy mesét az unokámnak a sárkányról!")
-    conn.story_active = False
-    plan = ask(conn, reply)
-    assert plan.story and "sárkányról" in plan.request and (plan.listener.name, plan.listener.age) == ("Bence", 6) and not plan.listener.adult
-
-
 def test_the_adult_is_not_the_child(conn):
     family(conn, Ilona=70)
     ask(conn, "Ilona vagyok!")
@@ -253,14 +239,143 @@ def test_the_adult_is_not_the_child(conn):
     assert plan.listener.name == "Bence" and plan.move.action == "ask_age" and not plan.listener.adult
 
 
-# --- A misheard name ---------------------------------------------------------------------------------------------------
+# --- More than an answer -------------------------------------------------------------------------------------------------
 
-def test_a_slip_is_corrected_without_a_question(conn):
-    family(conn, Bence=9)
+@pytest.mark.parametrize("named", [False, True])
+@pytest.mark.parametrize("text", [
+    "A tesómnak vérzik az orra!", "A húgomnak láza van!", "Rajzolj egy lovat Annának!", "Bencének fáj a foga!", "Lili vagyok, rajzolj egy lovat!",
+    "Hét éves vagyok, és fáj a hasam!", "Hét éves vagyok! Segítség, elestem!", "Hét éves vagyok, hagyjuk!", "Én Dani vagyok! Te tényleg Robi vagy?", "Lili. Te hány éves vagy?"])
+def test_something_else_goes_to_the_model_and_the_request_waits(conn, text, named):
     ask(conn, RIDDLE)
-    plan = ask(conn, "Bense vagyok.")
-    assert plan.move.action == "get_riddle" and plan.listener.name == "Bence" and plan.listener.age == 9
+    if named:
+        ask(conn, "Panka.")
+    plan = ask(conn, text)
+    assert plan.move.action == "ordinary" and plan.waits and conn.kids_question.mode == "riddle" and conn.kids_question.request == RIDDLE
+    assert "kind riddle" in entry.waiting(conn) and "pain" in entry.waiting(conn)
 
+
+@pytest.mark.parametrize("text, name, age", [
+    ("Kovács Bence.", "Bence", None), ("Bence a nevem.", "Bence", None), ("Itt Bence.", "Bence", None), ("Én, Bence.", "Bence", None), ("Kincső.", "Kincső", None),
+    ("Öt, majdnem hat.", "", 5), ("Hat és háromnegyed.", "", 6), ("Négy vagyok, de mindjárt öt!", "", 4), ("Hét és fél.", "", 7), ("Majdnem hat.", "", 6),
+    ("Én Lili vagyok, hét.", "Lili", 7), ("Bence hat éves.", "Bence", 6), ("A nevem Bodorka.", "Bodorka", None), ("Anya.", "Anya", None), ("Apa vagyok.", "Apa", None)])
+def test_a_whole_answer(text, name, age):
+    assert who.understood(text) == who.Said(name, age)
+
+
+@pytest.mark.parametrize("text", ["Pizza.", "Tényleg.", "Lili és Bence.", "Peti és öt.", "Hét, de a húgom négy.", "Nem hat, hanem hét.", "A tesóm öt, én hét.", "Anna?", "Öt hat.",
+                                  "Öt, majdnem kilenc.", "Már mondtam, hogy Lili!", "Tegnap volt a szülinapom, hét lettem.", "Szia!", "Vagyok."])
+def test_no_whole_answer(text):
+    assert who.understood(text) is None
+
+
+@pytest.mark.parametrize("reply", ["Anya.", "Apa vagyok."])
+def test_a_parent_answers(conn, reply):
+    ask(conn, RIDDLE)
+    plan = ask(conn, reply)
+    assert plan.move.action == "get_riddle" and plan.listener.adult and conn.services.family.members(HOME) == []
+
+
+@pytest.mark.parametrize("text, told, name, age", [
+    ("Már mondtam, hogy Lili!", dict(who="Lili"), "Lili", None), ("Hét, de a húgom négy.", dict(age=7), "", 7), ("A tesóm öt, én hét.", dict(age=7), "", 7),
+    ("Tegnap volt a szülinapom, hét lettem.", dict(age=7), "", 7), ("Nem hat, hanem hét.", dict(age=7), "", 7), ("Peti és öt.", dict(who="Peti", age=5), "Peti", 5),
+    ("Jaj, köszönöm szépen, hogy megkérdezi! Bence hat éves, kedves kis robot.", dict(who="Bence", age=6), "Bence", 6),
+    ("Tizennégy. De ne kezelj úgy, mint egy ovist, jó?", dict(age=14), "", 14), ("Az unokám Bencének hívják, hatéves.", dict(who="Bence", age=6), "Bence", 6)])
+def test_the_model_reads_a_longer_answer(conn, text, told, name, age):
+    ask(conn, RIDDLE)
+    plan = through_the_model(conn, text, **told)
+    assert (plan.listener.name, plan.listener.age) == (name, age)
+    assert plan.move.action == ("get_riddle" if age else "ask_age")
+    if not age:
+        assert is_line(plan.move.text, "who.age", name=name) and ask(conn, "Hét.").listener.age == 7
+
+
+@pytest.mark.parametrize("text, told", [("Na jó, akkor kezdhetjük végre?", dict(who="Zoli", age=9)), ("Nem hat, hanem hét.", dict(age=6)), ("Hát én nem is tudom", dict(age=6)),
+                                        ("Kezdhetnénk végre?", dict(who="", age="hat")), ("Kezdhetnénk végre?", dict(who=None, age=True))])
+def test_only_what_the_child_said_is_taken_from_the_model(conn, text, told):
+    ask(conn, RIDDLE)
+    plan = through_the_model(conn, text, **told)
+    assert plan.move.action == "get_riddle" and not plan.listener.known and not plan.listener.name
+
+
+def test_the_waiting_tale_keeps_its_topic(conn):
+    ask(conn, "Mesélj egy mesét az unokámnak a sárkányról!")
+    text = "Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem."
+    plan = through_the_model(conn, text, "tale", who="Bence", age=6)
+    assert plan.story and "sárkányról" in plan.request and (plan.listener.name, plan.listener.age) == ("Bence", 6) and not plan.listener.adult
+
+
+def test_another_mode_does_not_use_the_answer(conn):
+    ask(conn, RIDDLE)
+    ask(conn, "Inkább valami kvízeset, a Lili is szereti.")
+    assert entry.plan(conn, entry.choice("quiz", who="Lili", age=7), "Inkább valami kvízeset, a Lili is szereti.", None).listener.name == ""
+
+
+def test_talk_that_was_not_answered_yet_shows_no_note_later(conn):
+    ask(conn, RIDDLE)
+    ask(conn, "Szép az idő ma.")
+    ask(conn, "Lili, hét.")
+    assert entry.waiting(conn) == "" and conn.kids_question is None
+
+
+def test_a_third_person_is_asked_about_and_not_addressed(conn):
+    plan = ask(conn, "Akkor az unokámnak, Bencének, mondana egy szép népmesét?")
+    assert is_line(plan.move.text, "who.age.other", name="Bence")
+    plan = ask(conn, "Hat éves.")
+    assert plan.story and (plan.listener.name, plan.listener.age) == ("Bence", 6)
+
+
+@pytest.mark.parametrize("text", ["Mesélj egy mesét, ahol Bencének van egy sárkánya!", "Mesélj egy mesét arról, hogy Annának szárnya nőtt!",
+                                  "Mesélj egy mesét, ahol a hős azt mondja: Én Bence vagyok!"])
+def test_what_a_tale_is_about_is_nobody_here(conn, text):
+    family(conn, Anna=7, Bence=9)
+    ask(conn, "Anna vagyok!")
+    plan = ask(conn, text)
+    assert plan.listener.name == conn.kids_person.name == "Anna" and plan.listener.age == 7
+
+
+@pytest.mark.parametrize("text", ["Taníts matekot Bencének, hatodikos!", "Tanuljunk matekot a barátomnak, hatodikos!"])
+def test_a_lesson_for_somebody_else_leaves_the_person_alone(conn, text):
+    family(conn, Anna=7)
+    ask(conn, "Anna vagyok!")
+    before = conn.kids_person
+    assert teach(conn, "Tanuljunk! " + text).grade == 6 and conn.kids_person == before
+    conn.lesson = None
+    assert ask(conn, RIDDLE).listener.age == 7
+
+
+def test_a_pet_name_of_somebody_else(conn):
+    family(conn, András=41)
+    plan = ask(conn, "Andi vagyok, hét éves. Mondj egy találós kérdést!")
+    assert (plan.listener.name, plan.listener.age) == ("Andi", 7) and conn.services.family.members(HOME)[0]["age"] == 41
+
+
+def test_an_aborted_turn_keeps_the_question(live):  # noqa: F811
+    real, _ = live
+    real.tts.tts_one_sentence = lambda *a, **k: None
+    real.chat(RIDDLE)
+    play(real)
+    for text in ("Lili.", "Kvízezzünk!"):
+        real.chat(text)
+        real.client_abort = True
+        assert real.kids_question.step == who.NAME
+        real.client_abort = False
+    real.chat("Lili, hét.")
+    play(real)
+    assert real.kids_question is None and real.active_riddle
+
+
+def test_a_late_close_leaves_the_new_connections_title(live):  # noqa: F811
+    real, b = live
+    b.subscribe()
+    real.tts.tts_one_sentence = lambda *a, **k: None
+    real.chat(RIDDLE)
+    play(real)
+    b.reset("new")
+    b.publish(1, [{"op": "text", "id": "title", "text": "Kivel játszom?"}], owner="new")
+    assert boards.publish(real, boards.unask(real) or boards.CLEAR) == "stale" and "Kivel játszom?" in shown(b)
+
+
+# --- A misheard name ---------------------------------------------------------------------------------------------------
 
 def test_a_similar_real_name_is_confirmed(conn):
     family(conn, Anna=9)
@@ -271,7 +386,15 @@ def test_a_similar_real_name_is_confirmed(conn):
     assert plan.move.action == "get_riddle" and (plan.listener.name, plan.listener.age) == ("Anna", 9)
 
 
-@pytest.mark.parametrize("reply", ["Nem, Hanna vagyok!", "Nem Anna, hanem Hanna.", "Hanna."])
+@pytest.mark.parametrize("reply", ["Az vagyok.", "Persze, hogy én vagyok!", "Igen, kezdjük!", "Igen, Anna.", "Anna vagyok."])
+def test_yes_in_other_words(conn, reply):
+    family(conn, Anna=9)
+    ask(conn, RIDDLE)
+    ask(conn, "Hanna.")
+    assert ask(conn, reply).listener.name == "Anna"
+
+
+@pytest.mark.parametrize("reply", ["Nem, Hanna vagyok!", "Nem Anna, hanem Hanna.", "Hanna.", "Nem, Hanna.", "Nem Anna, Hanna!"])
 def test_a_denied_name_is_new(conn, reply):
     family(conn, Anna=9)
     ask(conn, RIDDLE)

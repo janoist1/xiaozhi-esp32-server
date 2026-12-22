@@ -66,6 +66,7 @@ The connection keeps one current person (`conn.kids_person`: name, and an age or
 connection forgets the person, not the family list. Every mode asks `resolve`:
 
 1. **Who:** a clear introduction ("Zsófi vagyok", "de most én vagyok Zsombi"), or the person the request is for ("az unokámnak, Bencének, hatéves").
+   Only a word for a relative or a known family name directly at the request counts, never what the tale is about ("ahol Bencének van egy sárkánya").
    Then whoever introduced themselves earlier: no voice result replaces them. Only then a recognised voice, and last a single learning profile.
 2. **Age:** said now, said earlier by the same person, learning profile (grade), family memory, else unknown.
 
@@ -78,13 +79,20 @@ round "engem is kérdezz!" starts the round that was offered.
 |---|---|
 | Nobody | asks the name (`who.name.play`, `who.name.story`) |
 | A name with a known age | greets (`who.hello`) and starts |
-| A name without an age | asks the age (`who.age`) |
+| A name without an age | asks the age (`who.age`, about a child somebody asks for: `who.age.other`) |
 | A name like one of the household's (`first_names.py`) | asks once whether it is them (`who.confirm`); after a no the name counts as new |
 | No answer or a refusal | starts at the youngest level (`who.skip`, `who.skip.name`) and does not ask again on this connection |
 
-The request survives the questions; a clear request for something else wins. Meanwhile the board says "Kivel játszom?".
-A slip ("Bense" for Bence) or a pet name ("Zsombi") is taken for the one person it fits, but never when it is a common first name itself,
-and with two that fit it asks. A wrong merge is worse than one question.
+**Answers.** The server reads an answer by itself only when the whole sentence is one (`understood`): a name, an age, both, yes or no to `who.confirm`,
+or a plain refusal. Anything else goes to the model with a `<waiting>` note (`entry.waiting`): what was asked, what waits and what is known. The model
+sees to pain, fear or another wish first; if the sentence does answer, it calls `start_mode` with the waiting kind, `who` and `age`. Both count only
+when they stand in the child's own sentence (`passed_on.py`). The request waits for two turns of ordinary talk. Another request, a stop or sleep drops it.
+An open question ends with the first sound of the reply that answers it, so an aborted turn keeps it. The board says "Kivel játszom?" with each question.
+
+**Names** (`first_names.py`): the exact name, or a pair in the pet-name table of `names_hu.json` ("Zsombi", Zsombor) with exactly one member of the
+household, is that person. A pet name without such a pair is somebody else (Boti is not Bori). A mere likeness ("Bense" for Bence) is asked about once.
+
+A lesson for somebody else ("Taníts matekot Bencének, hatodikos!") does not change the age or grade of the current person.
 
 A visitor lives only on the connection. Only a member of the family list without an age gets the one that was said, and only when the name was
 clear. Lessons write no notes about a visitor. A probable voice only sets the level, and one of somebody over 16 is ignored. A known adult is not asked
