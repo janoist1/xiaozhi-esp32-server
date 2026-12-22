@@ -1,0 +1,275 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "id": "t001",
+   "band": "4-6",
+   "title": "A kiskakas gyémánt félkrajcárja",
+   "kind": "népmese",
+   "seed": "A kiskakas a szemétdombon gyémánt félkrajcárt talál, de a török császár elveszi tőle. A kakas nem hagyja annyiban: minden reggel kéri vissza. Kútba dobják, kiissza a vizet; kemencébe teszik, eloltja a vízzel; méhkasba csukják, a méheket is magával viszi. A császár a bő nadrágjába ülteti a kakast, az pedig kiengedi a méheket. A megcsipkedett császár ugrálva kiáltja, hogy vigye a félkrajcárját, a kakas pedig boldogan hazaviszi a gazdasszonyának.",
+   "origin": "hu",
+   "source": "magyar népmese, ATU 715"
+  },
+  {
+   "id": "t002",
+   "band": "4-6",
+   "title": "A kóró és a kismadár",
+   "kind": "láncmese",
+   "seed": "A kismadár megkéri a kórót, hogy ringassa, de az nem akarja. A madár sorban segítséget kér: a kecskétől, a farkastól, a falutól, a tűztől, a víztől, a bikától, a furkótól és a féregtől, de egyik sem mozdul. Végül a kiskakas nekiindul a féregnek, erre a sor visszafelé mindenkit megmozgat. A kóró a végén vidáman ringatja a madarat.",
+   "origin": "hu",
+   "source": "Arany László: Eredeti népmesék (1862)"
+  },
+  {
+   "id": "t003",
+   "band": "4-6",
+   "title": "Kacor király",
+   "kind": "népmese",
+   "seed": "Egy elkergetett kandúr találkozik a rókával, és Kacor királynak mondja magát. A róka nagy tisztelettel hazaviszi, és elhíreszteli, milyen hatalmas úr a vendége. Az erdei állatok ebédre hívják, de annyira izgulnak, hogy a cica egyetlen fújására mind elszaladnak. A kandúr és a róka jókedvűen megeszik az ebédet.",
+   "origin": "hu",
+   "source": "Benedek Elek: Magyar mese- és mondavilág (1894–1896)"
+  },
+  {
+   "id": "t004",
+   "band": "4-6",
+   "title": "A rátóti csikótojás",
+   "kind": "tréfás mese",
+   "seed": "A rátótiak egy óriási sütőtököt találnak, és azt hiszik, csikótojás. Sorban ülnek rajta, hogy kikeljen, de semmi sem történik. Elindulnak vele tanácsért, a tök leesik és legurul a dombon. A bokorból ijedten kiugrik egy nyúl, a rátótiak meg boldogan kiáltják: ott szalad a kiscsikó!",
+   "origin": "dunantul",
+   "source": "magyar falucsúfoló népmese, ATU 1319"
+  },
+  {
+   "id": "t005",
+   "band": "4-6",
+   "title": "A nagy répa",
+   "kind": "láncmese",
+   "seed": "A nagyapó répát ültet, és az akkorára nő, hogy egyedül nem bírja kihúzni. Hívja a nagyanyót, az unokát, a kutyát, a macskát, mind húzzák együtt. A répa csak akkor mozdul meg, amikor a kisegér is segít. A végén közösen vacsoráznak.",
+   "origin": "ru",
+   "source": "orosz népmese, Afanaszjev gyűjtése (19. század)"
+  },
+  {
+   "id": "t006",
+   "band": "4-6",
+   "title": "A kesztyű",
+   "kind": "állatmese",
+   "seed": "A nagyapó elveszíti a kesztyűjét a havas erdőben. Beköltözik az egér, aztán a béka, a nyúl, a róka, a vaddisznó és végül a medve, pedig alig férnek el. Mindenki összébb húzódik, és meleg van. Amikor a nagyapó visszajön, az állatok vidáman szétszaladnak, ő pedig felveszi a meleg kesztyűt.",
+   "origin": "ua",
+   "source": "ukrán népmese"
+  },
+  {
+   "id": "t007",
+   "band": "4-6",
+   "title": "A brémai muzsikusok",
+   "kind": "állatmese",
+   "seed": "Egy öreg szamár, egy kutya, egy macska és egy kakas elindul Brémába muzsikusnak. Este fényt látnak egy házban, ahol rablók vacsoráznak. Egymás hátára állnak, és egyszerre szólalnak meg, a rablók ijedtükben elszaladnak. A négy barátnak annyira megtetszik a ház, hogy ott maradnak együtt zenélni.",
+   "origin": "de",
+   "source": "Grimm: Gyermek- és családi mesék (1812–1857)"
+  },
+  {
+   "id": "t008",
+   "band": "7-9",
+   "title": "Az égig érő fa",
+   "kind": "tündérmese",
+   "seed": "A király kertjében égig érő fa nő, és a vihar a tetejére ragadja a királykisasszonyt. A kis kanász vállalkozik rá, hogy felmászik. Odafönt egy sárkány palotájában megtalálja a királylányt, és egy sovány, elhanyagolt lóval barátkozik össze, akiről kiderül, hogy táltos. Okossággal és a táltos segítségével hazaviszi a királylányt.",
+   "origin": "hu",
+   "source": "Benedek Elek: Magyar mese- és mondavilág (1894–1896)"
+  },
+  {
+   "id": "t009",
+   "band": "7-9",
+   "title": "A kolozsvári bíró",
+   "kind": "monda",
+   "seed": "Mátyás király álruhában Kolozsvárra megy, mert azt hallja, hogy a bíró ingyen dolgoztatja a szegényeket. Vele is fát hordatnak, ő pedig titokban ráírja a nevét néhány hasábra. Másnap királyként tér vissza, előkerestetik a hasábokat, és mindenki előtt kiderül az igazság. A bírónak meg kell fizetnie az embereket.",
+   "origin": "erdely",
+   "source": "Benedek Elek: Erdélyi népmondák (1926)"
+  },
+  {
+   "id": "t010",
+   "band": "7-9",
+   "title": "Az okos lány",
+   "kind": "népmese",
+   "seed": "Mátyás király nehéz feladatokat küld egy szegény ember okos lányának. Azt kéri, jöjjön is, meg ne is, köszönjön is, meg ne is, hozzon is ajándékot, meg ne is. A lány két szita közé tett galambbal érkezik, amely a kinyitáskor elrepül. A király nevet, és elismeri, hogy túljártak az eszén.",
+   "origin": "hu",
+   "source": "Benedek Elek: Magyar mese- és mondavilág (1894–1896)"
+  },
+  {
+   "id": "t011",
+   "band": "7-9",
+   "title": "A só",
+   "kind": "népmese",
+   "seed": "Az öreg király megkérdezi a lányait, mennyire szeretik. A legkisebb azt mondja: úgy, mint az emberek a sót. A király megsértődik, a lány elmegy otthonról. Később egy lakomán a királynak minden ételt sótlanul tálalnak, ekkor érti meg, mit mondott a lánya, és kibékülnek.",
+   "origin": "hu",
+   "source": "Benedek Elek: Magyar mese- és mondavilág (1894–1896)"
+  },
+  {
+   "id": "t012",
+   "band": "7-9",
+   "title": "A csodaszarvas",
+   "kind": "monda",
+   "seed": "Hunor és Magor, a két királyfi vadászat közben egy csodálatos szarvast pillant meg. Napokon át követik mocsáron és pusztán, de a szarvas mindig eltűnik előlük. Végül gyönyörű vidékre vezeti őket, ahol letelepednek. A monda szerint tőlük származnak a hunok és a magyarok.",
+   "origin": "hu",
+   "source": "Kézai Simon: Gesta Hungarorum (13. század)"
+  },
+  {
+   "id": "t013",
+   "band": "7-9",
+   "title": "Rapsóné útja",
+   "kind": "monda",
+   "seed": "A gazdag Rapsóné gyakran elkésik a kolozsvári miséről, mert rossz az út a vára és a város között. Az ördög megépíti neki az utat egyetlen éjszaka alatt, két hegy aranyért és egy völgy ezüstért. Rapsóné két kis halomra egy-egy aranyat, közéjük egy ezüstpénzt tesz, és azt mondja: itt a két hegy arany meg a völgy ezüst. A becsapott ördög dühében összerombolja az utat, a nyoma ma is látszik.",
+   "origin": "szekely",
+   "source": "Benedek Elek: Erdélyi népmondák (1926)"
+  },
+  {
+   "id": "t014",
+   "band": "7-9",
+   "title": "Tündér Ilona és a Csallóköz",
+   "kind": "monda",
+   "seed": "Régen a Csallóközt Aranykertnek hívták, és egy dunai szigeten Tündér Ilona lakott a tündéreivel. A tündérek gyakran átmentek a rétre, egy öreg fűzfa alatt megterítettek, és bárki velük ünnepelhetett. Amikor hazamentek, aranypor hullott a hajukból, és mindenki szedhetett belőle, ezért nem volt szegény a vidéken. Egyszer egy goromba ember durvasággal fizetett a vendéglátásért. A tündérek megbántódtak és elköltöztek, az Aranykertnek pedig már csak az emléke maradt meg.",
+   "origin": "felvidek",
+   "source": "Az Osztrák–Magyar Monarchia írásban és képben, Magyarország V. (1899)"
+  },
+  {
+   "id": "t015",
+   "band": "7-9",
+   "title": "Anansi és a bölcsesség edénye",
+   "kind": "állatmese",
+   "seed": "Anansi, a pók összegyűjti a világ minden bölcsességét egy edénybe, hogy csak az övé legyen. Fel akarja vinni egy fa tetejére, de a hasára kötött edénytől nem tud mászni. A kisfia lentről azt tanácsolja, kösse a hátára. Anansi rájön, hogy mégsem nála van minden okosság, és szétszórja a világban.",
+   "origin": "gh",
+   "source": "akan népmese, Ghána"
+  },
+  {
+   "id": "t016",
+   "band": "7-9",
+   "title": "Naszreddin hodzsa és a leves illata",
+   "kind": "tréfás mese",
+   "seed": "Egy szegény ember a kenyerét a fogadó levesének gőze fölé tartja, hogy finomabb legyen. A fogadós pénzt követel az illatért. Naszreddin, a bíró megcsörgeti az erszényét, és azt mondja: az illat árát kifizettük a pénz hangjával. Mindenki nevet, a fogadós elszégyelli magát.",
+   "origin": "tr",
+   "source": "török Naszreddin-tréfa"
+  },
+  {
+   "id": "t017",
+   "band": "10-13",
+   "title": "Szent Anna tava",
+   "kind": "monda",
+   "seed": "Két gőgös testvér él két szemközti hegyi várban, és mindegyik a másikat akarja felülmúlni. Az egyik csodás hatlovas hintót nyer kockán, a másik fogadásból tizenkét lányt fogat a kocsija elé. A legszebbik, Anna megátkozza a kegyetlen várurat. A föld megnyílik, a vár elsüllyed, a helyén tó marad. Tizenkét hattyú úszik ki belőle, a parton újra lányokká válnak. Anna ott marad, kápolnát épít, róla kapta nevét a tó.",
+   "origin": "szekely",
+   "source": "Benedek Elek: Erdélyi népmondák (1926)"
+  },
+  {
+   "id": "t018",
+   "band": "10-13",
+   "title": "A Tordai-hasadék",
+   "kind": "monda",
+   "seed": "Szent László király egyedül marad a csatában, és az üldözői elől a tordai hegyek közé vágtat. Már majdnem utolérik, amikor imádkozik, és a hegy kettéhasad mögötte. Az üldözők a szakadék túlsó partján rekednek. A hasadék máig ott van, a király lovának patkónyomát is mutogatják.",
+   "origin": "erdely",
+   "source": "Benedek Elek: Erdélyi népmondák (1926)"
+  },
+  {
+   "id": "t019",
+   "band": "10-13",
+   "title": "Kinizsi Pál, az erős molnárlegény",
+   "kind": "monda",
+   "seed": "Mátyás király vadászat közben betér egy malomba, és vizet kér. A molnárlegény tálca híján egy malomkövön nyújtja oda a poharat, mintha pehelykönnyű volna. A király ámulva nézi az erejét, és magával hívja. A legényből híres, legendásan erős hadvezér lesz, Kinizsi Pál.",
+   "origin": "dunantul",
+   "source": "magyar monda; molnárlegény: hu.wikipedia.org/wiki/Kinizsi_Pál, malomkő: Jókai Mór: A magyar nemzet története regényes rajzokban, mek.oszk.hu/00800/00840"
+  },
+  {
+   "id": "t020",
+   "band": "10-13",
+   "title": "A győri érckakas",
+   "kind": "monda",
+   "seed": "Az oszmánok elfoglalják Győrt. Ali basa érckakast tesz a vízi kapu tornyára, és azzal kérkedik, hogy a magyarok csak akkor kapják vissza a várat, ha a kakas megszólal. Pálfy Miklós serege egy éjjel törökül beszélő lovasokkal közelíti meg, majd berobbantja a kaput. A harc közben háromszor kakasszó hallatszik, a védők megrémülnek, és Győr felszabadul.",
+   "origin": "dunantul",
+   "source": "Radó Vilmos: Magyar népmondák (1890)"
+  },
+  {
+   "id": "t021",
+   "band": "10-13",
+   "title": "Csörsz árka",
+   "kind": "monda",
+   "seed": "Csörsz király a szomszéd uralkodó lányát, Délibábot akarja feleségül venni. Az apja csak akkor adja, ha vízen viszi haza. Csörsz a Tiszától kezd hatalmas árkot ásatni, éjjel-nappal dolgoznak. Egy viharos éjjel villám sújtja a királyt, a munka félbemarad, Délibáb hiába várja. Az árok nyoma ma is látszik.",
+   "origin": "alfold",
+   "source": "Radó Vilmos: Magyar népmondák (1890)"
+  },
+  {
+   "id": "t023",
+   "band": "10-13",
+   "title": "Daidalosz és Ikarosz",
+   "kind": "mítosz",
+   "seed": "Daidalosz, a feltaláló és a fia Kréta szigetén raboskodik. Tollból és viaszból szárnyat készít, és figyelmezteti Ikaroszt: ne szálljon se túl alacsonyan, se túl közel a Naphoz. A fiút elragadja a repülés öröme. A viasz megolvad, Ikarosz a tengerbe zuhan. Róla nevezték el a közeli Ikaria szigetét és a körülötte lévő tengert.",
+   "origin": "gr",
+   "source": "görög mítosz, Ovidius: Átváltozások"
+  },
+  {
+   "id": "t024",
+   "band": "10-13",
+   "title": "Thor elveszett kalapácsa",
+   "kind": "mítosz",
+   "seed": "Thor kalapácsát ellopja egy óriás, és csak akkor adja vissza, ha Freyja istennő a felesége lesz. Freyja dühösen nemet mond. Heimdall ötletére Thor menyasszonynak öltözik, Loki pedig a szolgálólányának. A lakomán Thor majdnem lebukik hatalmas étvágyával, de Loki ügyesen kimagyarázza. Amikor előhozzák a kalapácsot, felkapja, és visszaszerzi, ami az övé.",
+   "origin": "skandinav",
+   "source": "skandináv mítosz, Edda: Thrymskvida"
+  },
+  {
+   "id": "t025",
+   "band": "10-13",
+   "title": "Maui megfogja a Napot",
+   "kind": "mítosz",
+   "seed": "Régen a Nap olyan gyorsan futott át az égen, hogy az emberek semmivel sem végeztek. Maui és a testvérei erős köteleket fonnak, és hajnalban csapdát állítanak a Nap üregénél. Maui addig nem engedi el, amíg a Nap meg nem ígéri, hogy lassabban jár. Azóta elég hosszúak a nappalok a munkához.",
+   "origin": "polinezia",
+   "source": "maori és polinéz mítosz"
+  },
+  {
+   "id": "t026",
+   "band": "14-16",
+   "title": "Kőmíves Kelemenné",
+   "kind": "ballada",
+   "seed": "Tizenkét kőműves építi Déva várát, de amit nappal raknak, éjjel leomlik. Babonás egyezséget kötnek: az elsőként érkező feleséget áldozzák fel a falért. Kelemen felesége jön elsőként, és Kelemen hiába kéri az eget, hogy fordítsa vissza. Az asszonyt a falba építik, a vár megáll, a kisfiuk pedig hiába várja haza az anyját. A történet kérdése: meddig köt egy rossz ígéret, és ki viseli az árát?",
+   "origin": "erdely",
+   "source": "Kriza János: Vadrózsák (1863)"
+  },
+  {
+   "id": "t027",
+   "band": "14-16",
+   "title": "A garabonciás diák",
+   "kind": "hiedelemmonda",
+   "seed": "Egy rongyos köpenyes diák kopogtat a faluban, könyv van a hóna alatt, és csak tejet meg tojást kér. Ahol szívesen látják, ott békesség van, ahol elzavarják, ott vihar támad. A falu azon vitatkozik, valóban ő hozza-e a szelet, vagy csak bűnbakot keresnek. A vége nyitva maradhat.",
+   "origin": "hu",
+   "source": "Magyar néprajzi lexikon, garabonciás"
+  },
+  {
+   "id": "t028",
+   "band": "14-16",
+   "title": "Prométheusz",
+   "kind": "mítosz",
+   "seed": "Prométheusz az istenektől ellopja a tüzet, és az embereknek adja, mert látja, hogy fáznak és félnek. Zeusz súlyosan megbünteti érte. A történet kérdése: helyes-e megszegni egy törvényt, ha másokon segít, és ki viseli a következményeket?",
+   "origin": "gr",
+   "source": "görög mítosz, Hésziodosz"
+  },
+  {
+   "id": "t029",
+   "band": "14-16",
+   "title": "Orpheusz és Eurüdiké",
+   "kind": "mítosz",
+   "seed": "Orpheusz a zenéjével még az alvilág urát is meghatja, és visszakaphatja a feleségét. Egy feltétel van: nem nézhet hátra, amíg fel nem érnek. Az út hosszú, a csend egyre nehezebb, és a kétely erősebb lesz a bizalomnál. Megfordul, és végleg elveszíti Eurüdikét.",
+   "origin": "gr",
+   "source": "görög mítosz, Ovidius: Átváltozások"
+  },
+  {
+   "id": "t030",
+   "band": "14-16",
+   "title": "Gilgames és a barátság",
+   "kind": "eposz",
+   "seed": "Gilgames, Uruk gőgös királya legyőzhetetlennek hiszi magát, amíg nem találkozik Enkiduval, a pusztai emberrel. Az ellenfelekből barátok lesznek. Enkidu elvesztése után a király az örök élet titkát keresi, de a megtalált növényt elviszi egy kígyó. Hazatérve rájön, hogy az marad utána, amit másokért épített.",
+   "origin": "mezopotamia",
+   "source": "Gilgames-eposz (Mezopotámia)"
+  },
+  {
+   "id": "t031",
+   "band": "14-16",
+   "title": "Seherezádé",
+   "kind": "kerettörténet",
+   "seed": "Egy megcsalt, keserű uralkodó minden új feleségét kivégezteti az esküvő másnapján. Seherezádé önként megy hozzá, hogy véget vessen ennek, és minden éjjel a legizgalmasabb résznél hagyja abba a mesét. Az uralkodó kíváncsisága napról napra erősebb, mint a haragja. A történetek lassan megváltoztatják, végül megkegyelmez neki, és felhagy a kegyetlenséggel.",
+   "origin": "arab",
+   "source": "Az Ezeregyéjszaka meséi"
+  }
+ ]
+}

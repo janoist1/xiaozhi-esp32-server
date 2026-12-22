@@ -22,7 +22,7 @@ STORY_INSTRUCTION = (
 
 def connected(conn):
     return (board.hub.connected(getattr(conn, "device_id", None), getattr(conn, "scope", None))
-            and allowed(conn, "server_plugin", "board_show"))
+            and allowed(conn, "server_plugin", "board_show") and kids.enabled(conn))
 
 
 def publish(conn, ops):
@@ -49,8 +49,23 @@ def riddle_ops(item, hints_given=0, solved=False):
                   {"op": "markdown", "id": "why", "text": item["explanation"]}]
 
 
+def quiz_ops(item, options, solved=False):
+    if not solved:
+        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Kvíz"},
+                {"op": "quiz", "id": "question", "question": item["question"], "choices": list(options)}]
+    answer = item["answer"][:1].upper() + item["answer"][1:]
+    return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés"}, {"op": "markdown", "id": "question", "text": item["question"]},
+            {"op": "text", "id": "answer", "text": answer}, {"op": "markdown", "id": "why", "text": item["explanation"]}]
+
+
 def riddle_step(previous, move, item=None):
-    """Board operations for a riddle reply, or None when the picture stays."""
+    """Board operations for a riddle or quiz reply, or None when the picture stays."""
+    if move.action.startswith("quiz"):
+        if item:
+            return quiz_ops(item, item["options"])
+        if move.action in ("quiz_right", "quiz_reveal"):
+            return quiz_ops(move.game.item, move.game.options, solved=True)
+        return quiz_ops(move.game.item, move.game.options) if move.action == "quiz_repeat" else None
     if item:
         return riddle_ops(item)
     if move.action in ("correct", "reveal") and previous:
@@ -80,7 +95,12 @@ class Storyboard:
 
 def tale_told(conn):
     sid, spoken = getattr(conn, "board_spoken_text", None) or (None, "")
-    return story_mode.active(conn) and sid == conn.sentence_id and len(spoken) >= MIN_TALE
+    return telling(conn) and sid == conn.sentence_id and len(spoken) >= MIN_TALE
+
+
+def telling(conn):
+    """A tale, not any other answer to "mesélj a Holdról"."""
+    return story_mode.active(conn) and getattr(conn, "kids_tale", False)
 
 
 def story_call(conn, ops):

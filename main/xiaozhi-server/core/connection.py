@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, modes as kids_modes  # ai-robot
+from core.kids import boards as kids_boards, modes as kids_modes, quiz as kids_quiz  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -296,7 +296,8 @@ class ConnectionHandler:
         self.last_humor = None
         self.lesson = None
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
-        self.kids_asked = False
+        self.kids_asked = self.kids_tale = False
+        self.kids_quiz_band = None
 
         # tts相关变量
         self.sentence_id = None
@@ -1465,6 +1466,11 @@ class ConnectionHandler:
             reply = starter(self, _speaker=speaker, **level)
             text, commit = reply.response, reply.commit
 
+        elif move.action == "quiz":
+            band = plan.listener.band if plan.listener else self.kids_quiz_band
+            text, commit = kids_quiz.start(self, band, previous if isinstance(previous, kids_quiz.Quiz) else None)
+            self.kids_quiz_band = band
+
         text = voiceid.output(self, text)
         item = commit.item if commit and not joke else None
         ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
@@ -1491,7 +1497,7 @@ class ConnectionHandler:
                 self._humor_starter = True
             elif not commit:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
-                self.last_humor = "get_riddle" if move.text and not plan.question else None
+                self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith("quiz") else None
             if in_dialogue:
                 self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
                 self.dialogue.put(Message(role="assistant", content=text))
@@ -1572,9 +1578,13 @@ class ConnectionHandler:
             if lesson_turn:
                 lesson.save_notes(self, lesson_turn)
                 lesson.record(self, current_sentence_id)
-            kids_modes.settle(self, plan)
-            kids_modes.begin_story(self, plan, current_sentence_id)
-            kids_modes.finish(self, plan)
+            with self._turn_lock:
+                ours = not self._turn_cancelled(current_sentence_id)
+                if ours:  # A late worker must not touch the state of a newer turn.
+                    kids_modes.settle(self, plan)
+                    kids_modes.begin_story(self, plan, current_sentence_id)
+            if ours:
+                kids_modes.finish(self, plan)
             turn_timing.begin_reply(self, current_sentence_id)
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
 
@@ -1674,7 +1684,7 @@ class ConnectionHandler:
                     functions.append(board_tool)
             advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             if "board_show" in advertised_tools:
-                telling = story_mode.active(self)
+                telling = kids_boards.telling(self)
                 board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else board.INSTRUCTION)
             else:
                 messages = board.without_board_calls(messages)
@@ -2213,6 +2223,7 @@ class ConnectionHandler:
                             da_response = self._clean_response_garbage(da_response)
                             if any(c.isalnum() for c in da_response):
                                 self.board_spoken_sid = current_sentence_id
+                                self.board_spoken_text = (current_sentence_id, da_response)
                             self.tts.store_tts_text(current_sentence_id, da_response)
                             self.dialogue.put(Message(role="assistant", content=da_response))
 

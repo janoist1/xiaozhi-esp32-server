@@ -1,0 +1,2233 @@
+{
+ "version": 1,
+ "curriculum": {
+  "name": "Nemzeti alaptanterv, 110/2012. (VI. 4.) Korm. rendelet, a 2020-as módosítás szerint (5/2020. Korm. rendelet)",
+  "source": "https://njt.jog.gov.hu/jogszabaly/2012-110-20-22",
+  "checked": "2026-12-22",
+  "note": "A tantárgyi fő témakörökhöz kötve, saját szavakkal. A 2020-as kerettanterv évfolyamonkénti sorrendjét iskolai helyi tanterveken keresztül néztük meg."
+ },
+ "items": [
+  {
+   "id": "matematika-0-01",
+   "subject": "matematika",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "számolás tízig tárgyakkal",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "matematika-0-02",
+   "subject": "matematika",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "több, kevesebb, ugyanannyi",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "matematika-0-03",
+   "subject": "matematika",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "formák keresése a szobában",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "matematika-0-04",
+   "subject": "matematika",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "hogyan folytatódik a sor",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "matematika-1-01",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "számolás tárgyakkal",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-02",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "összeadás és kivonás húszig",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-03",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "számok százig",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-04",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "szorzás mint ismételt összeadás",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-05",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "páros és páratlan számok",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-06",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "síkidomok",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-07",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "óra és idő",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-1-08",
+   "subject": "matematika",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "mérés és összehasonlítás",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-01",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "szorzótábla és osztás",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-02",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "számok tízezerig",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-03",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "írásbeli összeadás és kivonás",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-04",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "törtek: fél, negyed, harmad",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-05",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "kerület és terület rácson",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-06",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "mértékegységek",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-07",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "szöveges feladatok",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-3-08",
+   "subject": "matematika",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "tükrözés és szimmetria",
+   "origin": "general",
+   "curriculum": "Matematika 1–4."
+  },
+  {
+   "id": "matematika-5-01",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "törtek összeadása",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-02",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "tizedes törtek",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-03",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "negatív számok",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-04",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "oszthatóság",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-05",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "százalék",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-06",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "arányok",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-07",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "szögek és háromszögek",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-5-08",
+   "subject": "matematika",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "téglatest térfogata",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-01",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "hatványozás",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-02",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "egyenletek",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-03",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "Pitagorasz-tétel",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-04",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "függvények és grafikonok",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-05",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "kör kerülete és területe",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-06",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "valószínűség",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-07",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "átlag és adatok",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-7-08",
+   "subject": "matematika",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "algebrai kifejezések",
+   "origin": "general",
+   "curriculum": "Matematika 5–8."
+  },
+  {
+   "id": "matematika-9-01",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "egyenletrendszerek",
+   "origin": "general",
+   "curriculum": "Matematika 9–12."
+  },
+  {
+   "id": "matematika-9-02",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "másodfokú egyenlet",
+   "origin": "general",
+   "curriculum": "Matematika 9–12."
+  },
+  {
+   "id": "matematika-9-03",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "hasonlóság és arányok",
+   "origin": "general",
+   "curriculum": "Matematika 9–12."
+  },
+  {
+   "id": "matematika-9-04",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "szögfüggvények",
+   "origin": "general",
+   "curriculum": "Matematika 9–12."
+  },
+  {
+   "id": "matematika-9-05",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "halmazok és logika",
+   "origin": "general",
+   "curriculum": "Matematika 9–12."
+  },
+  {
+   "id": "matematika-9-06",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "kombinatorika és valószínűség",
+   "origin": "general",
+   "curriculum": "Matematika 9–12."
+  },
+  {
+   "id": "matematika-9-07",
+   "subject": "matematika",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "kamatos kamat",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-0-01",
+   "subject": "magyar",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "rímelő szavak",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-0-02",
+   "subject": "magyar",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "szótagolás tapssal",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-0-03",
+   "subject": "magyar",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "mivel kezdődik a szó",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-0-04",
+   "subject": "magyar",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "ellentétek",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-0-05",
+   "subject": "magyar",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "mondókák és kiszámolók",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-1-01",
+   "subject": "magyar",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "hangok és betűk",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-1-02",
+   "subject": "magyar",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "szótagolás",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-1-03",
+   "subject": "magyar",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "rövid és hosszú hangok",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-1-04",
+   "subject": "magyar",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "rímek és mondókák",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-1-05",
+   "subject": "magyar",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "mesék szereplői",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-1-06",
+   "subject": "magyar",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "mondatfajták",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-01",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "szófajok: ige, főnév, melléknév",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-02",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "j vagy ly",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-03",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "toldalékok",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-04",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "szólások és közmondások",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-05",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "mese, monda, legenda",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-06",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "fogalmazás felépítése",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 1–4."
+  },
+  {
+   "id": "magyar-3-07",
+   "subject": "magyar",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "népmesék a magyar tájakról",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "magyar-5-01",
+   "subject": "magyar",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "szóalkotás",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-5-02",
+   "subject": "magyar",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "hangtörvények",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-5-03",
+   "subject": "magyar",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "hasonlat, megszemélyesítés, metafora",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-5-04",
+   "subject": "magyar",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "János vitéz",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-5-05",
+   "subject": "magyar",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "népballadák",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-5-06",
+   "subject": "magyar",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "helyesírás: egybe vagy külön",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-7-01",
+   "subject": "magyar",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "mondatrészek",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-7-02",
+   "subject": "magyar",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "összetett mondatok",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-7-03",
+   "subject": "magyar",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "műnemek és műfajok",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-7-04",
+   "subject": "magyar",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "Petőfi és Arany",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-7-05",
+   "subject": "magyar",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "a novella felépítése",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-7-06",
+   "subject": "magyar",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "érvelés",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 5–8."
+  },
+  {
+   "id": "magyar-9-01",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "Homérosz és az eposz",
+   "origin": "gr",
+   "curriculum": "Magyar nyelv és irodalom 9–12."
+  },
+  {
+   "id": "magyar-9-02",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "Shakespeare: Rómeó és Júlia",
+   "origin": "world",
+   "curriculum": "Magyar nyelv és irodalom 9–12."
+  },
+  {
+   "id": "magyar-9-03",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "Balassi Bálint",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 9–12."
+  },
+  {
+   "id": "magyar-9-04",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "Csokonai és a felvilágosodás",
+   "origin": "hu",
+   "curriculum": "Magyar nyelv és irodalom 9–12."
+  },
+  {
+   "id": "magyar-9-05",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "stílus és szóképek",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 9–12."
+  },
+  {
+   "id": "magyar-9-06",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "érvelő esszé felépítése",
+   "origin": "general",
+   "curriculum": "Magyar nyelv és irodalom 9–12."
+  },
+  {
+   "id": "magyar-9-07",
+   "subject": "magyar",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "más népek nagy eposzai: Gilgames, Kalevala",
+   "origin": "world",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-0-01",
+   "subject": "kornyezet",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "állatok és kicsinyeik",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-0-02",
+   "subject": "kornyezet",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "színek a természetben",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-0-03",
+   "subject": "kornyezet",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "az öt érzék",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-0-04",
+   "subject": "kornyezet",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "mi úszik, mi süllyed",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-1-01",
+   "subject": "kornyezet",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "évszakok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-1-02",
+   "subject": "kornyezet",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "az emberi test részei",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-1-03",
+   "subject": "kornyezet",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "háziállatok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-1-04",
+   "subject": "kornyezet",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "egészséges étkezés",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-1-05",
+   "subject": "kornyezet",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "az időjárás",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-1-06",
+   "subject": "kornyezet",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "növények részei",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-3-01",
+   "subject": "kornyezet",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "a víz halmazállapotai",
+   "origin": "general",
+   "curriculum": "Környezetismeret 3–4."
+  },
+  {
+   "id": "kornyezet-3-02",
+   "subject": "kornyezet",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "élőhelyek és táplálékláncok",
+   "origin": "general",
+   "curriculum": "Környezetismeret 3–4."
+  },
+  {
+   "id": "kornyezet-3-03",
+   "subject": "kornyezet",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "égtájak és térkép",
+   "origin": "general",
+   "curriculum": "Környezetismeret 3–4."
+  },
+  {
+   "id": "kornyezet-3-04",
+   "subject": "kornyezet",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "Magyarország tájai",
+   "origin": "hu",
+   "curriculum": "Környezetismeret 3–4."
+  },
+  {
+   "id": "kornyezet-3-05",
+   "subject": "kornyezet",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "az érzékszervek",
+   "origin": "general",
+   "curriculum": "Környezetismeret 3–4."
+  },
+  {
+   "id": "kornyezet-3-06",
+   "subject": "kornyezet",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "energia a mindennapokban",
+   "origin": "general",
+   "curriculum": "Környezetismeret 3–4."
+  },
+  {
+   "id": "kornyezet-5-01",
+   "subject": "kornyezet",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "a Föld mozgásai",
+   "origin": "general",
+   "curriculum": "Természettudomány 5–6."
+  },
+  {
+   "id": "kornyezet-5-02",
+   "subject": "kornyezet",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "éghajlati övek",
+   "origin": "general",
+   "curriculum": "Természettudomány 5–6."
+  },
+  {
+   "id": "kornyezet-5-03",
+   "subject": "kornyezet",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "erdők és mezők élővilága",
+   "origin": "general",
+   "curriculum": "Természettudomány 5–6."
+  },
+  {
+   "id": "kornyezet-5-04",
+   "subject": "kornyezet",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "a talaj",
+   "origin": "general",
+   "curriculum": "Természettudomány 5–6."
+  },
+  {
+   "id": "kornyezet-5-05",
+   "subject": "kornyezet",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "elektromos áramkör",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-5-06",
+   "subject": "kornyezet",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "az emberi szervezet",
+   "origin": "general",
+   "curriculum": "Természettudomány 5–6."
+  },
+  {
+   "id": "kornyezet-7-01",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "sejtek",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 7–8."
+  },
+  {
+   "id": "kornyezet-7-02",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "erő és mozgás",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 7–8."
+  },
+  {
+   "id": "kornyezet-7-03",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "atomok és elemek",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 7–8."
+  },
+  {
+   "id": "kornyezet-7-04",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "a kontinensek",
+   "origin": "world",
+   "curriculum": "Fizika, kémia, biológia, földrajz 7–8."
+  },
+  {
+   "id": "kornyezet-7-05",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "öröklődés",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 7–8."
+  },
+  {
+   "id": "kornyezet-7-06",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "fény és hang",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 7–8."
+  },
+  {
+   "id": "kornyezet-7-07",
+   "subject": "kornyezet",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "nemzeti parkok: Hortobágy, Aggtelek, Balaton-felvidék",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "kornyezet-9-01",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "Newton törvényei",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "kornyezet-9-02",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "energia és munka",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "kornyezet-9-03",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "kémiai kötések",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "kornyezet-9-04",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "savak és lúgok",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "kornyezet-9-05",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "a sejt működése",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "kornyezet-9-06",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "ökológia és klímaváltozás",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "kornyezet-9-07",
+   "subject": "kornyezet",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "térképek és időzónák",
+   "origin": "general",
+   "curriculum": "Fizika, kémia, biológia, földrajz 9–10."
+  },
+  {
+   "id": "tortenelem-0-01",
+   "subject": "tortenelem",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "régi tárgyak",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-0-02",
+   "subject": "tortenelem",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "ünnepek a családban",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-1-01",
+   "subject": "tortenelem",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "régen és most",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-1-02",
+   "subject": "tortenelem",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "ünnepeink",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-1-03",
+   "subject": "tortenelem",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "a család története",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-3-01",
+   "subject": "tortenelem",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "magyar mondák",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-3-02",
+   "subject": "tortenelem",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "várak és lovagok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-3-03",
+   "subject": "tortenelem",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "március tizenötödike",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-3-04",
+   "subject": "tortenelem",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "az idő mérése, évszázadok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-3-05",
+   "subject": "tortenelem",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "népszokások: busójárás, locsolkodás, betlehemezés",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-3-06",
+   "subject": "tortenelem",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "gyerekek élete régen és más országokban",
+   "origin": "world",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-5-01",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "ősemberek",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-5-02",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "az ókori Egyiptom",
+   "origin": "eg",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-5-03",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "görögök és rómaiak",
+   "origin": "world",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-5-04",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "a honfoglalás",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-5-05",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "Szent István",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-5-06",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "Hunyadi Mátyás",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-5-07",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "nagy felfedezések",
+   "origin": "world",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-5-08",
+   "subject": "tortenelem",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "híres várak: Eger, Munkács, Déva",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-01",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "a reformkor",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-02",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "az ipari forradalom",
+   "origin": "world",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-03",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "a forradalom és szabadságharc",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-04",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "az első világháború",
+   "origin": "world",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-05",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "a második világháború",
+   "origin": "world",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-06",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "a rendszerváltás",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-7-07",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "magyar feltalálók és tudósok",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "tortenelem-7-08",
+   "subject": "tortenelem",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "magyarok a szomszédos országokban",
+   "origin": "hu",
+   "curriculum": "Történelem 5–8."
+  },
+  {
+   "id": "tortenelem-9-01",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "az athéni demokrácia",
+   "origin": "gr",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-02",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "a Római Birodalom",
+   "origin": "world",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-03",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "a középkori város",
+   "origin": "general",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-04",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "a tatárjárás",
+   "origin": "hu",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-05",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "Mátyás király reformjai",
+   "origin": "hu",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-06",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "a mohácsi csata",
+   "origin": "hu",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-07",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "reformáció",
+   "origin": "world",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-08",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "nemzetiségek Magyarországon, a romák története",
+   "origin": "hu",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "tortenelem-9-09",
+   "subject": "tortenelem",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "az iszlám születése és az Arab Birodalom",
+   "origin": "arab",
+   "curriculum": "Történelem 9–12."
+  },
+  {
+   "id": "angol-0-01",
+   "subject": "angol",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "színek",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-0-02",
+   "subject": "angol",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "állathangok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-0-03",
+   "subject": "angol",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "számok ötig",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-1-01",
+   "subject": "angol",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "színek",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-1-02",
+   "subject": "angol",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "számok tízig",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-1-03",
+   "subject": "angol",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "állatok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-1-04",
+   "subject": "angol",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "köszönések",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-1-05",
+   "subject": "angol",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "családtagok",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "angol-3-01",
+   "subject": "angol",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "ételek",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 4."
+  },
+  {
+   "id": "angol-3-02",
+   "subject": "angol",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "ruhák",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 4."
+  },
+  {
+   "id": "angol-3-03",
+   "subject": "angol",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "napok és hónapok",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 4."
+  },
+  {
+   "id": "angol-3-04",
+   "subject": "angol",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "to be: I am, you are",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 4."
+  },
+  {
+   "id": "angol-3-05",
+   "subject": "angol",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "az iskola szavai",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 4."
+  },
+  {
+   "id": "angol-3-06",
+   "subject": "angol",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "szeretem, nem szeretem",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 4."
+  },
+  {
+   "id": "angol-5-01",
+   "subject": "angol",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "egyszerű jelen idő",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-5-02",
+   "subject": "angol",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "folyamatos jelen",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-5-03",
+   "subject": "angol",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "kérdések feltevése",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-5-04",
+   "subject": "angol",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "napi rutin",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-5-05",
+   "subject": "angol",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "útbaigazítás",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-7-01",
+   "subject": "angol",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "egyszerű múlt",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-7-02",
+   "subject": "angol",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "jövő idő",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-7-03",
+   "subject": "angol",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "összehasonlítás",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-7-04",
+   "subject": "angol",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "utazás",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-7-05",
+   "subject": "angol",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "present perfect alapok",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 5–8."
+  },
+  {
+   "id": "angol-9-01",
+   "subject": "angol",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "present perfect és past simple",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 9–12."
+  },
+  {
+   "id": "angol-9-02",
+   "subject": "angol",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "feltételes mondatok",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 9–12."
+  },
+  {
+   "id": "angol-9-03",
+   "subject": "angol",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "szenvedő szerkezet",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 9–12."
+  },
+  {
+   "id": "angol-9-04",
+   "subject": "angol",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "véleménykifejtés",
+   "origin": "general",
+   "curriculum": "Élő idegen nyelv 9–12."
+  },
+  {
+   "id": "angol-9-05",
+   "subject": "angol",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "érettségi szóbeli témák",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-0-01",
+   "subject": "digitalis",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "lépések sorban: robotos játék",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-0-02",
+   "subject": "digitalis",
+   "grades": [
+    0,
+    0
+   ],
+   "text": "mire jó egy robot",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-1-01",
+   "subject": "digitalis",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "mi a számítógép",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-1-02",
+   "subject": "digitalis",
+   "grades": [
+    1,
+    2
+   ],
+   "text": "lépések és utasítások sorban",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-3-01",
+   "subject": "digitalis",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "algoritmusok a mindennapokban",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 3–4."
+  },
+  {
+   "id": "digitalis-3-02",
+   "subject": "digitalis",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "biztonság az interneten",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 3–4."
+  },
+  {
+   "id": "digitalis-3-03",
+   "subject": "digitalis",
+   "grades": [
+    3,
+    4
+   ],
+   "text": "bemenet és kimenet",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 3–4."
+  },
+  {
+   "id": "digitalis-5-01",
+   "subject": "digitalis",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "ismétlés és elágazás",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 5–8."
+  },
+  {
+   "id": "digitalis-5-02",
+   "subject": "digitalis",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "kettes számrendszer",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-5-03",
+   "subject": "digitalis",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "jó jelszavak",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 5–8."
+  },
+  {
+   "id": "digitalis-5-04",
+   "subject": "digitalis",
+   "grades": [
+    5,
+    6
+   ],
+   "text": "robotok érzékelői",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 5–8."
+  },
+  {
+   "id": "digitalis-7-01",
+   "subject": "digitalis",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "változók",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 5–8."
+  },
+  {
+   "id": "digitalis-7-02",
+   "subject": "digitalis",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "hogyan tanul a mesterséges intelligencia",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-7-03",
+   "subject": "digitalis",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "adatok és táblázatok",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 5–8."
+  },
+  {
+   "id": "digitalis-7-04",
+   "subject": "digitalis",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "álhírek felismerése",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 5–8."
+  },
+  {
+   "id": "digitalis-7-05",
+   "subject": "digitalis",
+   "grades": [
+    7,
+    8
+   ],
+   "text": "Neumann János és az első számítógépek",
+   "origin": "hu",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-9-01",
+   "subject": "digitalis",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "függvények és ciklusok",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 9–11."
+  },
+  {
+   "id": "digitalis-9-02",
+   "subject": "digitalis",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "adattípusok és listák",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 9–11."
+  },
+  {
+   "id": "digitalis-9-03",
+   "subject": "digitalis",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "forráskritika",
+   "origin": "general",
+   "curriculum": "Digitális kultúra 9–11."
+  },
+  {
+   "id": "digitalis-9-04",
+   "subject": "digitalis",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "titkosítás alapjai",
+   "origin": "general",
+   "curriculum": ""
+  },
+  {
+   "id": "digitalis-9-05",
+   "subject": "digitalis",
+   "grades": [
+    9,
+    10
+   ],
+   "text": "a mesterséges intelligencia korlátai",
+   "origin": "general",
+   "curriculum": ""
+  }
+ ]
+}

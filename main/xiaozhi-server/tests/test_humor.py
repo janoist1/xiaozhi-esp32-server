@@ -285,6 +285,9 @@ class HumorTests(unittest.TestCase):
         assets = patch.object(humor, "ASSETS", self.assets)
         assets.start()
         self.addCleanup(assets.stop)
+        checked = patch("core.kids.library.usable", return_value=True)  # These test riddles have no check results.
+        checked.start()
+        self.addCleanup(checked.stop)
         for kind, items in (("jokes", JOKES), ("riddles", RIDDLES)):
             (self.assets / f"{kind}_hu.json").write_text(json.dumps(dict(version=1, items=items)))
         for cache in (humor._catalog, humor._history, humor._round):

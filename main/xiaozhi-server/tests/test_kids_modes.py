@@ -9,7 +9,7 @@ import pytest
 
 from core import board, kids
 from core.admin import kids as admin
-from core.kids import boards, listener as who, modes
+from core.kids import boards, library, listener as who, modes, quiz
 from core.learning.catalog import SUBJECTS, grade_for_age
 from core.learning.store import LearningStore
 from core.utils import humor, story_mode, turn_record
@@ -30,6 +30,15 @@ def conn(tmp_path):
               dialogue=NS(dialogue=[]), lesson=None, story_active=False, _turn_cancelled=lambda sid: False)
 
 
+@pytest.fixture
+def checked(monkeypatch):
+    """Use these items as if the checker had passed them."""
+    active = {}
+    real = library.active
+    monkeypatch.setattr(library, "active", lambda kind: active.get(kind, real(kind)))
+    return active.__setitem__
+
+
 def ask(conn, text, speaker=None):
     story_mode.on_user_turn(conn, text)
     plan = modes.route(conn, text, speaker, humor.current_move(conn, text))
@@ -48,12 +57,12 @@ def test_bands_cover_four_to_sixteen():
     for band in kids.data()["bands"]:
         chosen = [r for r in RIDDLES if kids.fits(band, r)]
         assert len(chosen) >= 50 and max(r["min_age"] for r in chosen) <= band["from"]
-        assert all(SUBJECTS[s]["topics"] for s in SUBJECTS) and admin._topics(band)
+        assert all(all(SUBJECTS[s]["topics"].values()) for s in SUBJECTS)
     assert [grade_for_age(a) for a in (4, 6, 14, 15, 16)] == [0, 1, 8, 9, 10]
 
 
 def test_riddle_pictures_match_the_catalog():
-    assert set(kids.pictures()) <= {r["id"] for r in RIDDLES}
+    assert set(kids.pictures()) <= {r["id"] for r in library.everything("riddle")}
 
 
 # --- Age in speech -----------------------------------------------------------------------------------------------------
@@ -75,6 +84,34 @@ def test_find_age(text, age):
 ])
 def test_answers(text, name, age):
     assert who.answered_name(text) == name and who.answered_age(text, name) == age
+
+
+@pytest.mark.parametrize("text", ["Az anyukám harminc éves.", "Apukám negyven éves", "Mesélj egy sárkányról, aki ötven éves!", "Nem vagyok öt éves",
+                                  "Kiscsoportos a húgom", "A nagyim hetven éves", "A tesóm, Peti, hét éves"])
+def test_someone_elses_age(text):
+    assert who.find_age(text) is None
+
+
+@pytest.mark.parametrize("reply, saved", [
+    ("Nyolcéves vagyok.", []), ("Középsős vagyok, öt éves.", []), ("Bocsi, hét éves vagyok.", []), ("Tessék, hét éves vagyok.", []),
+    ("A nevem Kovács Anna, hét éves vagyok.", ["Anna"]), ("Zoénak hívnak, hét éves vagyok.", ["Zoé"]), ("Kovács Bence vagyok, nyolc.", ["Bence"])])
+def test_saved_names(conn, reply, saved):
+    ask(conn, "Mondj egy találós kérdést!")
+    assert ask(conn, reply).listener.source == who.SAID
+    assert [m["name"] for m in conn.services.family.members(HOME)] == saved
+
+
+def test_the_only_profile_gets_no_age_from_an_unnamed_voice(conn):
+    conn.config = {}
+    conn.services.learning.save_child(HOME, {"name": "Bence", "grade": 6})
+    assert ask(conn, "Mesélj egy mesét, négy éves vagyok!").listener.age == 4
+    assert conn.services.family.members(HOME) == []
+
+
+def test_sure_voice_beats_an_unnamed_statement(conn):
+    conn.services.family.remember(HOME, "Anna", age=11, source="introduced")
+    ask(conn, "Mesélj egy mesét, négy éves vagyok!")
+    assert who.resolve(conn, conn.services, "", heard("Anna")).age == 11
 
 
 # --- Who is listening --------------------------------------------------------------------------------------------------
@@ -155,9 +192,12 @@ def test_no_answer_never_blocks(conn, reply):
 
 
 @pytest.mark.parametrize("reply", ["Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
+                                   "Ne mesélj!", "Hagyjuk!", "Mégsem kérem.", "Nem akarok játszani.", "Fáj a hasam.", "Hívd fel anyát!",
+                                   "Játsszunk barkochbát!", "Mondj egy mondókát!", "Várj, előbb kimegyek a mosdóba.",
                                    "Tegnap voltunk az állatkertben, és láttunk egy zsiráfot"])
 def test_another_request_is_simply_answered(conn, reply):
     ask(conn, "Mondj egy találós kérdést!")
+    assert conn.kids_question
     plan = ask(conn, reply)
     assert plan.move.action not in ("get_riddle", "ask_age") and not plan.story
     assert conn.kids_question is None
@@ -197,6 +237,16 @@ def test_lesson_and_riddle_share_what_was_said(conn):
     assert say(conn, "Tanuljunk!").grade == 9
 
 
+def test_lesson_corrects_a_guessed_or_misheard_level(conn):
+    conn.services.family.remember(HOME, "Anna", age=5, source="introduced")
+    say(conn, "Tanuljunk matekot!", heard("Anna", "probable"))
+    assert say(conn, "Nyolc éves vagyok!").grade == 2
+    conn.lesson = conn.kids_said = None
+    say(conn, "Tanuljunk matekot!")
+    assert say(conn, "Hét.").grade == 7
+    assert say(conn, "Nyolc éves vagyok!").grade == 2
+
+
 def test_preschool_lesson(conn):
     conn.services.family.remember(HOME, "Anna", age=4, source="introduced")
     from core.learning import lesson
@@ -208,7 +258,8 @@ def test_preschool_lesson(conn):
 # --- Stories -----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text, tale", [("Mesélj egy mesét!", True), ("Mesélj!", True), ("Mondj egy mesét a sárkányról!", True),
-                                        ("Mesélj a Holdról!", False), ("Mesélj magadról!", False), ("Mesélj nekem valamit!", True)])
+                                        ("Mesélj a Holdról!", False), ("Mesélj magadról!", False), ("Köszönöm a mesét!", False), ("Szereted a meséket?", False),
+                                        ("Kérdezz ki a meséből!", False), ("A mesék szereplői!", False), ("Egy mesét!", True), ("Olvass esti mesét!", True), ("Mesélj nekem valamit!", True)])
 def test_only_a_tale_asks(conn, text, tale):
     assert modes.wants_tale(text) == tale
     assert (ask(conn, text).question is not None) == tale
@@ -323,7 +374,7 @@ def test_story_prompt_without_a_viewer_has_no_board(live):
 def test_scenes_follow_the_playback(live):
     real, b = live
     b.subscribe()
-    real.sentence_id, real.story_active, real.turn_count = "tale", True, 3
+    real.sentence_id, real.story_active, real.kids_tale, real.turn_count = "tale", True, True, 3
     real.board_spoken_text = ("tale", "x" * 900)
     scenes = [{"op": "text", "id": f"scene{i}", "text": f"🐻 Jelenet {i}"} for i in (1, 2, 3)]
     status, told = boards.story_call(real, [*scenes, {"op": "quiz"}])
@@ -345,13 +396,128 @@ def test_a_told_tale_gets_no_second_model_round(tool, live, spoken, action):  # 
     show, _ = tool
     real, b = live
     b.subscribe()
-    real.sentence_id, real.story_active = "tale", True
+    real.sentence_id, real.story_active, real.kids_tale = "tale", True, True
     real.board_spoken_text = ("tale", spoken)
     result = asyncio.run(show.board_show(real, ops=[{"op": "text", "id": "scene1", "text": "🐻 Maci"}]))
     assert result.action == show.Action[action]
     broken = {"name": "board_show", "id": "1", "arguments": "{}", "board_error": "bad"}
     result = asyncio.run(real.func_handler.handle_llm_function_call(real, broken, advertised_tools={"board_show"}))
     assert result.action == show.Action[action]
+
+
+# --- Quiz ---------------------------------------------------------------------------------------------------------------
+
+LEGS = dict(id="q002", band="4-6", question="Hány lába van egy póknak?", answer="nyolc", wrong=["négy", "hat"], accept=[],
+            explanation="A póknak nyolc lába van.", origin="general", source="x")
+
+
+def game(item=LEGS, **state):
+    return quiz.Quiz(item, (item["wrong"][0], item["answer"], item["wrong"][1]), humor.time.monotonic(), **state)
+
+
+@pytest.mark.parametrize("text, wanted", [
+    ("Kvízezzünk!", True), ("Kérek egy kvízt!", True), ("Kvízt kérek", True), ("Játsszunk kvízt!", True), ("Szeretnék kvízezni", True),
+    ("Kvízezzünk matekból!", False), ("Ne kvízezzünk!", False), ("Kérdezz ki!", False), ("Mi az a kvíz?", False)])
+def test_quiz_requests(text, wanted):
+    assert quiz.requested(text) == wanted
+
+
+@pytest.mark.parametrize("text, action", [
+    ("Nyolc", "quiz_right"), ("Szerintem nyolc.", "quiz_right"), ("8", "quiz_right"), ("B", "quiz_right"), ("Bé!", "quiz_right"),
+    ("A második", "quiz_right"), ("Nyolc lába van", "quiz_right"), ("Hat", "quiz_wrong"), ("Á", "quiz_wrong"), ("Az első", "quiz_wrong"),
+    ("Nem tudom", "quiz_reveal"), ("Feladom", "quiz_reveal"), ("Mondd újra!", "quiz_repeat"), ("Várj!", "quiz_wait"), ("Izé", "quiz_unclear"),
+    ("Hat vagy nyolc", "quiz_unclear"), ("Nem nyolc", "quiz_unclear"), ("Elég volt!", "quiz_end"), ("Hány óra van?", "ordinary"),
+    ("Mesélj egy mesét!", "ordinary"), ("Kapcsold fel a lámpát!", "ordinary"), ("Csend!", "ordinary"), ("Mondj egy viccet!", "ordinary")])
+def test_quiz_answers(text, action):
+    move = quiz.route(game(), text)
+    assert move.action == action
+    if action in ("quiz_wrong", "quiz_wait", "quiz_end"):
+        assert LEGS["explanation"] not in move.text and "helyes" not in move.text
+
+
+def test_quiz_round():
+    move = quiz.route(game(), "hat")
+    assert "Négy vagy nyolc?" in move.text
+    assert quiz.route(move.game, "hat").action == "quiz_unclear"
+    assert quiz.route(move.game, "négy").action == "quiz_reveal"
+    move = quiz.route(move.game, "nyolc")
+    assert move.game.right == 1 and move.text.endswith("Jöhet a következő?")
+    assert quiz.route(move.game, "Igen!").action == "quiz"
+    assert quiz.route(move.game, "Nem, köszönöm.").action == "quiz_end"
+    assert quiz.route(move.game, "Mesélj inkább!").action == "ordinary"
+    assert "Három kérdésből kettő" in quiz.route(game(solved=True, asked=3, right=2), "elég").text
+
+
+def test_every_quiz_question_is_playable():
+    for item in library.everything("quiz"):
+        live = quiz.Quiz(item, (item["wrong"][0], item["answer"], item["wrong"][1]), humor.time.monotonic())
+        for said in (item["answer"], *item["accept"]):
+            assert quiz.route(live, said).action == "quiz_right", (item["id"], said)
+        for said in item["wrong"]:
+            assert quiz.route(live, said).action == "quiz_wrong", (item["id"], said)
+        board.Scene().apply(boards.quiz_ops(item, live.options))
+        solved = boards.quiz_ops(item, live.options, solved=True)
+        board.Scene().apply(solved)
+        assert item["explanation"] not in json.dumps(boards.quiz_ops(item, live.options), ensure_ascii=False)
+
+
+@pytest.mark.parametrize("viewer", [False, True])
+def test_quiz_through_the_chat(live, viewer, checked):
+    real, b = live
+    if viewer:
+        b.subscribe()
+    checked("quiz", [LEGS])
+    said = []
+    real.tts.tts_one_sentence = lambda *a, content_detail=None, **k: said.append(content_detail)
+    for text in ("Kvízezzünk!", "Öt."):
+        real.chat(text)
+    assert "hány éves" in said[0] and said[1].startswith(LEGS["question"])
+    assert real.active_riddle is None and LEGS["question"] not in shown(b)  # Nothing before the voice.
+    play(real)
+    assert isinstance(real.active_riddle, quiz.Quiz) and (LEGS["question"] in shown(b)) == viewer
+    assert LEGS["explanation"] not in shown(b)
+    real.chat("Nyolc!")
+    assert LEGS["explanation"] not in shown(b)
+    play(real)
+    assert (LEGS["explanation"] in shown(b)) == viewer and LEGS["explanation"] in said[2]
+    real.chat("Nem kérek többet")
+    assert real.active_riddle is None and "köszönöm" in said[3]
+    real.llm.response_with_functions.assert_not_called()
+
+
+def test_quiz_with_a_subject_is_a_lesson(conn, checked):
+    checked("quiz", [LEGS])
+    assert ask(conn, "Kvízezzünk matekból!").move.action == "ordinary"
+    assert say(conn, "Kvízezzünk matekból!").subject == "matematika"
+    assert ask(conn, "Kvízezzünk!").move.action == "ordinary"  # Stays in the lesson.
+
+
+# --- Prepared content ---------------------------------------------------------------------------------------------------
+
+def test_only_checked_content_is_used():
+    ledger = library.checks()
+    for kind in library.KINDS:
+        for item in library.active(kind):
+            assert ledger[item["id"]]["digest"] == item["check"]["digest"] and ledger[item["id"]]["score"] >= 7
+    item = library.everything("quiz")[0]
+    with patch.object(library, "checks", lambda: {item["id"]: dict(digest=library.digest(item), status="pass", date="", score=9)}):
+        assert library.check(item)["status"] == "pass"
+        assert library.check(dict(item, answer="más"))["status"] == library.UNCHECKED
+
+
+def test_prepared_tale(conn, checked):
+    tales = [t for t in library.everything("tale") if t["band"] == "10-13"]
+    checked("tale", tales)
+    conn.kids_asked = True
+    plan = ask(conn, "Mesélj egy székely mondát, tizenegy éves vagyok!")
+    assert plan.outline["origin"] == "szekely"
+    modes.begin_story(conn, plan, "x")
+    text = modes.instruction(conn.kids_story)
+    assert plan.outline["seed"] in text and "Székelyföld" in text
+    assert ask(conn, "Mesélj egy mesét a sárkányról!").outline is None
+    seen = {ask(conn, "Mesélj egy mesét!").outline["id"] for _ in tales}
+    assert len(seen) >= len(tales) - 1  # No early repeats.
+    assert ask(conn, "Folytasd!").outline is None
 
 
 # --- Admin page --------------------------------------------------------------------------------------------------------
@@ -374,10 +540,14 @@ def test_admin_summary_and_items(services):
     data = admin.summary(services)
     assert [(c["name"], c["band"]) for c in data["children"]] == [("Anna", "10-13")]
     for band in data["bands"]:
-        for mode, key in (("riddle", "riddles"), ("learning", "topics")):
-            assert len(admin.items(services, {"mode": mode, "band": band["id"]})) == band[key]
+        for mode in admin.KINDS:
+            rows = admin.items(services, {"mode": mode, "band": band["id"]})
+            content = band["content"][mode]
+            assert rows and sum(r["active"] for r in rows) == content["active"] == sum(content["mix"][g] for g in ("hu", "world", "general"))
+            assert all(r["origin"] and r["source"] and r["check"]["text"] for r in rows)
+    assert data["curriculum"]["linked"] + data["curriculum"]["extra"] == len(library.active("topic"))
     with pytest.raises(ValueError):
-        admin.items(services, {"mode": "story", "band": "4-6"})
+        admin.items(services, {"mode": "joke", "band": "4-6"})
 
 
 def test_admin_sessions(services, conn):
@@ -392,9 +562,16 @@ def test_admin_sessions(services, conn):
         turn("1", "Találóst!", lambda: who.note(conn, "1", "riddle", child, item="r0251", move="get_riddle"))
         turn("2", "Sötétség", lambda: turn_record.kids(conn, "2", dict(mode="riddle", item="r0251", move="correct", secret="x")))
         turn("3", "Szia", lambda: None)
-        turn("4", "Mesélj!", lambda: who.note(conn, "4", "story", who.Listener(HOME)))
+        turn("4", "Mesélj!", lambda: who.note(conn, "4", "story", who.Listener(HOME), item="t001"))
+        turn("5", "Mesélj a Holdról!", lambda: who.note(conn, "5", "story", who.Listener(HOME, age=44, source=who.ADULT), rules=False))
+        turn("6", "Kvíz!", lambda: who.note(conn, "6", "quiz", child, item="q001", move="quiz"))
     assert "secret" not in str(services.history.read(date.today().isoformat()))  # Also waits for the writer.
     rows = {s["mode"]: s for s in admin.sessions(services, {})}
     assert rows["riddle"]["ages"][0]["age"] == 11 and "nem biztos" in rows["riddle"]["ages"][0]["source"]
     assert rows["riddle"]["items"][0].startswith("r0251: Minél") and "eltalálta" in rows["riddle"]["items"][1]
-    assert "Mesélj!" in rows["story"]["items"][0] and "legkisebb" in rows["story"]["ages"][0]["source"]
+    assert "vázlata alapján" in rows["story"]["items"][0] and "Mesélj a Holdról!" in rows["story"]["items"][1]
+    assert "legkisebb" in rows["story"]["ages"][0]["source"] and admin.NO_RULES in rows["story"]["ages"][1]["source"]
+    assert rows["story"]["ages"][1]["band"] == "" and rows["quiz"]["items"][0].startswith("q001: ")
+    damaged = [dict(id="x", session_id="x", ts=None, kids=dict(mode="riddle", item=["r0001"])), dict(id="y", ts="1", household="", user=None, kids=dict(mode="story"))]
+    with patch.object(services, "turns", lambda query: damaged):
+        assert len(admin.sessions(services, {})) <= 2

@@ -266,9 +266,9 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   home_control: {tokens_file: data/home_assistant.env}
 #   family_memory: {file: data/family.json}   # people Mikrobi remembers, per household; hand-editable
 
-# Children's modes: age bands for stories, learning and riddles (see docs/KIDS_MODES.md).
+# Children's modes: age bands for stories, learning, riddles and quiz (see docs/KIDS_MODES.md).
 # kids:
-#   enabled: true               # false: no age rules, riddles for age 4 only
+#   enabled: true               # false: no age rules, quiz, prepared tales or their pictures
 #   ask_age: true               # ask an unknown child once per connection
 
 # Robi admin panel and local history (see ADMIN_PANEL.md).

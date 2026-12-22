@@ -5,7 +5,7 @@ the current connection. "Hagyjuk abba", "elég a tanulásból" ends it, and so d
 sleep. Outside a lesson the prompt, the tools and the reply path are unchanged.
 
 - **Where:** `core/learning/lesson.py` (start, stop, prompt block, notes), `phrases.py` (which sentences start and end a lesson),
-  `catalog.py` (subjects and topic hints),
+  `catalog.py` (subjects; topic hints are data in `config/assets/kids/topics_hu.json`, see [KIDS_MODES.md](KIDS_MODES.md)),
   `store.py` (`data/learning.json`, per robot scope). Hooks in `core/connection.py`: `claims` (a lesson
   request during a riddle), `on_user_turn`, `commit`, `save_notes`, `with_lesson`, `finish`.
 - **How it steers:** a `<lesson>` block goes to the end of the dynamic system prompt, so the cached static prompt stays the

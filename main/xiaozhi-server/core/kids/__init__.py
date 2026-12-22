@@ -7,7 +7,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parents[2] / "config/assets/kids"
 _BAND_TEXTS = ("id", "label", "language", "story", "avoid", "learning")
-MODES = ("story", "learning", "riddle")
+MODES = ("story", "learning", "riddle", "quiz")
 
 
 def settings(config):

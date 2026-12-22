@@ -106,7 +106,7 @@ reports are available only in the legacy scope.
 | Tab | Contents |
 | --- | --- |
 | Áttekintés | Connected socket count, household, firmware, board, IP, OTA and connection times, daily turns, last latency, server version, optional `/opt/ai-robot/FORK_REF`, uptime and storage sizes |
-| Gyerekmódok | Read-only: what stories, learning and riddles draw from, content by age band, and which age recent sessions used. See [docs/KIDS_MODES.md](docs/KIDS_MODES.md) |
+| Gyerekmódok | Read-only: what stories, learning, riddles and the quiz draw from, their origin and check status by age band, and which age recent sessions used. See [docs/KIDS_MODES.md](docs/KIDS_MODES.md) |
 | Előzmények | Search days, including archives, by text, device, household and tool. Inspect replies, tool details, latency and flags. Delete one turn, a whole day, or all history by typing **TÖRLÉS** |
 | Emlékek | Edit the text, date or importance of a household note, delete it, summarize a completed day now or reset it for automatic processing |
 | Család | Add, edit and delete family members and facts using the same store as the family tool |

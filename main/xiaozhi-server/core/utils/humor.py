@@ -235,6 +235,10 @@ def _catalog(kind):
     path = ASSETS / f"{kind}_hu.json"
     try:
         items = validate(kind, json.loads(path.read_text(encoding="utf-8")))
+        if kind == "riddles":
+            from core.kids import library
+
+            items = [item for item in items if library.usable(item)]
         for item in items:
             terms = [*item["topics"], *(item[k] for k in _SEARCH_FIELDS[kind])]
             item["_search"] = "\n".join(map(fold, terms))
@@ -337,6 +341,18 @@ def _near_answer(item, text):
     guess = _guess_words(text)
     return any(SequenceMatcher(None, guess, _guess_words(v)).ratio() >= 0.6
                for v in (item["answer"], *item["accept"]))
+
+
+def _number_guess(item, words):
+    """True or False for "öt perc alatt" when the answer is a number, None when no single number was said."""
+    from core.kids.listener import numeral
+
+    wanted = {n for w in _guess_words(item["answer"]).split() if (n := numeral(w))}
+    said = words.split()
+    if len(wanted) != 1 or len(said) > _MAX_REPLY_WORDS or {"nem", "ne", "se", "kerek", "vagy"}.intersection(said):
+        return None
+    numbers = {n for w in said if (n := numeral(w))}
+    return numbers == wanted if len(numbers) == 1 else None
 
 
 def _waits(words):
@@ -513,10 +529,11 @@ def route_riddle(game, transcript):
             return RiddleMove("no_hints", "Több tippem nincs. Feladod?", replace(game, asked_give_up=True))
         return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
 
-    if _answers(item, text):
+    number = _number_guess(item, words)
+    if number or _answers(item, text):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{praise[variant % len(praise)]} {item["explanation"]}')
-    if not _short_guess(text) or _near_answer(item, text):
+    if number is None and (not _short_guess(text) or _near_answer(item, text)):
         if _leaves_game(item, text):
             return RiddleMove("ordinary")
         if _RIDDLE_TALK.search(words):
@@ -543,6 +560,10 @@ def current_move(conn, text):
                   if isinstance(cmd, str) and not _waits(fold(cmd))]
     if any(words.replace(" ", "") == cmd.replace(" ", "") for cmd in configured):
         return RiddleMove("ordinary")
+    if not isinstance(game, Riddle):
+        from core.kids import quiz
+
+        return quiz.route(game, text)
     move = route_riddle(game, text)
     reserved = set(" ".join(configured).split()) - _GUESS_FILLERS - _WEAK_COMMAND_WORDS
     if move.action in ("wrong", "unclear") and reserved.intersection(words.split()):
@@ -581,7 +602,7 @@ def _history(path):
         if not isinstance(data, dict) or len(data) > _MAX_DEVICES:
             raise ValueError("Invalid history")
         for lists in data.values():
-            if not isinstance(lists, dict) or not lists.keys() <= CATEGORIES.keys():
+            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale"}:
                 raise ValueError("Invalid history keys")
             for ids in lists.values():
                 if not isinstance(ids, list) or len(ids) > 150 or not all(map(_text, ids)):

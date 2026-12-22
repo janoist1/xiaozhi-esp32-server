@@ -1,6 +1,7 @@
-# Children's modes: stories, learning, riddles (ages 4-16)
+# Children's modes: stories, learning, riddles and quiz (ages 4-16)
 
-One age source, one set of age bands and one admin page for the three modes. The board stays optional everywhere.
+One age source, one set of age bands, one check for prepared content and one admin page for all modes. The board stays
+optional everywhere. Stage 1 is stories, learning, riddles and quiz; stage 2 (games, languages, routine) is at the end.
 
 ## What existed
 
@@ -17,17 +18,46 @@ the catalogues are already tagged `min_age` 4, 7, 10, 14 (a 13-year-old must not
 where Hungarian secondary school starts. Each band holds the language, story, avoid and learning rules and the riddle
 selection. The rules are in Hungarian: the model gets the same text that the admin page shows.
 
-Riddles per band. A band takes the listed tags, so a teenager no longer gets toddler riddles:
+A riddle band takes the listed tags, so a teenager no longer gets toddler riddles: 4-6 takes tag 4 with difficulty 1-2;
+7-9 tag 7, and tag 4 from difficulty 2; 10-13 tag 10, and tag 7 from difficulty 2; 14-16 tags 14 and 10, and tag 7 with
+difficulty 3. Current counts per mode and band are on the admin page.
 
-| Band | Takes | Before | Now |
-|---|---|---|---|
-| 4-6 | tag 4, difficulty 1-2 | 109 | 107 |
-| 7-9 | tag 7; tag 4 with difficulty 2+ | 109 | 129 |
-| 10-13 | tag 10; tag 7 with difficulty 2+ | 109 | 110 |
-| 14-16 | tags 14 and 10; tag 7 with difficulty 3 | 109 | 82 |
+## Prepared content
 
-The gap was 14-16: only 5 riddles were written for it. This branch adds 20 more (r0251-r0270). They had one review pass,
-not the two-model critic pipeline of the first 250.
+| Kind | File | Used by |
+|---|---|---|
+| Riddles | `config/assets/humor/riddles_hu.json` | local game, no model |
+| Quiz | `config/assets/kids/quiz_hu.json` | local game, no model |
+| Tale outlines | `config/assets/kids/tales_hu.json` | the model retells one when the child leaves the choice to us, or only names a people or region |
+| Learning topics | `config/assets/kids/topics_hu.json` | offered by the learning mode |
+
+**Culture.** Hungarian material leads, with its regions and the Hungarian-speaking areas across the borders; the wider world
+is clearly present too. `origin` points into `origins_hu.json` (label and group: Hungarian, world, not tied to a culture),
+and the admin page shows the mix per mode and band.
+
+**Rights.** Folk or public-domain matter, or our own wording. `source` names where the item or its facts come from; without one
+it is our own text. No modern retellings, textbook or NKP text, protected poems or songs.
+
+**Curriculum.** NAT 2020 (Decree 110/2012 as amended by 5/2020) is a guide, not a limit. A topic's `curriculum` names the part
+it belongs to; empty means extra. The version, address and reading date are in `topics_hu.json`. The grade-by-grade order of the
+2020 framework curricula was seen through local school curricula. No teacher has checked the placement.
+
+### Independent check
+
+Whoever writes an item never approves it. A separate, fresh agent checks every item against
+[KIDS_CONTENT_RUBRIC.md](KIDS_CONTENT_RUBRIC.md) and gives `pass`, `fix` or `drop` with a reason and a score. The results are in
+`config/assets/kids/checks_hu.json`, apart from the content, with a digest of the exact text. **Only a passed item with a
+matching digest is used**, so any edit puts the item back to "unchecked" by itself. The admin page shows status, date, score and
+note, also for items that are not in use.
+
+```
+python tools/kids_checks.py export out.jsonl [kind ...]    # items without a valid check
+python tools/kids_checks.py import results.jsonl
+python tools/kids_samples.py out.md                        # fixed live conversations for the same judge
+```
+
+The model's own output cannot be approved in advance. The samples (one prepared tale and one three-turn lesson per band, two
+free tales) are judged by the separate agent when the prompts, rules or model change.
 
 ## Age flow (`core/kids/listener.py`)
 
@@ -41,16 +71,23 @@ The lookup order comes from the learning mode, which now calls it too:
 5. **Unknown:** one local question, at most once per connection: "Hogy hívnak, és hány éves vagy?"
 
 The question needs no model call. The next reply always moves on: an age is used, a name is looked up, and "nem mondom meg"
-or an unclear short reply starts the mode at the youngest band. A different request is simply answered. The age is asked only for a riddle or a
-clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
+or an unclear short reply starts the mode at the youngest band. A different request is simply answered. The age is asked only for a riddle, a
+quiz, or a clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
 
 If the child gives both a name and an age, they go to the family memory (same rules and grant as the existing
 `family_memory` tool), unless an age is already stored. The admin **Család** tab can correct them. A probable voice of
 somebody over 16 is ignored: a child may be speaking. A known adult is not asked and gets no child rules. Jokes keep their own fixed limit.
 
+## Quiz (`core/kids/quiz.py`)
+
+"Kvízezzünk!" starts it; with a subject ("kvízezzünk matekból") it is a lesson, as before. The server reads a question with three
+shuffled choices and judges the answer by itself: the words, "B", "a második" or a number. One wrong try is allowed, then it tells the
+answer with an explanation and asks whether to go on. No score is compared with anyone. A question or tale is not repeated until the
+band's others were used (`kids_played.json`, per robot). Any other request ends the quiz and is answered normally.
+
 ## Board (`core/kids/boards.py`)
 
-- **Riddles:** built by the server, not by the model. Question, then the hints already given, then the picture and answer once the
+- **Riddles and quiz:** built by the server, not by the model. Question, then the hints already given, then the picture and answer once the
   riddle is solved or given up. The operations are built from the game state, and the answer is only passed in by the closing move.
   They are published with the first audio packet of the spoken reply, so the board is never ahead of the voice and never delays it.
 - **Stories:** the reply stays one uninterrupted tale (decision: only the button stops a story), so there are **no choices per
@@ -75,7 +112,7 @@ Deleting the history deletes it.
 
 ## Reuse outside this server
 
-`config/assets/kids/*.json`, `config/assets/humor/riddles_hu.json` and the topic lists are plain data without server imports.
+`config/assets/kids/*.json` and `config/assets/humor/riddles_hu.json` are plain data without server imports.
 `bands_hu.json`: `{version, default_age, adult_age, ask{}, bands[{id, from, to, label, language, story, avoid, learning, riddles[{min_age, difficulty[]}]}]}`.
 A riddle fits a band when any rule matches its `min_age` and, if given, its `difficulty`.
 
@@ -83,10 +120,18 @@ A riddle fits a band when any rule matches its `min_age` and, if given, its `dif
 
 ```yaml
 kids:
-  enabled: true    # false: no age rules and no question; riddles for age 4 as before
+  enabled: true    # false: no age rules, question, quiz or prepared tales, no story or riddle pictures
   ask_age: true    # false: never ask, use what is known
 ```
 
-## Steps
+## Stage 2 (after stage 1 is merged; each a small merge of its own)
 
-1. Bands and the shared age source; learning uses it. 2. Admin page. 3. Riddles by band, with the board. 4. Stories by band, with the board.
+Same rules: shared age source, bands, voice first, board optional, checked content, admin page.
+
+1. **Spoken games:** word guessing, memory, tic-tac-toe. Rules and state are server code; moves are spoken ("B2-re teszek"). Word
+   guessing works by voice alone. Memory and a long tic-tac-toe need the board: without a viewer the robot says so and offers another game.
+2. **Languages:** one mode, English and German as data. German nouns always come with article and plural. The child's language is stored
+   with the profile and asked once. No pronunciation scoring. First step: how the current voice speaks each language, and
+   whether the recogniser understands a child's answers.
+3. **Routine and timer:** morning, tooth brushing, study breaks, ages 4-9; steps are ticked off by voice, with a countdown on the board. First
+   step: existing timers in robot and server, and what sleep does to a running one.
