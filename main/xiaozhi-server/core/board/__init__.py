@@ -8,11 +8,25 @@ from contextvars import ContextVar
 from itertools import count
 
 from core.households import normalize
-from .validation import FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
+from .validation import ASSETS, FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
 
 call_id = ContextVar("board_call_id", default=None)
 
 UINT32 = 2**32 - 1
+PICTURES = ASSETS["image"]
+# Backdrop -> what it already shows, so that the model does not draw it twice.
+SCENERY = {
+    "sky": "clouds", "meadow": "sun, clouds, tree, path", "forest": "", "yard": "cottage, well, fence", "town": "houses, clock tower",
+    "castle": "sun, castle, road", "hall": "throne", "mountain": "peaks, cave", "sea": "sun, beach, sailboat", "underwater": "",
+    "night": "moon, stars, hills", "winter": "snow, pines", "room": "window, rug", "space": "stars",
+}
+# One wording for the tool description and the story rule. Short coordinates keep a picture near a hundred tokens.
+DRAWING = (
+    'Each part is "emoji x y size": centre in percent from the upper left, size in percent of the height (main thing 40-70, others 15-35), '
+    'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: things standing on it have their centre at y 55-75. '
+    "back is one of " + ", ".join(f"{name} ({shows})" if shows else name for name, shows in SCENERY.items())
+    + "; do not add again what it shows. Draw only what matters, usually one to five parts."
+)
 UNSCOPED = ("legacy", "", "")
 
 
@@ -242,6 +256,7 @@ def report_input(call):
 INSTRUCTION = (
     "When a board viewer is connected, use board_show for explanations, diagrams, math and quizzes. "
     "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
+    "To draw a thing or a scene use one draw op, never shapes. "
     'Say "Nézd a táblát!" only with a connected viewer. Otherwise explain verbally without mentioning the board.'
 )
 

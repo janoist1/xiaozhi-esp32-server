@@ -35,13 +35,50 @@ Scene and replay data stay in memory. Tool logs, reports and saved turn history 
 
 An isolated robot needs an explicit `board_show` entry in its device's `grants` list in `households.yaml`. With function calling enabled, the server includes the tool and the dynamic prompt instruction only when the robot has permission and a viewer is connected.
 
-`board_show({"ops":[{"op":"clear"},{"op":"text","id":"title","text":"Törtek"}]})` accepts only operations. The authenticated robot connection starts a board session and supplies the device and turn. The tool queues a validated batch without waiting for paint. A spoken preamble yields RECORD. A silent call, unavailable viewer, invalid batch or busy board yields REQLLM.
+`board_show({"ops":[{"op":"clear"},{"op":"text","id":"title","text":"Törtek"}]})` accepts only operations. The authenticated robot connection starts a board session and supplies the device and turn. The tool queues a validated batch without waiting for paint. A spoken preamble yields RECORD. A silent call, unavailable viewer, invalid batch or busy board yields REQLLM. A batch that is ready before the first sound of its reply waits for that sound; if the reply is cut off first, it is dropped.
 
 Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only viewer messages are `{"v":1,"resume":0}` (or the last applied sequence) and `{"v":1,"ack":1}` after paint. Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
 
 A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. Page loads and WebSocket upgrades share a limit of 16 pending initial link checks. Excess requests and checks that exceed five seconds receive HTTP 503. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Each link also allows ten resumes per rolling minute across reconnects. Excess resumes close the socket with code 4008. Upgrades, sends, pings, pongs and explicit closes each have a five-second deadline.
 
-Supported operations are clear, text, markdown, math, shape, svg, diagram, image, quiz, grid and highlight. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`; only the server's games use it, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. The raster manifest is empty, so image requests currently fail validation.
+Supported operations are clear, text, markdown, math, shape, svg, diagram, image, draw, quiz, grid and highlight. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`; only the server's games use it, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. An `image` is one of the ready pictures in `core/board/art/`; a picture has no parts to highlight.
+
+## Pictures
+
+**Ready pictures** are SVG files in `core/board/art/`, served at `/board/static/art/{name}.svg` to anyone (cached for an hour). The file name is the
+manifest: the server only accepts names that exist there.
+
+- `story-*`: backdrops for `draw`. Ten illustrations and four plain ones (sky, room, space, underwater).
+- `learn-*`: opens a topic in a lesson. The model picks one with `image`.
+- `quiz-*`: beside a quiz question. The questions are assigned in `config/assets/kids/covers_hu.json`.
+- `riddle-<category>`: beside a riddle until it is solved. Then the answer's emoji takes its place.
+- `part-*`: single objects cut out of the pictures by `tools/board_parts.py`. They replace the emoji they stand for (table in `board.js`).
+
+The style sheet for new pictures is `core/board/art/README.md`. `tests/test_board_art.py` rejects anything but plain shapes and gradients, and covers
+that show an answer (keep its `SHOWN` list true when a picture changes). A new backdrop also needs a line in `board.SCENERY`.
+
+**Drawing during a conversation.** `{"op":"draw","id":"pic","back":"meadow","parts":["🏠 60 50 55","🐕 25 70 25 flip"],"alt":"Kutya a ház előtt"}`:
+a backdrop and 1-16 parts, back to front. A part is an emoji, its centre in percent and its size in percent of the height; `flip` mirrors it. The model
+knows every emoji, so there is no list to send and nothing can be missing: emojis without a drawing of our own use the emoji font of the viewer's device.
+`alt` is the heading when there is no title.
+
+The choice was measured on 2026-12-22 on a Mac with Sonnet 5.5 through the CLI, as the gateway calls it, six requests each (sun; house, tree and dog;
+fire engine; dinosaur on a beach; solar system; princess and castle at night). Medians:
+
+| | First sentence ready | Picture ready | Output tokens |
+|---|---|---|---|
+| Raw shapes (before) | 7.0 s | 13.3 s | 1590 |
+| `draw` (chosen) | 3.3 s | 6.3 s | 460 |
+| SVG written by Sonnet | 12.5 s | 22.4 s | 2340 |
+| SVG written by Haiku in the background (2 requests) | not affected | 34-202 s | 1800-2830 |
+
+The CLI was slow and noisy that day, so compare the rows rather than the absolute times. The first sentence got faster because the model has much less to plan.
+
+A tale with drawn scenes starts about as late as with emoji scenes (three runs each: 8.9, 10.0, 7.9 s against 10.0, 9.8, 3.6 s); too few runs to rule out a
+small difference.
+
+Everything runs on the existing Claude subscription. Known weakness: sometimes a call lacks its last closing brace (1 of 12 with `draw`, 2 of 12 with shapes). The gateway drops such a call and
+the child hears only the sentence. That predates `draw` and belongs in the gateway's `ToolParser`.
 
 ## Riddles and stories
 
