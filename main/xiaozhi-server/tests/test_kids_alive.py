@@ -521,6 +521,37 @@ def test_a_passed_on_answer_is_judged_and_its_result_kept_from_the_model(talk): 
     assert game.item["explanation"] not in kept and real.said[0] not in kept
 
 
+MOUSE = dict(WORD, word="egér", syllables=["e", "gér"], accept=["egérke"], clues=["Kicsi, szürke, és szereti a magokat.", "Fürgén beszalad a lyukba.", "A cica kergeti."])
+
+
+@pytest.mark.parametrize("kind", ["word", "riddle"])
+@pytest.mark.parametrize("text, guess, local", [
+    ("Cinege!", "cinege", False), ("Cinege! Azt mondtam, hogy cinege!", "cinege", False), ("Cinege! C-I-N-E-G-E! Miért nem érted?", "cinege", False),
+    ("Kacsa! Azt mondtam, hogy kacsa!", "kacsa", True), ("Eper! Miért nem érted?", "eper", False), ("Jaj, hát a vakond az, na, mert az ás!", "a vakond", False)])
+def test_a_clear_guess_is_judged(talk, kind, text, guess, local):  # noqa: F811
+    real, b, say = talk
+    mouse = games.WordGame(band=SMALL, word=MOUSE, riddle=games._word_riddle(MOUSE, SMALL, lines.Lines()))
+    real.active_riddle = mouse if kind == "word" else riddle(hints_given=1)
+    if kind == "riddle":
+        real.active_riddle = replace(real.active_riddle, item=dict(SNAIL, answer="az egér", accept=["egér"]))
+    say(text, [("start_mode", dict(kind="move", topic=guess))])
+    game = real.active_riddle
+    assert real.llm.response_with_functions.call_count == (0 if local else 1)
+    if kind == "word":
+        assert has(real.said[0], "word.miss") and MOUSE["clues"][1] in real.said[0] and game.riddle.hints_given == 1
+    else:
+        assert has(real.said[0], "riddle.wrong") and game.misses == 1
+
+
+def test_a_misheard_answer_is_asked_again_and_talk_is_no_guess():
+    game = replace(riddle(), item=dict(SNAIL, answer="a katica", accept=["katica"]))
+    assert humor.judge_guess(player(game), "katika").action == "unclear"
+    for text in ("unom ezt", "mi ez", "nem értem"):
+        assert humor.judge_guess(player(game), text).action not in ("wrong", "correct"), text
+    assert humor.current_move(player(game), "Veréb? Nem,").action == "game_talk"
+    assert not passed_on.supported(game, "cinege", "Ööö... veréb? Nem,")
+
+
 def test_a_move_without_a_game_is_no_move(talk):  # noqa: F811
     real, b, say = talk
     say("Akkor B2!", [("start_mode", dict(kind="move", topic="B2"))], "Mit szeretnél?")

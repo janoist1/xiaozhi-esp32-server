@@ -78,6 +78,8 @@ def plan(conn, wanted, text, speaker):
         if not game:
             return _next_round(conn, services, text, speaker)
         step = humor.current_move(conn, wanted.topic) if passed_on.supported(game, wanted.topic, text) else None
+        if step and not step.text:
+            step = humor.judge_guess(conn, wanted.topic)
         return modes.Plan(step) if step and step.text else None
     listener = who.resolve(conn, services, text, speaker)
     if wanted.kind == MENU:

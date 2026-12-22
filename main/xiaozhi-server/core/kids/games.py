@@ -421,7 +421,12 @@ def _word_reminder(game):
     return humor.riddle_reminder(game.riddle) if game.riddle.hints_given == len(game.riddle.item["hints"]) else game.lines.say("word.remind")
 
 
-def _word_move(game, text):
+def guess(game, text):
+    """A guess that the model has understood as one."""
+    return _word_move(game, text, sure=True)
+
+
+def _word_move(game, text, sure=False):
     move, letters, say = humor.RiddleMove, split(game.word), game.lines.say
     small = (game.band or {}).get("id") == "4-6"  # They do not spell yet.
     solved = lambda action, said: move(action, _join(said, say("game.again")), replace(game, over=True))  # noqa: E731
@@ -436,7 +441,7 @@ def _word_move(game, text):
             return move("game_letter", say("word.letter.yes.small", letter=letter.upper()), game)
         places = _listed([_ORDINALS[n] for n in at])
         return move("game_letter", f"{say('word.letter.yes', letter=letter.upper())} {'Az' if at[0] in (1, 5) else 'A'} {places} betű.", game)
-    step = humor.route_riddle(game.riddle, text, numbers=False)
+    step = humor.route_riddle(game.riddle, text, numbers=False, sure=sure)
     if step.action == "correct":
         return solved("game_won", say("word.right"))
     if step.action == "reveal":
