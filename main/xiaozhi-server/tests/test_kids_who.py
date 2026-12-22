@@ -220,7 +220,7 @@ def test_a_request_for_the_grandchild(conn):
     assert not plan.question and (plan.listener.name, plan.listener.age) == ("Bence", 6) and is_line(plan.lead, "who.hello", name="Bence")
     conn.kids_person = None
     plan = ask(conn, "Mesélj egy mesét az unokámnak!")
-    assert is_line(plan.move.text, "who.name.story")
+    assert is_line(plan.move.text, "who.name.other")
     assert is_line(ask(conn, "Bencének.").move.text, "who.age.other", name="Bence")
     assert ask(conn, "Ő hat éves.").listener.age == 6
 
@@ -735,3 +735,74 @@ def test_the_prompt_leaves_the_question_to_the_games():
     from pathlib import Path
 
     assert "Never ask who they are or how old they are of your own accord" in Path("prompts/agent-prompt.txt").read_text(encoding="utf-8")
+
+
+# --- For a child without a name ----------------------------------------------------------------------------------------
+
+FOR_CHILD = "Mesélj egy mesét az unokámnak!"
+
+
+@pytest.mark.parametrize("request_", [FOR_CHILD, "Mondj egy találós kérdést az unokámnak!", "Mesélj egy mesét a gyereknek!"])
+def test_the_name_of_the_child_is_asked_in_the_third_person(conn, request_):
+    for _ in range(12):
+        conn.kids_person, conn.kids_question, conn.kids_asked = None, None, False
+        name = ask(conn, request_).move.text
+        assert is_line(name, "who.name.other")
+        age = ask(conn, "Bence.").move.text
+        assert is_line(age, "who.age.other", name="Bence") and age.split()[0] != name.split()[0]
+
+
+@pytest.mark.parametrize("reply, greeting", [("Ilona vagyok, a nagymama.", "Szia, Ilona! "), ("Kovács Ilona vagyok, hetven éves.", "Szia, Ilona! "), ("Én a nagymamája vagyok.", ""),
+                                             ("Anya vagyok.", ""), ("Margit vagyok.", "Szia, Margit! ")])
+def test_the_one_who_asks_is_not_the_child(conn, reply, greeting):
+    family(conn, Margit=66)
+    ask(conn, FOR_CHILD)
+    plan = ask(conn, reply)
+    assert is_line(plan.move.text, "who.name.other") and (plan.lead + " " if plan.lead else "") == greeting
+    assert conn.kids_person.other and not conn.kids_person.name and not conn.kids_person.told
+    plan = ask(conn, "Bence.")
+    assert is_line(plan.move.text, "who.age.other", name="Bence")
+    assert is_line(ask(conn, "Ilona vagyok, a nagymama.").move.text, "who.age.other", name="Bence")
+    assert ask(conn, "Hat éves.").listener.age == 6 and conn.kids_person.name == "Bence"
+
+
+def test_the_name_of_the_child_is_asked_twice_at_most(conn):
+    ask(conn, FOR_CHILD)
+    ask(conn, "Ilona vagyok, a nagymama.")
+    plan = ask(conn, "Ilona vagyok, a nagymama.")
+    assert plan.story and plan.listener.band["id"] == "4-6" and not plan.listener.name
+
+
+@pytest.mark.parametrize("told", [dict(who="Ilona"), {}])
+def test_the_model_does_not_take_the_grandmother_for_the_child(conn, told):
+    ask(conn, FOR_CHILD)
+    plan = through_the_model(conn, "Hát én Ilona vagyok, a nagymama, tudod, itt ülök mellette.", "tale", **told)
+    assert is_line(plan.move.text, "who.name.other") and plan.lead == "Szia, Ilona!" and not conn.kids_person.name
+
+
+def test_the_grandmother_names_the_child_in_the_same_breath(conn):
+    ask(conn, FOR_CHILD)
+    plan = through_the_model(conn, "Ilona vagyok, a nagymama, Bencének kérném, hatéves.", "tale", who="Bence", age=6)
+    assert plan.story and (plan.listener.name, plan.listener.age) == ("Bence", 6) and plan.listener.person.other
+
+
+@pytest.mark.parametrize("reply", ["Nem mondom meg.", "Mindegy."])
+def test_without_the_name_the_tale_starts_for_the_youngest(conn, reply):
+    ask(conn, FOR_CHILD)
+    plan = ask(conn, reply)
+    assert plan.story and plan.listener.band["id"] == "4-6" and is_line(plan.lead, "who.skip")
+
+
+@pytest.mark.parametrize("text", ["Mesélj egy mesét az unokáimnak!", "Mesélj egy mesét a gyerekeknek!", "Mondj egy találós kérdést a gyerekeknek!",
+                                  "Mesélj egy mesét az unokáimnak, Bencének és Annának!"])
+def test_several_children_are_asked_nothing(conn, text):
+    family(conn, Zsófi=12)
+    ask(conn, "Zsófi vagyok!")
+    plan = ask(conn, text)
+    assert not plan.question and plan.move.action != "ask_age" and not plan.listener.name and plan.listener.band["id"] == "4-6"
+
+
+def test_the_greeting_is_spoken(talk):  # noqa: F811
+    real, say, note = _asked(talk, FOR_CHILD)
+    say("Ilona vagyok, a nagymama.")
+    assert real.said[0].startswith("Szia, Ilona! ") and is_line(real.said[0][len("Szia, Ilona! "):], "who.name.other")

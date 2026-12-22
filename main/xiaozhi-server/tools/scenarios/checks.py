@@ -59,7 +59,7 @@ def reply_not(seen, patterns):
     return _absent(patterns, seen.turn.reply, "reply")
 
 
-_WHO = {"name": ("who.name.play", "who.name.story"), "again": ("who.name.again",), "confirm": ("who.confirm",), "age": ("who.age", "who.age.other")}
+_WHO = {"name": ("who.name.play", "who.name.story", "who.name.other"), "again": ("who.name.again",), "confirm": ("who.confirm",), "age": ("who.age", "who.age.other")}
 
 
 def asked_who(reply):

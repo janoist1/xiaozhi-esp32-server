@@ -19,6 +19,12 @@
    "Örömmel! A nevedet is megsúgod?",
    "Máris kezdem! Csak még azt nem tudom, ki vagy."
   ],
+  "who.name.other": [
+   "Szívesen! És őt hogy hívják?",
+   "Jó ötlet! Mondd meg a nevét is, kérlek!",
+   "Örömmel! És neki mi a neve?",
+   "Rendben! Csak a nevét áruld el!"
+  ],
   "who.name.again": [
    "Bocsi! Akkor hogy hívnak?",
    "Jaj, összekevertelek valakivel! Mi a neved?",

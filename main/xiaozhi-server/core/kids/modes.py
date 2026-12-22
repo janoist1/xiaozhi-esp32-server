@@ -85,7 +85,8 @@ def route(conn, query, speaker, move):
     asked = asked if asked and not asked.expired else None
     plan = _route(conn, query, speaker, move, asked)
     if asked and plan.move.action == "ordinary" and not plan.listener and not who.moves_on(humor._transcript(query)):
-        return replace(plan, waits=True)
+        person = getattr(conn, "kids_person", None)
+        return replace(plan, waits=True, overheard=None if person and person.other else plan.overheard)  # The one who asks is not the child.
     return plan
 
 
@@ -170,7 +171,7 @@ def resume(conn, services, asked, reply):
     listener, move = reply.listener, humor.RiddleMove
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
-        return Plan(move("ask_age", text), listener, question)
+        return Plan(move("ask_age", text), listener, question, lead=reply.lead)
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)
         return Plan(move("ordinary"), listener, story=True, tale=True, request=asked.request, lead=reply.lead, outline=outline, remember=remember)

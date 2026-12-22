@@ -34,6 +34,9 @@ class Lines:
             self._last[key] = bag.pop()
             return self._last[key]
 
+    def last(self, key):
+        return self._last.get(key, "")
+
     def teach(self, key, times=2):
         """Whether to explain it (again): True for the first calls of a conversation."""
         with self._lock:

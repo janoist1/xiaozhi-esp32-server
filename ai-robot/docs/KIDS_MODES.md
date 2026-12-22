@@ -79,6 +79,8 @@ round "engem is kérdezz!" starts the round that was offered.
 |---|---|
 | Nobody | asks the name (`who.name.play`, `who.name.story`) |
 | A name with a known age | greets (`who.hello`) and starts |
+| A child somebody asks for, without a name ("Mesélj az unokámnak!") | asks for the child's name (`who.name.other`); a grown-up who gives their own name is greeted and asked once more |
+| Several children ("az unokáimnak") | asks nothing and starts at the youngest level |
 | A name without an age | asks the age (`who.age`, about a child somebody asks for: `who.age.other`) |
 | A name like one of the household's (`first_names.py`) | asks once whether it is them (`who.confirm`); after a no the name counts as new |
 | No answer or a refusal | starts at the youngest level (`who.skip`, `who.skip.name`) and does not ask again on this connection |
