@@ -1,0 +1,19 @@
+about: Tic-tac-toe starts from short, loose and misheard sentences
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: game, item: tictactoe}
+  say:
+    - "Egy amőbát."
+    - "Játsszunk egy amővel."
+    - "Kérek egy amöbert."
+    - "Amőbát!"
+    - "Amőbázzunk!"
+    - "Szeretnék amőbázni."
+    - "Kérlek szépen, játsszunk az amőbával!"
+    - "Gyere, legyen az a három egy sorban játék!"
+    - "Akarok ikszelni veled meg körözni."
+    - "Az amőba jöhet?"
+    - "Na, egy ambőbát akkor!"
+    - "Játsszunk amőbát!"

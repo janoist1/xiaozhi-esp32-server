@@ -1,0 +1,18 @@
+about: Word guessing starts from short, loose and misheard sentences
+owner: product
+board: false
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: game, item: word}
+  say:
+    - "Szókitalálót."
+    - "Szókitalálózzunk!"
+    - "Gondolj egy szóra, és én kitalálom!"
+    - "Kérlek, legyen a szókitalálás!"
+    - "Akasztófázzunk!"
+    - "Játsszunk szó kitalálót veled!"
+    - "Azt játsszuk, hogy ki kell találnom a szót."
+    - "Egy szókitalálást kérek szépen."
+    - "Játsszunk szótalálgatósat!"
+    - "Kitalálós szavasat játsszunk!"
+    - "Játsszunk szókitalálót!"

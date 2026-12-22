@@ -1,0 +1,14 @@
+about: A tale starts from short, loose and misheard sentences
+owner: product
+board: false
+speed: 30
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: story}
+  say:
+    - "Esti messét."
+    - "Mesét!"
+    - "Na most jöhet egy kis mese?"
+    - "Mesélnél egy kicsit, kérlek szépen, valami királyfisat?"
+    - "Kérem a mai mesémet!"
+    - "Mesélj egy mesét!"

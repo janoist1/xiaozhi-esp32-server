@@ -128,17 +128,23 @@ def route(conn, query, speaker, move):
         if mode == "game" and languages.is_request(move.game.wanted) and listener.adult:
             return plan  # Adults keep the free lesson.
         if mode != "story" or (story and wants_tale(text)):
-            asked = who.question(conn, listener, mode, move.game.wanted if mode == "game" else text)
-            if asked:
-                return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
-        if mode == "game":
-            return Plan(_start(conn, services, move.game.wanted, listener, move.game.robot_first), listener)
-        tale = wants_tale(text) if story else getattr(conn, "kids_tale", False)  # "Folytasd!"
-        outline, remember = pick_tale(conn, listener, who.request_only(text) or text) if story and tale else (None, None)
-        return Plan(move, listener, tale=tale, outline=outline, remember=remember)
+            return enter(conn, services, move, mode, listener, text)
+        return Plan(move, listener, tale=not story and getattr(conn, "kids_tale", False))  # "Folytasd!"
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)
         return plan  # Never cost the child the riddle or the tale.
+
+
+def enter(conn, services, move, mode, listener, text):
+    """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
+    if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
+        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
+    if mode == "game":
+        return Plan(_start(conn, services, move.game.wanted, listener, move.game.robot_first), listener)
+    if mode != "story":
+        return Plan(move, listener)
+    outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
+    return Plan(move, listener, tale=True, outline=outline, remember=remember)
 
 
 def _start(conn, services, kind, listener, robot_first=False):
@@ -191,7 +197,8 @@ def note_riddle(conn, sid, plan, move, item):
     if move.action in ("get_riddle", "quiz", "game") and listener:
         who.note(conn, sid, "riddle" if move.action == "get_riddle" else "language" if language else move.action, listener, item=item["id"] if item else "", move=move.action)
     elif plan.question:
-        who.note(conn, sid, "language" if language else plan.question.mode, listener, move="ask_age")
+        wanted = plan.question.request if plan.question.mode == "game" else ""
+        who.note(conn, sid, "language" if language else plan.question.mode, listener, item=wanted, move="ask_age")
     else:
         turn_record.kids(conn, sid, dict(mode="language" if language else next((m for m in ("quiz", "game") if move.action.startswith(m)), "riddle"), item=item["id"] if item else "", move=move.action))
 

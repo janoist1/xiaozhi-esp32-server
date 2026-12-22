@@ -1,7 +1,7 @@
 """Physical robot capabilities. Never infer permission from a sanitized tool alias."""
 from dataclasses import dataclass
 
-LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", "firmware_update")
+LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", "firmware_update", "start_mode")
 HUMOR_TOOLS = ("tell_joke", "get_riddle")
 
 

@@ -1,0 +1,199 @@
+"""The model's way into the prepared modes: start_mode. No provider, robot or network."""
+import asyncio
+import importlib
+import json
+import time
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+import pytest
+
+from core.kids import boards, entry, games, languages, listener as who, modes, quiz, routines
+from core.learning import lesson
+from core.utils import humor
+from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
+from tests.test_kids_modes import HOME, ask, conn, live, play, shown  # noqa: F401 (fixtures)
+from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
+
+
+@pytest.fixture(autouse=True)
+def desks():
+    routines._desks.clear()
+    yield
+    routines._desks.clear()
+
+
+def enter(conn, text, **wanted):  # noqa: F811
+    return entry.plan(conn, entry.choice(**wanted), text, None)
+
+
+# --- What the model may ask for ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("wrong", [dict(kind="chess"), dict(), dict(kind="timer", minutes=-1), dict(kind="timer", minutes="két"), dict(kind="timer", minutes=True),
+                                   dict(kind="language", language="french")])
+def test_wrong_arguments(wrong):
+    with pytest.raises(ValueError):
+        entry.choice(**wrong)
+
+
+@pytest.mark.parametrize("kind, wanted", [("tic_tac_toe", "tictactoe"), ("memory", "memory"), ("word_guessing", "word")])
+def test_games_ask_the_age_like_a_plain_request(conn, kind, wanted):  # noqa: F811
+    plan = enter(conn, "Egy amővelt.", kind=kind)
+    assert plan.move.action == "ask_age" and plan.question.request == wanted
+    plan = enter(conn, "Nyolc éves vagyok, egy amővelt!", kind=kind)
+    assert plan.move.game.wanted == wanted and plan.listener.age == 8
+
+
+def test_every_kind_starts_something(conn):  # noqa: F811
+    conn.tts, conn.kids_asked = NS(speaks_foreign=lambda: True), True
+    actions = {}
+    for kind in entry.KINDS:
+        if kind == entry.LESSON:
+            continue
+        with patch.object(boards, "connected", return_value=True):
+            actions[kind] = enter(conn, "Azt!", kind=kind, minutes=2 if kind == "timer" else None).move.action
+    assert actions == dict(quiz="quiz", riddle="get_riddle", tic_tac_toe="game", memory="game", word_guessing="game", language="game", tale="ordinary",
+                           morning_routine="routine", tooth_brushing="routine", evening_routine="routine", tidying_up="routine", school_bag="routine",
+                           timer="routine", menu="game_menu")
+
+
+def test_timer_and_language(conn):  # noqa: F811
+    assert "két perc" in enter(conn, "Mérj két percet!", kind="timer", minutes=2).move.text
+    assert "Hány perces" in enter(conn, "Időzítőt!", kind="timer").move.text
+    conn.kids_asked = True
+    assert enter(conn, "Az angol", kind="language", language="english").move.game.wanted == "language:en"
+    assert enter(conn, "Nyelvet!", kind="language").move.game.wanted == "language"
+
+
+def test_a_tale_gets_an_outline_unless_a_topic_was_named(conn):  # noqa: F811
+    conn.kids_asked = True
+    assert enter(conn, "Kérek egy messét!", kind="tale").outline
+    plan = enter(conn, "Egy messét a sárkányról!", kind="tale", topic="sárkány")
+    assert plan.tale and plan.outline is None and "sárkány" in entry.tell(plan, "sárkány")
+
+
+@pytest.mark.parametrize("text, left", [
+    ("Kérlek szépen, tanuljunk angolul!", True), ("Szeretnék most németül tanulni veled valamit!", True), ("Tanuljunk angolul!", False),
+    ("Segíts az angol háziban!", False), ("Tanuljunk az angol dolgozatra!", False), ("Tanuljunk matekot!", False), ("Hogy van angolul a kutya?", False)])
+def test_languages_left_to_the_model(conn, text, left):  # noqa: F811
+    conn.tts, conn.intent_type = NS(speaks_foreign=lambda: True), "function_call"
+    assert entry.model_decides(conn, text) is left
+    conn.tts = NS()
+    assert not entry.model_decides(conn, text)  # This voice cannot say it: the ordinary lesson.
+
+
+# --- In a turn of the model ----------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def talk(live, robot):  # noqa: F811
+    real, b = live
+    robot[0].ActionResponse = importlib.import_module("plugins_func.functions.start_mode").ActionResponse
+    importlib.import_module("plugins_func.functions.story_tempo")
+    real.func_handler.tool_manager.refresh_tools()
+    real.dialogue.put.side_effect = real.dialogue.dialogue.append
+    real.said, real.queued = [], []
+    real.tts.tts_one_sentence = lambda *a, content_detail=None, **k: real.said.append(content_detail)
+    real.tts.tts_text_queue.put = lambda m: real.queued.append(m)
+
+    def say(text, *answers):
+        """answers: per model call a text, or a list of (tool, arguments)."""
+        def stream(answer):
+            if isinstance(answer, str):
+                return iter([(answer, None)])
+            calls = [NS(index=i, id=str(i), function=NS(name=name, arguments=json.dumps(arguments))) for i, (name, arguments) in enumerate(answer)]
+            return iter([(None, calls)])
+
+        async def run():
+            real.loop = asyncio.get_running_loop()
+            await asyncio.to_thread(real.chat, text)
+        real.said.clear(), real.queued.clear(), real.llm.response_with_functions.reset_mock()
+        real.llm.response_with_functions.side_effect = [stream(answer) for answer in answers]
+        asyncio.run(run())
+    return real, b, say
+
+
+def borders(real):
+    return [kind for m in real.queued if (kind := str(m.sentence_type).rpartition(".")[2].upper()) in ("FIRST", "LAST")]
+
+
+def test_the_model_starts_a_game_in_its_own_turn(talk):
+    real, b, say = talk
+    b.subscribe()
+    real.kids_asked = True
+    say("Egy amővelt.", [("start_mode", dict(kind="tic_tac_toe"))])
+    assert real.llm.response_with_functions.call_count == 1 and borders(real) == ["FIRST", "LAST"]
+    assert "Te vagy az X" in real.said[0] and real.active_riddle is None and "B2" not in shown(b)
+    play(real)
+    assert isinstance(real.active_riddle, games.TicTacToe) and "B2" in shown(b)
+    kept = json.dumps([vars(m) for m in real.dialogue.dialogue], ensure_ascii=False, default=vars)
+    assert "Te vagy az X" not in kept and entry.STARTED in kept
+    say("B2")
+    assert real.active_riddle.cells[4] == "X" and not real.llm.response_with_functions.called
+
+
+def test_the_age_question_then_the_game(talk):
+    real, b, say = talk
+    say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
+    assert "hány éves" in real.said[0]
+    assert [m.role for m in real.dialogue.dialogue] == ["user", "assistant", "tool"]
+    play(real)
+    say("Nyolc.")
+    play(real)
+    assert isinstance(real.active_riddle, quiz.Quiz) and not real.llm.response_with_functions.called
+
+
+def test_only_one_mode_and_no_other_reply(talk):
+    real, b, say = talk
+    real.kids_asked = True
+    say("Kvíz, vagy amőba!", [("start_mode", dict(kind="quiz")), ("start_mode", dict(kind="word_guessing")), ("story_tempo", dict(change="slower"))])
+    assert len(real.said) == 1 and real.llm.response_with_functions.call_count == 1
+    play(real)
+    assert isinstance(real.active_riddle, quiz.Quiz)
+
+
+def test_tale_and_lesson_are_told_by_the_model(talk):
+    real, b, say = talk
+    say("Nyolc éves vagyok, kérek egy messét!", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
+    assert real.story_active and real.kids_tale and real.kids_story.outline and borders(real) == ["FIRST", "LAST"]
+    messages = real.llm.response_with_functions.call_args.args[1]
+    assert "<story>" in messages[-1]["content"]
+    say("Harmadikos vagyok, a szorzótáblát kéne begyakorolni.", [("start_mode", dict(kind="lesson", topic="matek, szorzótábla"))], "Mennyi hétszer nyolc?")
+    assert not real.story_active and real.lesson.subject
+    assert real.lesson.grade == 3 and "<lesson>" in real.llm.response_with_functions.call_args.args[1][-1]["content"]
+
+
+def test_an_abort_while_the_mode_is_prepared(talk):
+    real, b, say = talk
+    real.kids_asked, prepare = True, entry.plan
+
+    def aborted(*args):
+        plan = prepare(*args)
+        real.client_abort = True
+        return plan
+    with patch.object(entry, "plan", aborted):
+        say("Egy szókitalálósat.", [("start_mode", dict(kind="word_guessing"))])
+    assert real.said == [] and real.active_riddle is None and not real._pending_riddle
+
+
+def test_a_failure_never_costs_the_reply(talk):
+    real, b, say = talk
+    with patch.object(entry, "plan", side_effect=OSError):
+        say("Egy szókitalálósat.", [("start_mode", dict(kind="word_guessing"))], "Most nem megy.")
+    assert real.llm.response_with_functions.call_count == 2 and borders(real) == ["FIRST", "LAST"]
+
+
+def test_without_the_modes_there_is_no_tool(talk):
+    real, b, say = talk
+    names = lambda: [f["function"]["name"] for f in real.func_handler.get_functions()]  # noqa: E731
+    assert "start_mode" in names()
+    real.config["kids"] = False
+    real.func_handler.tool_manager.refresh_tools()
+    assert "start_mode" not in names()
+
+
+def test_the_fast_path_costs_nothing_new(conn):  # noqa: F811
+    """Plain requests never look at the model's entry."""
+    conn.kids_asked = True
+    with patch.object(entry, "plan", side_effect=AssertionError), patch.object(entry, "model_decides", side_effect=AssertionError):
+        for text in ("Játsszunk szókitalálót!", "Kvízezzünk!", "Mossunk fogat!"):
+            assert ask(conn, text).move.action in ("game", "quiz", "routine")

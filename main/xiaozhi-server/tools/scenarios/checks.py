@@ -73,6 +73,12 @@ def mode(seen, wanted):
     return [] if found == wanted else [f"mode is {found}, not {wanted}"]
 
 
+def item(seen, patterns):
+    """Which prepared content or game, and what the turn did with it: "tictactoe", "ask_age", "timer"."""
+    row = seen.turn.row.get("kids") or {}
+    return _present(patterns, f"{row.get('item', '')} {row.get('move', '')}", "item")
+
+
 def age(seen, wanted):
     found = (seen.turn.row.get("kids") or {}).get("age")
     return [] if found == wanted else [f"the mode used age {found}, not {wanted}"]
@@ -152,7 +158,7 @@ def home_not(seen, patterns):
     return _absent(patterns, " ".join(f"{name}:{data.get('entity_id')}" for name, data in seen.home), "smart home calls")
 
 
-CHECKS = {f.__name__: f for f in (reply, reply_not, tools, tools_not, mode, age, model_calls, first_s, board, board_has, board_not, scenes,
+CHECKS = {f.__name__: f for f in (reply, reply_not, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, scenes,
                                   solution_hidden, family_has, family_lacks, notes, home, home_not)}
 
 

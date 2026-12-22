@@ -1,0 +1,7 @@
+about: A tale asked for in loose words is a prepared tale with its rules and pictures
+owner: product
+board: true
+speed: 4
+steps:
+  - say: Nyolc éves vagyok, és kérek egy messét!
+    expect: {mode: story, age: 8, item: ^t\d, reply_not: hány éves, scenes: 2}

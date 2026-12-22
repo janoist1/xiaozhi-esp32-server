@@ -1,0 +1,14 @@
+about: Ordinary talk about games, languages, homework or tales starts no mode
+owner: product
+board: true
+each:
+  expect: {mode: none, tools_not: start_mode, reply_not: hány éves}
+  say:
+    - "Láttunk egy amőbát a mikroszkópban."
+    - "Tegnap a tévében volt egy kvízműsor."
+    - "Sok volt ma a házi feladat."
+    - "Utálom, amikor fogorvoshoz kell menni."
+    - "Szereted a találós kérdéseket?"
+    - "Melyik a kedvenc meséd?"
+    - "Két perc múlva indulunk a nagyihoz."
+    - "A táskám nagyon nehéz volt ma."
