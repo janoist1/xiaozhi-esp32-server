@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from core import kids
 from core.device_scope import private_logs
 from core.kids.listener import (FAMILY, PROFILE, SAID, UNKNOWN, Listener, Person, age_from_grade, answered_age, bare_number, changes, find_age, heard, introduced,
-                                introduction, known_names, resolve)
+                                introduction, known_names, lesson_for, resolve)
 from core.utils import turn_record
 from core.utils.exit_phrases import _words
 from plugins_func.functions import family_core
@@ -170,6 +170,8 @@ def _voice(conn, speaker):
 
 def _other_child(conn, services, lesson, text, speaker):
     """Someone else takes over: they say who they are, or a voice recognised for sure asks for a lesson."""
+    if not lesson.base and starts(text) and (other := lesson_for(conn, services, text)):
+        return not other.name or family_core._key(other.name) != family_core._key(lesson.child or "")
     name = (introduced if lesson.base else introduction)(text, known_names(conn, services))
     if not name and (starts(text) or not lesson.child):
         name, certain = _voice(conn, speaker)

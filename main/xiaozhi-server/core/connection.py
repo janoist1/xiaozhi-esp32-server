@@ -1447,6 +1447,8 @@ class ConnectionHandler:
 
     def opening_heard(self, sid):
         """False while only a filler or the model's preamble was sent, but not yet the mode it started."""
+        if thinking_filler.alone(spoken_history.spoken_texts(self, sid)):
+            return False
         opening = getattr(self, "_mode_opening", None)
         return not opening or opening[0] != sid or spoken_history.began(self, *opening)
 

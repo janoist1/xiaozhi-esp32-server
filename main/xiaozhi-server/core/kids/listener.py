@@ -21,6 +21,7 @@ _TENS = {"tiz": 10, "tizen": 10, "husz": 20, "huszon": 20, "harminc": 30, "negyv
 _NUMBERS = {unit: i for i, unit in enumerate(_UNITS) if unit} | {"ket": 2} | {
     ten + unit: value + i for ten, value in _TENS.items() for i, unit in enumerate(_UNITS)
     if ten not in (("tiz", "husz") if unit else ("tizen", "huszon"))}
+_NUMBERS |= {word[:-2]: value for word, value in _NUMBERS.items() if word.endswith("ketto")}  # "tizenkét"
 _LONG_NUMBERS = _NUMBERS | {"masodik": 2, "kett": 2, "harm": 3, "szaz": 100, "ezer": 1000}
 _NUMBER = r"(?:\d{1,2}|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + ")"
 _AGE = re.compile(rf"\b({_NUMBER})(?: es fel)? ?eves(?:ek)?\b")
@@ -355,13 +356,14 @@ def _whom(text, names, *, near=True):
         else:
             asks = any(_ASKING.fullmatch(beside) for beside in words[max(i - 1, 0):i] + words[i + 1:i + 2]) or not near
             at = i if _TO.search(word) and asks and not _NOT_FOR.match(" ".join(words[i + 1:])) and called(i) else None
-        if at is None and not relative:
+        if at is None and not relative and not (not near and _SOMEBODY.search(" ".join(words[:i + 1])) and (find_grade(text) or _AGED.search(_words(text)))
+                                                and not _FIRST_PERSON.search(_words(text))):
             continue
         # The age stands right before "unokámnak" or somewhere behind it.
         start = next((j for j in (i - 2, i - 1) if j >= 0 and _AGED.fullmatch(" ".join(words[j:i]))), i)
         rest = " ".join(words[start:])
         age = next((n for m in _AGED.finditer(rest) if not _OWN_AFTER.match(rest[m.end():]) and (n := number(m[1])) and n < kids.data()["adult_age"]), None)
-        grade = None if age or "vagyok" in words else find_grade(" ".join(words[i + 1:]))
+        grade = None if age or "vagyok" in words else find_grade(" ".join(words[i + 1:])) or find_grade(" ".join(words[max(i - 2, 0):i]))
         left = [w for j, w in enumerate(said) if j not in (i, at) and not start <= j < i and not (j == start - 1 and words[j] in ("a", "az"))]
         return (Person(called(at, True) if at is not None else "", age, grade, introduced=True, other=True),
                 _AGED_WORDS.sub(" ", " ".join(left)).strip() + text[len(_CONTENT.split(text)[0]):])
@@ -379,6 +381,7 @@ _TO = re.compile(r"n[aeáé]k$")
 _ENDING = re.compile(r"\w\w(?:n[ae]k|v[ae]l|(\w)\1[ae]l)$")
 _CHILD = r"(?:kis|nagy|kereszt)?(?:unoka|lany|fi|gyerek|gyermek)(?:am|om|em|m)"
 _MY_CHILD = re.compile(_CHILD)
+_SOMEBODY = re.compile(r"\baz? (?:\w+ ){0,2}\w{2,}n[ae]k$")  # with a level of their own: "taníts matekot a szomszéd fiúnak, hatodikos"
 _FOR_CHILD = re.compile(rf"(?:{_CHILD}|(?:kis)?(?:teso|testver|hug|unokahug)(?:om|em|m)|(?:unoka)?ocsem|barat(?:om|nom)|gyerek(?:ek|eim)?|unokaim|kicsi(?:k)?)n[ae]k")
 _NOT_FOR = re.compile(r"(?:hivnak|hivjak)\b|(?:(?:meg|es) (?:az? )?\w+n[ae]k )*(?:az? (?:\w+ )?\w+(?:ja|je|ai|ei)(?:t|rol|val|vel)?|(?:az? )?(?:\w+ )?\w+(?:ja|je|ai|ei|ete)rol)\b")
 # "Annának az új kutyájáról", "Jancsinak meg a Juliskának a kalandjairól"
@@ -487,6 +490,12 @@ def resolve(conn, services, text="", speaker=None, *, request=False, lesson=Fals
     if earlier and not before.name and not person.introduced:
         return with_age(earlier, EARLIER)
     return Listener(**base, person=person)
+
+
+def lesson_for(conn, services, text):
+    """The Person a lesson is asked for, when that is not the speaker, or None."""
+    found = _whom(text, {fold(name) for name in known_names(conn, services)} | kids.names(), near=False)
+    return found and found[0]
 
 
 def changes(conn, listener):

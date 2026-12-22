@@ -16,6 +16,7 @@ from contextvars import copy_context
 import threading
 
 from core.kids import lines
+from core.utils.stop_phrases import fold
 from core.utils import turn_record  # ai-robot: local turn observation
 from config.logger import setup_logging
 from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
@@ -25,6 +26,11 @@ logger = setup_logging()
 
 DELAY_S = 2.5
 PHRASES = ["Hmm, gondolkodom...", "Egy pillanat...", "Mindjárt mondom...", "Hadd gondoljam át..."]
+
+
+def alone(texts):
+    """Whether these spoken segments of a turn are nothing but the filler."""
+    return bool(texts) and {fold(text) for text in texts if text} <= {fold(phrase) for phrase in PHRASES}
 
 
 def _wrap_queue(conn):

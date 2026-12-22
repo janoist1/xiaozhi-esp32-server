@@ -71,7 +71,7 @@ def test_riddle_pictures_match_the_catalog():
 # --- Age in speech -----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text, age", [
-    ("Hét éves vagyok.", 7), ("7 éves vagyok", 7), ("Tizenöt éves vagyok", 15), ("Már tíz éves vagyok!", 10), ("Öt és fél éves vagyok", 5),
+    ("Hét éves vagyok.", 7), ("7 éves vagyok", 7), ("Tizenöt éves vagyok", 15), ("Tizenkét éves vagyok.", 12), ("Már tíz éves vagyok!", 10), ("Öt és fél éves vagyok", 5),
     ("A tesóm öt éves, én hét éves vagyok.", 7), ("A tesóm öt éves.", None), ("Huszonhárom éves vagyok", 23), ("Ovis vagyok", 5),
     ("Nagycsoportos vagyok", 6), ("A húgom ovis, óvodába jár.", None), ("Száz éves háború", None), ("Mesélj egy hét éves kislányról!", None),
     ("Hét nap múlva megyünk", None),

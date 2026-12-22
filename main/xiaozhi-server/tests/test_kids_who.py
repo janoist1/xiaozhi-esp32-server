@@ -421,12 +421,16 @@ def test_what_a_tale_is_about_is_nobody_here(conn, text):
     assert plan.listener.name == conn.kids_person.name == "Anna" and plan.listener.age == 7
 
 
-@pytest.mark.parametrize("text", ["Taníts matekot Bencének, hatodikos!", "Tanuljunk matekot a barátomnak, hatodikos!"])
-def test_a_lesson_for_somebody_else_leaves_the_person_alone(conn, text):
+@pytest.mark.parametrize("text", ["Taníts matekot Bencének, hatodikos!", "Tanuljunk matekot a barátomnak, hatodikos!",
+                                  "Taníts matekot a szomszéd fiúnak, hatodikos!", "Taníts matekot a hatodikos szomszédnak!", "Taníts matekot a szomszéd fiúnak, tizenkét éves!"])
+@pytest.mark.parametrize("running", [False, True])
+def test_a_lesson_for_somebody_else_leaves_the_person_alone(conn, text, running):
     family(conn, Anna=7)
     ask(conn, "Anna vagyok!")
+    if running:
+        assert teach(conn, "Tanuljunk olvasást!").child == "Anna"
     before = conn.kids_person
-    assert teach(conn, "Tanuljunk! " + text).grade == 6 and conn.kids_person == before
+    assert teach(conn, "Tanuljunk! " + text).grade == 6 and conn.kids_person == before and conn.lesson.child != "Anna"
     conn.lesson = None
     assert ask(conn, RIDDLE).listener.age == 7
 
@@ -711,3 +715,23 @@ def test_the_button_drops_the_request(live):  # noqa: F811
     with patch.object(handler, "handleAbortMessage", AsyncMock()) as abort:
         asyncio.run(handler.AbortTextMessageHandler().handle(real, {}))
     assert real.kids_question is None and abort.await_count == 1
+
+
+@pytest.mark.parametrize("text, answer", [("Kvízezzünk!", None), ("Mesélj a Holdról!", "Egyszer régen.")])
+def test_a_filler_keeps_the_question_open(talk, text, answer):  # noqa: F811
+    from core.utils import spoken_history
+
+    real, say, note = _asked(talk)
+    say(text, *filter(None, [answer]))
+    spoken_history.spoken(real, "Hmm, gondolkodom...")
+    play(real)
+    assert real.kids_question and real._pending_riddle
+    spoken_history.spoken(real, real.said[0] if real.said else answer)
+    play(real)
+    assert real.kids_question is None
+
+
+def test_the_prompt_leaves_the_question_to_the_games():
+    from pathlib import Path
+
+    assert "Never ask who they are or how old they are of your own accord" in Path("prompts/agent-prompt.txt").read_text(encoding="utf-8")
