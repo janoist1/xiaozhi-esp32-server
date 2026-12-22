@@ -120,7 +120,7 @@ def test_a_picture_waits_for_the_voice(monkeypatch):
     assert not boards.hold(conn, target, [DRAW])
     target.owner = None
     assert boards.hold(conn, target, [{"op": "clear"}, DRAW]) and boards.hold(conn, target, [{"op": "text", "id": "t", "text": "Kutya"}])
-    for bad in ([dict(DRAW, back="nowhere")], [], [{"op": "text", "id": f"t{i}", "text": "x"} for i in range(11)]):
+    for bad in ([dict(DRAW, back="nowhere")], [], [{"op": "text", "id": f"t{i}", "text": "x"} for i in range(31)]):
         with pytest.raises(Invalid):
             boards.hold(conn, target, bad)
     assert not target.scene.items

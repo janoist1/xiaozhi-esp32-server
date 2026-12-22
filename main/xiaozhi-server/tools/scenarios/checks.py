@@ -33,6 +33,7 @@ def board_text(items):
         for key in ("text", "question", "tex", "alt"):
             parts.append(str(item.get(key, "")))
         parts += item.get("choices", []) + [str(n.get("label", "")) for n in item.get("nodes", [])] + [str(c) for c in item.get("cells", [])]
+        parts += [str(part).partition(" ")[0] for part in item.get("parts", [])]
     return "\n".join(filter(None, parts))
 
 
@@ -115,6 +116,12 @@ def board_has(seen, patterns):
     return _present(patterns, board_text(seen.board), "board")
 
 
+def drawings(seen, count):
+    """The exact number of drawings left on the board."""
+    found = sum(i["op"] == "draw" for i in seen.board)
+    return [] if found == count else [f"{found} drawings on the board, expected {count}"]
+
+
 def board_not(seen, patterns):
     """Also looks at every earlier picture of the step."""
     return _absent(patterns, "\n".join(board_text(items) for _, items in seen.turn.frames), "board")
@@ -158,7 +165,7 @@ def home_not(seen, patterns):
     return _absent(patterns, " ".join(f"{name}:{data.get('entity_id')}" for name, data in seen.home), "smart home calls")
 
 
-CHECKS = {f.__name__: f for f in (reply, reply_not, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, scenes,
+CHECKS = {f.__name__: f for f in (reply, reply_not, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
                                   solution_hidden, family_has, family_lacks, notes, home, home_not)}
 
 

@@ -76,8 +76,7 @@ class Player:
         try:
             await self.sandbox.start()
             await self._meet()
-            for number, step in enumerate(self.case["steps"], 1):
-                await self._step(number, step)
+            await self._steps()
         except Stuck as exc:
             self.result.problems.append(f"stopped: {exc}")
         except Exception as exc:
@@ -92,6 +91,10 @@ class Player:
         self.result.took_s = time.monotonic() - started
         self._write()
         return self.result
+
+    async def _steps(self):
+        for number, step in enumerate(self.case["steps"], 1):
+            await self._step(number, step)
 
     async def _meet(self):
         self.rows = len(self.sandbox.rows())

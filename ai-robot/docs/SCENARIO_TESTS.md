@@ -123,3 +123,16 @@ Last full run on `ai-robot` 7a825c51: 10 of 12 passed. Both failures are the rob
 - The Claude CLI on this Mac (2.1.310) is older than the live gateway's (2.1.352).
 - `speech.sh` has never been sent to Azure: it needs the owner's OK. Only then is it known whether it works against the real service.
 - On the Pi `tests/test_scenarios.py` is skipped, because `time_machine` is not installed there.
+
+## Sessions with simulated users
+
+```bash
+tools/scenarios/run.sh --people --jobs 4              # all people of people.yaml, about two and a half minutes
+tools/scenarios/run.sh --people shy_5 teen_14
+```
+
+A model plays an invented person who has a wish but does not know the robot's commands. Code spoils some sentences the way the recogniser does
+(lost first word, misheard name of a game, cut end). Code counts the facts: repeated sentences, equal openings, the turn in which a prepared mode
+started, how often the robot asked who is talking. Another model call reads the transcript as that person would and names at most five problems.
+Scores of one run move by a point or so, because the talk differs each time: compare the counted facts and read the transcripts (`session.md`).
+This tests text only, not the voice, the microphone or the tablet. To compare with an older version, copy `tools/scenarios` into a worktree of it.

@@ -5,6 +5,7 @@ import secrets
 import time
 from collections import deque
 from contextvars import ContextVar
+from dataclasses import dataclass
 from itertools import count
 
 from core.households import normalize
@@ -37,6 +38,14 @@ def assignment(scope):
     return scope.key, scope.household, scope.profile
 
 
+def _continues(old, parts):
+    """The same drawing with something added, moved or taken away: most of its pictures are still there."""
+    if not old or old["op"] != "draw" or not isinstance(parts, list):
+        return False
+    before, now = {part.split(" ")[0] for part in old["parts"]}, {part.split(" ")[0] for part in parts if isinstance(part, str)}
+    return 2 * len(before & now) > len(before)
+
+
 class Viewer:
     def __init__(self, generation):
         self.generation = generation
@@ -61,6 +70,16 @@ class Viewer:
             self.queue.get_nowait()
 
 
+@dataclass
+class Reply:
+    """The IDs one reply of the model put on the board."""
+    turn: int | None
+    own: frozenset = frozenset()
+    added: frozenset = frozenset()  # of these the older drawings it only continued
+    drawn: frozenset = frozenset()
+    next: tuple = (frozenset(),) * 3
+
+
 class Board:
     _generations = count(1)
 
@@ -77,6 +96,7 @@ class Board:
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
         self.scene = Scene()
+        self.reply, self.drawings = Reply(None), set()  # what the model showed in its last reply; IDs it ever used for a drawing
         self.log = deque()
         self.times = deque()
         self.calls = set()
@@ -117,6 +137,49 @@ class Board:
             viewer.close_code = 4001  # Drop the old scene immediately.
             viewer.discard()
             self.disconnect(viewer)
+
+    def redraw(self, turn, ops, *, held=None, keep=False):
+        """A new drawing replaces the board, whatever the model remembered to clear. An update of the drawing on the board keeps it, and
+        the batches of one reply belong together: a clear in them removes only what is older. A running clock stays.
+
+        held: operations that still wait for the first sound. keep: a lesson or game is open, so a drawing replaces only older drawings."""
+        if not isinstance(ops, list) or not ops or not all(isinstance(op, dict) for op in ops):
+            return ops
+        scene = self.scene.apply(held) if held else self.scene
+        if self.reply.turn != turn:
+            self.reply = Reply(turn)
+        cleared = ops[0] == {"op": "clear"}
+        new = {op["id"]: op for op in ops if isinstance(op.get("id"), str)}
+        draws = {key: op.get("parts") for key, op in new.items() if op.get("op") == "draw"}
+        added = {key for key, parts in draws.items() if key not in self.reply.own and _continues(scene.items.get(key), parts)}
+        self.reply.next = (set(new), added, set(draws))
+        fresh = self.reply.own - self.reply.added
+        if cleared:
+            if len(ops) == 1 or not draws and not fresh & self.reply.drawn:  # An empty board, or the next step of an explanation.
+                self.reply.own = self.reply.added = self.reply.drawn = frozenset()
+                stays = set()
+            else:
+                stays = fresh
+            if len(ops) == 1:
+                return ops
+        elif not draws or set(draws) <= added | self.reply.own:
+            return ops
+        else:
+            stays = self.reply.own | ({key for key in scene.items if key not in self.drawings} if keep else set())
+        stays |= {op["target"] for op in ops if op.get("op") == "highlight" and isinstance(op.get("target"), str)}
+        now = time.time() * 1000
+        kept = [op for key, op in scene.items.items() if new.get(key, op).get("op") == op["op"]
+                and (key in stays or op["op"] == "countdown" and op["ends"] > now)]
+        rest = ops[1:] if cleared else ops
+        if len(kept) == len(scene.items):
+            return rest if kept else ops
+        return [{"op": "clear"}, *kept, *(scene.highlights[op["id"]] for op in kept if op["id"] in scene.highlights), *rest]
+
+    def showed(self):
+        """The batch of the last redraw() was accepted, perhaps to appear with the first sound."""
+        own, added, drawn = self.reply.next
+        self.reply.own, self.reply.added, self.reply.drawn = self.reply.own | own, self.reply.added | added, self.reply.drawn | drawn
+        self.drawings |= drawn
 
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
@@ -254,11 +317,25 @@ def report_input(call):
 
 
 INSTRUCTION = (
-    "When a board viewer is connected, use board_show for explanations, diagrams, math and quizzes. "
+    "A picture board is connected right now and the user can see it. Use board_show for explanations, diagrams, math and quizzes. "
     "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
-    "To draw a thing or a scene use one draw op, never shapes. "
-    'Say "Nézd a táblát!" only with a connected viewer. Otherwise explain verbally without mentioning the board.'
+    'You can draw on it: any wish for a drawing or a picture ("rajzolj...", "rajzolsz...?", "rajzolj valamit") means this board unless a bag is named, '
+    "so call board_show in this same response with one draw op, never shapes. For a drawing never say that you cannot draw, never only describe it, "
+    "and do not offer the bag instead."
 )
+
+
+def drawing_note(device, scope=None):
+    """What the robot's own open board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+    target = hub.boards.get(normalize(device))
+    if not target or not hub.connected(device, scope):
+        return ""
+    drawings = [dict(id=op["id"], back=op["back"], parts=op["parts"], alt=op["alt"]) for op in target.scene.items.values() if op["op"] == "draw"]
+    if not drawings:
+        return ""
+    return ("\nOn the board now (data): " + json.dumps(drawings[-2:], ensure_ascii=False) + " To add to this drawing or change it, send the same id "
+            "with all its parts, the old and the new ones. Any other drawing is new and replaces it. Drawings cannot be saved or brought back: "
+            "if asked to put one away or keep it, say that it stays until the next drawing, and never claim that you saved it.")
 
 
 def with_instruction(messages, text=INSTRUCTION):

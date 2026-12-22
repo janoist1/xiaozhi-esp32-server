@@ -34,6 +34,8 @@ UNSAFE = re.compile(
 )
 MATH = re.compile(r"\\(?:times|div|cdot|frac)(?![A-Za-z])|[0-9A-Za-z+\-*/=×÷·()[\] ^.,{}]")
 
+MERGED = 32  # operations in one frame: the server joins the batches of a reply that wait for its first sound
+
 
 class Invalid(ValueError):
     pass
@@ -190,9 +192,9 @@ class Scene:
     def ops(self):
         return [*self.items.values(), *self.highlights.values()]
 
-    def apply(self, ops):
+    def apply(self, ops, limit=MERGED):
         """Copy on write. Stored operations come from a private decoded frame."""
-        require(isinstance(ops, list) and 1 <= len(ops) <= 12, "ops: require 1-12 operations")
+        require(isinstance(ops, list) and 1 <= len(ops) <= limit, f"ops: require 1-{limit} operations")
         scene = Scene(self.items.copy(), self.highlights.copy())
         for index, op in enumerate(ops):
             kind = op.get("op") if isinstance(op, dict) else None

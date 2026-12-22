@@ -1,0 +1,8 @@
+about: Pictures of one reply stay together, whatever number of calls they take
+owner: product
+board: true
+steps:
+  - say: Rajzolj egy kutyát!
+    expect: {tools: board_show, drawings: 1}
+  - say: Rajzolj két külön képet, egyszerre mutasd mindkettőt! Az egyiken egy mag, a másikon egy virág legyen!
+    expect: {tools: board_show, board_has: ["🌰|🌱|mag", "🌷|🌻|🌸|🌼|🌹"]}

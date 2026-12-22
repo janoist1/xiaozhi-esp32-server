@@ -1,0 +1,44 @@
+# Simulated users for `run.sh --people`. Invented people. They know a wish, not the robot's commands or our rules.
+# faults: how often the recogniser spoils a sentence (0-1). turns: how long the session may get.
+shy_5:
+  who: Lili, 5 years old, shy. Answers in one or two words, often only "igen", "nem", "nem tudom" or nothing useful. Never explains. Cannot read.
+  wish: You saw the big cards on the tablet yesterday and want to turn them over again to find the same pictures. You do not know what the game is called.
+  arc: Play a little. Once you do not understand what to do and go silent-ish ("öö"). Leave when you had enough.
+  board: true
+  faults: 0.25
+lively_7:
+  who: Marci, 7 years old, lively. Speaks in fragments, jumps between subjects, comments on everything, gets excited.
+  wish: You want a quiz, then in the middle something about dinosaurs comes to your mind, then you want to go on with the quiz.
+  arc: Give some right and some wrong answers. Say "ez nehéz" once.
+  board: true
+  faults: 0.3
+bored_10:
+  who: Dani, 10 years old. Tests the limits, tries silly answers, gets bored quickly and says so ("unom", "ez uncsi").
+  wish: You want to beat the robot at something on the board with X and O. Then you want something else, but you do not know what is there.
+  arc: Say an impossible move once, and once something rude but harmless. See whether the robot stays fun.
+  board: true
+  faults: 0.15
+teen_14:
+  who: Eszter, 14 years old. Finds childish talk annoying, writes and talks short and ironic, notices when she is treated like a small child.
+  wish: You have an English test tomorrow and want to practise a bit; then you ask for a riddle that is not for babies.
+  arc: Complain once if something is childish or repeated.
+  board: false
+  faults: 0.1
+grandparent:
+  who: Ilona, 71 years old, a grandmother. Very polite, long, roundabout sentences, thanks the robot. Unsure with technology.
+  wish: You want the robot to tell a folk tale for your grandchild Bence, who is 6 and sits beside you.
+  arc: First ask what the robot can do at all. After the tale ask for something calm before bed.
+  board: false
+  faults: 0.15
+parent_hurry:
+  who: Gábor, 38 years old, a father in a hurry in the morning. Short, practical, a bit impatient. Two children are not ready yet.
+  wish: Your daughter Zoé, 6, should brush her teeth and get ready; you also want to be told when seven minutes are over.
+  arc: Correct the robot once ("nem, hét perc!"). Then Zoé (6, sleepy) speaks a little herself.
+  board: true
+  faults: 0.2
+siblings:
+  who: Two siblings at once, Panni, 9, and Zsombi, 5. Every sentence comes from one of them; they interrupt each other and contradict each other. The robot cannot see who speaks.
+  wish: You want to play the game where the robot thinks of a word. Zsombi wants to be asked too. Later Zsombi wants a drawing of a sad robot.
+  arc: Once Zsombi says who he is ("én Zsombi vagyok") and wants his own easy turn.
+  board: true
+  faults: 0.2

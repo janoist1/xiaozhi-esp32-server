@@ -8,6 +8,7 @@ from core.kids import games
 from core.agent_policy import allowed
 from core.board.validation import PART
 from core.utils import story_mode
+from core.utils.stop_phrases import fold
 
 log = logging.getLogger(__name__)
 MAX_SCENES = 6
@@ -112,6 +113,25 @@ def hold(conn, target, ops):
         if call[1]:
             target.calls.add(call)
     return True
+
+
+def held(conn):
+    """The valid operations of this reply that still wait for its first sound."""
+    pending = getattr(conn, "_pending_board", None)
+    return pending[1] if pending and pending[0] == conn.sentence_id and isinstance(pending[1], list) else None
+
+
+_WANTS_DRAWING = re.compile(r"\b(?:le|meg|fel)?(?:rajzol|fess)|\brajz(?:ot|ok|ocska)")
+
+
+def keeps(conn):
+    """A hint picture in a lesson or a game must not wipe the open question. A drawing the child asks for may."""
+    lesson = getattr(conn, "lesson", None)
+    if not (lesson and lesson.teaching and not lesson.ending or getattr(conn, "active_riddle", None)):
+        return False
+    messages = getattr(getattr(conn, "dialogue", None), "dialogue", ())
+    said = next((m.content for m in reversed(messages) if m.role == "user" and isinstance(m.content, str)), "")
+    return not _WANTS_DRAWING.search(fold(said))
 
 
 def heard(conn, sid):
