@@ -13,10 +13,11 @@ Off per household / device with features.thinking_filler = false.
 """
 
 from contextvars import copy_context
+import re
 import threading
 
-from core.kids import boards, lines, state
-from core.utils import story_mode, turn_record  # ai-robot: local turn observation
+from core.kids import lines, modes, state
+from core.utils import humor, turn_record  # ai-robot: local turn observation
 from core.utils.stop_phrases import fold
 from config.logger import setup_logging
 from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
@@ -27,14 +28,33 @@ logger = setup_logging()
 DELAY_S = 4.0
 
 
-def _moment(conn, query):
+# On folded text. Only a clear request gets a playful set: "Mesélek valamit: meghalt a kutyám" or "Rajzoltam egyet, de elszakadt" may be sad.
+_REFUSES = re.compile(r"\b(?:ne|nem|nehogy|se|sem|soha|sose|eleg)\b")
+_ASKS_TALE = re.compile(r"\bmesel(?:j|jel|nel|hetnel)\b")
+_ASKS_DRAWING = re.compile(r"\b(?:le|meg|fel)?(?:rajzol(?:j|jal|d|nal|nad|hatnal)|fess(?:el|d)?)\b|\b(?:kerek|kernek|szeretnek) (?:\w+ ){0,3}rajzot\b")
+_GOES_ON = re.compile(r"\b(?:folytas\w*|folytatn\w*|tovabb|es aztan|mi tortent)\b")
+
+
+def tale_goes_on(conn, query):
+    """Whether this turn asks for the next part of the tale that the last one told. Call it once per turn of the model."""
+    text = fold(humor._transcript(query or ""))
+    told, active = getattr(conn, "tale_turn", None) == conn.turn_count - 1, getattr(conn, "story_active", False)
+    goes_on = bool(active and told and _GOES_ON.search(text) and not _REFUSES.search(text) and not modes.wants_tale(query))
+    if goes_on or active and getattr(conn, "kids_tale", False):
+        conn.tale_turn = conn.turn_count
+    return goes_on
+
+
+def _moment(conn, query, tale_goes_on):
     """The set of phrases that fits what goes on. Only looks at what is in memory."""
     if state.open_game(conn):
         return "filler.game"
-    if getattr(conn, "story_active", False) or story_mode.is_story_request(query):
-        return "filler.tale"
-    if boards.wants_drawing(query):
-        return "filler.draw"
+    text = fold(humor._transcript(query))
+    if not _REFUSES.search(text):
+        if tale_goes_on or _ASKS_TALE.search(text) or modes.wants_tale(query):
+            return "filler.tale"
+        if _ASKS_DRAWING.search(text):
+            return "filler.draw"
     lesson = getattr(conn, "lesson", None)
     return "filler.learn" if lesson and lesson.teaching and not lesson.ending else "filler"
 
@@ -63,7 +83,16 @@ def _wrap_queue(conn):
     q._robot_filler_wrapped = True
 
 
-def arm(conn, sentence_id, query=""):
+def cancel(conn):
+    """No phrase for the turn that waited so far: a new one begins, or the connection closes."""
+    st = getattr(conn, "_robot_filler", None)
+    if st is not None:
+        st["done"] = True
+        if st.get("timer"):
+            st["timer"].cancel()
+
+
+def arm(conn, sentence_id, query="", tale_goes_on=False):
     """Start the filler timer for a new turn. Safe to call for every depth-0 chat()."""
     try:
         if not (getattr(conn, "features", None) or {}).get("thinking_filler", True):
@@ -71,12 +100,8 @@ def arm(conn, sentence_id, query=""):
         if getattr(conn, "tts", None) is None:
             return
         _wrap_queue(conn)
-        prev = getattr(conn, "_robot_filler", None)
-        if prev is not None:
-            prev["done"] = True
-            if prev.get("timer"):
-                prev["timer"].cancel()
-        st = {"sid": sentence_id, "done": False, "timer": None, "query": query or ""}
+        cancel(conn)
+        st = {"sid": sentence_id, "done": False, "timer": None, "query": query or "", "tale_goes_on": tale_goes_on}
         conn._robot_filler = st
         timer = threading.Timer(DELAY_S, copy_context().run, args=(_fire, conn, st))
         timer.daemon = True
@@ -90,11 +115,14 @@ def _fire(conn, st):
     if st["done"]:
         return
     q = conn.tts.tts_text_queue
-    phrase = lines.of(conn).once(_moment(conn, st.get("query", "")))  # Before the lock: the reply must not wait for it.
+    key = _moment(conn, st["query"], st["tale_goes_on"])
+    lines.catalog()  # Read before the lock: the reply must not wait for the file.
     with q._robot_filler_lock:
-        if st["done"] or getattr(conn, "client_abort", False) or getattr(conn, "sentence_id", None) != st["sid"]:
+        if (st["done"] or getattr(conn, "client_abort", False) or getattr(conn, "_humor_closed", False)
+                or getattr(conn, "sentence_id", None) != st["sid"]):
             return
         st["done"] = True
+        phrase = lines.of(conn).once(key)  # Only now: a phrase nobody hears must not be used up.
         if not phrase:
             return
         turn_record.flag(conn, st["sid"], "filler")  # ai-robot: include interrupted fillers

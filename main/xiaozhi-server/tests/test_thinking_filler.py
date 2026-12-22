@@ -33,12 +33,16 @@ def emotions(here):
     return [m["emotion"] for m in sent if m["type"] == "llm"]
 
 
-def fire(here, query=""):
-    """The 4 seconds are over."""
+def armed(here, query=""):
+    """What runs when the 4 seconds are over."""
     with patch.object(thinking_filler.threading, "Timer") as timer:
-        thinking_filler.arm(here, here.sentence_id, query)
+        thinking_filler.arm(here, here.sentence_id, query, thinking_filler.tale_goes_on(here, query))
     assert timer.call_args.args[0] == 4
-    timer.call_args.args[1](*timer.call_args.kwargs["args"])
+    return lambda: timer.call_args.args[1](*timer.call_args.kwargs["args"])
+
+
+def fire(here, query=""):
+    armed(here, query)()
     queue = here.tts.tts_text_queue
     return queue.get_nowait().content_detail.strip() if not queue.empty() else None
 
@@ -59,11 +63,23 @@ async def waiting(here):
 @pytest.mark.parametrize("known, query, key", [
     (dict(), "Miért kék az ég?", "filler"), (dict(), None, "filler"),
     (dict(active_riddle=humor.Riddle(LEGS, time.monotonic())), "Rajzolj egy kutyát!", "filler.game"),
-    (dict(story_active=True), "Folytasd!", "filler.tale"), (dict(), "Mesélj a Holdról!", "filler.tale"),
+    (dict(story_active=True, tale_turn=0), "Folytasd!", "filler.tale"), (dict(story_active=True, tale_turn=0), "Folytasd a mesét!", "filler.tale"),
+    (dict(story_active=True), "Folytasd!", "filler"), (dict(story_active=True, tale_turn=0), "Mesélek még valamit: meghalt a kutyám.", "filler"),
+    (dict(story_active=True, tale_turn=0), "Ne folytasd a mesét!", "filler"),
+    (dict(), "Mesélj a Holdról!", "filler.tale"), (dict(), "Mondj egy mesét!", "filler.tale"), (dict(), "Mesélnél nekem?", "filler.tale"),
+    (dict(), "Rajzolnál egy házat?", "filler.draw"), (dict(), "Kérek egy szép rajzot!", "filler.draw"),
     (dict(), "Rajzolj egy kutyát!", "filler.draw"), (dict(lesson=NS(teaching=True, ending=False)), "Kész vagyok", "filler.learn"),
     (dict(lesson=NS(teaching=True, ending=False)), "Rajzold le!", "filler.draw"), (dict(lesson=NS(teaching=True, ending=True)), "Kész vagyok", "filler")])
 def test_the_phrase_fits_the_moment(known, query, key):
     assert fire(player(**known), query) in lines.catalog()[key]
+
+
+@pytest.mark.parametrize("active", [False, True])
+@pytest.mark.parametrize("query", [
+    "Nem kérek mesét!", "Nem szeretem a meséket.", "Elég a meséből!", "Mesélek neked valamit: meghalt a kutyám.", "Ne rajzolj többet!",
+    "Nem akarok rajzolni.", "Rajzoltam egy kutyát, de elszakadt."])
+def test_only_a_clear_request_is_playful(query, active):
+    assert fire(player(story_active=active), query) in lines.catalog()["filler"]
 
 
 def test_no_phrase_twice_then_silence():
@@ -74,13 +90,33 @@ def test_no_phrase_twice_then_silence():
     assert fire(player())  # So has another conversation.
 
 
+@pytest.mark.parametrize("change", [dict(client_abort=True), dict(sentence_id="newer"), dict(_humor_closed=True)])
+def test_a_phrase_nobody_hears_is_not_used_up(change):
+    here = player()
+    for _ in range(5):
+        late = armed(here)
+        before = {key: getattr(here, key, False) for key in change}
+        vars(here).update(change)
+        late()
+        vars(here).update(before)
+    assert here.tts.tts_text_queue.empty() and all(fire(here) for _ in range(4))
+
+
 def test_a_reply_that_came_first_keeps_the_phrase():
     here = player()
-    with patch.object(thinking_filler.threading, "Timer") as timer:
-        thinking_filler.arm(here, "s")
+    late = armed(here)
     here._robot_filler["done"] = True
-    timer.call_args.args[1](*timer.call_args.kwargs["args"])
+    late()
     assert here.tts.tts_text_queue.empty() and not hasattr(here, "kids_lines")
+
+
+def test_closing_cancels_the_timer(talk):  # noqa: F811
+    real, timer = talk[0], Mock()
+    real.stop_event = None
+    real._robot_filler = dict(sid=real.sentence_id, done=False, timer=timer)
+    asyncio.run(real.close())
+    timer.cancel.assert_called_once()
+    assert real._robot_filler["done"]
 
 
 # --- The eyes ------------------------------------------------------------------------------------------------------------
@@ -128,7 +164,7 @@ def test_a_turn_without_a_sentence_ends_the_look(end):
         asyncio.run(run())
 
 
-@pytest.mark.parametrize("known", [dict(features={"emoji": False}), dict(client_abort=True), dict(story_active=True, tale_turn=0)])
+@pytest.mark.parametrize("known", [dict(features={"emoji": False}), dict(client_abort=True)])
 def test_no_look(known):
     async def run():
         here = player(**known)
@@ -144,20 +180,6 @@ def test_a_late_look_of_an_older_turn_is_dropped():
         here.sentence_id = "newer"
         await sent()
         assert emotions(here) == []
-    asyncio.run(run())
-
-
-def test_the_look_before_a_tale_but_not_between_its_parts():
-    async def run():
-        here = player(story_active=True)
-        await waiting(here)
-        assert emotions(here) == ["thinking"]
-        here.turn_count += 1
-        await waiting(here)
-        assert emotions(here) == ["thinking"]
-        here.turn_count += 2  # Something else in between.
-        await waiting(here)
-        assert emotions(here) == ["thinking"] * 2
     asyncio.run(run())
 
 
@@ -178,6 +200,8 @@ def test_in_real_turns(talk, monkeypatch):  # noqa: F811
     say("B2")  # Answered by the server.
     assert emotions(real) == []
     say("Egy messét.", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
-    real.websocket.send.reset_mock()
-    say("Folytasd!", "Aztán hazament.")
-    assert emotions(real) == ["happy"]
+    for text, looks in (("Folytasd!", []), ("Folytasd a mesét!", []), ("Mondj egy másik mesét!", ["thinking"]), ("És aztán?", []),
+                        ("Mesélek neked valamit.", ["thinking"]), ("Mesélek még valamit.", ["thinking"])):
+        real.websocket.send.reset_mock()
+        say(text, "Jó.")
+        assert emotions(real) == [*looks, "happy"], text

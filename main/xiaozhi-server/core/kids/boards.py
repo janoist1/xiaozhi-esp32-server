@@ -124,10 +124,6 @@ def held(conn):
 _WANTS_DRAWING = re.compile(r"\b(?:le|meg|fel)?(?:rajzol|fess)|\brajz(?:ot|ok|ocska)")
 
 
-def wants_drawing(text):
-    return bool(_WANTS_DRAWING.search(fold(text)))
-
-
 def keeps(conn):
     """A hint picture in a lesson or a game must not wipe the open question. A drawing the child asks for may."""
     lesson = getattr(conn, "lesson", None)
@@ -135,7 +131,7 @@ def keeps(conn):
         return False
     messages = getattr(getattr(conn, "dialogue", None), "dialogue", ())
     said = next((m.content for m in reversed(messages) if m.role == "user" and isinstance(m.content, str)), "")
-    return not wants_drawing(said)
+    return not _WANTS_DRAWING.search(fold(said))
 
 
 def heard(conn, sid):

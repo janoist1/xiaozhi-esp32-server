@@ -12,14 +12,10 @@ from core.utils.stop_phrases import fold
 
 
 def start(conn, sentence_id):
-    """Show the thinking look, without waiting for it. Not between two parts of a tale."""
+    """Show the thinking look, without waiting for it. chat() leaves it out between two parts of a tale."""
     try:
         if not (getattr(conn, "features", None) or {}).get("emoji", True):
             return
-        if getattr(conn, "story_active", False):
-            before, conn.tale_turn = getattr(conn, "tale_turn", None), conn.turn_count
-            if before == conn.turn_count - 1:
-                return
 
         async def send():
             if conn.sentence_id == sentence_id and not conn.client_abort:

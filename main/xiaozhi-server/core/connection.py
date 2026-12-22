@@ -1671,8 +1671,10 @@ class ConnectionHandler:
             if ours:
                 kids_modes.finish(self, plan)
             turn_timing.begin_reply(self, current_sentence_id)
-            thinking_look.start(self, current_sentence_id)  # ai-robot: the eyes show the wait
-            thinking_filler.arm(self, current_sentence_id, query)  # ai-robot: "Hmm, gondolkodom..." after 4 s silence
+            tale_goes_on = thinking_filler.tale_goes_on(self, query)
+            if not tale_goes_on:
+                thinking_look.start(self, current_sentence_id)  # ai-robot: the eyes show the wait
+            thinking_filler.arm(self, current_sentence_id, query, tale_goes_on)  # ai-robot: "Hmm, gondolkodom..." after 4 s silence
 
         # 设置最大递归深度，避免无限循环，可根据实际需求调整
         MAX_DEPTH = 5
@@ -2709,6 +2711,7 @@ class ConnectionHandler:
             self._humor_closed = True
             self._pending_riddle = self._pending_board = self.kids_question = None
             self.active_riddle = self.last_humor = None
+        thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)
         lesson.finish(self)
         consent.end(self)
