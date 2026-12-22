@@ -66,6 +66,8 @@ def test_moods():
     ("🤖 sad 50 60 50", "🤖 50 60 50 sad"), ("🤖 50 60 50, sad flip", "🤖 50 60 50 flip sad"), ("🤖  50 60 50 (sad)", "🤖 50 60 50 sad"),
     ("🤖 50 60 50 spin a b c d e", "🤖 50 60 50"), ("🤖 50 60 50 😢", "🤖 50 60 50"), ("🤖 50 60 50 <b>", "🤖 50 60 50"), ("🤖 50 60 50 flip constructor", "🤖 50 60 50 flip"),
     ("sad 🤖 50 60 50", "🤖 50 60 50 sad"), ("😾 50 60 50", "🐱 50 60 50 angry"), ("👧🏽 50 60 50 síró", "👧🏽 50 60 50 sad"),
+    ("😢 🤖 50 60 50", "🤖 50 60 50"), ("🤖 50 60 50 szomorúan", "🤖 50 60 50 sad"), ("🤖 50 60 50 nem szomorú", "🤖 50 60 50"),
+    ("🤖 50 60 50 csodálkozó", "🤖 50 60 50 surprised"), ("🤖 50 60 50 flip=false", "🤖 50 60 50"), ("🤖 50 60 50 flip=true sad", "🤖 50 60 50 flip sad"),
     # Left alone, for the validation to refuse.
     ("A🤖 50 60 50 sad", None), ("🤖 50 60", None), ("🤖 50 60 50 5", None), ("🤖 -5 60 50", None), ("🤖 5.5 60 50", None), ("🤖 50 60 50 sad1", None),
     ("🤖 ٥ 60 50", None), ("robot 50 60 50 sad", None), ("🍯 sok", None), ("", None), ("🤖 50 60 50 " + "sad " * 40, None), (7, None), (None, None)])
@@ -77,6 +79,14 @@ def test_a_badly_written_mood_costs_nothing(written, tidy):
     else:
         with pytest.raises(Invalid):
             Scene().apply(ops)
+
+
+def test_words_the_picture_does_not_show():
+    def words(*parts):
+        return faces.undrawn([{"op": "clear"}, dict(DRAW, parts=list(parts))])
+    assert words("🤖 50 60 50 büszke", "🐱 50 60 50 proud sad", "😢 🐶 50 60 50") == ["buszke", "proud", "😢"]
+    assert words("🤖 50 60 50 flip very-sad", "🍎 9 9 9", "👧🏽 50 60 50 nem szomorú", "🤖 50") == []
+    assert faces.undrawn(None) == faces.undrawn([1, {"op": "draw"}]) == []
 
 
 def test_unexpected_operations_are_left_to_the_validation():
