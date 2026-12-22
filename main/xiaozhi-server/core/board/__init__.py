@@ -23,12 +23,12 @@ SCENERY = {
 }
 # One wording for the tool description and the story rule. Short coordinates keep a picture near a hundred tokens.
 DRAWING = (
-    "Draw only what was named, often a single part: a person, animal or fire that nobody named is a mistake, however well it fits. "
+    "Draw only what is named (if nothing is, choose freely), often a single part: an unnamed person, animal or fire is a mistake, however fitting. "
     'Each part is "emoji x y size": centre in percent from the upper left, size in percent of the height (main thing 40-70, others 15-35), '
     'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: for things standing on it y + size/2 is 75-95. '
     '🤖👦👧👸🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ smile a little; for a feeling add one word: happy, sad (in tears), surprised, angry or sleepy (eyes closed; 💤 if asleep), '
     'never a face emoji or 💧. A pose goes last: "bed" lies in a bed (add no 🛏), "kick" (👦👧🤖) kicks the ⚽: "👦 40 65 50 happy kick". '
-    "🌧 hides the sun of the back: add ☀️ if both are wanted. Claim nothing that the picture does not show. "
+    "🌧 hides the sun: add ☀️ if both are wanted. Claim nothing the picture does not show. "
     "back is one of " + ", ".join(f"{name} ({shows})" if shows else name for name, shows in SCENERY.items())
     + "; do not add again what it shows."
 )

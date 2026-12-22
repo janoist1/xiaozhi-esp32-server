@@ -17,8 +17,12 @@ POSES = ("bed", "kick")
 # What the model may write for a pose, without accents.
 WORDS = {word: pose for pose, words in {"bed": "bed inbed agyban", "kick": "kick kicks kicking focizo focizik"}.items() for word in words.split()}
 BED, BALL, SNORE, RAIN = "🛏", "⚽", "💤", ("🌧", "⛈", "🌦")
+OTHER_BALLS = ("🏀", "🏐", "🏈", "🏉", "🎾", "⚾", "🥎")
+MOST = 16  # parts in a drawing
 WET = ("meadow", "sky", "yard", "town", "city", "castle", "mountain", "sea")  # backdrops with a day sky
-SWIMMERS = "🦈🐟🐠🐡🐙🦑🐳🐋🐬"
+SWIMMERS, SEABED = tuple("🦈🐟🐠🐡🐙🦑🐳🐋🐬"), tuple("🦀🦐🦞🐚🪸🪼🫧")
+SHOWN = {"yard": ("🏠", "🏡"), "castle": ("🏰",)}  # what a backdrop shows large
+INDOORS = ("room", "hall")
 SUNNY = ("meadow", "city", "castle", "sea")
 
 
@@ -83,13 +87,12 @@ def pictures(art, moods):
 
 def backdrop(back, parts):
     """The backdrop, or a better one: the meadow when the model draws what the backdrop already shows (a second house in the yard), and underwater
-    when the main figure is a sea animal that would lie on the beach. Parts must be tidy; anything else keeps the backdrop."""
-    if back == "sea" and parts and all(isinstance(part, str) and len(part.split(" ")) > 3 and part.split(" ")[3].isdecimal() for part in parts):
-        emoji, _, y, size, *_ = max(parts, key=lambda part: int(part.split(" ")[3])).split(" ")
-        if emoji[0] in SWIMMERS and y.isdecimal() and int(y) > 45:
-            return "underwater"
-    shown = {"yard": "🏠🏡", "castle": "🏰"}.get(back, "") if isinstance(back, str) else ""
-    return "meadow" if shown and any(isinstance(part, str) and part[:1] in shown for part in parts) else back
+    when a big fish would lie on the beach and nothing in the picture belongs above the water. Parts must be valid."""
+    parts = [_Part(part) for part in parts]
+    main = max(parts, key=lambda part: part.size)
+    if back == "sea" and main.plain in SWIMMERS and main.y > 45 and all(part.plain in SWIMMERS + SEABED for part in parts):
+        return "underwater"
+    return "meadow" if any(part.plain in SHOWN.get(back, "") for part in parts) else back
 
 
 def _clamp(value, low, high):
@@ -110,25 +113,45 @@ class _Part:
     def on(self, other):
         return abs(self.x - other.x) <= other.size * .45 and abs(self.y - other.y) <= other.size * .75
 
+    def covers(self, other):
+        """Whether two clouds or a cloud and a sun touch. They are wider than high; x is in percent of the width, y of the height."""
+        both = (self.size + other.size) / 2
+        return abs(self.x - other.x) / .75 < both * .85 and abs(self.y - other.y) < both * .6
 
-def arrange(parts, characters):
-    """The same parts with every sleeper in the bed it was put on, and the ball in front of the foot that kicks it. Parts must be valid and tidy."""
+
+def arrange(parts, characters, back):
+    """The same parts with every sleeper in the bed it was put on, the ball in front of the foot that kicks it, and the rain in the sky.
+    Parts must be valid and tidy."""
     parts = [_Part(part) for part in parts]
     _beds(parts, characters)
     _balls(parts)
-    clouds = [part for part in parts if part.plain in RAIN]  # High up and behind everything, so that no drop falls in front of a house.
+    if back not in INDOORS:
+        parts = _rain(parts, back)
+    return [str(part) for part in parts]
+
+
+def _rain(parts, back):
+    """Rain clouds go high up and behind everything, so that no drop falls in front of a house."""
+    clouds = [part for part in parts if part.plain in RAIN]
+    others = [part for part in parts if part not in clouds]
+    if not clouds:
+        return parts
+    row = {part.plain for part in others if abs(part.y - clouds[0].y) <= 10 and not part.covers(clouds[0])}
+    if row & {"☀", "🌞"} and row & {"☁", "⛅", "🌤", "🌥"}:
+        return parts  # Signs of the weather side by side.
     for cloud in clouds:
         cloud.y = min(cloud.y, 22)
-    parts = clouds + [part for part in parts if part not in clouds and not (clouds and part.plain == "☁")]  # A white cloud would cover the rain.
-    return [str(part) for part in parts]
+    for sun in others:
+        if back == "meadow" and sun.plain in ("☀", "🌞") and sun.size <= 45 and sun.x < 50 and sun.y < 45:  # On the tree. The sky is free beside it.
+            sun.x, sun.y = max((52, 84), key=lambda x: min(abs(x - cloud.x) for cloud in clouds)), max(16, sun.size // 2)
+    return clouds + [part for part in others if part.plain != "☁" or not any(part.covers(cloud) for cloud in clouds)]
 
 
 def _beds(parts, characters):
     for bed in [part for part in parts if part.plain == BED]:
-        sleepers = [part for part in parts if _base(part) in characters and part.on(bed) and ("bed" in part.words or "sleepy" in part.words)]
+        sleepers = [part for part in parts if _base(part) in characters and part.on(bed) and "kick" not in part.words and ("bed" in part.words or "sleepy" in part.words)]
         if not sleepers:
             continue
-        parts.remove(bed)
         size = max(bed.size, max(part.size for part in sleepers))
         size = min(size, 90 // len(sleepers) * 4 // 3 if len(sleepers) > 1 else 90)
         for index, part in enumerate(sleepers):
@@ -137,12 +160,20 @@ def _beds(parts, characters):
             part.y = _clamp(bed.y, 0, 97 - size / 2)
             if "bed" not in part.words:
                 part.words.append("bed")
+            parts.remove(part)
+        at = parts.index(bed)  # What was drawn after the bed stays on top of it.
+        parts[at:at + 1] = sleepers
     sleepers = [part for part in parts if "bed" in part.words]
     if len(sleepers) == 1 and sleepers[0].size >= 40:  # The figure is only half as large as its bed. The bed stands on the floor.
         part = sleepers[0]
         low = _clamp(part.y + part.size / 2, 90, 97)
         part.size = max(part.size, 66)
         part.y = low - part.size // 2
+    for part in sleepers:  # The bed is larger than the figure was: it goes behind a toy or a second figure on it.
+        toys = [other for other in parts if _base(other) in characters and other not in sleepers and other.on(part)]
+        at = min(map(parts.index, [part, *toys]))
+        parts.remove(part)
+        parts.insert(at, part)
     snores = [part for part in parts if part.plain == SNORE]
     for snore, part in zip(snores, sleepers):  # Beside the head, not on the face.
         snore.size = min(snore.size, 20)
@@ -153,12 +184,14 @@ def _balls(parts):
     kickers = [part for part in parts if "kick" in part.words]
     if not kickers:
         return
-    ball = next((part for part in parts if part.plain == BALL), None)
+    ball = next((part for part in parts if part.plain == BALL), None) or next((part for part in parts if part.plain in OTHER_BALLS), None)
     for part in kickers:  # They kick towards the ball.
         if ball and ball.x != part.x:
             part.words = [word for word in part.words if word != "flip"]
             if ball.x < part.x:
                 part.words.insert(0, "flip")
+    if not ball and len(parts) >= MOST:
+        return
     if not ball:
         ball = _Part(f"{BALL} {kickers[0].x} 50 20")
         parts.append(ball)

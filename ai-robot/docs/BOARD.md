@@ -66,10 +66,10 @@ words are left out.
 
 After the mood a figure can take a pose: `bed` lies tucked up in a bed (every character), `kick` kicks a ball (boy, girl, robot). `core/board/poses.py`
 makes these pictures from the same art (`part-bear-sleepy-bed.svg`) and `arrange` repairs the layout: a sleepy or `bed` character on a 🛏 is laid into it and
-the 🛏 goes, the ⚽ moves in front of the kicking foot (the figure turns towards it), a rain cloud goes up and behind everything. A pose a figure has no
+the 🛏 goes, the ⚽ moves in front of the kicking foot (the figure turns towards it), a rain cloud goes up and behind everything (not in a room, and not in a row of weather signs). A pose a figure has no
 picture of is dropped and named in the tool result. The page picks the backdrop: with 🌧, ⛈ or 🌦 a day sky becomes `story-meadow-rain.svg` without its
 sun, unless there is a 🌈; with a ☀️ of its own `story-meadow-sunless.svg`, so that there are never two suns. A house drawn on `yard` or a castle on
-`castle` moves the scene to the meadow, because those backdrops show one already, and a shark goes from the beach of `sea` to `underwater`. Scenarios with pictures: `drawing_weak_1` to `_3`; at most five
+`castle` moves the scene to the meadow, because those backdrops show one already, and a shark goes from the beach of `sea` to `underwater` if everything in the picture lives in the water. Scenarios with pictures: `drawing_weak_1` to `_3`; at most five
 requests each: with six, the model did not draw the sixth in any play (probably the limit on reconnects within a minute). A tale gets the poses
 and the weather, but keeps the backdrop it names.
 

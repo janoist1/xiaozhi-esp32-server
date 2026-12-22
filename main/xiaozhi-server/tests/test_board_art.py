@@ -105,6 +105,16 @@ def test_words_the_picture_does_not_show():
     (["🛏 50 60 50", "🐢 50 60 40 sleepy"], ["🛏 50 60 50", "🐢 50 60 40 sleepy"]),
     (["🐰 50 70 40", "🌧️ 50 40 40"], ["🌧️ 50 22 40", "🐰 50 70 40"]),
     (["☁️ 30 20 30", "🌧️ 50 20 40", "🏠 50 70 40"], ["🌧️ 50 20 40", "🏠 50 70 40"]),
+    # A toy or a second figure on the bed stays in sight, wherever the model listed it.
+    (["🛏 50 65 60", "🧸 35 55 20", "👧 50 55 45 sleepy"], ["👧 50 62 66 sleepy bed", "🧸 35 55 20"]),
+    (["🧸 35 55 20", "👧 50 55 45 sleepy bed"], ["👧 50 57 66 sleepy bed", "🧸 35 55 20"]),
+    (["🛏 50 60 60", "🧒 50 60 40 sleepy kick"], ["🛏 50 60 60", "🧒 50 60 40 sleepy kick", "⚽ 65 68 9"]),
+    # A white cloud goes only where it covers the rain, and a row of weather signs stays a row.
+    (["☁️ 15 20 20", "🌧️ 60 20 30"], ["🌧️ 60 20 30", "☁️ 15 20 20"]), (["☀️ 20 50 25", "☁️ 50 50 25", "🌧️ 80 50 25"], ["☀️ 20 50 25", "☁️ 50 50 25", "🌧️ 80 50 25"]),
+    # The sun does not hang in the tree.
+    (["☀️ 20 20 30", "🌧️ 60 22 40"], ["🌧️ 60 22 40", "☀️ 84 16 30"]), (["🌧️ 80 22 40", "☀️ 20 20 40"], ["🌧️ 80 22 40", "☀️ 52 20 40"]),
+    # Another ball is the ball, and a full drawing gets none.
+    (["👦 40 65 50 kick", "🏀 70 85 15"], ["👦 40 65 50 kick", "🏀 59 74 11"]), (["👦 40 65 50 kick", *["🍎 9 9 9"] * 15], ["👦 40 65 50 kick", *["🍎 9 9 9"] * 15]),
     # The ball flies from the foot, to the side where the model put it.
     (["👦 40 65 50 kick", "⚽ 70 85 15"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["⚽ 10 85 15", "👧 50 65 50 happy kick"], ["⚽ 31 74 11", "👧 50 65 50 flip happy kick"]),
     (["👦 40 65 50 kick"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["👦 95 65 60 kick", "⚽ 99 85 15"], ["👦 72 65 60 kick", "⚽ 94 76 13"]),
@@ -124,7 +134,13 @@ def test_the_backdrop_does_not_repeat_the_house():
     assert back("yard", "🏠 50 60 50") == back("castle", "🏰 50 60 50") == "meadow"
     assert back("yard", "🐶 50 60 50") == "yard" and back("night", "🏠 50 60 50") == "night" and back(["yard"], "🏠 50 60 50") == ["yard"]
     assert back("sea", "🐟 9 70 15", "🦈 50 65 50") == "underwater"  # Not on the beach.
-    assert back("sea", "🐬 50 35 30") == back("sea", "👦 50 70 50", "🐟 70 80 15") == back("sea", "🦈 5") == back("sea") == "sea"
+    assert back("sea", "🐬 50 35 30") == back("sea", "👦 50 70 50", "🐟 70 80 15") == back("sea", "🦈 5") == "sea"
+    for above in (["⛵ 70 30 25", "🐋 40 70 50"], ["👧 20 70 25", "🐬 60 60 50"], ["🎣 20 40 25", "🐟 60 70 50"], [" 1 2 50"], []):
+        assert back("sea", *above) == "sea"
+    with pytest.raises(Invalid):
+        Scene().apply(faces.tidied([dict(DRAW, back="sea", parts=[" 1 2 50"])]))
+    room = faces.tidied([dict(DRAW, back="room", parts=["🐶 50 70 40", "🌧️ 25 40 20", "☁️ 25 40 20"])])[0]
+    assert room["parts"] == ["🐶 50 70 40", "🌧️ 25 40 20", "☁️ 25 40 20"]
 
 
 def test_poses():
@@ -137,6 +153,7 @@ def test_poses():
     for pose in poses.POSES:
         assert f'"{pose}"' in board.DRAWING
     assert faces.undrawn([dict(DRAW, parts=["🐱 50 60 50 kick", "👸 50 60 50 kick", "🦁 5 60 50 bed", "👦 50 60 50 not kick"])]) == ["kick", "bed"]
+    assert faces.undrawn([dict(DRAW, parts=["🛏️ 50 60 60 bed", "⚽ 70 85 15 kick"])]) == [] and faces.undrawn([dict(DRAW, parts=["⚽ 70 85 15 bed"])]) == ["bed"]
     assert faces.faceless([dict(DRAW, parts=["🐻 50 60 50 sad bed", "🦁 50 60 50 bed", "🤖 50 60 50 kick"])]) == []
 
 

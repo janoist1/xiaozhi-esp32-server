@@ -129,7 +129,8 @@ def _feeling(word, known):
 
 def _pose(emoji, words):
     """(pose, words for one that this figure has no picture of)."""
-    found = [word for before, word in zip(["", *words], words) if word in poses.WORDS and before not in _NOT]
+    thing = {poses.BED: "bed", poses.BALL: "kick"}.get(_plain(emoji))  # The word stands on the bed or the ball itself: nothing is missing.
+    found = [word for before, word in zip(["", *words], words) if word in poses.WORDS and before not in _NOT and poses.WORDS[word] != thing]
     able = {"bed": CHARACTERS, "kick": poses.KICKING}
     can = [poses.WORDS[word] for word in found if _plain(emoji) in set(able[poses.WORDS[word]]) and drawable(emoji)]
     return (can[0], []) if can else (None, found[:1])
@@ -208,8 +209,16 @@ def undrawn(ops):
 
 
 def _drawn(op):
-    parts = arranged([tidy(part) for part in op["parts"]])
-    return dict(op, parts=parts, **({"back": poses.backdrop(op["back"], parts)} if "back" in op else {}))
+    parts, back = [tidy(part) for part in op["parts"]], op.get("back")
+    if not (parts and isinstance(back, str) and _valid(parts)):
+        return dict(op, parts=parts)
+    parts = arranged(parts, back)
+    return dict(op, parts=parts, back=poses.backdrop(back, parts))
+
+
+def _valid(parts):
+    from .validation import PART
+    return all(isinstance(part, str) and PART.fullmatch(part) for part in parts)
 
 
 def tidied(ops):
@@ -220,10 +229,9 @@ def tidied(ops):
             else op for op in ops]
 
 
-def arranged(parts):
-    """Poses need their bed or ball in the right place. A part the validation will refuse leaves everything as it is."""
-    from .validation import PART
-    return poses.arrange(parts, set(CHARACTERS)) if all(isinstance(part, str) and PART.fullmatch(part) for part in parts) else parts
+def arranged(parts, back):
+    """Valid parts with the bed, the ball and the rain in the right place."""
+    return poses.arrange(parts, set(CHARACTERS), back)
 
 
 def faceless(ops):
