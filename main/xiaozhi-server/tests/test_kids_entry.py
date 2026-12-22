@@ -191,13 +191,13 @@ def test_a_short_confirmation_counts_as_heard(talk):
     assert real._pending_riddle is None
 
 
-@pytest.mark.parametrize("wanted, preamble", [(dict(kind="menu"), "Jó, játsszunk!"), (dict(kind="tale"), "Szívesen mesélek!")])
-def test_a_preamble_like_the_first_short_sentence_opens_nothing(talk, wanted, preamble):
+@pytest.mark.parametrize("wanted", [dict(kind="menu"), dict(kind="tale")])
+def test_a_preamble_like_the_first_short_sentence_opens_nothing(talk, wanted):
     real, b, say = talk
-    real.kids_asked = wanted["kind"] == "menu"  # the tale asks for the age first
+    real.kids_asked = wanted["kind"] == "menu"  # the tale asks who is listening first
     say("Valami ilyesmit kérnék.", [("start_mode", wanted)])
     question = real.said.pop()
-    assert question.startswith(preamble)
+    preamble = question[:spoken_history._OPENING - 1]
     play(real, preamble)
     assert real._pending_riddle
     play(real, question)
@@ -244,7 +244,7 @@ def test_a_tale_that_cannot_be_recorded_is_told(talk):
 def test_the_age_question_then_the_game(talk):
     real, b, say = talk
     say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
-    assert "hány éves" in real.said[0]
+    assert real.said[0] in lines.catalog()["who.name.play"]
     assert [m.role for m in real.dialogue.dialogue] == ["user", "assistant", "tool"]
     play(real)
     say("Nyolc.")

@@ -78,7 +78,7 @@ def test_language_is_stored_only_with_a_sure_child(tmp_path):
     from plugins_func.functions import family_core
 
     services = SimpleNamespace(family=family_core.FamilyStore(str(tmp_path / "family.json")))
-    child = who.Listener(household="home", name="Peti", certain=True, named=True, age=8, source=who.FAMILY)
+    child = who.Listener(household="home", name="Peti", certain=True, person=who.Person("Peti"), age=8, source=who.FAMILY)
     services.family.remember("home", "Peti", age=8, source=family_core.INTRODUCED)
     here = SimpleNamespace()
     with patch.object(languages, "allowed", return_value=True):

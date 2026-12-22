@@ -60,26 +60,35 @@ python tools/kids_samples.py out.md                        # fixed live conversa
 The model's own output cannot be approved in advance. The samples (one prepared tale and one three-turn lesson per band, two
 free tales) are judged by the separate agent when the prompts, rules or model change.
 
-## Age flow (`core/kids/listener.py`)
+## Who is there (`core/kids/listener.py`)
 
-The lookup order comes from the learning mode, which now calls it too:
+The connection keeps one current person (`conn.kids_person`: name, and an age or grade that was said). Nothing here needs a voice. Sleep or a new
+connection forgets the person, not the family list. Every mode asks `resolve`:
 
-1. **This sentence:** "hét éves vagyok", "harmadikos vagyok", "ovis vagyok".
-2. **Who it is:** "X vagyok" or a voice recognised for sure; otherwise a *probable* voice, which only sets the level.
-   Without voice recognition a single profile counts.
-3. **Said earlier on this connection**, unless somebody else is recognised for sure.
-4. **Learning profile** (grade), then the **family memory** (age).
-5. **Unknown:** one local question, at most once per connection: "Hogy hívnak, és hány éves vagy?"
+1. **Who:** a clear introduction ("Zsófi vagyok", "de most én vagyok Zsombi"), or the person the request is for ("az unokámnak, Bencének, hatéves").
+   Then whoever introduced themselves earlier: no voice result replaces them. Only then a recognised voice, and last a single learning profile.
+2. **Age:** said now, said earlier by the same person, learning profile (grade), family memory, else unknown.
 
-The question needs no model call. The next reply always moves on: an age is used, a name is looked up, and "nem mondom meg"
-or a go-ahead starts the mode at the youngest band. Anything else is simply answered. The age is asked only for a riddle, a
-quiz, or a clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
+Somebody new takes over at once: nothing of the one before is reused, a running round goes on, and the quiz score starts again. After a finished
+round "engem is kérdezz!" starts the round that was offered.
 
-An age said in ordinary talk ("tíz éves vagyok") counts for the rest of the connection too, but only as a plain statement about the speaker.
+**Asking** costs no model call, comes one question at a time, and only before a riddle, quiz, game or a clear request for a tale:
 
-If the child gives both a name and an age and the family already knows that name, a missing age is added to the family memory (same grant as
-the existing `family_memory` tool). Somebody new who only plays is kept for the conversation, not stored. The admin **Család** tab can correct them. A probable voice of
-somebody over 16 is ignored: a child may be speaking. A known adult is not asked and gets no child rules. Jokes keep their own fixed limit.
+| What is known | What the robot does |
+|---|---|
+| Nobody | asks the name (`who.name.play`, `who.name.story`) |
+| A name with a known age | greets (`who.hello`) and starts |
+| A name without an age | asks the age (`who.age`) |
+| A name like one of the household's (`first_names.py`) | asks once whether it is them (`who.confirm`); after a no the name counts as new |
+| No answer or a refusal | starts at the youngest level (`who.skip`, `who.skip.name`) and does not ask again on this connection |
+
+The request survives the questions; a clear request for something else wins. Meanwhile the board says "Kivel játszom?".
+A slip ("Bense" for Bence) or a pet name ("Zsombi") is taken for the one person it fits, but never when it is a common first name itself. A wrong
+merge is worse than one question.
+
+A visitor lives only on the connection. Only a member of the family list without an age gets the one that was said, and only when the name was
+clear. Lessons write no notes about a visitor. A probable voice only sets the level, and one of somebody over 16 is ignored. A known adult is not asked
+and gets no child rules. Learning keeps its own question about the grade, asked by the model. Jokes keep their own fixed limit.
 
 ## Starting a mode (`core/kids/entry.py`)
 
@@ -88,7 +97,7 @@ Two ways lead to the same mode:
 1. **Plain requests** ("Játsszunk amőbát!") are recognised by the server, without the model (`modes.route`). Do not grow its word lists for new wordings.
 2. **Everything else** reaches the model ("Egy amőbát.", "amővel", "Az angol"), which has one tool, `start_mode`: kind, and language, topic or minutes if
    the child said them. `connection._handle_function_result` starts the mode in the same turn through `modes.enter`,
-   the code of the first way, so age question, board and rules are the same. Costs one model call at the start and none after that.
+   the code of the first way, so questions, board and rules are the same. Costs one model call at the start and none after that.
 
 - The model only names the mode. Questions, answers and moves never enter its history; it only sees that the mode has started.
 - Tales and lessons are told by the model: the tool turns the mode on, and a second model call follows with the `<story>` or `<lesson>` rules.

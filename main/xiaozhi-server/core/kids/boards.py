@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 
 from core import board, kids
-from core.kids import games
+from core.kids import games, lines
 from core.agent_policy import allowed
 from core.board.validation import PART
 from core.utils import story_mode
@@ -73,6 +73,8 @@ def quiz_ops(item, options, solved=False):
 
 def riddle_step(previous, move, item=None):
     """Board operations for a riddle or quiz reply, or None when the picture stays."""
+    if move.action == "ask_age":
+        return [{"op": "clear"}, {"op": "text", "id": "title", "text": _asking()}]
     if move.action.startswith("game"):
         return games.ops(move.game) if move.game and move.game.kind and move.action != "game_wait" else None
     if move.action.startswith("quiz"):
@@ -88,6 +90,19 @@ def riddle_step(previous, move, item=None):
     if move.action in ("hint", "repeat") and move.game:
         return riddle_ops(move.game.item, move.game.hints_given)
     return None
+
+
+def _asking():
+    return lines.catalog()["board.wait"][0]
+
+
+CLEAR = [{"op": "clear"}]
+
+
+def unask(conn):
+    """The operations that take "Kivel játszom?" off again when nothing else replaces it, or None."""
+    title = board.hub.board(conn.device_id).scene.items.get("title") if connected(conn) else None
+    return CLEAR if title and title.get("text") == _asking() else None
 
 
 def hold(conn, target, ops):
@@ -138,7 +153,13 @@ def heard(conn, sid):
     """An audio packet of a reply was sent: show what waited for its first one. A late packet of an older reply changes nothing."""
     if getattr(conn, "voiced_sid", None) != sid:
         conn.voiced_sid = sid
+        if getattr(conn, "_pending_board", None) == (sid, CLEAR):  # The first picture of a tale comes after it.
+            _show_pending(conn, sid)
         show_scene(conn)
+    _show_pending(conn, sid)
+
+
+def _show_pending(conn, sid):
     if not getattr(conn, "_pending_board", None):
         return
     opening_heard = getattr(conn, "opening_heard", None)

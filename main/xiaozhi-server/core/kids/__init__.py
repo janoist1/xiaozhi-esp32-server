@@ -39,8 +39,6 @@ def validate(data):
         expected = band["to"] + 1
     if expected != data["adult_age"]:
         raise ValueError("Bands must reach the adult age")
-    if not all(isinstance(data["ask"][k], str) for k in ("riddle", "story", "riddle_named", "story_named")):
-        raise ValueError("Invalid questions")
     return data
 
 

@@ -156,20 +156,20 @@ def test_probable_voice_sets_only_the_level(conn):
     guess = who.resolve(conn, conn.services, "", heard("Anna", "probable"))
     assert guess.age == 11 and not guess.certain
     ask(conn, "Mondj egy találós kérdést! Nyolc éves vagyok.", heard("Anna", "probable"))
-    assert conn.kids_said.key == "" and conn.services.family.members(HOME)[0]["age"] == 11
-    conn.kids_said = None
+    assert conn.kids_person.key == "" and conn.services.family.members(HOME)[0]["age"] == 11
+    conn.kids_person = None
     assert not who.resolve(conn, conn.services, "", heard("Kinga", "probable")).known
     assert who.resolve(conn, conn.services, "", heard("Kinga")).adult
 
 
 def test_age_inside_the_request(conn):
     plan = ask(conn, "Mondj egy találós kérdést, tizenegy éves vagyok!")
-    assert plan.move.action == "get_riddle" and plan.listener.age == 11 == conn.kids_said.age
+    assert plan.move.action == "get_riddle" and plan.listener.age == 11 == conn.kids_person.age
 
 
 def test_statement_stays_with_the_speaker(conn):
     conn.services.family.remember(HOME, "Anna", age=11, source="introduced")
-    conn.kids_said = who.Said("bence", 7)
+    conn.kids_person = who.Person(age=7)
     assert who.resolve(conn, conn.services).age == 7
     assert who.resolve(conn, conn.services, "", heard("Anna")).age == 11
 
@@ -193,17 +193,17 @@ def test_no_family_data_without_the_grant(conn):
 def test_unknown_child_is_asked_once_and_then_known(conn):
     conn.services.family.remember(HOME, "Bence", source="introduced")
     plan = ask(conn, "Mondj egy találós kérdést!")
-    assert plan.move.action == "ask_age" and "hány éves vagy" in plan.move.text
+    assert plan.move.action == "ask_age" and plan.move.text in lines.catalog()["who.name.play"]
     plan = ask(conn, "Bence vagyok, nyolc éves.")
     assert plan.move.action == "get_riddle" and plan.listener.age == 8 and plan.listener.band["id"] == "7-9"
     member, = conn.services.family.members(HOME)
     assert member["name"] == "Bence" and family_core.current_age(member) == 8
     assert ask(conn, "Kérek egy találós kérdést!").listener.source == who.EARLIER
-    later = NS(**{**vars(conn), "kids_said": None, "kids_asked": False})
+    later = NS(**{**vars(conn), "kids_person": None, "kids_asked": False})
     assert ask(later, "Mondj egy találós kérdést!", heard("Bence")).listener.age == 8
 
 
-@pytest.mark.parametrize("reply", ["Nem mondom meg.", "Nem tudom, hány éves vagyok.", "Titok!", "Nem tudom", "Anna vagyok", "Kezdjük!", "Jó, mondd már!", "Mindegy", "Bence."])
+@pytest.mark.parametrize("reply", ["Nem mondom meg.", "Nem tudom, hány éves vagyok.", "Titok!", "Nem tudom", "Nem.", "Kezdjük!", "Jó, mondd már!", "Mindegy"])
 def test_no_answer_never_blocks(conn, reply):
     ask(conn, "Mondj egy találós kérdést!")
     plan = ask(conn, reply)
@@ -213,7 +213,7 @@ def test_no_answer_never_blocks(conn, reply):
 
 
 @pytest.mark.parametrize("reply", ["Stop", "Stop.", "Csend!", "Elég.", "Jó reggelt!", "Jó reggelt.", "Köszönöm szépen!", "Köszi.", "Segíts!", "Később.",
-                                   "Blabla", "Nem.", "Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
+                                   "Blabla", "Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
                                    "Ne mesélj!", "Hagyjuk!", "Mégsem kérem.", "Nem akarok játszani.", "Fáj a hasam.", "Hívd fel anyát!",
                                    "Játsszunk barkochbát!", "Mondj egy mondókát!", "Várj, előbb kimegyek a mosdóba.",
                                    "Tegnap voltunk az állatkertben, és láttunk egy zsiráfot"])
@@ -253,7 +253,7 @@ def test_broken_store_still_gives_a_riddle(conn):
 def test_lesson_and_riddle_share_what_was_said(conn):
     say(conn, "Tanuljunk matekot, hetedikes vagyok!")
     assert ask(conn, "Mondj egy találós kérdést!").listener.age == 13
-    conn.lesson = conn.kids_said = None
+    conn.lesson = conn.kids_person = None
     ask(conn, "Mondj egy találós kérdést!")
     ask(conn, "Tizenöt.")
     assert say(conn, "Tanuljunk!").grade == 9
@@ -263,7 +263,7 @@ def test_lesson_corrects_a_guessed_or_misheard_level(conn):
     conn.services.family.remember(HOME, "Anna", age=5, source="introduced")
     say(conn, "Tanuljunk matekot!", heard("Anna", "probable"))
     assert say(conn, "Nyolc éves vagyok!").grade == 2
-    conn.lesson = conn.kids_said = None
+    conn.lesson = conn.kids_person = None
     say(conn, "Tanuljunk matekot!")
     assert say(conn, "Hét.").grade == 7
     assert say(conn, "Nyolc éves vagyok!").grade == 2
@@ -339,7 +339,7 @@ def test_riddle_board_never_shows_the_answer_early(live, viewer):
         for text in ("Mondj egy találós kérdést!", "Hét", "Segíts!", "pók"):
             real.chat(text)
             assert "csiga" not in shown(b).lower()
-            assert (getattr(real, "_pending_board", None) is not None) == (viewer and text in ("Hét", "Segíts!"))
+            assert (getattr(real, "_pending_board", None) is not None) == (viewer and text != "pók")
             play(real)
             assert "csiga" not in shown(b).lower() and "🐌" not in shown(b)
         assert (item["question"] in shown(b) and item["hints"][0] in shown(b)) == viewer
@@ -348,7 +348,7 @@ def test_riddle_board_never_shows_the_answer_early(live, viewer):
         assert "🐌" not in shown(b)  # Not before the voice.
         play(real)
     assert ("🐌" in shown(b)) == viewer
-    assert replies[1:3] == [item["question"], item["hints"][0]] and "hány éves" in replies[0]
+    assert replies[1:3] == [item["question"], item["hints"][0]] and replies[0] in lines.catalog()["who.name.play"]
 
 
 def test_every_riddle_fits_the_board():
@@ -623,7 +623,7 @@ def test_quiz_through_the_chat(live, viewer, checked):
     assert real.kids_question is None  # Armed by the first sound of the question.
     play(real)
     real.chat("Öt.")
-    assert "hány éves" in said[0] and said[1].startswith(LEGS["question"])
+    assert said[0] in lines.catalog()["who.name.play"] and said[1].startswith(LEGS["question"])
     assert real.active_riddle is None and LEGS["question"] not in shown(b)  # Nothing before the voice.
     play(real)
     assert isinstance(real.active_riddle, quiz.Quiz) and (LEGS["question"] in shown(b)) == viewer

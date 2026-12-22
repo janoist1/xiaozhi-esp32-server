@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 
 from core import kids
-from core.kids import games, library, listener as who
+from core.kids import games, library, lines, listener as who
 from core.learning import settings as learning_settings
 from core.learning.catalog import SUBJECTS, grade_for_age
 from plugins_func.functions import family_core
@@ -80,7 +80,8 @@ def summary(services):
                        band=kids.band_for(who.age_from_grade(p["grade"]))["id"], source=SOURCES[who.PROFILE])
                   for name, p in profiles.items() if p["grade"]]
     return dict(
-        enabled=_on(options.get("enabled", True)), ask=_on(options.get("ask_age", True)), questions=data["ask"], children=known,
+        enabled=_on(options.get("enabled", True)), ask=_on(options.get("ask_age", True)), children=known,
+        questions={key: options for key, options in lines.catalog().items() if key.startswith("who.")},
         modes=dict(story=_on((config.get("story_mode") or {}).get("enabled", True)),
                    learning=_on(learning_settings(config).get("enabled", True)), riddle=True, quiz=_on(options.get("enabled", True)),
                    game=_on(options.get("enabled", True)), language=_on(options.get("enabled", True)), routine=_on(options.get("enabled", True))),
@@ -161,8 +162,8 @@ def _session(row, known, found):
                           + ("" if used.get("band") or used["mode"] != "story" else ", " + NO_RULES))
         if age not in entry["ages"] and len(entry["ages"]) < MAX_ENTRIES:
             entry["ages"].insert(0, age)
-    if used.get("move") == "ask_age" and "Megkérdezte a nevet és az életkort" not in entry["items"]:
-        entry["items"].insert(0, "Megkérdezte a nevet és az életkort")
+    if used.get("move") == "ask_age" and "Megkérdezte, ki van ott" not in entry["items"]:
+        entry["items"].insert(0, "Megkérdezte, ki van ott")
     item = known.get(used.get("item"))
     if used["mode"] == "routine":
         text = _ROUTINE_MOVES.get(used.get("move"))

@@ -243,10 +243,10 @@ def test_admin_lists_words_and_games(conn):  # noqa: F811
 
 # --- Follow-ups of the stage 1 review ----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("reply, resumes", [("Bence.", True), ("Zsófi!", True), ("Pizza.", False), ("Hm.", False), ("Tényleg.", False), ("Pizza vagyok.", True)])
-def test_only_a_real_name_resumes(conn, reply, resumes):  # noqa: F811
+@pytest.mark.parametrize("reply, resumes", [("Bence.", True), ("Zsófi!", True), ("Pizza.", False), ("Tényleg.", False), ("Pizza vagyok.", True)])
+def test_only_a_real_name_is_an_answer(conn, reply, resumes):  # noqa: F811
     ask(conn, "Mondj egy találós kérdést!")
-    assert (ask(conn, reply).move.action == "get_riddle") == resumes
+    assert (ask(conn, reply).move.action == "ask_age") == resumes
 
 
 def test_family_name_resumes_even_when_rare(conn):  # noqa: F811

@@ -74,8 +74,8 @@ def test_the_file_is_sound():
 
 def test_every_key_in_the_code_exists():
     source = "".join((kids.ASSETS.parents[2] / "core" / name).read_text(encoding="utf-8") for name in (
-        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py"))
-    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game)\.[a-z.]+)[\"']", source))
+        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py"))
+    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board)\.[a-z.]+)[\"']", source))
     assert used and used <= lines.catalog().keys()
 
 
@@ -399,6 +399,11 @@ def test_another_mode_or_a_lesson_replaces_the_open_game(talk):  # noqa: F811
 
 def message(role, content=None, calls=None, **known):
     return NS(role=role, content=content, tool_calls=calls, **known)
+
+
+def test_the_robot_tells_its_name_once():
+    said = [message("user", "Szia, Lili vagyok!"), message("assistant", "Szia, Lili! Én Mikrobi vagyok, de hívhatsz Robinak is."), message("user", "Zsombi vagyok!")]
+    assert "do not introduce yourself again" in variety.note(said) and "introduce" not in variety.note(said[:1]) and variety.note(said[:1], met=True)
 
 
 def drawing(text):

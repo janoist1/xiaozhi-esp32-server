@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.device_scope import private_logs
-from core.kids.listener import (FAMILY, PROFILE, SAID, UNKNOWN, Listener, Said, age_from_grade, answered_age, bare_number, family_of, find_age, heard,
-                                introduced, resolve)
+from core.kids.listener import (FAMILY, PROFILE, SAID, UNKNOWN, Listener, Person, age_from_grade, answered_age, bare_number, find_age, heard, introduced,
+                                introduction, known_names, resolve)
 from core.utils import turn_record
 from core.utils.exit_phrases import _words
 from plugins_func.functions import family_core
@@ -94,12 +94,13 @@ def _begin(conn, services, text, speaker):
         household, name, certain, profile, grade = base.look_up(conn, services, text, speaker)
         who = Listener(household, name, bool(name) and certain, grade=grade, profile=profile)
     else:
-        who = resolve(conn, services, text, speaker)
+        who = resolve(conn, services, text, speaker, request=True)
     if not who.household:
         return None
     store, household, scope, subject = services.learning, who.household, getattr(conn, "scope", None), find_subject(text)
     level = dict(grade=who.grade or grade_for_age(who.age), age=who.age, source=who.source, base=not kids.enabled(conn))
-    if not who.certain:  # A guess may pick the level of the lesson, nothing else.
+    stranger = who.person.introduced and who.name not in known_names(conn, services)  # Nothing is written down about a visitor.
+    if not who.certain or stranger:  # A guess may pick the level of the lesson, nothing else.
         return Lesson(household, scope, subject=subject, guess=bool(who.name) and who.source in (PROFILE, FAMILY), **level)
     profile = who.profile or {}
     if profile.get("enabled") is False:
@@ -159,14 +160,17 @@ def claims(conn, text):
             and _options(conn).get("enabled", True) is not False and starts(_text(text)))
 
 
+def _voice(conn, speaker):
+    """(name, certain) of a recognised voice. Somebody who has introduced themselves is never replaced by it."""
+    person = getattr(conn, "kids_person", None)
+    return ("", False) if person and person.introduced else heard(conn, speaker)
+
+
 def _other_child(conn, services, lesson, text, speaker):
     """Someone else takes over: they say who they are, or a voice recognised for sure asks for a lesson."""
-    household = lesson.household
-    names = [p["name"] for p in services.learning.children(household)]
-    names += [m["name"] for m in family_of(conn, services, household)]
-    name = introduced(text, names)
+    name = (introduced if lesson.base else introduction)(text, known_names(conn, services))
     if not name and (starts(text) or not lesson.child):
-        name, certain = heard(conn, speaker)
+        name, certain = _voice(conn, speaker)
         name = name if certain else ""
     return bool(name) and family_core._key(name) != family_core._key(lesson.child or "")
 
@@ -210,7 +214,7 @@ def _next(conn, services, old, text, speaker, sid, story):
     else:
         current = None
     if current:
-        name, certain = heard(conn, speaker)
+        name, certain = _voice(conn, speaker)
         other = certain and current.child and family_core._key(name) != family_core._key(current.child)
         current.sid, current.question, current.teaching = sid, None, not other
         if current.teaching and not current.ending:
@@ -267,8 +271,10 @@ def commit(conn, turn, sid, message):
     if turn.current:
         turn.current.question = message
         if turn.current.source == SAID:
-            key = family_core._key(turn.current.child) if turn.current.child else ""
-            conn.kids_said = Said(key, turn.current.age, turn.current.grade)
+            person = getattr(conn, "kids_person", None)
+            if not person or not person.introduced:
+                person = Person(turn.current.child, sure=bool(turn.current.child))
+            conn.kids_person = replace(person, age=turn.current.age, grade=turn.current.grade)
     return True
 
 

@@ -62,6 +62,11 @@ class Quiz:
         return now >= (self.started if self.last_move is None else self.last_move) + humor._RIDDLE_IDLE_SECONDS
 
 
+def for_another(game):
+    """The running question for somebody who takes over: the score starts again."""
+    return replace(game, asked=int(not game.solved), right=0, streak=0)
+
+
 def requested(text):
     """A plain request for a quiz. With a subject or topic ("kvízezzünk matekból") it is a lesson."""
     return bool(_REQUEST.fullmatch(humor.request_words(humor._transcript(text))))
@@ -184,7 +189,7 @@ def _reveal(game, key):
 
 
 def _score(game):
-    if game.asked == 1:
+    if game.asked <= 1:
         return game.lines.say("game.end")
     asked = count(game.asked)
     if not game.right:

@@ -9,7 +9,8 @@ DESC = {
         "description": (
             "Start one of your prepared games, quizzes, lessons, tales, routines or timers. The server then speaks, keeps the rules, "
             "shows the board and judges the answers. Call it whenever the user wants one of them, however short, incomplete or badly "
-            "recognised the sentence is (\"Egy amőbát\", \"amővel\", \"Az angol\", \"valami kvízes\"), and when they say yes to your offer. "
+            "recognised the sentence is (\"Egy amőbát\", \"amővel\", \"Az angol\", \"valami kvízes\"), and when they say yes to your offer "
+            "or somebody else takes over and wants a turn (\"most én vagyok Zsombi, engem is kérdezz\"). "
             "You read speech recognition: a wish that makes little sense but sounds like the name of a mode most likely means it "
             "(\"talános kérdést\": riddle; \"messét\": tale; for \"Tévezzünk!\" ask \"Kvízezni szeretnél?\"). "
             "A tale too begins with this call, unless <story> rules are given already: then just tell it. "

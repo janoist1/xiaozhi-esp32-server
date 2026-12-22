@@ -50,7 +50,7 @@ async def ask(system, history, limit=asyncio.Semaphore(5)):
 
 async def tale(base, band, text, outline):
     listener = who.Listener("home", age=AGES[band["id"]], source=who.SAID)
-    rules = modes.instruction(NS(listener=listener, outline=outline, request=""))
+    rules = modes.instruction(NS(listener=listener, outline=outline, request="", lead=""))
     return f"## Mese, {band['id']} év\n\nGyerek: {text}\n\nRobi: " + await ask(f"{base}\n{rules}", [("Child", text)])
 
 

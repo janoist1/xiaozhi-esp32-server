@@ -74,7 +74,7 @@ def plan(conn, wanted, text, speaker):
     if wanted.kind == MOVE:  # The words of the child without the chatter around them, judged like any other move.
         step = humor.current_move(conn, wanted.topic) if state.open_game(conn) else None
         return modes.Plan(step) if step and step.text else None
-    listener = who.resolve(conn, services, text, speaker)
+    listener = who.resolve(conn, services, text, speaker, request=True)
     if wanted.kind == MENU:
         return modes.Plan(games.menu(modes.boards.connected(conn)))
     if wanted.kind == TIMER:
