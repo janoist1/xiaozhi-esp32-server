@@ -2227,6 +2227,18 @@ async def test_voice_offer_only_flags_and_polls_a_capable_robot(environment):
     assert _offered(store) == 1 and conn.close_after_chat
     conn.websocket.send.assert_awaited_once_with(json.dumps({"type": "ota", "op": "check"}))
 
+    # A lost "offered" report: the queued "declined" alone clears the flag, so "nem" is never asked again.
+    assignment_id = store.assignment(DEVICE)["id"]
+    store.report(DEVICE, report(state="declined", assignment_id=assignment_id, target="2.6.39", running="2.6.38"))
+    assert _offered(store) == 0
+
+    # Without the poll request the flag is withdrawn instead of surfacing at some later check.
+    conn = _voice_conn(environment, features={"mikrobi_ota_offer": True})
+    conn.websocket.send.side_effect = ConnectionError
+    with patch("core.ota.voice.budapest_hour", return_value=12):
+        assert "could not be requested" in await answer(conn, "offer")
+    assert _offered(store) == 0 and not conn.close_after_chat
+
 
 @pytest.mark.asyncio
 async def test_voice_update_tool_is_closed_to_unverified_and_demo_connections(environment):
@@ -2291,8 +2303,8 @@ async def test_ota_reply_noise_or_filler_first_keeps_the_window_open(monkeypatch
     _, _, turn, hear = _ota_transcript(monkeypatch)
     hear(None)            # Noise: Azure NoMatch.
     hear("öö", final=False)
-    hear("öö")            # A filler before the answer.
-    hear("várj csak")     # Any other sentence.
+    hear("Öö...")         # A filler before the answer.
+    hear("hmm, ö")
     await asyncio.sleep(0)
     assert turn.result.first_final is None and not turn.result.ready.is_set()
     hear("igen")
@@ -2303,13 +2315,37 @@ async def test_ota_reply_noise_or_filler_first_keeps_the_window_open(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_ota_reply_silence_or_unclear_at_stop_is_unclear_without_waiting(monkeypatch, offline_logging):
-    _, conn, turn, hear = _ota_transcript(monkeypatch)
-    hear("talán")
+async def test_ota_reply_background_sentence_before_a_yes_ends_unclear(monkeypatch, offline_logging):
+    # A TV line followed by a lone "Oké." must not install: the first real reply decides.
+    _, _, turn, hear = _ota_transcript(monkeypatch)
+    hear("a holnapi időjárás borús lesz")
+    hear("Oké.")
+    await asyncio.sleep(0)
+    assert turn.result.ready.is_set()
+    assert consent.classify(turn.result.first_final) == "unclear"
+
+
+@pytest.mark.asyncio
+async def test_ota_reply_stop_wait_ignores_late_fillers_until_the_answer(monkeypatch, offline_logging):
+    _, _, turn, hear = _ota_transcript(monkeypatch)
+    turn.result.waiting = True  # listen stop: _finish waits for the answer or the end of the stream.
+    hear("öö")
+    hear(None)
     await asyncio.sleep(0)
     assert not turn.result.ready.is_set()
-    turn.result.waiting = True  # listen stop: _finish waits for the flush final.
-    hear(None)
+    hear("igen")
+    await asyncio.sleep(0)
+    assert turn.result.ready.is_set() and turn.result.first_final == "igen"
+
+
+@pytest.mark.asyncio
+async def test_ota_reply_silence_or_unclear_at_stop_is_unclear_without_waiting(monkeypatch, offline_logging):
+    _, conn, turn, hear = _ota_transcript(monkeypatch)
+    hear("ö")
+    await asyncio.sleep(0)
+    assert not turn.result.ready.is_set()
+    turn.result.waiting = True  # listen stop: only the end of the stream ends the wait.
+    turn.result.session_stopped(None)
     await asyncio.sleep(0)
     assert turn.result.ready.is_set() and turn.result.first_final is None
 

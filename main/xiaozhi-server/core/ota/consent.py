@@ -19,14 +19,28 @@ recognizing_reply = ContextVar("ota_recognizing_reply", default=False)
 recognition_turn = ContextVar("ota_recognition_turn", default=None)
 
 
+# Hesitation sounds that carry no answer; the reply after them decides.
+FILLERS = frozenset({"ö", "öö", "ööö", "őő", "ő", "e", "ee", "eee", "hm", "hmm", "hmmm", "mm", "mhm", "izé"})
+
+
+def _phrase(text):
+    text = unicodedata.normalize("NFC", text).lower()
+    text = "".join(" " if unicodedata.category(char).startswith("P") else char for char in text)
+    return " ".join(text.split())
+
+
+def is_filler(text):
+    """Empty or a bare hesitation: not yet an answer."""
+    phrase = _phrase(text or "")
+    return not phrase or all(word in FILLERS for word in phrase.split())
+
+
 def classify(text):
     if isinstance(text, dict):
         text = text.get("content")
     if not isinstance(text, str):
         return "unclear"
-    text = unicodedata.normalize("NFC", text).lower()
-    text = "".join(" " if unicodedata.category(char).startswith("P") else char for char in text)
-    phrase = " ".join(text.split())
+    phrase = _phrase(text)
     if phrase in YES:
         return "yes"
     if phrase in NO:
