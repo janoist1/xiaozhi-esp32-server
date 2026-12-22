@@ -3,8 +3,9 @@ import asyncio
 import importlib
 import json
 import time
+from dataclasses import replace
 from types import SimpleNamespace as NS
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -191,9 +192,63 @@ def test_without_the_modes_there_is_no_tool(talk):
     assert "start_mode" not in names()
 
 
-def test_the_fast_path_costs_nothing_new(conn):  # noqa: F811
+def test_the_fast_path_costs_nothing_new(talk):
     """Plain requests never look at the model's entry."""
-    conn.kids_asked = True
+    real, b, say = talk
+    real.kids_asked = True
     with patch.object(entry, "plan", side_effect=AssertionError), patch.object(entry, "model_decides", side_effect=AssertionError):
         for text in ("Játsszunk szókitalálót!", "Kvízezzünk!", "Mossunk fogat!"):
-            assert ask(conn, text).move.action in ("game", "quiz", "routine")
+            say(text)
+            assert len(real.said) == 1 and not real.llm.response_with_functions.called
+
+
+@pytest.mark.parametrize("first, second", [("lesson", "quiz"), ("tale", "lesson")])
+def test_a_second_mode_is_refused_when_the_first_is_told_by_the_model(talk, first, second):
+    real, b, say = talk
+    real.kids_asked = True
+    say("Valami jót!", [("start_mode", dict(kind=first)), ("start_mode", dict(kind=second))], "Rendben, kezdjük.")
+    assert bool(getattr(real, "lesson", None)) is (first == "lesson") and bool(real.story_active) is (first == "tale")
+    assert real.said == [] and not real._pending_riddle and borders(real) == ["FIRST", "LAST"]
+    assert [m.role for m in real.dialogue.dialogue] == ["user", "assistant", "tool", "tool", "assistant"]
+    assert "Only one mode" in real.dialogue.dialogue[3].content
+
+
+@pytest.mark.parametrize("topic", ["magyar népmese", "magyar", "monda", "esti mese"])
+def test_a_kind_of_tale_finds_a_prepared_one(conn, topic):  # noqa: F811
+    conn.kids_asked = True
+    assert enter(conn, "Olyat!", kind="tale", topic=topic).outline
+
+
+@pytest.mark.parametrize("step", ["start", "remember"])
+def test_a_broken_store_leaves_a_whole_turn(talk, step):
+    real, b, say = talk
+    real.kids_asked, start_quiz = True, quiz.start
+
+    def broken(*args, **kwargs):
+        if step == "start":
+            raise OSError
+        text, commit = start_quiz(*args, **kwargs)
+        return text, humor.PickCommit(commit.activate, Mock(side_effect=OSError), commit.item)
+    with patch.object(quiz, "start", broken):
+        say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
+    assert len(real.said) == 1 and borders(real) == ["FIRST", "LAST"] and (real.said[0] == entry.FAILED) is (step == "start")
+
+
+def test_an_aborted_tale_is_not_marked_as_told(talk):
+    real, b, say = talk
+    real.kids_asked, prepare, told = True, entry.plan, []
+
+    def aborted(*args):
+        real.client_abort = True
+        return replace(prepare(*args), remember=lambda: told.append(1))
+    with patch.object(entry, "plan", aborted):
+        say("Egy messét.", [("start_mode", dict(kind="tale"))])
+    assert not told and not real.story_active
+
+
+def test_a_lesson_inside_a_lesson_counts_the_turn_once(talk):
+    real, b, say = talk
+    say("Harmadikos vagyok, tanuljunk matekot!", "Mennyi hétszer nyolc?")
+    turns = real.lesson.turns
+    say("Inkább valami mást.", [("start_mode", dict(kind="lesson", topic="környezet"))], "Rendben.")
+    assert real.lesson.turns == turns + 1 and "Tanuljunk:" not in str(real.lesson.log)

@@ -1522,11 +1522,14 @@ class ConnectionHandler:
                 spoken_history.after_put(self, sid)
 
         # The device history lock and disk I/O must never delay abort, wake or close.
-        if commit:
-            commit.remember()
-        if not joke:
-            kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
-            kids_modes.finish(self, plan)
+        try:
+            if commit:
+                commit.remember()
+            if not joke:
+                kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
+                kids_modes.finish(self, plan)
+        except Exception as exc:  # The reply is on its way already.
+            self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
 
     def _prepare_mode(self, wanted, sid, speaker):
@@ -1536,6 +1539,8 @@ class ConnectionHandler:
         text = humor._transcript(message.content) if message else ""
         try:
             if kids_entry.as_lesson(self, wanted, text, speaker):
+                if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending:  # chat() has counted this turn already.
+                    return None, f"Learning mode is on already.{kids_entry.about(wanted.topic)} Go on with the <lesson> rules."
                 turn = lesson.on_user_turn(self, kids_entry.lesson_request(wanted, text), speaker, sid)
                 if not turn or not turn.current:
                     return None, "No learning mode now. Teach it yourself in small steps, with one question at a time."
@@ -1548,8 +1553,9 @@ class ConnectionHandler:
             plan = kids_entry.plan(self, wanted, text, speaker)
             if plan and plan.move.action == "ordinary":  # A tale, told by the model.
                 with self._turn_lock:
-                    if not self._turn_cancelled(sid):
-                        kids_entry.begin_tale(self, plan, sid)
+                    if self._turn_cancelled(sid):
+                        return None, kids_entry.UNAVAILABLE
+                    kids_entry.begin_tale(self, plan, sid)
                 kids_modes.finish(self, plan)
                 return None, kids_entry.tell(plan, wanted.topic)
             return plan, kids_entry.STARTED if plan else kids_entry.UNAVAILABLE
@@ -2476,19 +2482,17 @@ class ConnectionHandler:
     ):
         need_llm_tools = []
         record_tools = []
-        mode = None
+        mode, entered = None, False
 
         for result, tool_call_data in tool_results:
             if self._turn_cancelled(current_sentence_id):
                 return
             if result.action == Action.ENTER:  # ai-robot: only the first one counts
                 told = "Only one mode at a time."
-                if mode is None:
+                if not entered:
+                    entered = True
                     mode, told = self._prepare_mode(result.response, current_sentence_id, speaker)
-                    if mode is None:
-                        need_llm_tools.append((ActionResponse(Action.REQLLM, told), tool_call_data))
-                        continue
-                record_tools.append((ActionResponse(Action.RECORD, told), tool_call_data))
+                need_llm_tools.append((ActionResponse(Action.REQLLM, told), tool_call_data))  # Only recorded if a mode speaks.
                 continue
             if result.action in [
                 Action.RESPONSE,
@@ -2571,7 +2575,11 @@ class ConnectionHandler:
             if response_parts and not mode:  # Its notes are no example of how to talk.
                 self.dialogue.put(Message(role="assistant", content="，".join(response_parts)))
         if mode:
-            self._reply_humor(mode.move, current_sentence_id, "", speaker, mode, inside=True)
+            try:
+                self._reply_humor(mode.move, current_sentence_id, "", speaker, mode, inside=True)
+            except Exception as exc:  # Nothing was said yet, and the turn still needs its end.
+                self.logger.bind(tag=TAG).warning(f"Mode not started ({type(exc).__name__})")
+                self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=kids_entry.FAILED, sentence_id=current_sentence_id)
 
         if need_llm_tools:
             if self._turn_cancelled(current_sentence_id):
