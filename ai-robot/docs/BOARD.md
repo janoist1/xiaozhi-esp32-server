@@ -70,7 +70,8 @@ the 🛏 goes, the ⚽ moves in front of the kicking foot (the figure turns towa
 picture of is dropped and named in the tool result. The page picks the backdrop: with 🌧, ⛈ or 🌦 a day sky becomes `story-meadow-rain.svg` without its
 sun, unless there is a 🌈; with a ☀️ of its own `story-meadow-sunless.svg`, so that there are never two suns. A house drawn on `yard` or a castle on
 `castle` moves the scene to the meadow, because those backdrops show one already, and a shark goes from the beach of `sea` to `underwater`. Scenarios with pictures: `drawing_weak_1` to `_3`; at most five
-requests each, because more reconnects within a minute close the board.
+requests each: with six, the model did not draw the sixth in any play (probably the limit on reconnects within a minute). A tale gets the poses
+and the weather, but keeps the backdrop it names.
 
 A mood on anything without a face gives the plain picture, and the tool result names it so that the model claims no feeling. A skin tone on a child
 picks one of three skins. The model
