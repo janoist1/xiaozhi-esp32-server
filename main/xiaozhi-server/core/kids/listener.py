@@ -42,7 +42,7 @@ _NO_NAMES = frozenset(
     "ovodas iskolas kicsi nagy ehes faradt majdnem robi mikrobi titok mindegy hogy szerintem kerek talan elsos masodikos harmadikos "
     "negyedikes otodikes hatodikos hetedikes nyolcadikos kilencedikes tizedikes anya apa nagymama nagypapa felnott oke persze "
     "nezd figyelj koszi koszonom semmi senki en is bocsi bocs bocsanat tessek hu huha jaj oh o ja aha izes ize szoval nos varj "
-    "varjal halo juj jujj hurra naná nana biztos kozepsos kiscsoportos nagycsoportos iskola ovi".split())
+    "varjal halo juj jujj hurra naná nana biztos kozepsos kiscsoportos nagycsoportos iskola ovi ugyes okos kivancsi baratsagos vidam szomoru boldog almos alig mindig jol rosszul beteg eros gyors bator ".split())
 _FINAL_E = frozenset(("Zoé", "Noé", "Chloé", "Kloé", "Salomé"))  # Other names end in "e" before the dative: Bencének, Bence.
 # After our question these are no answers: the child wants no tale or riddle, or something else.
 _REFUSES = re.compile(

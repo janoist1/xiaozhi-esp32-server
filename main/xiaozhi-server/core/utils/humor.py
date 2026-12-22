@@ -343,6 +343,9 @@ def _near_answer(item, text):
                for v in (item["answer"], *item["accept"]))
 
 
+_NUMBER_TALK = frozenset("perc percig perce alatt forint forintba kerul nap napig napon ho honap ev darab eves evente mind szerintem talan hat az a lesz".split()) - {"eves"}
+
+
 def _number_guess(item, words):
     """True or False for "öt perc alatt" when the answer is a number, None when no single number was said."""
     from core.kids.listener import numeral
@@ -352,6 +355,9 @@ def _number_guess(item, words):
     if len(wanted) != 1 or len(said) > _MAX_REPLY_WORDS or {"nem", "ne", "se", "kerek", "vagy"}.intersection(said):
         return None
     numbers = {n for w in said if (n := numeral(w))}
+    known = {w for form in (item["answer"], *item["accept"]) for w in _guess_words(form).split()} | _GUESS_FILLERS | _NUMBER_TALK
+    if any(numeral(w) is None and w not in known for w in said):
+        return None  # "Állíts be öt perces időzítőt!" only mentions the number.
     return numbers == wanted if len(numbers) == 1 else None
 
 

@@ -310,9 +310,10 @@ def instruction(lesson, board=False, style=True):
         "cannot interrupt you, so never lecture.",
         "- Work out the right answer yourself before you ask. Keep to facts you are sure of; if you are not sure, say so.",
         "- Compare the reply with the right answer to the question you asked last. A related but different answer is not right: "
-        "say what it does answer, then return to the question. Never give away the answer in the reply that asks.",
+        "say what it does answer, then return to the question. Before you ask, check that nothing you said in this reply names or "
+        "gives away the answer.",
         "- First say clearly whether the answer was right and why. If not, never scold: give an easier step or a hint. After the "
-        "second miss " + ("tell the answer, explain it, and go on with a similar one." if lesson.homework != "hints" else
+        "second miss in a row on the same question " + ("tell the answer, explain it, and go on with a similar one." if lesson.homework != "hints" else
                           "tell the answer and explain it, except in homework: there work through a similar example instead."),
         "- The answer comes from speech recognition. If it makes no sense, ask back; never count it as a mistake.",
         "- For a quiz ask one question with three spoken choices (\"A: ..., B: ..., C: ...\"), only one of them right, not always "

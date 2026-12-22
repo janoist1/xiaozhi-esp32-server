@@ -93,7 +93,7 @@ def test_someone_elses_age(text):
 
 
 @pytest.mark.parametrize("reply, saved", [
-    ("Nyolcéves vagyok.", []), ("Középsős vagyok, öt éves.", []), ("Bocsi, hét éves vagyok.", []), ("Tessék, hét éves vagyok.", []),
+    ("Nyolcéves vagyok.", []), ("Középsős vagyok, öt éves.", []), ("Ügyes vagyok, hat éves.", []), ("Bocsi, hét éves vagyok.", []), ("Tessék, hét éves vagyok.", []),
     ("A nevem Kovács Anna, hét éves vagyok.", ["Anna"]), ("Zoénak hívnak, hét éves vagyok.", ["Zoé"]), ("Kovács Bence vagyok, nyolc.", ["Bence"])])
 def test_saved_names(conn, reply, saved):
     ask(conn, "Mondj egy találós kérdést!")
@@ -427,12 +427,61 @@ def test_quiz_requests(text, wanted):
     ("A második", "quiz_right"), ("Nyolc lába van", "quiz_right"), ("Hat", "quiz_wrong"), ("Á", "quiz_wrong"), ("Az első", "quiz_wrong"),
     ("Nem tudom", "quiz_reveal"), ("Feladom", "quiz_reveal"), ("Mondd újra!", "quiz_repeat"), ("Várj!", "quiz_wait"), ("Izé", "quiz_unclear"),
     ("Hat vagy nyolc", "quiz_unclear"), ("Nem nyolc", "quiz_unclear"), ("Elég volt!", "quiz_end"), ("Hány óra van?", "ordinary"),
-    ("Mesélj egy mesét!", "ordinary"), ("Kapcsold fel a lámpát!", "ordinary"), ("Csend!", "ordinary"), ("Mondj egy viccet!", "ordinary")])
+    ("Mesélj egy mesét!", "ordinary"), ("Kapcsold fel a lámpát!", "ordinary"), ("Csend!", "ordinary"), ("Mondj egy viccet!", "tell_joke")])
 def test_quiz_answers(text, action):
     move = quiz.route(game(), text)
     assert move.action == action
     if action in ("quiz_wrong", "quiz_wait", "quiz_end"):
         assert LEGS["explanation"] not in move.text and "helyes" not in move.text
+
+
+DUNA = dict(LEGS, question="Melyik folyó választja el egymástól Budát és Pestet?", answer="a Duna", wrong=["a Tisza", "a Maros"], accept=["Duna"])
+PANCAKE = dict(LEGS, answer="lisztből, tejből és tojásból", wrong=["krumpliból és káposztából", "jégből és mézből"], accept=["liszt"])
+
+
+@pytest.mark.parametrize("text, action", [
+    ("Mesélj a Dunáról!", "ordinary"), ("Kapcsold be a Duna Tévét!", "ordinary"), ("Duna", "quiz_right"), ("A Dunát mondom", "quiz_right"),
+    ("Szerintem a…", "quiz_unclear"), ("Az a", "quiz_unclear"), ("Legyen a", "quiz_unclear"), ("Az A betű", "quiz_wrong"),
+    ("Nem tudom, talán a Maros", "quiz_wrong"), ("Nem tudom, de talán a Duna", "quiz_right"), ("A Duna folyó", "quiz_right"),
+    ("Mondj egy viccet!", "tell_joke"), ("Mondj egy találós kérdést!", "get_riddle")])
+def test_only_an_answer_is_judged(text, action):
+    assert quiz.route(game(DUNA), text).action == action
+
+
+def test_second_try_follows_the_spoken_order():
+    live = game(PANCAKE, gone=0)
+    assert "Az első: lisztből" in quiz.route(live, "Mondd újra!").text
+    assert quiz.route(live, "Az első").action == "quiz_right" and quiz.route(live, "A második").action == "quiz_reveal"
+    assert quiz.route(live, "B betű").action == "quiz_right"  # Letters stay as on the board.
+
+
+@pytest.mark.parametrize("text, action", [
+    ("Igen, jöhet a következő!", "quiz"), ("Persze, jöhet!", "quiz"), ("Oké!", "quiz"), ("Még egy!", "quiz"), ("Jöhet", "quiz"),
+    ("Nem, elég volt!", "quiz_end"), ("Most már elég", "quiz_end"), ("Kérek egy viccet!", "tell_joke"), ("Hány óra van?", "ordinary")])
+def test_after_the_solution(text, action):
+    assert quiz.route(game(solved=True), text).action == action
+
+
+@pytest.mark.parametrize("text, action", [("Öt perc alatt", "correct"), ("Száz perc", "wrong"), ("Állíts be 5 perces időzítőt!", "ordinary"),
+                                          ("Mesélj egy mesét a hét törpéről!", "ordinary")])
+def test_number_riddle(text, action):
+    item = next(r for r in library.everything("riddle") if r["id"] == "r0259")
+    assert humor.route_riddle(humor.Riddle(item, humor.time.monotonic()), text).action == action
+
+
+@pytest.mark.parametrize("name, content", [("checks_hu.json", {"items": []}), ("origins_hu.json", {"groups": {}, "origins": []}), ("quiz_hu.json", [])])
+def test_damaged_content_costs_only_itself(monkeypatch, name, content):
+    real = library._load
+    caches = (library.origins, library.checks, library.everything, library.active)
+    monkeypatch.setattr(library, "_load", lambda file: content if file == name else real(file))
+    for cache in caches:
+        cache.cache_clear()
+    try:
+        assert library.active("quiz") == [] and isinstance(library.listed("quiz"), list)
+    finally:
+        monkeypatch.undo()
+        for cache in caches:
+            cache.cache_clear()
 
 
 def test_quiz_round():

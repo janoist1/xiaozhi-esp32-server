@@ -113,7 +113,7 @@ Deleting the history deletes it.
 ## Reuse outside this server
 
 `config/assets/kids/*.json` and `config/assets/humor/riddles_hu.json` are plain data without server imports.
-`bands_hu.json`: `{version, default_age, adult_age, ask{}, bands[{id, from, to, label, language, story, avoid, learning, riddles[{min_age, difficulty[]}]}]}`.
+`bands_hu.json`: `{version, default_age, adult_age, ask{}, bands[{id, from, to, label, language, story, story_words, avoid, learning, riddles[{min_age, difficulty[]}]}]}`.
 A riddle fits a band when any rule matches its `min_age` and, if given, its `difficulty`.
 
 ## Configuration

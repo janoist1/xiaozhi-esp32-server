@@ -26,7 +26,7 @@ STATUSES = {library.PASS: "ellenőrizve, használja", library.FIX: "javításra 
 
 def _content(mode, band):
     """All prepared items of a mode that this band can get, also those that wait for their check."""
-    rows = library.everything(KINDS[mode])
+    rows = library.listed(KINDS[mode])
     if mode == "learning":
         grades = {grade_for_age(age) for age in range(band["from"], band["to"] + 1)}
         return [r for r in rows if grades & set(range(r["grades"][0], r["grades"][1] + 1))]
@@ -79,7 +79,7 @@ def summary(services):
         bands=[dict({k: band[k] for k in ("id", "label", "language", "story", "avoid", "learning")},
                     content={mode: dict(active=len(_active(_content(mode, band))), mix=_mix(_content(mode, band))) for mode in KINDS})
                for band in data["bands"]],
-        checks={mode: _checks(library.everything(kind)) for mode, kind in KINDS.items()},
+        checks={mode: _checks(library.listed(kind)) for mode, kind in KINDS.items()},
         curriculum=dict(library.curriculum(), linked=sum(bool(t["curriculum"]) for t in library.active("topic")),
                         extra=sum(not t["curriculum"] for t in library.active("topic"))))
 
@@ -114,7 +114,7 @@ def sessions(services, query):
     days = int(query.get("days", 7))
     if not 1 <= days <= MAX_DAYS:
         raise ValueError("Invalid range")
-    known = {r["id"]: r for kind in ("riddle", "quiz", "tale") for r in library.everything(kind)}
+    known = {r["id"]: r for kind in ("riddle", "quiz", "tale") for r in library.listed(kind)}
     start, found = (date.today() - timedelta(days=days - 1)).isoformat(), {}
     for row in services.turns({"from": start, "to": date.today().isoformat()}):  # newest first within each day
         try:

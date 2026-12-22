@@ -16,14 +16,16 @@ def draw(conn, kind, pool, *, rng=random):
         path = path and path.with_name("kids_played.json")
     except (OSError, ValueError, RuntimeError):
         device, path = "", None
-    with _lock:
-        recent = humor._history(path).get(device, {}).get(kind, []) if path else []
+    with _lock:  # Without a device history (demo) at least this connection remembers.
+        recent = humor._history(path).get(device, {}).get(kind, []) if path else list(getattr(conn, "kids_drawn", ()))
     fresh = [item for item in pool if item["id"] not in recent]
     by_id = {item["id"]: item for item in pool}
     item = rng.choice(fresh) if fresh else by_id[next(key for key in recent if key in by_id)]
 
     def remember():
-        if path:
+        if not path:
+            conn.kids_drawn = [key for key in getattr(conn, "kids_drawn", ()) if key != item["id"]] + [item["id"]]
+        else:
             with _lock:
                 humor._remember(path, device, kind, item["id"], 150)
     return item, remember

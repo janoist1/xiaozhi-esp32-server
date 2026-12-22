@@ -1532,7 +1532,7 @@ class ConnectionHandler:
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
             move = humor.current_move(self, query)
-            if move.action == "wrong" and lesson.claims(self, query):
+            if move.action in ("wrong", "quiz_unclear") and lesson.claims(self, query):
                 move = humor.RiddleMove("ordinary")
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move

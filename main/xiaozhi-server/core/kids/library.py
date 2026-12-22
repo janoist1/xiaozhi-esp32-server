@@ -73,7 +73,7 @@ def validate(kind, data):
 
 @lru_cache(maxsize=4)
 def everything(kind):
-    """All items with their checks, also the inactive ones, for the admin page and the checker."""
+    """All items with their checks, also the inactive ones, for the checker. Raises when a file is damaged."""
     items = _load(KINDS[kind])["items"] if kind == "riddle" else validate(kind, _load(KINDS[kind]))
     return [dict(item, origin=item.get("origin", "general"), source=item.get("source", OWN),
                  check=dict(check(item), digest=digest(item))) for item in items]
@@ -84,7 +84,16 @@ def active(kind):
     """Only what the checker passed. A damaged file costs this content, never the conversation."""
     try:
         return [item for item in everything(kind) if item["check"]["status"] == PASS]
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        log.error("Children's content unavailable: %s (%s)", kind, type(exc).__name__)
+        return []
+
+
+def listed(kind):
+    """The same for the admin page: a damaged file shows as empty."""
+    try:
+        return everything(kind)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         log.error("Children's content unavailable: %s (%s)", kind, type(exc).__name__)
         return []
 
@@ -93,6 +102,6 @@ def usable(item):
     """For catalogues loaded elsewhere (riddles)."""
     try:
         return check(item)["status"] == PASS
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         log.error("Check results unavailable (%s)", type(exc).__name__)
         return False

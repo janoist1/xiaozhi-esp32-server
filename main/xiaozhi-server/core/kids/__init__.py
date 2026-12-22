@@ -26,6 +26,8 @@ def validate(data):
     bands = data["bands"]
     if data["version"] != 1 or not bands or any(type(data[k]) is not int for k in ("default_age", "adult_age")):
         raise ValueError("Invalid bands")
+    if any(type(b["story_words"]) is not int for b in bands):
+        raise ValueError("Invalid story length")
     expected = data["default_age"]
     for band in bands:
         if (not all(isinstance(band[k], str) and band[k] for k in _BAND_TEXTS)
