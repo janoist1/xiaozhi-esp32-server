@@ -2,7 +2,7 @@
 
 `main/xiaozhi-server/tools/scenarios/` plays written conversations against a real, isolated server on the Mac and checks the
 replies, tool calls, the board, the family memory and the timing. An exchange takes about 3 s of waiting instead of the 30–60 s
-of a spoken one, and scenarios run side by side: 11 scenarios with 26 exchanges take about a minute and 17 model calls.
+of a spoken one, and scenarios run side by side: 12 scenarios with 29 exchanges take about a minute and 17 model calls.
 
 ```bash
 cd main/xiaozhi-server
