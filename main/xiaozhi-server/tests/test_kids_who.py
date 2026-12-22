@@ -411,3 +411,16 @@ def test_the_first_picture_of_a_tale_replaces_the_question(live):  # noqa: F811
     real.storyboard = boards.Storyboard("t", scenes=[(0, {"op": "text", "id": "scene", "text": "🐻 Maci"})])
     play(real)
     assert "Maci" in shown(b) and "Kivel játszom?" not in shown(b)
+
+
+def test_the_waiting_tale_is_told_and_nothing_else_is_done(talk):  # noqa: F811
+    """The model once saved the visitor and only promised the tale."""
+    real, _, say = talk
+    real.func_handler.get_functions = lambda: [{"function": {"name": name}} for name in ("family_memory", "start_mode", "story_tempo")]
+    offered = lambda: {f["function"]["name"] for f in real.llm.response_with_functions.call_args.kwargs["functions"]}  # noqa: E731
+    say(TALE)
+    play(real)
+    say("Lili vagyok, öt éves.", "Egyszer volt.")
+    assert real.story_active and "story_tempo" in offered() and not offered() & {"family_memory", "start_mode"}
+    say("Hány óra van?", "Három.")
+    assert {"family_memory", "start_mode"} <= offered()

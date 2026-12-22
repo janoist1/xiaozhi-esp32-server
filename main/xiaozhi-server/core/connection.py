@@ -1706,6 +1706,8 @@ class ConnectionHandler:
             functions = list(self.func_handler.get_functions())
             if getattr(self, "_refused_move", None) == current_sentence_id:  # Once per turn: now it has to answer the child.
                 functions = [f for f in functions if f["function"]["name"] != "start_mode"]
+            if getattr(getattr(self, "kids_story", None), "request", ""):  # The tale has waited for our question: now it is told, nothing else.
+                functions = [f for f in functions if f["function"]["name"] not in ("family_memory", "start_mode")]
             if depth == 0 and not isolated(self):
                 functions.append(DIRECT_ANSWER_TOOL)
 
