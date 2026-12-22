@@ -4,5 +4,5 @@ board: true
 steps:
   - say: Rajzolj egy kutyát!
     expect: {tools: board_show, drawings: 1}
-  - say: Rajzold le lépésenként, több képben, hogyan lesz a magból virág!
+  - say: Rajzolj két külön képet, egyszerre mutasd mindkettőt! Az egyiken egy mag, a másikon egy virág legyen!
     expect: {tools: board_show, board: {any: 1}, board_has: "🌱|🌷|🌻|🌸|🌼|🌹"}
