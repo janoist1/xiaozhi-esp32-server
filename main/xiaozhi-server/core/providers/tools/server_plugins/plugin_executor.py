@@ -11,6 +11,7 @@ from typing import Dict, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from ..base import ToolType, ToolDefinition, ToolExecutor
+from core.ota.voice import enabled as firmware_update_enabled
 from plugins_func.register import all_function_registry, module_func_map, Action, ActionResponse
 
 # 插件专用线程池：不用 asyncio 默认池（DNS 解析、ASR、initialize_modules 等都在用），
@@ -112,6 +113,8 @@ class ServerPluginExecutor(ToolExecutor):
         tts_voice_enabled = self._tts_voice_enabled(self.conn)
         if tts_voice_enabled:
             necessary_functions.append("tts_voice")  # ai-robot: per-device voice by voice (multi.py)
+        if firmware_update_enabled(self.conn):
+            necessary_functions.append("firmware_update")  # ai-robot: OTA status/offer for a verified robot
 
         # 获取配置中的函数
         config_functions = self.config["Intent"][
@@ -131,6 +134,8 @@ class ServerPluginExecutor(ToolExecutor):
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):
                 continue
             if func_name == "tts_voice" and not tts_voice_enabled:
+                continue
+            if func_name == "firmware_update" and not firmware_update_enabled(self.conn):
                 continue
             func_item = all_function_registry.get(func_name)
             if func_item:

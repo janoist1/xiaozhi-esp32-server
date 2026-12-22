@@ -2169,3 +2169,88 @@ def test_discarded_offer_keeps_the_arm_and_token(environment):
     arm = store.view()["devices"][DEVICE]["bootstrap"]
     assert arm is not None and arm["downloads"] == 0
     assert store.legacy_post(DEVICE, BOARD, "2.6.0-r35b", "ota_1")["url"] == url
+
+
+def _voice_conn(environment, *, features=None, verified=True):
+    return SimpleNamespace(ota_verified=verified, ota_store=environment.store, device_id=DEVICE.upper(),
+                           features=features, close_after_chat=False,
+                           websocket=SimpleNamespace(send=AsyncMock()))
+
+
+def _offered(store):
+    with store._db() as db:
+        return db.execute("SELECT offer_now FROM device WHERE id = ?", (DEVICE,)).fetchone()["offer_now"]
+
+
+@pytest.mark.asyncio
+async def test_voice_status_reports_running_and_available_versions(environment):
+    from core.ota.voice import answer
+
+    store = environment.store
+    assert store.update_status(DEVICE) == dict(running=None, available=None, state=None)
+    store.legacy_post(DEVICE, BOARD, "2.6.38", "ota_1")
+    result = await answer(_voice_conn(environment), "status")
+    assert "2.6.38" in result and "No newer version" in result
+    files, sha = environment.signed("2.6.39")
+    store.upload(tar(files))
+    store.policy(DEVICE, True, "stable", sha)
+    assert store.update_status(DEVICE)["available"] == "2.6.39"
+    result = await answer(_voice_conn(environment), "status")
+    assert "2.6.39" in result and "action=offer" in result
+    assert _offered(store) == 0  # Reading the status never offers anything.
+
+
+@pytest.mark.asyncio
+async def test_voice_offer_only_flags_and_polls_a_capable_robot(environment):
+    from core.ota.voice import answer
+
+    store = environment.store
+    store.legacy_post(DEVICE, BOARD, "2.6.38", "ota_1")
+    conn = _voice_conn(environment)
+    result = await answer(conn, "offer")
+    assert "no update" in result and not conn.websocket.send.called
+    files, sha = environment.signed("2.6.39")
+    store.upload(tar(files))
+    store.policy(DEVICE, True, "stable", sha)
+    # 2.6.38 asks only after power-on: nothing is flagged and the user is told to power-cycle.
+    with patch("core.ota.voice.budapest_hour", return_value=12):
+        result = await answer(conn, "offer")
+    assert "switch the robot off and on" in result
+    assert _offered(store) == 0 and not conn.websocket.send.called and not conn.close_after_chat
+    conn = _voice_conn(environment, features={"mikrobi_ota_offer": True})
+    with patch("core.ota.voice.budapest_hour", return_value=21):
+        assert "between 8:00 and 20:00" in await answer(conn, "offer")
+    assert _offered(store) == 0 and not conn.websocket.send.called
+    with patch("core.ota.voice.budapest_hour", return_value=12):
+        result = await answer(conn, "offer")
+    assert "will be offered" in result
+    assert _offered(store) == 1 and conn.close_after_chat
+    conn.websocket.send.assert_awaited_once_with(json.dumps({"type": "ota", "op": "check"}))
+
+
+@pytest.mark.asyncio
+async def test_voice_update_tool_is_closed_to_unverified_and_demo_connections(environment):
+    from core.agent_policy import AgentPolicy
+    from core.ota.voice import answer, enabled
+
+    store = environment.store
+    store.legacy_post(DEVICE, BOARD, "2.6.38", "ota_1")
+    conn = _voice_conn(environment, features={"mikrobi_ota_offer": True}, verified=False)
+    assert not enabled(conn)
+    result = await answer(conn, "offer")
+    assert "not available" in result and not conn.websocket.send.called
+    assert not AgentPolicy(demo=True).allows("server_plugin", "firmware_update")
+    assert AgentPolicy().allows("server_plugin", "firmware_update")
+
+
+def test_voice_offer_hours_follow_the_robot_dst_rule():
+    from datetime import datetime, timezone
+
+    from core.ota.voice import budapest_hour
+
+    assert budapest_hour(datetime(2026, 12, 22, 7, 0, tzinfo=timezone.utc)) == 8  # CET
+    assert budapest_hour(datetime(2026, 7, 1, 18, 0, tzinfo=timezone.utc)) == 20  # CEST
+    assert budapest_hour(datetime(2026, 3, 29, 0, 59, tzinfo=timezone.utc)) == 1  # before the switch
+    assert budapest_hour(datetime(2026, 3, 29, 1, 0, tzinfo=timezone.utc)) == 3   # after it
+    assert budapest_hour(datetime(2026, 10, 25, 0, 59, tzinfo=timezone.utc)) == 2
+    assert budapest_hour(datetime(2026, 10, 25, 1, 0, tzinfo=timezone.utc)) == 2  # 03:00 CEST -> 02:00 CET
