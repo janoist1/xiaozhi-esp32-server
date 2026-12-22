@@ -16,6 +16,7 @@ FIELDS = {
     "image": "id asset alt",
     "quiz": "id question choices",
     "grid": "id columns cells marked",
+    "countdown": "id ends total",
     "highlight": "target part",
 }
 UNSAFE = re.compile(
@@ -154,6 +155,9 @@ def validate_item(op, kind):
             plain(cell, "cell", 12)
         require(isinstance(marked, list) and len(marked) <= len(cells)
                 and all(type(i) is int and 0 <= i < len(cells) for i in marked), "marked: indexes of cells")
+    elif kind == "countdown":
+        require(type(op["ends"]) is int and 0 < op["ends"] <= 2**42, "ends: Unix time in milliseconds")
+        require(type(op["total"]) is int and 1 <= op["total"] <= 3600, "total: 1-3600 seconds")
     elif kind == "quiz":
         plain(op["question"], "question", 180)
         choices = op["choices"]

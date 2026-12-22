@@ -59,6 +59,17 @@ class WebSocket {
 const requestAnimationFrame = fn => paints.push(fn);
 const setTimeout = (fn, delay) => timers.push({fn,delay});
 const clearTimeout = () => {};
+let ticks = [], beeps = 0, clock = Date.now();
+Date.now = () => clock;
+const setInterval = fn => { ticks = [fn]; return 1; }, clearInterval = () => { ticks = []; };
+const navigator = {}, serverAhead = 600000;
+const fetch = async () => ({headers:{get:() => new Date(clock + serverAhead).toUTCString()}});
+class AudioContext {
+  constructor() { this.state = "suspended"; this.currentTime = 0; }
+  async resume() { this.state = "running"; }
+  createGain() { return {gain:{setValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect: x => x}; }
+  createOscillator() { beeps++; return {frequency:{}, connect: x => x, start() {}, stop() {}}; }
+}
 """ + source + r"""
 const first = sockets[0];
 first.onopen();
@@ -109,6 +120,25 @@ assert.equal(nodes.copy.children[1].className, "number");
 sockets[1].onclose({});
 timers[2].fn();
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
+(async () => {
+  // This tablet is ten minutes behind the server.
+  render([{op:"clear"}, {op:"countdown", id:"c", ends:clock + serverAhead + 90000, total:90}]);
+  await new Promise(done => setImmediate(done));
+  const box = nodes.drawing.children[0], [time, bar, ring] = box.children;
+  ticks[0]();
+  assert.match(time.textContent, /^1:(29|30)$/);
+  assert.equal(ring.hidden, false);
+  ring.onclick();
+  await new Promise(done => setImmediate(done));
+  assert.equal(ring.hidden, true);
+  clock += 91000;
+  ticks[0]();
+  assert.equal(time.textContent, "Letelt!");
+  assert.equal(beeps, 3);
+  assert.equal(ticks.length, 0);
+  render([{op:"text", id:"title", text:"Újra"}]);
+  assert.equal(beeps, 3);  // Rings once.
+})().catch(error => { console.error(error); process.exit(1); });
 """
     result = subprocess.run([node, "-e", script, json.dumps(dict(frames=FRAMES, extra=EXTRA, assets=ASSETS["svg"]))],
                             capture_output=True, text=True, timeout=10)
