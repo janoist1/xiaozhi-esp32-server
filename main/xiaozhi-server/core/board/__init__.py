@@ -37,6 +37,13 @@ def assignment(scope):
     return scope.key, scope.household, scope.profile
 
 
+def _continues(old, parts):
+    """The same drawing with something added or changed. A new subject under the same ID shares nothing with the old one."""
+    if not old or old["op"] != "draw" or not isinstance(parts, list):
+        return False
+    return bool({part.split(" ")[0] for part in old["parts"]} & {part.split(" ")[0] for part in parts if isinstance(part, str)})
+
+
 class Viewer:
     def __init__(self, generation):
         self.generation = generation
@@ -77,6 +84,7 @@ class Board:
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
         self.scene = Scene()
+        self.drawn = None  # the last turn that drew
         self.log = deque()
         self.times = deque()
         self.calls = set()
@@ -117,6 +125,21 @@ class Board:
             viewer.close_code = 4001  # Drop the old scene immediately.
             viewer.discard()
             self.disconnect(viewer)
+
+    def redraw(self, turn, ops):
+        """A new drawing replaces the board, whatever the model remembered to clear. An update of the drawing on the board keeps it,
+        and the batches of one reply belong together."""
+        if not isinstance(ops, list):
+            return ops
+        parts = {op["id"]: op.get("parts") for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("id"), str)}
+        if not parts:
+            return ops
+        cleared = ops[0] == {"op": "clear"}
+        if self.drawn == turn:
+            return ops[1:] if cleared else ops
+        if cleared or not self.scene.items or all(_continues(self.scene.items.get(key), new) for key, new in parts.items()):
+            return ops
+        return [{"op": "clear"}, *ops]
 
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
@@ -259,6 +282,16 @@ INSTRUCTION = (
     "To draw a thing or a scene use one draw op, never shapes. "
     'Say "Nézd a táblát!" only with a connected viewer. Otherwise explain verbally without mentioning the board.'
 )
+
+
+def drawing_note(target):
+    """What the board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+    drawings = [dict(id=op["id"], back=op["back"], parts=op["parts"], alt=op["alt"]) for op in target.scene.items.values() if op["op"] == "draw"]
+    if not drawings:
+        return ""
+    return ("\nOn the board now (data): " + json.dumps(drawings[-2:], ensure_ascii=False) + " To add to this drawing or change it, send the same id "
+            "with all its parts, the old and the new ones. Any other drawing is new and replaces it. Drawings cannot be saved or brought back: "
+            "if asked to put one away or keep it, say that it stays until the next drawing, and never claim that you saved it.")
 
 
 def with_instruction(messages, text=INSTRUCTION):

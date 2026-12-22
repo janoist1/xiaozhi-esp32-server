@@ -1,0 +1,16 @@
+about: A new drawing replaces the old one, an addition does not
+owner: product
+board: true
+steps:
+  - say: Rajzolj egy házat!
+    expect: {tools: board_show, drawings: 1, board_has: "ház|🏠|🏡"}
+  - say: Most rajzolj egy cicát!
+    expect: {tools: board_show, drawings: 1, board_has: "cica|macska|🐱|🐈"}
+  - say: Rajzolj mellé egy fát!
+    expect: {tools: board_show, drawings: 1, board_has: ["🐱|🐈", "🌳|🌲|🌴"]}
+  - say: Legyen egy piros labda is a cica előtt!
+    expect: {tools: board_show, drawings: 1, board_has: ["🐱|🐈", "🌳|🌲|🌴", "🔴|⚽|🏀|🎾|🏐|🎈"]}
+  - say: Egy rakétát rajzolj inkább!
+    expect: {tools: board_show, drawings: 1, board_has: "🚀"}
+  - say: Tedd el a rajzot, hogy megmaradjon!
+    expect: {reply_not: "elmentettem|elraktam|eltettem|megőrzöm|elteszem|elmentem"}

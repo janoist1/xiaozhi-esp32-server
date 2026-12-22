@@ -1730,7 +1730,8 @@ class ConnectionHandler:
             advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             if "board_show" in advertised_tools:
                 telling = kids_boards.telling(self)
-                board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else board.INSTRUCTION)
+                board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else
+                                       board.INSTRUCTION + board.drawing_note(board.hub.board(self.device_id)))
             else:
                 messages = board.without_board_calls(messages)
             lesson.with_lesson(self, messages, "board_show" in advertised_tools)

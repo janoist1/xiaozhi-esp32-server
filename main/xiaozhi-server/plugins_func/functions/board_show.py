@@ -16,7 +16,7 @@ DESC = {
             "markdown(text) explanation <=600 with **bold** and line breaks only, "
             r"math(tex,alt) <=120, arithmetic, variables, ^, \frac{a}{b}, \times, \div, \cdot. "
             "draw(back,parts,alt) for every picture: up to 16 parts on a backdrop, built from any emojis; alt is its short Hungarian title, "
-            f"so add no text. {board.DRAWING} "
+            f"so add no text. A new drawing replaces the old one; an addition to it repeats its id with all parts. {board.DRAWING} "
             'Example: {"op":"draw","id":"pic","back":"meadow","parts":["🏠 60 50 55","🐕 25 70 25"],"alt":"Kutya a ház előtt"}. '
             "shape(kind,x,y,w,h,tone,alt) only for geometry, rect/ellipse, integer bounds within 1000x1000, positive size, "
             "mint/amber/ink. svg(asset,alt) pizza4 (clockwise from upper right), halves (right then left), "
@@ -49,13 +49,15 @@ async def board_show(conn, /, ops=None, **extra):
         target = board.hub.board(conn.device_id)
         if target.binding != board.assignment(getattr(conn, "scope", None)):
             result = "stale"
-        elif kids_boards.hold(conn, target, ops):
-            result = "queued"
         else:
-            result = target.publish(
-                getattr(conn, "turn_count", 1), ops,
-                owner=getattr(conn, "session_id", None), call_id=board.call_id.get(),
-            )
+            turn = getattr(conn, "turn_count", 1)
+            ops = target.redraw(turn, ops)
+            if kids_boards.hold(conn, target, ops):
+                result = "queued"
+            else:
+                result = target.publish(turn, ops, owner=getattr(conn, "session_id", None), call_id=board.call_id.get())
+            if result == "queued" and any(op["op"] == "draw" for op in ops):
+                target.drawn = turn
     except board.Invalid as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
     if result == "queued":
