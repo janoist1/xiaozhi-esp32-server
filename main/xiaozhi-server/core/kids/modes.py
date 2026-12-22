@@ -121,7 +121,7 @@ def route(conn, query, speaker, move):
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
             if kind := games.requested(text) or games.requested(who.request_only(text)):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
-            elif (kind := languages.requested(text) or languages.requested(who.request_only(text))) and not getattr(conn, "lesson", None) \
+            elif (kind := languages.requested(text) or languages.requested(who.request_only(text)) or languages.bare(conn, text)) and not getattr(conn, "lesson", None) \
                     and languages.speakable(conn):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
             elif games.menu_requested(text) and not getattr(conn, "lesson", None):
