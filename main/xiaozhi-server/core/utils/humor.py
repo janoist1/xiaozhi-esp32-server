@@ -615,7 +615,7 @@ def _history(path):
         if not isinstance(data, dict) or len(data) > _MAX_DEVICES or any(len(key) > _MAX_KEY for key in data):
             raise ValueError("Invalid history")
         for lists in data.values():
-            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale", "word"}:
+            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale", "word", "language"}:
                 raise ValueError("Invalid history keys")
             for ids in lists.values():
                 if not isinstance(ids, list) or len(ids) > 150 or not all(_text(i) and len(i) <= _MAX_KEY for i in ids):

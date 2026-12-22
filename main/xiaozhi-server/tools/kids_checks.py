@@ -17,7 +17,7 @@ PATH = kids.ASSETS / "checks_hu.json"
 
 def export(out, kinds):
     # Text and digest come from one reading of the file: a later edit cannot get this approval.
-    rows = [dict({k: v for k, v in item.items() if k not in ("check", "quality")}, kind=kind, digest=item["check"]["digest"],
+    rows = [dict({k: v for k, v in item.items() if k not in ("check", "quality")}, content=kind, digest=item["check"]["digest"],
                  **(dict(spoken_origin=library.spoken_origin(item)) if kind == "tale" else {}))
             for kind in kinds or library.KINDS for item in library.everything(kind)
             if item["check"]["status"] == library.UNCHECKED]

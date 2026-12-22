@@ -66,7 +66,7 @@ class Request(Live):
 
     @property
     def item(self):
-        return dict(id=self.wanted)
+        return dict(id=self.wanted.partition(":")[0], **(dict(lang="") if self.wanted.startswith("language") else {}))
 
 
 @dataclass(frozen=True)
@@ -367,6 +367,10 @@ def _word_move(game, text):
 
 def start(conn, wanted, viewer, *, rng=random):
     """(move, PickCommit) for a Request. Without a viewer the board games become an offer of the word game."""
+    from core.kids import languages  # It builds on this module.
+
+    if languages.is_request(wanted.wanted):
+        return languages.start(conn, wanted, rng=rng)
     band, kind = wanted.band or kids.band_for(None), wanted.wanted
     remember, item = (lambda: None), dict(id=kind)
     if kind in NEEDS_BOARD and not viewer:
@@ -419,6 +423,8 @@ def _chosen(offer, words):
 
 def route(game, transcript, *, rng=random):
     """One move from a live game. "ordinary" ends it. No I/O or state changes."""
+    from core.kids import languages
+
     move, text = humor.RiddleMove, humor._transcript(transcript)
     words = humor.request_words(text)
     plain = " ".join(re.sub(r"\b(?:koszonom|koszi)\b", "", words).split())
@@ -429,6 +435,8 @@ def route(game, transcript, *, rng=random):
         return move("quiz")
     if other := humor._requested_tool(words):
         return move(other)
+    if isinstance(game, (languages.Choose, languages.Round)):
+        return languages.route(game, text, rng=rng)
     if isinstance(game, Offer):
         if chosen := _chosen(game, plain):
             return chosen
@@ -463,6 +471,10 @@ def route(game, transcript, *, rng=random):
 
 def ops(game):
     """The whole picture of a game. A word appears only when it is solved."""
+    from core.kids import languages
+
+    if isinstance(game, languages.Round):
+        return languages.ops(game)
     head = [{"op": "clear"}, {"op": "text", "id": "title", "text": NAMES[game.kind].capitalize()}]
     if isinstance(game, TicTacToe):
         return head + [{"op": "grid", "id": "cells", "columns": 3, "cells": [c or cell_name(i) for i, c in enumerate(game.cells)],

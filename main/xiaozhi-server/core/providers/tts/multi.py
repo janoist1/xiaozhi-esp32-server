@@ -41,7 +41,7 @@ from config.logger import setup_logging
 from core.providers.tts import azure as _azure
 from core.providers.tts import engines as _engines
 from core.providers.tts.base import TTSProviderBase
-from core.utils import hu_normalize, story_mode, tts_select
+from core.utils import foreign_speech, hu_normalize, story_mode, tts_select
 from core.utils.tts_cache import PhraseCache
 
 TAG = __name__
@@ -223,6 +223,12 @@ class TTSProvider(_azure.TTSProvider):
             out.append((name, voice if name == selected else None))
         return out
 
+    def speaks_foreign(self):
+        """Whether the selected voice can say a word in another language."""
+        name, voice = self.chain()[0]
+        engine = self.engines[name]
+        return engine.kind == "azure" and foreign_speech.multilingual(voice or engine.default_voice())
+
     def style(self, sentence_end):
         story = story_mode.tts_params(getattr(self, "conn", None))
         if not story:
@@ -236,6 +242,8 @@ class TTSProvider(_azure.TTSProvider):
             lambda: False)
         device = self.device_id()
         style = self.style(sentence_end)
+        if foreign := foreign_speech.of_turn(getattr(self, "conn", None), sentence_id, text):
+            style = {**style, "foreign": foreign}
         chain = self.chain()
         errors = []
         now = time.monotonic()

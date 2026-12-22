@@ -19,11 +19,13 @@ Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
      `story_tempo` shifts it). SSML engines (Azure, Google WaveNet) get `<prosody>` + `<break>`; the others a
      speed factor and the pause as inserted silence;
   3. `hu_normalize` for engines with `normalize: true` (Piper, ZONOS3; Azure/Google read digits well);
-  4. short texts (<= `cache.max_chars`) from `data/tts_cache/` (sha1 of engine, voice, style, rate, text);
-  5. first audio must arrive within the engine's `first_audio_timeout`, otherwise / on error the next
+  4. phrases of another language (`conn.foreign_speech`, set by the language mode) get their own `<lang>` part, only for an Azure
+     voice called "Multilingual"; other engines read the plain text;
+  5. short texts (<= `cache.max_chars`) from `data/tts_cache/` (sha1 of engine, voice, style, rate, text);
+  6. first audio must arrive within the engine's `first_audio_timeout`, otherwise / on error the next
      engine in `fallback` (then `default`) speaks; logged as `TTS <engine> failed ...; falling back to piper`,
      and the failed engine is skipped for `cooldown_seconds`;
-  6. one log line per segment: `TTS piper/hu_HU-imre-medium dev=..ee:ff chars=42 first=0.21s total=0.30s FALLBACK`
+  7. one log line per segment: `TTS piper/hu_HU-imre-medium dev=..ee:ff chars=42 first=0.21s total=0.30s FALLBACK`
      and counters in `data/tts_metrics.json` (per day x device x engine: chars, segments, errors, fallbacks,
      cache hits, first-audio avg/max). The admin shows the last 31 days with a list-price cost estimate.
 - Voice command: `tts_voice` (loaded only with the router): next / set (by name: "Imre", "Noémi") /

@@ -22,6 +22,9 @@ Check every item on its own:
    other two clues follow after each miss. The clues go from hard to easy and fit no other likely word once all three are known.
    `syllables` is the correct Hungarian syllable division.
 
+9. **Language rounds only.** Spelling, article and plural are right. `means` is the main, natural Hungarian meaning, every `accept` is right too,
+   and the three meanings of a round cannot be mixed up. Idioms are genuine and the Hungarian one fits. Marks are left out of `say` on purpose.
+
 Score 0-10 for overall quality. Result per item:
 
 - `pass`: correct on every point and score 7 or more.

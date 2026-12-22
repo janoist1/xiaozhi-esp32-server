@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from core import kids
-from core.kids import boards, games, library, listener as who, played, quiz
+from core.kids import boards, games, languages, library, listener as who, played, quiz
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
@@ -88,7 +88,7 @@ def route(conn, query, speaker, move):
                 if pending.mode == "riddle":
                     return Plan(humor.RiddleMove("get_riddle"), listener)
                 if pending.mode == "game":
-                    return Plan(_start(pending.request, listener), listener)
+                    return Plan(_start(conn, services, pending.request, listener), listener)
                 if pending.mode == "quiz":
                     return Plan(humor.RiddleMove("quiz"), listener)
                 outline, remember = pick_tale(conn, listener, who.without_age(pending.request) or pending.request)
@@ -103,6 +103,9 @@ def route(conn, query, speaker, move):
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear"):
             if kind := games.requested(text) or games.requested(who.without_age(text)):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
+            elif (kind := languages.requested(text) or languages.requested(who.without_age(text))) and not getattr(conn, "lesson", None) \
+                    and languages.speakable(conn):
+                move = humor.RiddleMove("game", game=games.Request(wanted=kind))
             elif games.menu_requested(text) and not getattr(conn, "lesson", None):
                 return Plan(games.menu(boards.connected(conn)))
         if move.action in ("get_riddle", "quiz", "game"):
@@ -112,12 +115,14 @@ def route(conn, query, speaker, move):
         else:
             return plan
         listener = who.resolve(conn, services, text, speaker)
+        if mode == "game" and languages.is_request(move.game.wanted) and listener.adult:
+            return plan  # Adults keep the free lesson.
         if mode != "story" or (story and wants_tale(text)):
             asked = who.question(conn, listener, mode, move.game.wanted if mode == "game" else text)
             if asked:
                 return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
         if mode == "game":
-            return Plan(_start(move.game.wanted, listener, move.game.robot_first), listener)
+            return Plan(_start(conn, services, move.game.wanted, listener, move.game.robot_first), listener)
         tale = wants_tale(text) if story else getattr(conn, "kids_tale", False)  # "Folytasd!"
         outline, remember = pick_tale(conn, listener, who.without_age(text) or text) if story and tale else (None, None)
         return Plan(move, listener, tale=tale, outline=outline, remember=remember)
@@ -126,7 +131,9 @@ def route(conn, query, speaker, move):
         return plan  # Never cost the child the riddle or the tale.
 
 
-def _start(kind, listener, robot_first=False):
+def _start(conn, services, kind, listener, robot_first=False):
+    if languages.is_request(kind):
+        kind = languages.resolve(conn, services, kind, listener)
     return humor.RiddleMove("game", game=games.Request(band=listener.band, wanted=kind, robot_first=robot_first))
 
 
@@ -146,6 +153,8 @@ def finish(conn, plan):
     """After settling, outside the lock: file access."""
     if plan.listener:
         who.save(conn, turn_record.bound(conn), plan.listener)
+    if isinstance(plan.move.game, games.Request) and languages.is_request(plan.move.game.wanted):
+        languages.save(conn, turn_record.bound(conn), plan.move.game.wanted, plan.listener)
     if plan.remember:
         plan.remember()
 
@@ -166,12 +175,13 @@ def note_riddle(conn, sid, plan, move, item):
     if not kids.enabled(conn):
         return
     listener = plan.listener
+    language = "lang" in (item or {}) or (plan.question and languages.is_request(plan.question.request))
     if move.action in ("get_riddle", "quiz", "game") and listener:
-        who.note(conn, sid, "riddle" if move.action == "get_riddle" else move.action, listener, item=item["id"] if item else "", move=move.action)
+        who.note(conn, sid, "riddle" if move.action == "get_riddle" else "language" if language else move.action, listener, item=item["id"] if item else "", move=move.action)
     elif plan.question:
-        who.note(conn, sid, plan.question.mode, listener, move="ask_age")
+        who.note(conn, sid, "language" if language else plan.question.mode, listener, move="ask_age")
     else:
-        turn_record.kids(conn, sid, dict(mode=next((m for m in ("quiz", "game") if move.action.startswith(m)), "riddle"), item=item["id"] if item else "", move=move.action))
+        turn_record.kids(conn, sid, dict(mode="language" if language else next((m for m in ("quiz", "game") if move.action.startswith(m)), "riddle"), item=item["id"] if item else "", move=move.action))
 
 
 def _quoted(text):

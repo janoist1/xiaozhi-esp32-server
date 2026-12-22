@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, games as kids_games, modes as kids_modes, quiz as kids_quiz  # ai-robot
+from core.kids import boards as kids_boards, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -297,7 +297,7 @@ class ConnectionHandler:
         self.lesson = None
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
-        self.kids_quiz_band = None
+        self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
         # tts相关变量
         self.sentence_id = None
@@ -1486,6 +1486,8 @@ class ConnectionHandler:
             kids_modes.settle(self, plan)
             if ops:
                 self._pending_board = (sid, ops)  # Shown with the first audio packet.
+            speech = kids_languages.speech(move.game)
+            self.foreign_speech = (sid, *speech) if speech else None
             self.tts.store_tts_text(sid, text)
             if commit and not joke:
                 # Arm before publishing to TTS. A caption alone cannot start a game.
