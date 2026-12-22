@@ -1549,7 +1549,8 @@ class ConnectionHandler:
         text = humor._transcript(message.content) if message else ""
         try:
             if kids_entry.as_lesson(self, wanted, text, speaker):
-                if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending:  # chat() has counted this turn already.
+                open_lesson = getattr(self, "lesson", None)
+                if open_lesson and open_lesson.teaching and not open_lesson.ending and not self.story_active:  # chat() has counted this turn already.
                     return None, f"Learning mode is on already.{kids_entry.about(wanted.topic)} Go on with the <lesson> rules."
                 with self._turn_lock:
                     if self._turn_cancelled(sid):

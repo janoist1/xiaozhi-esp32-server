@@ -11,10 +11,12 @@ no accents, letters/digits only) text of the turn's assistant messages, in order
 are not in the history (thinking fillers) are skipped. Tool-call and tool messages are kept.
 """
 
+import re
+
 from core.utils.stop_phrases import fold
 
 INTERRUPTED = "[félbeszakítva]"
-_OPENING = 16  # letters: more than "Jó!" or "Rendben!", which a preamble may say too
+_OPENING, _SHORT = 16, 10  # letters: more than "Jó!" or "Rendben!", which a preamble may say too
 
 
 def _compact(text):
@@ -39,7 +41,9 @@ def spoken_texts(conn, sid):
 
 def began(conn, sid, text):
     """Whether the start of text went out in this turn, perhaps after a filler or a preamble, even inside the same segment."""
-    return _compact(text)[:_OPENING] in _compact(" ".join(spoken_texts(conn, sid)))
+    first = _compact(re.split(r"[.!?]", text, maxsplit=1)[0])  # "Rendben, két perc." is a segment of its own.
+    start = first if _SHORT <= len(first) < _OPENING else _compact(text)[:_OPENING]
+    return start in _compact(" ".join(spoken_texts(conn, sid)))
 
 
 def on_abort(conn):
