@@ -346,12 +346,11 @@ def test_first_text_with_native_call_sends_emotion(request, fixture):
     module.textUtils = textUtils
     conn.features["emoji"] = True
     conn.websocket = SimpleNamespace(send=AsyncMock())
-    conn.llm.response_with_functions.return_value = iter([("  ", None), ("🤔", [tool()]), ("🙂", None)])
+    conn.llm.response_with_functions.return_value = iter([("  ", None), ("😂", [tool()]), ("🙂", None)])
     asyncio.run(chat(conn))
-    conn.websocket.send.assert_awaited_once()
-    assert json.loads(conn.websocket.send.await_args.args[0]) == {
-        "type": "llm", "text": "🤔", "emotion": "thinking", "session_id": conn.session_id,
-    }
+    assert [json.loads(call.args[0]) for call in conn.websocket.send.await_args_list] == [
+        {"type": "llm", "text": emoji, "emotion": emotion, "session_id": conn.session_id}
+        for emoji, emotion in (("🤔", "thinking"), ("😂", "funny"))]  # The wait, then the reply.
 
 
 def test_no_viewer_deep_legacy_call_dispatches(turn):

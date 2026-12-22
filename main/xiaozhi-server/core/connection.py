@@ -56,6 +56,7 @@ from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from core import thinking_filler
+from core.utils import thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
 from core.utils.prompt_manager import PromptManager
@@ -1670,7 +1671,8 @@ class ConnectionHandler:
             if ours:
                 kids_modes.finish(self, plan)
             turn_timing.begin_reply(self, current_sentence_id)
-            thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
+            thinking_look.start(self, current_sentence_id)  # ai-robot: the eyes show the wait
+            thinking_filler.arm(self, current_sentence_id, query)  # ai-robot: "Hmm, gondolkodom..." after 4 s silence
 
         # 设置最大递归深度，避免无限循环，可根据实际需求调整
         MAX_DEPTH = 5

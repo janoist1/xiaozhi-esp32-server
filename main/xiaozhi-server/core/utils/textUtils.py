@@ -81,8 +81,9 @@ def is_punctuation_or_emoji(char):
     return is_emoji(char)
 
 
-async def get_emotion(conn: "ConnectionHandler", text):
+async def get_emotion(conn: "ConnectionHandler", text, waiting=False):
     """获取文本内的情绪消息"""
+    conn.thinking_look = waiting  # ai-robot: a look that something else must end, see thinking_look
     emoji = "🙂"
     emotion = "happy"
     for char in text:

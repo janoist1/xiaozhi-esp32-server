@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import thinking_look  # ai-robot
 from core.utils import barge_in  # ai-robot
 from core.utils import spoken_history  # ai-robot
 from core.utils import story_mode  # ai-robot
@@ -388,6 +389,8 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
         kids_boards.sentence(conn, message.get("text"))
     elif state == "stop":
         turn_record.finish(conn, current_sentence_id)
+    if state != "start":
+        await thinking_look.end(conn, text)
     # 发送消息到客户端
     await conn.websocket.send(json.dumps(message))
     if state == "stop" and playback is not None and getattr(conn, "_playback_token", None) is playback:

@@ -4,7 +4,6 @@ import random
 import re
 import string
 import sys
-import threading
 import time
 from dataclasses import replace
 from types import SimpleNamespace as NS
@@ -15,7 +14,6 @@ import pytest
 from core import kids
 from core.kids import games, languages, library, lines, passed_on, quiz, state
 from core.utils import humor, variety
-from tests.test_llm_guard import load_patch
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_entry import play, shown, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
@@ -95,19 +93,6 @@ def test_a_bag_gives_everything_once_and_nothing_twice_in_a_row():
     assert [bag.teach("k") for _ in range(3)] == [True, True, False]
     here = NS()
     assert lines.of(here) is lines.of(here) and lines.of(NS()) is not lines.of(here)
-
-
-def test_no_filler_twice_in_a_row():
-    said = []
-    spoken = NS(_robot_filler_lock=threading.Lock(), _robot_filler_put=lambda m: said.append(m.content_detail))
-    here = NS(tts=NS(tts_text_queue=spoken), sentence_id="s", client_abort=False)
-    dto = NS(TTSMessageDTO=NS, SentenceType=Mock(), ContentType=Mock())
-    with patch.dict(sys.modules, {"config.logger": Mock(), "core.providers.tts.dto.dto": dto}):
-        thinking_filler = load_patch("thinking_filler")
-    with patch.object(thinking_filler, "turn_record"):
-        for _ in range(20):
-            thinking_filler._fire(here, dict(sid="s", done=False))
-    assert len(said) == 20 and all(a != b for a, b in zip(said, said[1:]))
 
 
 # --- When the rules are said ---------------------------------------------------------------------------------------------

@@ -139,6 +139,11 @@ robot offers another round.
   or another mode replaces the open game. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
 - **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
   few words after two drawings in a row. Not for tales.
+- **Waiting for the model:** the eyes think as soon as a turn goes to the model (`core/utils/thinking_look.py`), until the reply's own emotion, its
+  first real sentence, or the end of the turn. Not between the parts of a tale, and not with `features.emoji: false`. After 4 s of silence the robot
+  says one phrase that fits the moment (`core/thinking_filler.py`, lines `filler.game`, `.tale`, `.draw`, `.learn`, else `filler`). None is said twice in a
+  conversation; when a set is used up, only the eyes show the wait. A phrase claims no result and promises nothing. The general ones are never
+  playful: the child may just have said something sad. They stay out of the history and never open a mode.
 
 Scenarios: `talk_in_*`, `chatty_moves`, `yes_and_no_in_a_game`, `drawings_in_a_row`.
 
