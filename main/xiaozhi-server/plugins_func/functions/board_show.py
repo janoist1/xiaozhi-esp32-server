@@ -52,13 +52,13 @@ async def board_show(conn, /, ops=None, **extra):
         else:
             board.require(isinstance(ops, list) and 1 <= len(ops) <= 12, "ops: require 1-12 operations")
             turn = getattr(conn, "turn_count", 1)
-            ops = target.redraw(turn, ops)
+            ops = target.redraw(turn, ops, held=kids_boards.held(conn), keep=kids_boards.keeps(conn))
             if kids_boards.hold(conn, target, ops):
                 result = "queued"
             else:
                 result = target.publish(turn, ops, owner=getattr(conn, "session_id", None), call_id=board.call_id.get())
             if result == "queued":
-                target.showed(turn, ops)
+                target.showed()
     except board.Invalid as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
     if result == "queued":

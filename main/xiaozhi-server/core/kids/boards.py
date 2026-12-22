@@ -8,6 +8,7 @@ from core.kids import games
 from core.agent_policy import allowed
 from core.board.validation import PART
 from core.utils import story_mode
+from core.utils.stop_phrases import fold
 
 log = logging.getLogger(__name__)
 MAX_SCENES = 6
@@ -114,6 +115,25 @@ def hold(conn, target, ops):
     return True
 
 
+def held(conn):
+    """The valid operations of this reply that still wait for its first sound."""
+    pending = getattr(conn, "_pending_board", None)
+    return pending[1] if pending and pending[0] == conn.sentence_id and isinstance(pending[1], list) else None
+
+
+_WANTS_DRAWING = re.compile(r"\b(?:le|meg|fel)?(?:rajzol|fess)|\brajz(?:ot|ok|ocska)")
+
+
+def keeps(conn):
+    """A hint picture in a lesson or a game must not wipe the open question. A drawing the child asks for may."""
+    lesson = getattr(conn, "lesson", None)
+    if not (lesson and lesson.teaching and not lesson.ending or getattr(conn, "active_riddle", None)):
+        return False
+    messages = getattr(getattr(conn, "dialogue", None), "dialogue", ())
+    said = next((m.content for m in reversed(messages) if m.role == "user" and isinstance(m.content, str)), "")
+    return not _WANTS_DRAWING.search(fold(said))
+
+
 def heard(conn, sid):
     """An audio packet of a reply was sent: show what waited for its first one. A late packet of an older reply changes nothing."""
     if getattr(conn, "voiced_sid", None) != sid:
@@ -121,9 +141,10 @@ def heard(conn, sid):
         show_scene(conn)
     if not getattr(conn, "_pending_board", None):
         return
+    opening_heard = getattr(conn, "opening_heard", None)
     with conn._turn_lock:
         pending = conn._pending_board
-        if not pending or not pending[0] == sid == conn.sentence_id:
+        if not pending or not pending[0] == sid == conn.sentence_id or opening_heard and not opening_heard(sid):
             return
         conn._pending_board = None
     publish(conn, pending[1]() if callable(pending[1]) else pending[1])

@@ -100,6 +100,11 @@ The script binds only to 127.0.0.1 and prints an ephemeral URL. The first viewer
 ## Drawings: replace or add
 
 The server decides (`Board.redraw`), whatever the model remembered to clear: a new drawing clears the board first. It is an addition only when the model
-sends the ID of a drawing on the board and keeps at least one of its pictures. All `board_show` calls of one reply belong together and never wipe each
-other. The model gets the drawing on the board in the dynamic part of the prompt (`drawing_note`), so that "rajzolj mellé egy fát" works.
-Drawings are not stored; the note tells the model to say so. Scenarios: `drawing_requests`, `drawing_replaced`, `drawing_in_parts`.
+sends the ID of a drawing on the board and keeps most of its pictures. All `board_show` calls of one reply belong together: the server remembers the IDs the
+reply put up, and a clear or a new drawing in it removes only what is older. A bare clear empties the board. A running clock stays, an expired one goes.
+In a lesson or an open game a drawing sent without clear replaces only older drawings, so a hint picture leaves the open question; a drawing the child
+asks for ("Rajzolj ...") replaces everything (`boards.keeps`). An explicit clear of the model is obeyed there, because only the model knows that a
+question was answered; the lesson rules tell it when.
+The model gets the drawing on the robot's own open board in the dynamic part of the prompt (`drawing_note`), so that "rajzolj mellé egy fát" works.
+Drawings are not stored; the note tells the model to say so.
+Scenarios: `drawing_requests`, `drawing_replaced`, `drawing_in_parts`, `drawing_title_first`, `lesson_hint_picture`.

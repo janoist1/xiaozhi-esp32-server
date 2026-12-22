@@ -334,7 +334,8 @@ def instruction(lesson, board=False):
         "- " + _HOMEWORK_TEXT[lesson.homework],
     ]
     if board:
-        lines.append("- A board is connected: show each step on it (drawing, sum or quiz card), and clear it when the topic changes. "
+        lines.append("- A board is connected: show each step on it (drawing, sum or quiz card), and clear it when a question is answered "
+                     "or the topic changes. A hint picture for an open question comes without clear, so that the question stays. "
                      "Open a topic with the ready picture that fits it best (image op, a learn- asset). "
                      "Never put the solution of an open question on it.")
     if lesson.turns == 1:

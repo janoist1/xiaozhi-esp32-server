@@ -5,6 +5,7 @@ import secrets
 import time
 from collections import deque
 from contextvars import ContextVar
+from dataclasses import dataclass
 from itertools import count
 
 from core.households import normalize
@@ -71,6 +72,16 @@ class Viewer:
             self.queue.get_nowait()
 
 
+@dataclass
+class Reply:
+    """The IDs one reply of the model put on the board."""
+    turn: int | None
+    own: frozenset = frozenset()
+    added: frozenset = frozenset()  # of these the older drawings it only continued
+    drawn: frozenset = frozenset()
+    next: tuple = (frozenset(),) * 3
+
+
 class Board:
     _generations = count(1)
 
@@ -87,7 +98,7 @@ class Board:
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
         self.scene = Scene()
-        self.shown = self.drawn = None  # the last turn in which the model showed something, and in which it drew
+        self.reply, self.drawings = Reply(None), set()  # what the model showed in its last reply; IDs it ever used for a drawing
         self.log = deque()
         self.times = deque()
         self.calls = set()
@@ -129,24 +140,48 @@ class Board:
             viewer.discard()
             self.disconnect(viewer)
 
-    def redraw(self, turn, ops):
-        """A new drawing replaces the board, whatever the model remembered to clear. An update of the drawing on the board keeps it,
-        and the batches of one reply belong together. A running clock stays."""
-        if not isinstance(ops, list) or not ops:
-            return ops
-        parts = {op["id"]: op.get("parts") for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("id"), str)}
-        cleared = ops[0] == {"op": "clear"}
-        if self.shown == turn:
-            return ops[1:] if cleared and len(ops) > 1 and (parts or self.drawn == turn) else ops
-        if cleared or not parts or not self.scene.items or all(_continues(self.scene.items.get(key), new) for key, new in parts.items()):
-            return ops
-        return [{"op": "clear"}, *(op for op in self.scene.items.values() if op["op"] == "countdown"), *ops]
+    def redraw(self, turn, ops, *, held=None, keep=False):
+        """A new drawing replaces the board, whatever the model remembered to clear. An update of the drawing on the board keeps it, and
+        the batches of one reply belong together: a clear in them removes only what is older. A running clock stays.
 
-    def showed(self, turn, ops):
-        """The batch was accepted, perhaps to appear with the first sound."""
-        self.shown = turn
-        if any(op["op"] == "draw" for op in ops):
-            self.drawn = turn
+        held: operations that still wait for the first sound. keep: a lesson or game is open, so a drawing replaces only older drawings."""
+        if not isinstance(ops, list) or not ops or not all(isinstance(op, dict) for op in ops):
+            return ops
+        scene = self.scene.apply(held) if held else self.scene
+        if self.reply.turn != turn:
+            self.reply = Reply(turn)
+        cleared = ops[0] == {"op": "clear"}
+        new = {op["id"]: op for op in ops if isinstance(op.get("id"), str)}
+        draws = {key: op.get("parts") for key, op in new.items() if op.get("op") == "draw"}
+        added = {key for key, parts in draws.items() if key not in self.reply.own and _continues(scene.items.get(key), parts)}
+        self.reply.next = (set(new), added, set(draws))
+        fresh = self.reply.own - self.reply.added
+        if cleared:
+            if len(ops) == 1 or not draws and not fresh & self.reply.drawn:  # An empty board, or the next step of an explanation.
+                self.reply.own = self.reply.added = self.reply.drawn = frozenset()
+                stays = set()
+            else:
+                stays = fresh
+            if len(ops) == 1:
+                return ops
+        elif not draws or set(draws) <= added | self.reply.own:
+            return ops
+        else:
+            stays = self.reply.own | ({key for key in scene.items if key not in self.drawings} if keep else set())
+        stays |= {op["target"] for op in ops if op.get("op") == "highlight" and isinstance(op.get("target"), str)}
+        now = time.time() * 1000
+        kept = [op for key, op in scene.items.items() if new.get(key, op).get("op") == op["op"]
+                and (key in stays or op["op"] == "countdown" and op["ends"] > now)]
+        rest = ops[1:] if cleared else ops
+        if len(kept) == len(scene.items):
+            return rest if kept else ops
+        return [{"op": "clear"}, *kept, *(scene.highlights[op["id"]] for op in kept if op["id"] in scene.highlights), *rest]
+
+    def showed(self):
+        """The batch of the last redraw() was accepted, perhaps to appear with the first sound."""
+        own, added, drawn = self.reply.next
+        self.reply.own, self.reply.added, self.reply.drawn = self.reply.own | own, self.reply.added | added, self.reply.drawn | drawn
+        self.drawings |= drawn
 
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
@@ -292,8 +327,11 @@ INSTRUCTION = (
 )
 
 
-def drawing_note(target):
-    """What the board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+def drawing_note(device, scope=None):
+    """What the robot's own open board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+    target = hub.boards.get(normalize(device))
+    if not target or not hub.connected(device, scope):
+        return ""
     drawings = [dict(id=op["id"], back=op["back"], parts=op["parts"], alt=op["alt"]) for op in target.scene.items.values() if op["op"] == "draw"]
     if not drawings:
         return ""
