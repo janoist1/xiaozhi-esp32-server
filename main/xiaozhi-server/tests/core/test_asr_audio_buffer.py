@@ -3,6 +3,7 @@ import asyncio
 import queue
 import threading
 import time
+from types import SimpleNamespace
 
 from core.connection import ConnectionHandler, PENDING_AUDIO_MAX_BYTES
 from core.providers.asr.dto.dto import InterfaceType
@@ -350,3 +351,31 @@ def test_lead_in_of_little_or_odd_audio():
     assert speech_lead_in(short) == short
     assert speech_lead_in([b"\0"] * 3) == [b"\0"] * 3
     assert speech_lead_in([bytes(1920)] * 30) == [bytes(1920)] * 10
+
+
+def test_lead_in_leaves_an_echo_before_the_answer_out():
+    # the robot's last word, 360 ms or more of quiet, then an answer the VAD hears after 180 ms
+    for gap in (360, 480, 600, 720):
+        frames = _sound((900 - gap, 230), (240, 3000), (gap, 230), (180, 3000))
+        assert _seconds(speech_lead_in(frames)) == 0.6, gap
+
+
+def test_real_buffer_holds_enough_for_a_late_voice():
+    """The pre-roll of the streaming provider, trimmed by the real base class, still has the first word."""
+    from core.providers.asr.azure_stream import ASRProvider
+    from core.providers.asr.base import ASRProviderBase
+
+    class Provider(ASRProviderBase):
+        preroll_ms = ASRProvider.preroll_ms
+
+        async def speech_to_text(self, *args, **kwargs):
+            return "", None
+
+    provider = Provider()
+    provider.interface_type = InterfaceType.STREAM
+    conn = SimpleNamespace(asr_audio=[], client_have_voice=False, client_listen_mode="auto", client_voice_stop=False)
+    frames = _sound((3000, 230), (900, 3000))
+    for frame in frames:
+        asyncio.run(provider.receive_audio(conn, frame, False))
+    assert _seconds(conn.asr_audio) == 1.8
+    assert _seconds(speech_lead_in(conn.asr_audio)) == 1.02

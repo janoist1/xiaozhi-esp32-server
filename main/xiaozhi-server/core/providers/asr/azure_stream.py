@@ -382,7 +382,7 @@ class ASRProvider(ASRProviderBase):
             conn.asr_audio = speech_lead_in(tail_bytes(conn.asr_audio, self.preroll_ms), ASRProviderBase.preroll_ms)
             lead_in = sum(map(len, conn.asr_audio)) // 32
             if lead_in > ASRProviderBase.preroll_ms:
-                logger.info(f"voice detected late, lead-in {lead_in} ms")
+                logger.info(f"longer lead-in: {lead_in} ms (voice detected late, or loud background)")
         if self.isolated and (audio_have_voice or turn or (owner and owner.reply)):
             # Reserve whole seconds before opening the stream or crossing the
             # paid boundary. Avoid rewriting the file for every 60 ms frame.

@@ -501,7 +501,7 @@ def speech_lead_in(frames: List[bytes], preroll_ms: int = 600, sample_rate: int 
     """ai-robot: the usual pre-roll, or more when the sound before it already belongs to the speech.
 
     `frames` ends with the frame in which the VAD heard a voice. On the robot's microphone that can be a second after
-    the first word began. Going back from the pre-roll, sound is kept until 300 ms of quiet; a click further away or
+    the first word began. Going back from there, sound is kept until 300 ms of quiet; a click further away or
     room noise well below the voice (12 dB) adds nothing."""
     size = [len(frame) / (sample_rate * 2) for frame in frames]
     rms = [float(np.sqrt(np.mean(np.frombuffer(f[:len(f) & ~1], "<i2").astype(np.float32) ** 2))) if len(f) > 1 else 0.0 for f in frames]
@@ -515,10 +515,10 @@ def speech_lead_in(frames: List[bytes], preroll_ms: int = 600, sample_rate: int 
     # the loudest frame then.
     loud = min(3 * float(np.quantile(rms, 0.2)), max(rms) / 4)
     first, quiet = start, 0.0
-    for i in range(start - 1, -1, -1):
+    for i in range(len(frames) - 1, -1, -1):
         quiet = 0.0 if rms[i] > loud else quiet + size[i]
         if rms[i] > loud:
-            first = i
+            first = min(first, i)
         elif quiet > 0.3:
             break
     if first == start:
