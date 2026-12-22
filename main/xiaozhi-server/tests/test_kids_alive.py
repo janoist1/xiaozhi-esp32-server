@@ -361,8 +361,8 @@ def test_another_mode_or_a_lesson_replaces_the_open_game(talk):  # noqa: F811
 
 # --- The model's own replies ---------------------------------------------------------------------------------------------
 
-def message(role, content=None, calls=None):
-    return NS(role=role, content=content, tool_calls=calls)
+def message(role, content=None, calls=None, **known):
+    return NS(role=role, content=content, tool_calls=calls, **known)
 
 
 def drawing(text):
@@ -372,8 +372,10 @@ def drawing(text):
 
 def test_the_note_names_openings_and_repeated_drawings():
     assert variety.note([]) == variety.note([message("user", "Szia!")]) == ""
-    talk_ = [message("user", "Szia!"), message("assistant", "Szia, de jó, hogy <itt> vagy!"), message("user", "Mi újság?")]
+    talk_ = [message("user", "Szia!"), message("assistant", "🙂 Szia, de jó, hogy <itt> vagy!"), message("user", "Mi újság?")]
     assert '["Szia, de jó,"]' in variety.note(talk_) and "drawings" not in variety.note(talk_)
+    examples = [message("user", "拜拜", is_temporary=True), message("assistant", "再见", is_temporary=True)]
+    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")]) == ""
     drawn = [*drawing("Máris rajzolok egyet!"), *drawing("Máris itt a kutya!"), message("user", "Rajzolj cicát!")]
     assert "2 drawings in a row" in variety.note(drawn)
     assert "drawings" not in variety.note([*drawn, message("assistant", "Rendben."), message("user", "Hány óra van?")])

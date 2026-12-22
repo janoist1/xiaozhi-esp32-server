@@ -1,0 +1,23 @@
+about: What is no guess in the word game is answered like by a person, and the game goes on
+owner: kids-modes
+steps:
+  - say: Tízéves vagyok. Játsszunk szókitalálót!
+    expect: {mode: game, model_calls: 0}
+  - say: Nem értem.
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.'}
+  - say: Mit kell csinálni?
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.', new_opening: true}
+  - say: Van benne A betű?
+    expect: {mode: game, model_calls: 0}
+  - say: Tizenhét.
+    expect: {words: 45, tools_not: '.'}
+  - say: Képzeld, ma láttam egy nagy kutyát!
+    expect: {words: 45, tools_not: '.', reply: kuty|nagy|izgalmas|élmény}
+  - say: Öööö...
+    expect: {mode: game, model_calls: 0, words: 8}
+  - say: Unom.
+    expect: {mode: none, words: 45, reply: '\?', tools_not: '.'}
+  - say: Ez nehéz.
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.'}
+  - say: Feladom.
+    expect: {mode: game, model_calls: 0}

@@ -126,7 +126,8 @@ class Player:
                 self.result.turns.append((turn, [], []))
                 turn = await self._say(step["confirm"])
         seen = checks.Seen(turn, self.viewer.items() if self.viewer else [], len(self.calls) - before,
-                           self.sandbox.family(), self.sandbox.notes(), self._home()[home:] if "say" in step else [])
+                           self.sandbox.family(), self.sandbox.notes(), self._home()[home:] if "say" in step else [],
+                           self.item, [t.reply for t, _, _ in self.result.turns])
         problems = checks.always(seen) + checks.run(step.get("expect"), seen)
         question = (step.get("expect") or {}).get("judge")
         if question:

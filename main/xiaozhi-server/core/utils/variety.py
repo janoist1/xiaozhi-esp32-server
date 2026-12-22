@@ -24,13 +24,15 @@ def note(dialogue):
     """A few words for the dynamic end of the prompt, or "". dialogue: the messages, the user's present one last or followed by tool calls."""
     turns = []
     for message in dialogue:
+        if getattr(message, "is_temporary", False):  # Built-in examples and reminders: nobody said them.
+            continue
         if message.role == "user":
             turns.append([])
         elif turns:
             turns[-1].append(message)
     openings = []
     for turn in turns[:-1][-_REPLIES:]:
-        said = next((words for m in turn if m.role == "assistant" and (words := _content(m).split())), None)
+        said = next((words for m in turn if m.role == "assistant" and (words := [w for w in _content(m).split() if any(map(str.isalnum, w))])), None)
         if said:
             openings.append(" ".join(said[:_OPENING])[:40])
     if not openings:

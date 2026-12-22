@@ -95,6 +95,7 @@ Two ways lead to the same mode:
 - A likely but uncertain wish: the model asks one short question ("Kvízezni szeretnél?"). A yes starts the mode, anything else is ordinary talk.
 - "Kérlek szépen, tanuljunk angolul!" used to open the learning mode, because that also listens for "tanuljunk". A sentence that names English or
   German and is not about school work is now left to the model (`languages.undecided`).
+- Kind `stop` ends an open riddle, quiz or game.
 - One mode per turn. If other tools were called with it, their results are only recorded; the mode has the last word.
 - No `start_mode` for the public demo, with `kids.enabled: false`, or without function calling.
 
@@ -106,19 +107,37 @@ Scenarios: `enter_*` (at least ten wordings per mode), `no_mode_*` (ordinary sen
 shuffled choices and judges the answer by itself: the words, "B", "a második" or a number. One wrong try is allowed, then it tells the
 answer with an explanation and asks whether to go on. No score is compared with anyone. A question or tale is not repeated until the
 band's others were used (`kids_played.json`, per robot). The recogniser gets the open choices and the usual requests as phrase hints; a
-riddle's answer never. A riddle answer also counts when it is only spelled as it sounds ("adagáj" for "a dagály"). Any other request ends the quiz and is answered normally.
+riddle's answer never. A riddle answer also counts when it is only spelled as it sounds ("adagáj" for "a dagály"). Several right answers in a row are noticed.
 
 ## Games (`core/kids/games.py`)
 
 "Játsszunk amőbát / memóriát / szókitalálót!", or "Játsszunk valamit!" for a short menu. Rules, state and judging are server code, no
-model call. A live game sits in `conn.active_riddle`, starts with its first sound and ends after five idle minutes. Any other request ends
-it and is answered normally; two replies that make no sense are asked back. Afterwards the robot offers another round.
+model call for a move. A live game sits in `conn.active_riddle`, starts with its first sound and ends after five idle minutes. Afterwards the
+robot offers another round.
 
 - **Word guessing** works by voice alone. `words_hu.json` holds the words (checked like all content): category, size and three clues. Every
   miss brings the next clue, then the start of the word, then the answer. "Van benne A betű?" is free. Guesses use the riddle rules.
 - **Tic-tac-toe** (3x3, "B2-re teszek" or "a jobb felső sarokba") and **memory** (6, 8 or 12 cards, "kettő és öt") need an open board; without one
   the robot says so and offers word guessing. The robot always says its move, so a lost viewer does not break a running game.
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
+
+## Sounding alive
+
+- **Lines** (`core/kids/lines.py`, `config/assets/kids/lines_hu.json`): every spoken line of riddles, quizzes and games has many wordings, drawn like
+  from a shuffled bag of the connection: none returns before the others were used, never twice in a row. A new line belongs in the file.
+- **Rules only while they are new:** the first two turns explain how to go on, later ones say a few words or nothing. The explanation returns after
+  45 s of silence or an impossible move. The robot also reacts to what happened: a picture seen before, pairs in a row, a blocked line.
+- **Hesitation:** "öö", "hmm", "izé" are removed before a move is read ("hát" stays, so it is not taken for "hat"). If nothing else was
+  said, the robot waits; the second time in a row it says how to go on.
+- **Talk about an open game** ("nem értem", "unom", "képzeld..."): a route returns `talk=True`, `humor.current_move` turns it into `game_talk`,
+  and the model answers in an ordinary turn while the game stays open. That turn alone gets a `<game>` block (`core/kids/state.py`) with what the
+  child knows: never the answer, a hidden card, the word, or which choice is right. Moves still cost no model call.
+  Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
+  or another mode replaces the open game. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
+- **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
+  few words after two drawings in a row. Not for tales.
+
+Scenarios: `talk_in_*`, `drawings_in_a_row`.
 
 ## Languages (`core/kids/languages.py`)
 
