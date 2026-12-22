@@ -75,8 +75,10 @@ The question needs no model call. The next reply always moves on: an age is used
 or a go-ahead starts the mode at the youngest band. Anything else is simply answered. The age is asked only for a riddle, a
 quiz, or a clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
 
-If the child gives both a name and an age, they go to the family memory (same rules and grant as the existing
-`family_memory` tool), unless an age is already stored. The admin **Család** tab can correct them. A probable voice of
+An age said in ordinary talk ("tíz éves vagyok") counts for the rest of the connection too, but only as a plain statement about the speaker.
+
+If the child gives both a name and an age and the family already knows that name, a missing age is added to the family memory (same grant as
+the existing `family_memory` tool). Somebody new who only plays is kept for the conversation, not stored. The admin **Család** tab can correct them. A probable voice of
 somebody over 16 is ignored: a child may be speaking. A known adult is not asked and gets no child rules. Jokes keep their own fixed limit.
 
 ## Quiz (`core/kids/quiz.py`)
@@ -84,7 +86,8 @@ somebody over 16 is ignored: a child may be speaking. A known adult is not asked
 "Kvízezzünk!" starts it; with a subject ("kvízezzünk matekból") it is a lesson, as before. The server reads a question with three
 shuffled choices and judges the answer by itself: the words, "B", "a második" or a number. One wrong try is allowed, then it tells the
 answer with an explanation and asks whether to go on. No score is compared with anyone. A question or tale is not repeated until the
-band's others were used (`kids_played.json`, per robot). Any other request ends the quiz and is answered normally.
+band's others were used (`kids_played.json`, per robot). The recogniser gets the open choices and the usual requests as phrase hints; a
+riddle's answer never. A riddle answer also counts when it is only spelled as it sounds ("adagáj" for "a dagály"). Any other request ends the quiz and is answered normally.
 
 ## Games (`core/kids/games.py`)
 
@@ -97,6 +100,25 @@ it and is answered normally; two replies that make no sense are asked back. Afte
 - **Tic-tac-toe** (3x3, "B2-re teszek" or "a jobb felső sarokba") and **memory** (6, 8 or 12 cards, "kettő és öt") need an open board; without one
   the robot says so and offers word guessing. The robot always says its move, so a lost viewer does not break a running game.
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
+
+## Languages (`core/kids/languages.py`)
+
+"Tanuljunk angolul!", "Taníts német szavakat!" or "Tanuljunk nyelveket!". A round has three words, phrases or sentences of one topic: the
+robot says them with their meaning, invites the child to repeat them aloud, then asks about each. Judging, one second try and "Jöhet még
+három?" work like the quiz, without a model call. From 10 years the middle question goes from Hungarian to the foreign language.
+
+- **Measured on 2026-12-22 with the production voice and recogniser** (synthetic speech, a handful of words; no child's voice yet): under the
+  Hungarian language tag the robot's voice says English badly (an English recogniser understood 2 of 8), with an English tag well (5 of 6).
+  German was mostly fine either way (7 of 8 untagged, 2 of 2 tagged). The Hungarian recogniser understands almost no foreign word. Hence:
+  - **The child answers in Hungarian** or by position ("a második"). Repeating aloud is never judged, and the recogniser stays as it is.
+  - **The voice gets the language per phrase.** The text stays plain; `conn.foreign_speech` names the turn's foreign phrases and
+    `core/utils/foreign_speech.py` splits the speech request. Only Azure voices called "Multilingual" are marked. With another voice the
+    mode does not start and "tanuljunk angolul" is the ordinary lesson. If the voice service fails mid-round, the fallback voice reads
+    the foreign words the Hungarian way.
+- **Whose language:** a named language always wins. Otherwise the one stored with the child in the family memory
+  (`learning_language`; only for a child known for sure), then the last one of this conversation; if none, the robot asks "Angolul vagy németül?".
+- Homework and grammar ("segíts az angol háziban") and adults keep the ordinary lesson.
+- `languages_hu.json`: 6 rounds per band and language. The loader refuses a German noun without article and plural, and marks inside a phrase.
 
 ## Board (`core/kids/boards.py`)
 
@@ -150,9 +172,7 @@ kids:
 Same rules: shared age source, bands, voice first, board optional, checked content, admin page.
 
 1. **Spoken games:** done, see above.
-2. **Languages:** one mode, English and German as data. German nouns always come with article and plural. The child's language is stored
-   with the profile and asked once. No pronunciation scoring. First step: how the current voice speaks each language, and
-   whether the recogniser understands a child's answers.
+2. **Languages:** done, see above.
 3. **Routine and timer:** morning, tooth brushing, study breaks, ages 4-9; steps are ticked off by voice, with a countdown on the board. First
    step: existing timers in robot and server, and what sleep does to a running one.
 

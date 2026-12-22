@@ -41,7 +41,7 @@ from config.logger import setup_logging
 from core.providers.tts import azure as _azure
 from core.providers.tts import engines as _engines
 from core.providers.tts.base import TTSProviderBase
-from core.utils import hu_normalize, story_mode, tts_select
+from core.utils import foreign_speech, hu_normalize, story_mode, tts_select
 from core.utils.tts_cache import PhraseCache
 
 TAG = __name__
@@ -223,6 +223,16 @@ class TTSProvider(_azure.TTSProvider):
             out.append((name, voice if name == selected else None))
         return out
 
+    def speaks_foreign(self):
+        """Whether the selected voice can say a word in another language."""
+        name, voice = self.chain()[0]
+        engine = self.engines[name]
+        return self._speaks_foreign(engine, voice or engine.default_voice())
+
+    @staticmethod
+    def _speaks_foreign(engine, voice):
+        return engine.kind == "azure" and foreign_speech.multilingual(voice)
+
     def style(self, sentence_end):
         story = story_mode.tts_params(getattr(self, "conn", None))
         if not story:
@@ -235,7 +245,8 @@ class TTSProvider(_azure.TTSProvider):
         cancelled = (lambda: self._cancelled(sentence_id)) if getattr(self, "conn", None) is not None else (
             lambda: False)
         device = self.device_id()
-        style = self.style(sentence_end)
+        base_style = self.style(sentence_end)
+        foreign = foreign_speech.of_turn(getattr(self, "conn", None), sentence_id, text)
         chain = self.chain()
         errors = []
         now = time.monotonic()
@@ -246,6 +257,8 @@ class TTSProvider(_azure.TTSProvider):
                 errors.append(f"{name}: cooling down")
                 continue
             voice = voice or engine.default_voice()
+            marked = foreign and self._speaks_foreign(engine, voice)  # Others read the plain text, under its usual cache key.
+            style = {**base_style, "foreign": foreign} if marked else base_style
             spoken = hu_normalize.normalize(text) if engine.normalize else text
             fallback = index > 0
             key = self.cache.key(name, voice, style, sample_rate, spoken) if self.cache.wants(spoken) else None

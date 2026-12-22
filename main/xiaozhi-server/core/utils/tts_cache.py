@@ -25,6 +25,8 @@ class PhraseCache:
         style = style or {}
         raw = "|".join(str(x) for x in (engine, voice, int(style.get("rate") or 0), int(style.get("pitch") or 0),
                                          int(style.get("pause_ms") or 0), rate_hz, text.strip()))
+        if style.get("foreign"):
+            raw += "|" + "|".join((style["foreign"][0], *style["foreign"][1]))
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     def wants(self, text):

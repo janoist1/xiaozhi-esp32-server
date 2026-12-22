@@ -150,6 +150,23 @@ def find_age(text):
     return bare or nursery
 
 
+_IF = re.compile(r"\b(?:ha|majd|amikor|mikor|mintha|voltam|leszek|jatsszuk|jatszom)\b")
+
+
+def overheard(conn, services, text, speaker):
+    """The speaker's own age in ordinary talk ("tíz éves vagyok"), kept for later. Only a plain statement about themselves counts."""
+    words = _words(text)
+    if "vagyok" not in words.split() or _IF.search(words) or "?" in text:
+        return None
+    for clause in re.split(r"[,.!;:]+", text):
+        said = _words(clause)
+        if "vagyok" in said.split() and not _OTHER.search(said) and not _NEGATED.search(said.partition(" vagyok")[0]) \
+                and (_AGE.search(said) or find_grade(clause)):
+            listener = resolve(conn, services, clause, speaker)
+            return listener if listener.source == SAID else None
+    return None
+
+
 def without_age(text):
     """The rest of "Mondj egy találós kérdést, hét éves vagyok!", or "" when no age was given."""
     parts = [part.strip() for part in re.split(r"[,.!?;]+", text) if part.strip()]
@@ -347,7 +364,7 @@ def moves_on(text):
 
 
 def save(conn, services, listener):
-    """A child who told both name and age is known next time. Never replaces a stored age."""
+    """Add the age to somebody the family already knows. A stranger who only plays is not stored, and a stored age never replaced."""
     if (listener.source != SAID or not listener.named or not listener.name or not 3 <= listener.age <= 99
             or listener.grade or not listener.household or not allowed(conn, "server_plugin", "family_memory")):
         return
@@ -355,8 +372,8 @@ def save(conn, services, listener):
         family = services.family.members(listener.household)
         key = family_core._key(listener.name)
         member = next((m for m in family if family_core._key(m["name"]) == key), None)
-        if member is None or family_core.current_age(member) is None:
-            services.family.remember(listener.household, (member or {}).get("name", listener.name), age=listener.age,
+        if member and family_core.current_age(member) is None:
+            services.family.remember(listener.household, member["name"], age=listener.age,
                                      source=family_core.INTRODUCED)
     except Exception as exc:
         log.warning("Introduction not saved (%s)", type(exc).__name__)

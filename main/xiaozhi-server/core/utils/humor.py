@@ -34,6 +34,7 @@ _SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answ
 _lock = threading.Lock()
 _MAX_DEVICES = 128
 _MAX_HISTORY_BYTES = 8_000_000
+_MAX_LISTS = 20
 _MAX_KEY = 128
 _LAST_FIRST_RIDDLE = 250  # The public demo and robots without the children's modes keep the first catalogue.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
@@ -339,6 +340,23 @@ def _answers(item, text):
     return len(named) == 1  # Two different answers are a list. An excited repeat is not.
 
 
+def _sound(words):
+    return "".join(words).replace("ly", "j")
+
+
+def sounds_like(answer, text):
+    """The answer alone, written as one word or with the other letter for the same sound: "Adagáj" is "a dagály". No guessing beyond that."""
+    if re.search(r"[,?…]|\.\.", text) or not re.search(r"\w", text):
+        return False
+    core, said = _spoken(answer), _spoken(text)
+    while len(core) > 1 and core[0] in ("a", "az", "egy"):
+        core = core[1:]
+    if len(said) > len(core) + (said[0] in ("a", "az", "egy")):
+        return False  # Only joined words, not "Kati ca".
+    core = _sound(core)
+    return len(core) >= 5 and _sound(said) in {article + core for article in ("", "a", "az", "egy")}
+
+
 def _near_answer(item, text):
     """Ask again after a likely mishearing such as "Katika". "Villa" also resembles "villám"."""
     guess = _guess_words(text)
@@ -481,7 +499,9 @@ def _ask_again(game, unclear, unsure):
 
 
 def route_riddle(game, transcript, *, numbers=True):
-    """Decide one move from a live game and the listener's words. No I/O or state changes."""
+    """Decide one move from a live game and the listener's words. No I/O or state changes.
+
+    numbers=False keeps the first matcher, for robots without the children's modes."""
     if game is None:
         return RiddleMove("ordinary")
     text = _transcript(transcript)
@@ -539,7 +559,7 @@ def route_riddle(game, transcript, *, numbers=True):
         return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
 
     number = _number_guess(item, words) if numbers else None
-    if number or _answers(item, text):
+    if number or _answers(item, text) or numbers and any(sounds_like(v, text) for v in (item["answer"], *item["accept"])):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{praise[variant % len(praise)]} {item["explanation"]}')
     if number is None and (not _short_guess(text) or _near_answer(item, text)):
@@ -615,7 +635,8 @@ def _history(path):
         if not isinstance(data, dict) or len(data) > _MAX_DEVICES or any(len(key) > _MAX_KEY for key in data):
             raise ValueError("Invalid history")
         for lists in data.values():
-            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale", "word"}:
+            # Lists of a newer server are kept, so that a rollback does not empty the file.
+            if not isinstance(lists, dict) or len(lists) > _MAX_LISTS or not all(_text(k) and len(k) <= _MAX_KEY for k in lists):
                 raise ValueError("Invalid history keys")
             for ids in lists.values():
                 if not isinstance(ids, list) or len(ids) > 150 or not all(_text(i) and len(i) <= _MAX_KEY for i in ids):

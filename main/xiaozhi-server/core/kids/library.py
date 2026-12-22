@@ -10,12 +10,14 @@ from functools import lru_cache
 from core import kids
 
 log = logging.getLogger(__name__)
-KINDS = {"riddle": "../humor/riddles_hu.json", "quiz": "quiz_hu.json", "tale": "tales_hu.json", "topic": "topics_hu.json", "word": "words_hu.json"}
+KINDS = {"riddle": "../humor/riddles_hu.json", "quiz": "quiz_hu.json", "tale": "tales_hu.json", "topic": "topics_hu.json", "word": "words_hu.json",
+         "language": "languages_hu.json"}
 PASS, FIX, DROP, UNCHECKED = "pass", "fix", "drop", "unchecked"
 OWN = "saját szöveg"
 _REQUIRED = {"quiz": ("id", "band", "question", "answer", "explanation", "origin", "source"),
              "tale": ("id", "band", "title", "kind", "seed", "origin", "source"),
              "word": ("id", "band", "category", "word", "origin", "source"),
+             "language": ("id", "lang", "band", "kind", "topic", "origin", "source"),
              "topic": ("id", "text", "origin")}
 
 
@@ -49,6 +51,12 @@ def curriculum():
 
 
 @lru_cache(maxsize=1)
+def languages():
+    """Language code -> its Hungarian name and the locale of the voice."""
+    return _load(KINDS["language"])["languages"]
+
+
+@lru_cache(maxsize=1)
 def checks():
     data = _load("checks_hu.json")
     return data["items"]
@@ -78,8 +86,27 @@ def validate(kind, data):
         if kind == "word" and ("".join(item["syllables"]) != item["word"] or not item["word"].isalpha() or len(item["clues"]) != 3
                                or not all(isinstance(c, str) and c and item["word"] not in c.lower().split() for c in item["clues"])):
             raise ValueError(f"Invalid word {item['id']}")
+        if kind == "language":
+            _validate_round(item, data["languages"])
         seen.add(item["id"])
     return items
+
+
+def _validate_round(item, languages):
+    words = item["words"]
+    if item["lang"] not in languages or len(words) != 3 or len({w["say"] for w in words}) != 3 or len({w["means"].casefold() for w in words}) != 3:
+        raise ValueError(f"Invalid round {item['id']}")
+    for word in words:
+        said = [word["say"], *([word["plural"]] if "plural" in word else [])]
+        # A mark inside a phrase would cut it in two before it reaches the voice.
+        if (not all(isinstance(t, str) and 0 < len(t) <= 48 for t in (*said, word["means"], *word["accept"]))
+                or any(not c.isalpha() and c != " " for t in said for c in t)):
+            raise ValueError(f"Invalid word in {item['id']}")
+        noun = item["lang"] == "de" and word["say"].split()[0] in ("der", "die", "das")
+        if noun != ("plural" in word) or noun and not word["plural"].startswith("die "):
+            raise ValueError(f"German nouns need article and plural: {item['id']}")
+        if item["lang"] == "de" and item["kind"] == "szó" and not noun and word["say"][0].isupper():
+            raise ValueError(f"German noun without article: {item['id']}")
 
 
 @lru_cache(maxsize=8)

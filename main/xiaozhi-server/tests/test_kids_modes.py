@@ -95,12 +95,29 @@ def test_someone_elses_age(text):
 
 
 @pytest.mark.parametrize("reply, saved", [
+    ("Zsófi vagyok, tíz éves.", []),  # Just a player: known for this conversation only.
     ("Nyolcéves vagyok.", []), ("Középsős vagyok, öt éves.", []), ("Ügyes vagyok, hat éves.", []), ("Bocsi, hét éves vagyok.", []), ("Tessék, hét éves vagyok.", []),
-    ("A nevem Kovács Anna, hét éves vagyok.", ["Anna"]), ("Zoénak hívnak, hét éves vagyok.", ["Zoé"]), ("Kovács Bence vagyok, nyolc.", ["Bence"])])
+    ("A nevem Kovács Anna, hét éves vagyok.", [("Anna", 7)]), ("Zoénak hívnak, hét éves vagyok.", [("Zoé", 7)]), ("Kovács Bence vagyok, nyolc.", [("Bence", 8)])])
 def test_saved_names(conn, reply, saved):
+    """Only somebody the family already knows gets the age."""
+    family = conn.services.family
+    for name in ("Anna", "Zoé", "Bence"):
+        family.remember(HOME, name, source="introduced")
     ask(conn, "Mondj egy találós kérdést!")
     assert ask(conn, reply).listener.source == who.SAID
-    assert [m["name"] for m in conn.services.family.members(HOME)] == saved
+    assert [(m["name"], m["age"]) for m in family.members(HOME) if "age" in m] == saved and len(family.members(HOME)) == 3
+
+
+@pytest.mark.parametrize("text, age", [
+    ("Szia, tíz éves vagyok!", 10), ("10 éves vagyok.", 10), ("Képzeld, harmadikos vagyok!", 9), ("Zsófi vagyok, és tíz éves vagyok.", 10),
+    ("Ha tíz éves leszek, kapok egy biciklit.", None), ("A tesóm tíz éves.", None), ("Nem vagyok tíz éves.", None), ("Amikor öt éves voltam, féltem.", None),
+    ("Játsszuk, hogy száz éves vagyok!", None), ("Szerinted tíz éves vagyok?", None), ("Éhes vagyok, a kutyám hét éves.", None)])
+def test_age_said_in_ordinary_talk_counts_later(conn, text, age):
+    plan = ask(conn, text)
+    assert plan.move.action == "ordinary" and plan.listener is None
+    plan = ask(conn, "Mondj egy találós kérdést!")
+    assert plan.move.action == ("get_riddle" if age else "ask_age") and plan.listener.age == age
+    assert conn.services.family.members(HOME) == []
 
 
 def test_the_only_profile_gets_no_age_from_an_unnamed_voice(conn):
@@ -173,6 +190,7 @@ def test_no_family_data_without_the_grant(conn):
 # --- The question ------------------------------------------------------------------------------------------------------
 
 def test_unknown_child_is_asked_once_and_then_known(conn):
+    conn.services.family.remember(HOME, "Bence", source="introduced")
     plan = ask(conn, "Mondj egy találós kérdést!")
     assert plan.move.action == "ask_age" and "hány éves vagy" in plan.move.text
     plan = ask(conn, "Bence vagyok, nyolc éves.")
@@ -424,7 +442,8 @@ def game(item=LEGS, **state):
 
 @pytest.mark.parametrize("text, wanted", [
     ("Kvízezzünk!", True), ("Kérek egy kvízt!", True), ("Kvízt kérek", True), ("Játsszunk kvízt!", True), ("Szeretnék kvízezni", True),
-    ("Kvízezzünk matekból!", False), ("Ne kvízezzünk!", False), ("Kérdezz ki!", False), ("Mi az a kvíz?", False)])
+    ("Kérek egy kvízkérdést!", True), ("Kérek egy kvíz kérdést.", True),
+    ("Tegyél fel egy kvízkérdést!", True), ("Tegyél fel nekem egy kvíz kérdést!", True), ("Kvízt szeretnék.", True), ("Kvíz kérdést!", True), ("Kvízezzünk matekból!", False), ("Kérek egy kvízkérdést töriből!", False), ("Tévézzünk!", False), ("Ne kvízezzünk!", False), ("Kérdezz ki!", False), ("Mi az a kvíz?", False)])
 def test_quiz_requests(text, wanted):
     assert quiz.requested(text) == wanted
 
@@ -732,3 +751,32 @@ def test_admin_sessions(services, conn):
     damaged = [dict(id="x", session_id="x", ts=None, kids=dict(mode="riddle", item=["r0001"])), dict(id="y", ts="1", household="", user=None, kids=dict(mode="story"))]
     with patch.object(services, "turns", lambda query: damaged):
         assert len(admin.sessions(services, {})) <= 2
+
+
+# --- Heard a little differently --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, action", [
+    ("Adagáj", "correct"), ("A dagáj.", "correct"), ("Dagály!", "correct"), ("Az apály", None), ("Adag", None), ("Adagáj?", None), ("Nem adagáj", None)])
+def test_answer_written_as_it_sounds(text, action):
+    tide = next(r for r in RIDDLES if r["answer"] == "a dagály")
+    live = humor.Riddle(tide, humor.time.monotonic())
+    move = humor.route_riddle(live, text)
+    assert move.action == action if action else move.action != "correct"
+    assert humor.route_riddle(live, "Adagáj", numbers=False).action != "correct"  # The first matcher stays as it was.
+
+
+def test_no_riddle_accepts_another_riddles_answer_by_sound():
+    for item in RIDDLES:
+        mine = {humor.fold(v) for v in (item["answer"], *item["accept"])}
+        for other in RIDDLES:
+            if humor.sounds_like(item["answer"], other["answer"]):
+                assert humor._guess_words(other["answer"]) in {humor._guess_words(v) for v in mine}, (item["id"], other["id"])
+
+
+def test_recogniser_expects_requests_and_open_choices_but_no_riddle_answer():
+    from core.kids import games
+
+    assert {"kvízezzünk", "kvízkérdést"} <= set(games.phrase_hints(None))
+    assert {"nyolc", "négy", "hat"} <= set(games.phrase_hints(game()))
+    item = RIDDLES[0]
+    assert games.phrase_hints(humor.Riddle(item, 0.0)) == games.REQUESTS and item["answer"] not in games.REQUESTS

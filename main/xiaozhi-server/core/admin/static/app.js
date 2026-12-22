@@ -694,7 +694,7 @@ async function story(view) {
 }
 
 // What the children's modes draw from. Read-only.
-const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz", game: "Játékok"};
+const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz", game: "Játékok", language: "Nyelvek"};
 async function kidsPage(view) {
   const [data, sessions] = await Promise.all([api("kids"), api("kids/sessions")]);
   const line = (label, text) => el("p", "", el("strong", "", label + " "), text);
@@ -726,7 +726,7 @@ async function kidsPage(view) {
     small(!data.enabled ? "Az életkor szerinti működés ki van kapcsolva a szerver beállításaiban."
       : data.ask ? "Ha nem tudja, beszélgetésenként egyszer megkérdezi: „" + data.questions.riddle + "” Válasz nélkül a legkisebbeknek való tartalommal folytatja."
         : "Ha nem tudja, nem kérdez rá, hanem a legkisebbeknek való tartalmat használja."),
-    ...(data.children.length ? data.children.map(c => row(el("strong", "", c.name), badge(c.age + " év"), small(c.band + " éves sáv, " + c.source)))
+    ...(data.children.length ? data.children.map(c => row(el("strong", "", c.name), badge(c.age + " év"), small(c.band + " éves sáv, " + c.source + (c.language ? ", tanult nyelv: " + c.language : ""))))
       : [small("Még egy gyerek életkorát sem ismeri. A Család fülön megadható.")])));
 
   view.append(mode("story", "Népmesék, mondák és mítoszok rövid vázlata. Ezekből választ, ha a gyerek nem mond témát, vagy csak annyit kér, hogy magyar, székely vagy görög legyen. Korosztályonként szabályok is vannak a nyelvről, a hosszról és a kerülendő dolgokról.",
@@ -743,6 +743,9 @@ async function kidsPage(view) {
     [checked("quiz"), table("quiz"), browse("quiz")]));
   view.append(mode("game", "Szókitaláló: szavak három tippel. A memória és az amőba szabályai a szerverben vannak, ezekhez nyitott tábla kell.",
     "Semmi. A játékot a szerver vezeti, a modell nem vesz részt benne.", [checked("game"), table("game"), browse("game")]));
+  view.append(mode("language", "Angol és német: három szó vagy mondat egy körben, utána kérdések. A német főnevek névelővel és többes számmal hangzanak el. A gyerek magyarul vagy sorszámmal válaszol, a kiejtését nem értékeli.",
+    "Semmi. A kérdést és az értékelést a szerver adja. Csak olyan robothanggal indul el, amelyik idegen nyelven is jól beszél.",
+    [checked("language"), table("language"), browse("language")]));
 
   function browse(key) {
     const list = el("div", "stack"), search = input("search", "", {placeholder: "Keresés"});
@@ -752,9 +755,11 @@ async function kidsPage(view) {
       const needle = search.value.toLocaleLowerCase("hu");
       const hits = rows.filter(r => JSON.stringify(Object.values(r)).toLocaleLowerCase("hu").includes(needle));
       list.replaceChildren(small(hits.length + " találat"), ...hits.map(r => {
-        const box = el("details", "", el("summary", "", (r.active ? "" : "⏸ ") + (r.title || r.question || r.word || r.subject + ": " + r.text)));
+        const box = el("details", "", el("summary", "", (r.active ? "" : "⏸ ") + (r.title || r.question || r.word || (r.subject || r.language) + ": " + r.text)));
         if (key === "story") box.append(line("Műfaj:", r.kind), line("Vázlat:", r.seed));
         else if (key === "learning") box.append(line("Szint:", r.level), line("Tanterv:", r.curriculum || "tanterven felüli"));
+        else if (key === "language") box.append(line("Fajta:", r.category), ...r.words.map(w =>
+          line(w.say + (w.plural ? " (" + w.plural + ")" : "") + ":", [w.means, ...w.accept].join(", "))));
         else if (key === "game") box.append(line("Fajta:", r.category), line("Tippek:", r.clues.join(" / ")), line("Elfogadja még:", r.accept.join(", ") || "–"));
         else {
           box.append(line("Megfejtés:", ((r.picture || "") + " " + r.answer).trim()));

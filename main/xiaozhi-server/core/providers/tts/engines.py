@@ -37,6 +37,8 @@ from xml.sax.saxutils import escape
 
 import requests
 
+from core.utils import foreign_speech
+
 try:
     import numpy as np
 except ImportError:  # pragma: no cover - the image has numpy
@@ -261,11 +263,19 @@ class AzureEngine(Engine):
         return (True, "") if self.api_key else (False, "no Azure key")
 
     def ssml_text(self, text, voice, style):
-        body = escape(text)
         rate = self.rate + int(style.get("rate") or 0)
         pitch = self.pitch + int(style.get("pitch") or 0)
-        if rate or pitch:
-            body = f"<prosody rate='{rate:+d}%' pitch='{pitch:+d}%'>{body}</prosody>"
+
+        def toned(chunk):
+            return f"<prosody rate='{rate:+d}%' pitch='{pitch:+d}%'>{escape(chunk)}</prosody>" if rate or pitch else escape(chunk)
+        if style.get("foreign") and foreign_speech.multilingual(voice):
+            # Side by side, not nested: SSML allows no <lang> inside <prosody>.
+            body = "".join(f"<lang xml:lang='{lang}'>{toned(chunk)}</lang>" for lang, chunk in foreign_speech.split(text, style["foreign"], self.lang))
+            if int(style.get("pause_ms") or 0) > 0:
+                body += f"<break time='{int(style['pause_ms'])}ms'/>"
+            return (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{self.lang}'>"
+                    f"<voice name='{voice}'>{body}</voice></speak>")
+        body = toned(text)
         if int(style.get("pause_ms") or 0) > 0:
             body += f"<break time='{int(style['pause_ms'])}ms'/>"
         if not voice.lower().startswith(self.lang.lower()):  # multilingual voice: make it speak Hungarian

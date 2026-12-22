@@ -24,6 +24,7 @@ MAX_FACTS = 8
 MAX_TEXT = 120
 MAX_NAME = 40
 INTRODUCED = "introduced"  # they introduced themselves, or were introduced to Mikrobi: an acquaintance
+LANGUAGE = "learning_language"  # "en" or "de", chosen by the child in the language mode
 HEARD = "heard"            # someone talked about them: remembered, but not an acquaintance yet
 
 
@@ -243,6 +244,23 @@ class FamilyStore:
         if level(member) == INTRODUCED:
             return True, f"Megjegyeztem, ismerős: {describe(member, today)}"
         return True, f"Megjegyeztem, de csak hallottam róla, még nem mutatkozott be: {describe(member, today)}"
+
+    def set_language(self, household, name, language):
+        """The foreign language a child learns with Mikrobi. A child known only from a learning profile gets an entry.
+
+        False when nothing was stored."""
+        if next((m for m in self.members(household) if _key(m["name"]) == _key(name)), None) is None:
+            ok, _ = self.remember(household, name, source=INTRODUCED)
+            if not ok:
+                return False
+        with self._lock:
+            data = copy.deepcopy(self._load())
+            member = next((m for m in data["households"][household]["members"] if _key(m.get("name")) == _key(name)), None)
+            if member is None:
+                return False  # A name longer than the store keeps.
+            member[LANGUAGE] = language
+            self._save(data)
+            return True
 
     def forget(self, household, name, fact=""):
         """Forget one fact about a person (confirmed or heard), or the whole person when fact is empty."""

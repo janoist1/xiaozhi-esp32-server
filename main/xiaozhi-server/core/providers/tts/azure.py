@@ -43,6 +43,7 @@ from config.logger import setup_logging
 from core.providers.tts.base import TTSProviderBase
 from core.providers.tts.dto.dto import SentenceType
 from core.utils import textUtils, turn_timing
+from core.utils import foreign_speech
 from core.utils import story_mode  # ai-robot: slower stories with pauses
 from core.utils.tts import MarkdownCleaner
 import core.handle.sendAudioHandle as _send_audio_handle
@@ -134,15 +135,24 @@ class TTSProvider(TTSProviderBase):
             raise ValueError("Azure TTS: missing api_key / AZURE_SPEECH_KEY")
 
     def _ssml(self, text, sentence_end=False):
-        body = escape(text)
         rate, pause_ms = self.rate, 0
         story = story_mode.tts_params(getattr(self, "conn", None))
         if story:
             rate += story["rate"]
             if sentence_end:
                 pause_ms = story["pause_ms"]  # the child may say "állj" here (only pauses are heard)
-        if rate or self.pitch:
-            body = f"<prosody rate='{rate:+d}%' pitch='{self.pitch:+d}%'>{body}</prosody>"
+
+        def toned(chunk):
+            return f"<prosody rate='{rate:+d}%' pitch='{self.pitch:+d}%'>{escape(chunk)}</prosody>" if rate or self.pitch else escape(chunk)
+        foreign = foreign_speech.of_turn(getattr(self, "conn", None), getattr(self, "current_sentence_id", None), text)
+        if foreign and self.speaks_foreign():
+            # Side by side, not nested: SSML allows no <lang> inside <prosody>.
+            body = "".join(f"<lang xml:lang='{lang}'>{toned(chunk)}</lang>" for lang, chunk in foreign_speech.split(text, foreign, self.xml_lang))
+            if pause_ms > 0:
+                body += f"<break time='{pause_ms}ms'/>"
+            return (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{self.xml_lang}'>"
+                    f"<voice name='{self.voice}'>{body}</voice></speak>")
+        body = toned(text)
         if pause_ms > 0:
             body += f"<break time='{pause_ms}ms'/>"
         if self.voice_lang.lower() != self.xml_lang.lower():  # multilingual voice: make it speak our language
@@ -151,6 +161,9 @@ class TTSProvider(TTSProviderBase):
             f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{self.xml_lang}'>"
             f"<voice name='{self.voice}'>{body}</voice></speak>"
         )
+
+    def speaks_foreign(self):
+        return foreign_speech.multilingual(self.voice)
 
     def _post(self, text, sample_rate, sentence_end=False):
         return self.http.post(
