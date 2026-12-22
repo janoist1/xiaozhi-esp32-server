@@ -1887,10 +1887,12 @@ class ConnectionHandler:
             if not self._turn_cancelled(current_sentence_id):
                 if rest := talk.finish():
                     speak(rest)
-                self._after_self_talk(talk, tool_call_flag, speak)
+                self._after_self_talk(talk, tool_call_flag, speak, current_sentence_id)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
+            if not tool_call_flag and (rest := talk.finish()):
+                speak(rest)
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {redact(str(e))}")
             queue_llm_error()
             return
@@ -2240,9 +2242,10 @@ class ConnectionHandler:
                             return True
                 if self._turn_cancelled(current_sentence_id):
                     return True
-            if (pending or held()) and not speak(pending, last=True):
-                return True
-            self._after_self_talk(talk, tool_call_flag, speak)
+            if not self._turn_cancelled(current_sentence_id):  # A cancelled turn keeps below what was spoken.
+                if (pending or held()) and not speak(pending, last=True):
+                    return True
+                self._after_self_talk(talk, tool_call_flag, speak, current_sentence_id)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
@@ -2492,11 +2495,12 @@ class ConnectionHandler:
 
         return self._finish_response(response_message, depth, current_sentence_id)
 
-    def _after_self_talk(self, talk, tool_call_flag, speak):
+    def _after_self_talk(self, talk, tool_call_flag, speak, sentence_id):
         """One line instead of silence when the model only talked to itself. The dropped text is never logged."""
         if talk.dropped:
             self.logger.bind(tag=TAG).warning(f"Dropped self-talk of the model: {talk.dropped} characters")
-            if talk.lost and not tool_call_flag:
+            # Behind a tool call the child may have heard something before it.
+            if talk.lost and not tool_call_flag and not self.tts.get_tts_text(sentence_id):
                 speak(FALLBACK)
 
     def _finish_response(self, response_message, depth, current_sentence_id):
