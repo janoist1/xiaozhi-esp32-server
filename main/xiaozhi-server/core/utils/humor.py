@@ -499,10 +499,13 @@ def _sure_guess(words):
     return 1 <= len(said) <= _MAX_REPLY_WORDS and not (_NON_GUESS_WORDS - _GUESS_FILLERS).intersection(said) and not _DECLINES.search(words)
 
 
+_CALLS = frozenset("gyere haha hihi hehe hopp jee juhu siess varj".split())  # "Gyere, gyere!"
+
+
 def _said_twice(text):
     """The word in "Cinege! Azt mondtam, hogy cinege!", or None."""
     said = [word for word in _spoken(text) if fold(word) not in _GUESS_FILLERS]
-    return said[0] if len(said) > 1 and len(set(said)) == 1 and "?" not in text and _short_guess(said[0]) else None
+    return said[0] if len(said) > 1 and len(set(said)) == 1 and "?" not in text and _short_guess(said[0]) and fold(said[0]) not in _CALLS else None
 
 
 @dataclass(frozen=True)
