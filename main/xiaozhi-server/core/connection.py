@@ -23,6 +23,7 @@ import numpy as np
 from core.agent_policy import allowed, isolated
 from core.device_scope import private_logs, services_for
 from core.utils.llm_guard import harden_llm_client, selected_llm_config
+from core.utils.self_talk import FALLBACK, SelfTalk
 from core.utils.log_redact import redact, safe_headers
 from core.utils.util import (
     extract_json_from_string,
@@ -1790,7 +1791,20 @@ class ConnectionHandler:
         tool_calls_list = []  # 格式: [{"id": "", "name": "", "arguments": ""}]
         content_arguments = ""
         tags = voiceid.TagFilter() if voiceid.enabled(self) else None
+        talk = SelfTalk()
         emotion_flag = True
+
+        def speak(content):
+            response_message.append(content)
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(
+                    sentence_id=current_sentence_id,
+                    sentence_type=SentenceType.MIDDLE,
+                    content_type=ContentType.TEXT,
+                    content_detail=content,
+                )
+            )
+
         try:
             if self._turn_cancelled(current_sentence_id):
                 return True
@@ -1812,6 +1826,8 @@ class ConnectionHandler:
                         tool_call_flag = True
 
                     if tools_call is not None and len(tools_call) > 0:
+                        if talk.held and (rest := talk.finish()):
+                            speak(rest)
                         tool_call_flag = True
                         self._merge_tool_calls(tool_calls_list, tools_call)
 
@@ -1851,6 +1867,8 @@ class ConnectionHandler:
                 # Filter before provider-specific TTS queues, subtitles and partial history.
                 if tags and content and not tool_call_flag:
                     content = tags.push(content)
+                if content and not tool_call_flag:
+                    content = talk.push(content)
 
                 # Send one emotion for the first nonblank text in this response.
                 if emotion_flag and content is not None and content.strip():
@@ -1865,18 +1883,16 @@ class ConnectionHandler:
                     if not tool_call_flag:
                         if self._turn_cancelled(current_sentence_id):
                             return True
-                        response_message.append(content)
-                        self.tts.tts_text_queue.put(
-                            TTSMessageDTO(
-                                sentence_id=current_sentence_id,
-                                sentence_type=SentenceType.MIDDLE,
-                                content_type=ContentType.TEXT,
-                                content_detail=content,
-                            )
-                        )
+                        speak(content)
+            if not self._turn_cancelled(current_sentence_id):
+                if rest := talk.finish():
+                    speak(rest)
+                self._after_self_talk(talk, tool_call_flag, speak, current_sentence_id)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
+            if not tool_call_flag and (rest := talk.finish()):
+                speak(rest)
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {redact(str(e))}")
             queue_llm_error()
             return
@@ -2127,6 +2143,7 @@ class ConnectionHandler:
         content_arguments = ""
         pending = ""
         tags = voiceid.TagFilter() if voiceid.enabled(self) else None
+        talk = SelfTalk()
         emotion_flag = True
 
         def emotion(content):
@@ -2139,6 +2156,7 @@ class ConnectionHandler:
         def speak(content, last=False):
             if tags and content:
                 content = tags.push(content)
+            content = talk.push(content) + (talk.finish() if last else "")
             if marks:
                 content = marks.push(content) + (marks.finish() if last else "")
             emotion(content)
@@ -2158,8 +2176,9 @@ class ConnectionHandler:
             return True
 
         def held():
-            """Text behind a marker without an end. In direct_answer it comes with the rest of that call."""
-            return marks and marks.mark is not None and not any(tc["name"] == "direct_answer" for tc in tool_calls_list)
+            """A sentence that may be self-talk, or text behind a marker without an end. In direct_answer it comes with the
+            rest of that call."""
+            return talk.held or marks and marks.mark is not None and not any(tc["name"] == "direct_answer" for tc in tool_calls_list)
 
         try:
             if self._turn_cancelled(current_sentence_id):
@@ -2223,8 +2242,10 @@ class ConnectionHandler:
                             return True
                 if self._turn_cancelled(current_sentence_id):
                     return True
-            if (pending or held()) and not speak(pending, last=True):
-                return True
+            if not self._turn_cancelled(current_sentence_id):  # A cancelled turn keeps below what was spoken.
+                if (pending or held()) and not speak(pending, last=True):
+                    return True
+                self._after_self_talk(talk, tool_call_flag, speak, current_sentence_id)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
@@ -2473,6 +2494,14 @@ class ConnectionHandler:
                     )
 
         return self._finish_response(response_message, depth, current_sentence_id)
+
+    def _after_self_talk(self, talk, tool_call_flag, speak, sentence_id):
+        """One line instead of silence when the model only talked to itself. The dropped text is never logged."""
+        if talk.dropped:
+            self.logger.bind(tag=TAG).warning(f"Dropped self-talk of the model: {talk.dropped} characters")
+            # Behind a tool call the child may have heard something before it.
+            if talk.lost and not tool_call_flag and not self.tts.get_tts_text(sentence_id):
+                speak(FALLBACK)
 
     def _finish_response(self, response_message, depth, current_sentence_id):
         # 存储对话内容
