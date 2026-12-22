@@ -42,6 +42,9 @@ class Consent:
     timer: asyncio.TimerHandle | None = None
     listening: bool = False
     listen_id: str | None = None
+    started: float = 0.0
+    frames: int = 0  # Reply frames that reached ASR, and how many of them Silero heard as voice.
+    voiced: int = 0
 
 
 @dataclass(frozen=True)
@@ -162,7 +165,8 @@ def listen_start(conn, mode, listen_id=None):
     session = current(conn)
     if session:
         if mode == "manual" and session.deadline is None and time.monotonic() < session.setup_deadline:
-            session.deadline = time.monotonic() + TIMEOUT
+            session.started = time.monotonic()
+            session.deadline = session.started + TIMEOUT
             session.listening = True
             if isinstance(listen_id, str) and listen_id:
                 session.listen_id = listen_id
@@ -202,6 +206,12 @@ async def finish(conn, session, text):
     decision = (classify(text) if session.deadline is not None and time.monotonic() < session.deadline
                 else "unclear")
     end(conn, session)
+    logger = getattr(conn, "logger", None)
+    if logger is not None:
+        # No transcript or device id: the reply text stays private.
+        elapsed = time.monotonic() - session.started if session.started else 0.0
+        logger.bind(tag=__name__).info(f"OTA reply {decision} after {elapsed:.1f} s "
+                                       f"({session.frames} frames, {session.voiced} voiced)")
     await send(conn, "decision", session.offer_id, decision=decision)
 
 

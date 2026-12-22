@@ -106,7 +106,12 @@ class _Transcript:
                 return
             self.partial = ""
             if self.ota:
-                self.first_final = "" if r.reason == sdk.ResultReason.NoMatch else text
+                # Only a clear yes or no ends an OTA reply early. Noise, a filler or a pause before the
+                # answer yields its own unclear final, which must not close the window; at listen stop the
+                # flush final (any text) ends the wait instead.
+                text = "" if r.reason == sdk.ResultReason.NoMatch else text
+                if consent.classify(text) != "unclear":
+                    self.first_final = text
                 self._notify()
                 return
             if r.reason == sdk.ResultReason.NoMatch:
@@ -356,7 +361,7 @@ class ASRProvider(ASRProviderBase):
         await super().receive_audio(conn, pcm_frame, audio_have_voice)
         now = time.monotonic()
         turn = self._turn
-        if self.isolated and (audio_have_voice or turn):
+        if self.isolated and (audio_have_voice or turn or (owner and owner.reply)):
             # Reserve whole seconds before opening the stream or crossing the
             # paid boundary. Avoid rewriting the file for every 60 ms frame.
             size = turn.audio_bytes + len(pcm_frame) if turn else sum(map(len, conn.asr_audio))
@@ -369,7 +374,9 @@ class ASRProvider(ASRProviderBase):
                     return
                 paid += seconds * 32000
         if turn is None:
-            if not audio_have_voice:
+            # An OTA reply streams from its first frame: Azure finds the speech itself, so a quiet or
+            # far "igen" that Silero misses is still heard.
+            if not audio_have_voice and not (owner and owner.reply):
                 return
             self._turn = turn = _Turn(conn, started=now, owner=owner)
             turn.result.private = self.isolated

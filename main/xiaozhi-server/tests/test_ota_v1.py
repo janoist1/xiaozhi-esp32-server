@@ -991,7 +991,7 @@ async def test_azure_ota_waits_for_first_final_within_consent_deadline(monkeypat
     monkeypatch.setattr(azure_stream.asyncio, "wait_for", finalize)
     await provider._finish(turn, "stop", 0)
     assert 5 < waits[0] <= 6
-    assert turn.result.first_final == ""
+    assert turn.result.first_final == "igen"  # The NoMatch flush before it is not a decision.
     provider._deliver.assert_awaited_once()
 
     # A completed SDK result can be delivered before listen stop arrives.
@@ -2254,3 +2254,91 @@ def test_voice_offer_hours_follow_the_robot_dst_rule():
     assert budapest_hour(datetime(2026, 3, 29, 1, 0, tzinfo=timezone.utc)) == 3   # after it
     assert budapest_hour(datetime(2026, 10, 25, 0, 59, tzinfo=timezone.utc)) == 2
     assert budapest_hour(datetime(2026, 10, 25, 1, 0, tzinfo=timezone.utc)) == 2  # 03:00 CEST -> 02:00 CET
+
+def _ota_transcript(monkeypatch, loop_turn=True):
+    from core.providers.asr import azure_stream
+
+    reason = SimpleNamespace(NoMatch=1, RecognizedSpeech=2)
+    monkeypatch.setattr(azure_stream, "sdk", SimpleNamespace(ResultReason=reason))
+    conn = SimpleNamespace(asr_audio=[b"pcm"], reset_audio_states=Mock(), stop_event=asyncio.Event())
+    conn.ota_reply = conn.ota_session = consent.Consent("a" * 32, time.monotonic() + 6)
+    turn = azure_stream._Turn(conn)
+
+    def hear(text, final=True):
+        status = reason.NoMatch if text is None else reason.RecognizedSpeech
+        result = SimpleNamespace(text=text or "", offset=0, duration=0, reason=status, no_match_details=None)
+        turn.result.update(SimpleNamespace(result=result), final)
+
+    return azure_stream, conn, turn, hear
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("said, decision", [("Igen.", "igen"), ("Nem.", "nem"), ("Rendben!", "rendben")])
+async def test_ota_reply_quick_yes_or_no_ends_the_window_at_the_first_final(monkeypatch, offline_logging,
+                                                                             said, decision):
+    azure_stream, conn, turn, hear = _ota_transcript(monkeypatch)
+    provider = object.__new__(azure_stream.ASRProvider)
+    provider._finish = AsyncMock()
+    hear(said)
+    await asyncio.sleep(0)
+    assert turn.result.ready.is_set() and turn.result.first_final.lower().strip(".!") == decision
+    await asyncio.wait_for(provider._watch(turn), 1)
+    provider._finish.assert_awaited_once_with(turn, "final", 0)
+
+
+@pytest.mark.asyncio
+async def test_ota_reply_noise_or_filler_first_keeps_the_window_open(monkeypatch, offline_logging):
+    _, _, turn, hear = _ota_transcript(monkeypatch)
+    hear(None)            # Noise: Azure NoMatch.
+    hear("öö", final=False)
+    hear("öö")            # A filler before the answer.
+    hear("várj csak")     # Any other sentence.
+    await asyncio.sleep(0)
+    assert turn.result.first_final is None and not turn.result.ready.is_set()
+    hear("igen")
+    await asyncio.sleep(0)
+    assert turn.result.first_final == "igen" and turn.result.ready.is_set()
+    hear("nem")  # A later final never replaces the decision.
+    assert turn.result.first_final == "igen"
+
+
+@pytest.mark.asyncio
+async def test_ota_reply_silence_or_unclear_at_stop_is_unclear_without_waiting(monkeypatch, offline_logging):
+    _, conn, turn, hear = _ota_transcript(monkeypatch)
+    hear("talán")
+    await asyncio.sleep(0)
+    assert not turn.result.ready.is_set()
+    turn.result.waiting = True  # listen stop: _finish waits for the flush final.
+    hear(None)
+    await asyncio.sleep(0)
+    assert turn.result.ready.is_set() and turn.result.first_final is None
+
+
+@pytest.mark.asyncio
+async def test_ota_reply_after_button_end_sends_no_decision(monkeypatch, offline_logging, tmp_path):
+    from core.providers.asr import azure_stream
+
+    provider = object.__new__(azure_stream.ASRProvider)
+    provider.output_dir = str(tmp_path)
+    provider.delete_audio_file = True
+    conn = SimpleNamespace(session_id="test", websocket=SimpleNamespace(send=AsyncMock()))
+    session = consent.Consent("b" * 32, float("inf"))
+    conn.ota_session = conn.ota_reply = session
+    turn = azure_stream._Turn(conn, owner=consent.snapshot(conn))
+    turn.result.failed = False
+    turn.result.first_final = "igen"
+    provider._turn = turn
+    consent.end(conn, session)  # The robot sent "end" with button_yes while the answer was being evaluated.
+    await provider._deliver(turn, [b"pcm"])
+    conn.websocket.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_ota_reply_decision_log_has_counts_but_no_text(offline_logging):
+    logger = Mock()
+    conn = SimpleNamespace(session_id="test", websocket=SimpleNamespace(send=AsyncMock()), logger=logger)
+    session = consent.Consent("c" * 32, time.monotonic() + 5, started=time.monotonic() - 1.2, frames=20, voiced=7)
+    conn.ota_session = conn.ota_reply = session
+    await consent.finish(conn, session, "igen kérlek")
+    line = logger.bind.return_value.info.call_args.args[0]
+    assert line.startswith("OTA reply yes after 1.") and "20 frames, 7 voiced" in line and "igen" not in line

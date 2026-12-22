@@ -28,7 +28,10 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
             cleanup = getattr(getattr(conn, "asr", None), "ota_cleanup_task", None)
             if not asyncio.isfuture(cleanup) or cleanup.done():
                 frame = pcm_frame.frame
-                await conn.asr.receive_audio(conn, frame, conn.vad.is_vad(conn, frame))
+                voiced = conn.vad.is_vad(conn, frame)
+                session.frames += 1
+                session.voiced += bool(voiced)
+                await conn.asr.receive_audio(conn, frame, voiced)
         return
     if turn is not None and (turn.reply or consent.blocked(conn)):
         return
