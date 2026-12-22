@@ -2,7 +2,8 @@
 
 How the pictures are used: `ai-robot/docs/BOARD.md`, "Pictures". Every `*.svg` here is public. Drawn for this project by Codex (gpt-6.3-astra, high)
 from this sheet. Claude drew the four plain backdrops (sky, room, space, underwater), `story-city.svg`, `part-tree.svg`, the characters except the robot,
-the child and the teddy, and the skyscraper, rainbow, rocket, fire engine, car and butterfly.
+the child and the teddy, and the skyscraper, rainbow, rocket, fire engine, car, butterfly,
+blossom and daisy.
 
 Audience: children and teenagers 4-16, on a phone (picture about 330 px wide) and a tablet. Warm, clever, not babyish.
 

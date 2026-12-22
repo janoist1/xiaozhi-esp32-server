@@ -79,7 +79,7 @@ const ownParts = {
   "👦": "child", "🧒": "child", "👧": "girl", "👸": "princess", "🐱": "cat", "🐈": "cat", "🐶": "dog", "🐕": "dog",
   "🦊": "fox", "🐻": "bear", "🐰": "rabbit", "🐇": "rabbit", "🐲": "dragon", "🐉": "dragon", "🦖": "dinosaur",
   "🦄": "unicorn", "⛄": "snowman", "☃": "snowman", "🏢": "skyscraper", "🏙": "skyscraper", "🌈": "rainbow", "🚀": "rocket",
-  "🚒": "fireengine", "🚗": "car", "🦋": "butterfly",
+  "🚒": "fireengine", "🚗": "car", "🦋": "butterfly", "🌸": "blossom", "🌼": "daisy",
   "😸": "cat-happy", "😿": "cat-sad", "🙀": "cat-surprised", "😾": "cat-angry",
 };
 // The server draws these faces (faces.py). A word that is no mood, or a part without moods, leaves the plain picture.

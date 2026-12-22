@@ -12,9 +12,9 @@
 <g transform="translate(44 424) scale(1)"><rect x="-7" y="-40" width="14" height="44" rx="4" fill="#8A5535"/><path fill="#2F7C5A" d="M-46 -58C-62 -96 -30 -120 -12 -116C4 -142 50 -124 44 -92C66 -70 40 -36 16 -42C-6 -28 -40 -34 -46 -58Z"/><path fill="#5FB56F" d="M-44 -62C-58 -96 -30 -116 -12 -112C2 -134 40 -120 36 -96C30 -70 -14 -54 -44 -62Z"/></g>
 <g transform="translate(706 424) scale(1.05)"><rect x="-7" y="-40" width="14" height="44" rx="4" fill="#8A5535"/><path fill="#2F7C5A" d="M-46 -58C-62 -96 -30 -120 -12 -116C4 -142 50 -124 44 -92C66 -70 40 -36 16 -42C-6 -28 -40 -34 -46 -58Z"/><path fill="#5FB56F" d="M-44 -62C-58 -96 -30 -116 -12 -112C2 -134 40 -120 36 -96C30 -70 -14 -54 -44 -62Z"/></g>
 <g transform="translate(772 428) scale(0.8)"><rect x="-7" y="-40" width="14" height="44" rx="4" fill="#8A5535"/><path fill="#2F7C5A" d="M-46 -58C-62 -96 -30 -120 -12 -116C4 -142 50 -124 44 -92C66 -70 40 -36 16 -42C-6 -28 -40 -34 -46 -58Z"/><path fill="#5FB56F" d="M-44 -62C-58 -96 -30 -116 -12 -112C2 -134 40 -120 36 -96C30 -70 -14 -54 -44 -62Z"/></g>
-<rect x="0" y="424" width="800" height="44" fill="#E9DCC3"/>
-<rect x="0" y="460" width="800" height="12" fill="#C9B79A"/>
-<path fill="#D6C5A6" d="M96 424h6l-14 36h-7ZM226 424h6l-9 36h-7ZM356 424h6l-3 36h-7ZM486 424h6l3 36h-7ZM616 424h6l9 36h-7ZM746 424h6l14 36h-7Z"/>
-<rect x="0" y="472" width="800" height="128" fill="#66788A"/>
-<rect x="0" y="472" width="800" height="14" fill="#556678"/>
-<path fill="#FFF6E0" d="M30 530h90l-6 14h-92ZM200 530h90l-3 14h-91ZM370 530h90v14h-90ZM540 530h90l4 14h-91ZM710 530h90v14h-86Z"/></svg>
+<rect x="0" y="424" width="800" height="116" fill="#E9DCC3"/>
+<rect x="0" y="528" width="800" height="12" fill="#C9B79A"/>
+<path fill="#D6C5A6" d="M0 462H800V468H0ZM96 424h6l-42 104h-9ZM226 424h6l-27 104h-9ZM356 424h6l-10 104h-9ZM486 424h6l10 104h-9ZM616 424h6l27 104h-9ZM746 424h6l42 104h-9Z"/>
+<rect x="0" y="540" width="800" height="60" fill="#66788A"/>
+<rect x="0" y="540" width="800" height="8" fill="#556678"/>
+<path fill="#FFF6E0" d="M30 570h90l-6 12h-92ZM200 570h90l-3 12h-91ZM370 570h90v12h-90ZM540 570h90l4 12h-91ZM710 570h90v12h-86Z"/></svg>

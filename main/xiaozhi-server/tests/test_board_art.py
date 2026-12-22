@@ -49,7 +49,7 @@ def test_moods():
     assert set(characters) == faces.FACES.keys() and set(known.values()) == set(faces.MOODS)
     assert all(mood in board.DRAWING for mood in faces.MOODS)
     own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', page))
-    named = re.search(r"'(\W+) show a feeling", "'" + board.DRAWING.split("75-95. ")[1])[1]
+    named = re.search(r"'(\W+) look neutral", "'" + board.DRAWING.split("75-95. ")[1])[1]
     assert {own[emoji] for emoji in named} == faces.FACES.keys()  # What the model is told is what the page can do.
     for name in faces.FACES:
         pictures = {ART["part-" + name].read_text(encoding="utf-8"), *(MOODS[f"part-{name}-{mood}"] for mood in faces.MOODS)}
