@@ -49,4 +49,4 @@ def test_the_question_about_the_person_is_found_without_its_marks():
     for step, keys in checks._WHO.items():
         for line in (line for key in keys for line in lines.catalog()[key]):
             assert checks.asked_who(line.format(name="Lili").replace("!", "").replace(".", "") + " Valami más") == step, line
-    assert checks.asked_who("Szia Lili Hány lába van egy póknak?") == "no" and checks.asked_who("És te hány éves vagy?") == "free"
+    assert checks.asked_who("Szia Lili Hány lába van egy póknak?") == "no" and checks.asked_who("Te vagy az X, én az O") == "no" and checks.asked_who("És te hány éves vagy?") == "free"

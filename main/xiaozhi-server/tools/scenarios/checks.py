@@ -67,7 +67,7 @@ def asked_who(reply):
     said = " ".join(re.findall(r"\w+", reply))  # The spoken text has lost most of its marks.
     for step, keys in _WHO.items():
         for line in (line for key in keys for line in lines.catalog()[key]):
-            if re.search(r"\b" + " ".join(re.findall(r"\w+", line)).replace("name", r"\w+") + r"\b", said):
+            if re.search(r"\b" + " ".join(re.findall(r"\w+", line)).replace("name", r"\w\w+") + r"\b", said):
                 return step
     return "free" if re.search(r"hogy hívnak|hány éves|mi a neved", reply, re.I) else "no"
 
