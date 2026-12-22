@@ -286,7 +286,7 @@ class DeviceScopes(Fixture):
         config = project_config(self.config, b)
         provider = stream.ASRProvider(config["ASR"]["speech"], True)
         households.meter_asr(provider, config, B, Mock())
-        conn = SimpleNamespace(asr_audio=[], scope=b, device_id=B, session_id="session")
+        conn = SimpleNamespace(asr_audio=[], scope=b, device_id=B, session_id="session", client_listen_mode="auto")
         conn.reset_audio_states = conn.asr_audio.clear
         provider._start = Mock()
         self.assertFalse(provider.names or provider.config_phrases or provider.corrections)

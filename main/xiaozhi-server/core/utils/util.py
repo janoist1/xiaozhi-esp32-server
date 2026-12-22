@@ -497,6 +497,35 @@ def pcm_to_data_stream(raw_data, is_opus=True, callback: Callable[[Any], Any] = 
             opus_encoder.encode_pcm_to_opus_stream(chunk, end_of_stream=is_last, callback=callback)
 
 
+def speech_lead_in(frames: List[bytes], preroll_ms: int = 600, sample_rate: int = 16000) -> List[bytes]:
+    """ai-robot: the usual pre-roll, or more when the sound before it already belongs to the speech.
+
+    `frames` ends with the frame in which the VAD heard a voice. On the robot's microphone that can be a second after
+    the first word began. Going back from there, sound is kept until 300 ms of quiet; a click further away or
+    room noise well below the voice (12 dB) adds nothing."""
+    size = [len(frame) / (sample_rate * 2) for frame in frames]
+    rms = [float(np.sqrt(np.mean(np.frombuffer(f[:len(f) & ~1], "<i2").astype(np.float32) ** 2))) if len(f) > 1 else 0.0 for f in frames]
+    start, kept = len(frames), 0.0
+    while start and kept < preroll_ms / 1000 - 1e-6:
+        start -= 1
+        kept += size[start]
+    if not start:
+        return frames
+    # Three times the room noise. When speech fills the whole window there is no quiet part to measure: a quarter of
+    # the loudest frame then.
+    loud = min(3 * float(np.quantile(rms, 0.2)), max(rms) / 4)
+    first, quiet = start, 0.0
+    for i in range(len(frames) - 1, -1, -1):
+        quiet = 0.0 if rms[i] > loud else quiet + size[i]
+        if rms[i] > loud:
+            first = min(first, i)
+        elif quiet > 0.3:
+            break
+    if first == start:
+        return frames[start:]
+    return frames[max(0, first - 2):]
+
+
 def tail_bytes(frames: List[bytes], preroll_ms: int = 600, sample_rate: int = 16000) -> List[bytes]:
     """保留尾部 preroll_ms 毫秒，按 60ms 重新切帧（上行 s16le/mono，采样率随参数）"""
     if preroll_ms <= 0:
