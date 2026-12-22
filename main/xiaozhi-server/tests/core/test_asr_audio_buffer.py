@@ -3,10 +3,13 @@ import asyncio
 import queue
 import threading
 import time
+from types import SimpleNamespace
 
 from core.connection import ConnectionHandler, PENDING_AUDIO_MAX_BYTES
 from core.providers.asr.dto.dto import InterfaceType
-from core.utils.util import tail_bytes
+import numpy as np
+
+from core.utils.util import speech_lead_in, tail_bytes
 
 
 def _conn():
@@ -307,3 +310,72 @@ def test_preroll_trims_by_bytes_and_keeps_frame_granularity():
     assert tail_bytes([]) == []
     small = [b"\x07\x08" * 10]
     assert tail_bytes(small) == small
+
+
+# ai-robot: the VAD can hear a voice up to a second after the first word began on the robot's microphone.
+
+def _sound(*parts):
+    """60 ms frames; parts are (milliseconds, level)."""
+    rng = np.random.default_rng(1)
+    pcm = np.concatenate([rng.normal(0, level, ms * 16) for ms, level in parts]).clip(-32768, 32767).astype("<i2").tobytes()
+    return [pcm[i:i + 1920] for i in range(0, len(pcm), 1920)]
+
+
+def _seconds(frames):
+    return round(sum(map(len, frames)) / 32000, 2)
+
+
+def test_lead_in_reaches_back_to_the_first_word():
+    # 0.6 s of quiet, then speech with a short gap; the VAD fires only 1.2 s after it began
+    frames = _sound((600, 230), (480, 3000), (180, 230), (540, 3000))
+    assert _seconds(speech_lead_in(frames)) == 1.32  # the speech and two quiet frames
+    assert speech_lead_in(frames) == frames[-22:]
+
+
+def test_lead_in_stays_short_when_the_voice_is_heard_at_once():
+    assert _seconds(speech_lead_in(_sound((1680, 230), (120, 3000)))) == 0.6
+
+
+def test_lead_in_ignores_a_click_before_a_pause():
+    assert _seconds(speech_lead_in(_sound((600, 230), (60, 9000), (900, 230), (240, 3000)))) == 0.6
+
+
+def test_lead_in_keeps_everything_when_speech_fills_the_window():
+    # Steady noise of any level looks the same and is kept too: a second of noise is cheaper than a lost word.
+    assert _seconds(speech_lead_in(_sound((1800, 3000)))) == 1.8
+
+
+def test_lead_in_of_little_or_odd_audio():
+    assert speech_lead_in([]) == []
+    short = _sound((300, 3000))
+    assert speech_lead_in(short) == short
+    assert speech_lead_in([b"\0"] * 3) == [b"\0"] * 3
+    assert speech_lead_in([bytes(1920)] * 30) == [bytes(1920)] * 10
+
+
+def test_lead_in_leaves_an_echo_before_the_answer_out():
+    # the robot's last word, 360 ms or more of quiet, then an answer the VAD hears after 180 ms
+    for gap in (360, 480, 600, 720):
+        frames = _sound((900 - gap, 230), (240, 3000), (gap, 230), (180, 3000))
+        assert _seconds(speech_lead_in(frames)) == 0.6, gap
+
+
+def test_real_buffer_holds_enough_for_a_late_voice():
+    """The pre-roll of the streaming provider, trimmed by the real base class, still has the first word."""
+    from core.providers.asr.azure_stream import ASRProvider
+    from core.providers.asr.base import ASRProviderBase
+
+    class Provider(ASRProviderBase):
+        preroll_ms = ASRProvider.preroll_ms
+
+        async def speech_to_text(self, *args, **kwargs):
+            return "", None
+
+    provider = Provider()
+    provider.interface_type = InterfaceType.STREAM
+    conn = SimpleNamespace(asr_audio=[], client_have_voice=False, client_listen_mode="auto", client_voice_stop=False)
+    frames = _sound((3000, 230), (900, 3000))
+    for frame in frames:
+        asyncio.run(provider.receive_audio(conn, frame, False))
+    assert _seconds(conn.asr_audio) == 1.8
+    assert _seconds(speech_lead_in(conn.asr_audio)) == 1.02
