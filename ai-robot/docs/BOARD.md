@@ -48,17 +48,22 @@ Supported operations are clear, text, markdown, math, shape, svg, diagram, image
 **Ready pictures** are SVG files in `core/board/art/`, served at `/board/static/art/{name}.svg` to anyone (cached for an hour). The file name is the
 manifest: the server only accepts names that exist there.
 
-- `story-*`: backdrops for `draw`. Ten illustrations and four plain ones (sky, room, space, underwater).
+- `story-*`: backdrops for `draw`. Eleven illustrations and four plain ones (sky, room, space, underwater).
 - `learn-*`: opens a topic in a lesson. The model picks one with `image`.
 - `quiz-*`: beside a quiz question. The questions are assigned in `config/assets/kids/covers_hu.json`.
 - `riddle-<category>`: beside a riddle until it is solved. Then the answer's emoji takes its place.
-- `part-*`: single objects cut out of the pictures by `tools/board_parts.py`. They replace the emoji they stand for (table in `board.js`).
+- `part-*`: single objects, some cut out of the pictures by `tools/board_parts.py`. They replace the emoji they stand for (table in `board.js`).
 
 The style sheet for new pictures is `core/board/art/README.md`. `tests/test_board_art.py` rejects anything but plain shapes and gradients, and covers
 that show an answer (keep its `SHOWN` list true when a picture changes). A new backdrop also needs a line in `board.SCENERY`.
 
 **Drawing during a conversation.** `{"op":"draw","id":"pic","back":"meadow","parts":["🏠 60 50 55","🐕 25 70 25 flip"],"alt":"Kutya a ház előtt"}`:
-a backdrop and 1-16 parts, back to front. A part is an emoji, its centre in percent and its size in percent of the height; `flip` mirrors it. The model
+a backdrop and 1-16 parts, back to front. A part is an emoji, its centre in percent and its size in percent of the height; `flip` mirrors it. The characters
+(robot, children, princess, teddy, cat, dog, fox, bear, rabbit, dragon, T-rex, unicorn, snowman) take a mood as one more word, `🤖 50 60 50 sad`: happy, sad,
+surprised, angry or sleepy, before or after `flip`. `core/board/faces.py` draws the face and `/board/static/art/part-robot-sad.svg` serves it. Before
+anything reaches the page, `faces.tidy` brings a part into this form: a mood before the numbers, a Hungarian word, capitals or punctuation cost nothing, and unknown
+words are left out. A mood on anything without a face gives the plain picture, and the tool result names it so that the model claims no feeling. A skin tone on a child
+picks one of three skins. The model
 knows every emoji, so there is no list to send and nothing can be missing: emojis without a drawing of our own use the emoji font of the viewer's device.
 `alt` is the heading when there is no title.
 

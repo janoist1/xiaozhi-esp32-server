@@ -113,13 +113,22 @@ for (const [asset, count] of Object.entries(assets)) {
   assert.equal(parts.at(-1).className.trim(), "selected");
   assert.equal(parts[0].className.trim(), "muted");
 }
-render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:["☀️ 50 50 50", "🐕 20 70 20 flip"], alt:"Kutya"}]);
+render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:["☀️ 50 50 50", "🐢 20 70 20 flip"], alt:"Kutya"}]);
 const scene = nodes.drawing.querySelectorAll(".scene")[0];
 assert.deepEqual(scene.children.map(n => n.attrs.href || n.attrs.transform),
   ["/board/static/art/story-sky.svg", "translate(400 300)", "translate(160 420) scale(-1 1)"]);
 assert.equal(scene.children[1].children[0].attrs.href, "/board/static/art/part-sun.svg");
-assert.equal(scene.children[2].children[0].children[0], "🐕");
+assert.equal(scene.children[2].children[0].children[0], "🐢");
 assert.equal(nodes.title.textContent, "Kutya");
+for (const [emoji, words, name, mirrored] of [["🤖", "", "robot"], ["🤖", " sad", "robot-sad"], ["🤖", " flip sad", "robot-sad", true], ["🤖", " flip", "robot", true],
+    ["👧", " sad", "girl-sad"], ["👧🏻", " sad", "girl-light-sad"], ["👦🏽", "", "child-medium"], ["👸🏿", " flip angry", "princess-dark-angry", true]]) {
+  render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:[emoji + " 50 50 50" + words, "🍎 9 9 9 sad", "🐢 9 9 9 sad", "👍🏽 9 9 9"], alt:"Robot"}]);
+  const [, character, apple, ...others] = nodes.drawing.querySelectorAll(".scene")[0].children;
+  assert.equal(character.children[0].attrs.href, "/board/static/art/part-" + name + ".svg");
+  assert.equal(character.attrs.transform, "translate(400 300)" + (mirrored ? " scale(-1 1)" : ""));
+  assert.equal(apple.children[0].attrs.href, "/board/static/art/part-apple.svg");  // An apple has no moods.
+  assert.deepEqual(others.map(n => n.children[0].children[0]), ["🐢", "👍🏽"]);
+}
 const question = {op:"quiz", id:"q", question:"Mi?", choices:["a", "b", "c"]};
 render([{op:"clear"}, question]);
 assert.equal(nodes.title.textContent, "Kvíz");
