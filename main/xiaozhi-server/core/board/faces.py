@@ -160,13 +160,14 @@ def _read(part):
     if len(numbers) != 3:
         return None
     mood, unseen, denied = _mood(words)
-    others = [_plain("".join(_EMOJI.findall(other))) for other in others]
+    others = [_plain("".join(_EMOJI.findall(other)))[:4] for other in others]
     if not denied:
         mood = mood or next((FACE_EMOJIS[other] for other in others if other in FACE_EMOJIS), None)
-    unseen += [other for other in others if other not in FACE_EMOJIS]  # "🐱 🐶 50 60 50" has room for one.
+    unseen += [other for other in others if other and other != _plain(emoji) and other not in FACE_EMOJIS]  # "🐱 🐶 50 60 50" has room for one.
     if emoji in CAT_FACES:
-        emoji, mood = "🐱", mood or CAT_FACES[emoji]
-    flip = any(word == "flip" and before not in _NOT and after not in ("no", "false") for before, word, after in zip(["", *words], words, [*words[1:], ""]))
+        emoji, mood = "🐱", mood or (None if denied else CAT_FACES[emoji])
+    denied_flip = words[-2:] in [["flip", no] for no in _NOT] or {("flip", "no"), ("flip", "false")} & set(zip(words, words[1:]))
+    flip = not denied_flip and any(word == "flip" and before not in _NOT for before, word in zip(["", *words], words))
     return " ".join(filter(None, (emoji, *numbers, "flip" if flip else None, mood))), unseen
 
 
