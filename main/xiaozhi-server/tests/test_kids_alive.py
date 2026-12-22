@@ -411,12 +411,35 @@ def test_the_model_cannot_solve_it_for_the_child(talk, ask):  # noqa: F811
     ("tictactoe", "A1", "Á-egy! Á-egy! Nem hallod?", True), ("tictactoe", "C3", "Kilenc.", False), ("tictactoe", "B2", "Jó, akkor a kettest!", False),
     ("tictactoe", "B2", "Unom ezt.", False), ("tictactoe", "B2", "B3, mondtam már!", False),
     ("memory", "kettő és öt", "Jaj, legyen a kettest meg az ötöst, na!", True), ("memory", "kettő és öt", "Azt a kettest, amelyik ott van!", False),
-    ("memory", "hat", "Hát, unom.", False), ("memory", "kettő és öt", "A 25, na!", True)])
+    ("tictactoe", "B2", "Pé kettő, mondtam már!", True), ("tictactoe", "B2", "Jaj, bekettő, na!", True), ("tictactoe", "C3", "Szé három, nem érted?", True),
+    ("riddle", "csiga", "Mit kell csinálni?", False), ("riddle", "csiga", "Szerintem ez nehéz.", False), ("riddle", "csiga", "Láttam a csigám nyomát.", False),
+    ("quiz", "nyolc", "Hat vagy nyolc, nem is tudom!", False), ("quiz", "nyolc", "Az első vagy a második, nem?", False), ("memory", "hat", "Hát, unom.", False), ("memory", "kettő és öt", "A 25, na!", True)])
 def test_a_passed_on_move_must_be_in_the_sentence(kind, passed, said, right):
     game = OPEN[kind]()
     if kind == "riddle":
         game = replace(game, item=dict(SNAIL, answer="a csiga", accept=["csiga"]))
     assert passed_on.supported(game, passed, said) is right
+
+
+@pytest.mark.parametrize("answer, sentence, right", [
+    ("eper", "Az egér, tudom!", False), ("világítótorony", "Jaj, villám, na!", False), ("szél", "Szerintem ez jó, na!", False), ("szem", "Szerintem ez unalmas.", False),
+    ("hal", "Nem hallod?", False), ("hal", "Mondtam már, hogy halak!", True), ("katica", "Jaj, katika, na!", True), ("a dagály", "Hát adagáj, mondtam!", True),
+    ("mi", "Mi ez?", False), ("kutya", "Nem tudom, mi az a kérdés, kutyám is van.", False), ("kutya", "Nem tudom, talán a kutyák!", True)])
+def test_only_a_really_similar_word_supports_an_answer(answer, sentence, right):
+    assert passed_on.supported(replace(riddle(), item=dict(SNAIL, answer=answer, accept=[answer])), answer, sentence) is right
+
+
+def test_a_wrong_option_that_was_not_chosen_costs_no_try(talk):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = game = quiz.Quiz(dict(LEGS, answer="a macska", wrong=["a kutya", "a ló"]), ("a macska", "a kutya", "a ló"), time.monotonic())
+    say("Nem tudom, mi az a kérdés, kutyám is van.", [("start_mode", dict(kind="move", topic="a kutya"))], "Melyiket választod?")
+    assert real.active_riddle == game and real.said == []
+
+
+@pytest.mark.parametrize("text, cell", [("Pé kettő", 4), ("Bekettő!", 4), ("Szé három", 8)])
+def test_misheard_columns(text, cell):
+    assert games.place(text) == cell
 
 
 def test_a_language_answer_is_supported_by_its_words():
@@ -562,6 +585,18 @@ def test_a_running_timer_is_not_set_again(timers):
     say("Zoé, menj már! Robi, hét perc, ugye? Szólj, ha letelt.", seven, "Igen, szólok!")
     assert real.said == [] and routines.desk_of(real).timer.ends == ends
     assert "running already: körülbelül hét perc" in json.dumps([m.content for m in real.dialogue.dialogue if m.role == "tool"], ensure_ascii=False)
+    say("Állíts be hét perces időzítőt!", "Már megy.")
+    assert real.said == [] and routines.desk_of(real).timer.ends == ends  # The same wish again after a moment.
+    routines.desk_of(real).timer = replace(routines.desk_of(real).timer, ends=ends - 300)
+    ends -= 300
+    for text in ("Szólj hét perc múlva!", "Hét perces időzítőt!", "Időzítő hét percre legyen!", "Hét perc szünet!"):
+        step = routines.route(real, text, None)
+        assert step and step.note == "timer", text
+    for text, new in (("Kezdd elölről a hét percet!", True), ("Újra a hetet!", True), ("Kéne még hét perc!", True), ("Hosszabb legyen, hét perc!", True),
+                      ("Tegyél fel hét percet!", True), ("Még hét perc van hátra?", False), ("Hét perc, ugye?", False), ("Szólj, ha letelt!", False)):
+        assert routines.runs(real, 420, text) is not new, text
+    say("Hét perc, ugye? Szólj, ha letelt.", "Igen!")
+    assert real.said == [] and routines.desk_of(real).timer.ends == ends
     say("Na jó, állíts be még egy hét perceset, Robi, légyszi!", seven)
     assert real.said == ["Rendben, hét perc."]  # The board was explained before.
     play(real)

@@ -44,7 +44,9 @@ _CANCEL = re.compile(r"(?:allitsd (?:le|meg)|torold|kapcsold ki|nem kell) (?:az 
 _TIME = re.compile(rf"\b(?:(\d{{1,3}}|masfel|fel|{who._NUMBER})(?: (es fel))? ?(perc|masodperc)\w*|(haromnegyed|fel|negyed|egy) ?ora\w*)")
 _TIMER = re.compile(r"\b(?:idozit\w*|visszaszaml\w*|szamolj vissza)")
 _BREAK = re.compile(r"\b(?:szunet\w*|pihenj?unk|pihenes\w*)")
-_NEW_TIMER = re.compile(r"\b(?:allits|indits|kerek|uj(?:ra|at)?\b|meg egy|megint|masik)")
+_NEW_TIMER = re.compile(r"\b(?:allits|indits|kerek|tegyel|uj(?:ra|at)?\b|elolrol|megint|masik|hosszabb|meg egy\b|meg \w+ perc\w*(?! (?:van|maradt|kell)))")
+_MENTIONS = re.compile(r"\bha (?:letelt|lejart)\b")
+JUST_SET = 15          # The same wish again this soon is an echo or a repeated sentence.
 _TELL = re.compile(r"\b(?:szolj|jelezz)\b")
 _TIMER_FILLERS = frozenset(
     "a az egy most akkor na jo hat be el ra allits allitsd allitsunk indits inditsd inditsunk inditanal allitanal kerek kerem kerunk legyen szeretnek johet "
@@ -248,10 +250,15 @@ def set_timer(conn, timer):
     return Step(said, _wind(conn, timer), lambda: ops(_desks.get(_key(conn))), note="timer")
 
 
-def runs(conn, seconds, text):
-    """Whether the sentence only talks about the timer that is running: "Hét perc, ugye? Szólj, ha letelt." """
-    desk = desk_of(conn)
-    return bool(desk and desk.timer and desk.timer.seconds == seconds and desk.timer.ends > now() and not _NEW_TIMER.search(fold(text)))
+def runs(conn, seconds, text, *, plain=False):
+    """Whether the sentence only talks about the timer that is running: "Hét perc, ugye? Szólj, ha letelt."
+    plain: the server itself recognised a request. The model's call needs words that ask for a new one."""
+    desk, words = desk_of(conn), fold(text)
+    if not (desk and desk.timer and desk.timer.seconds == seconds and desk.timer.ends > now()):
+        return False
+    if now() - (desk.timer.ends - seconds) < JUST_SET or re.search(r"\bugye\b", words):
+        return True
+    return not _NEW_TIMER.search(words) and (not plain or bool(_MENTIONS.search(words)))
 
 
 def time_left(conn):
@@ -291,7 +298,7 @@ def route(conn, text, listener, *, busy=False):
     text = humor._transcript(text)
     if not getattr(conn, "device_id", None):
         return None
-    if (timer := timer_requested(text)) and not runs(conn, timer.seconds, text):
+    if (timer := timer_requested(text)) and not runs(conn, timer.seconds, text, plain=True):
         return set_timer(conn, timer)
     if kind := requested(text):
         if step := start(conn, kind, listener()):

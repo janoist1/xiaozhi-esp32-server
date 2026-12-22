@@ -7,13 +7,17 @@ from core.kids import games, languages, quiz
 from core.utils import humor
 from core.utils.stop_phrases import fold
 
-_IGNORED = humor._GUESS_FILLERS | quiz._FILLERS | {"ezt"}
+_IGNORED = (humor._GUESS_FILLERS | quiz._FILLERS | humor._QUESTION | {"ezt"}) - {"hat"}
+# Everyday words that only resemble an answer: "csinálni" is no "csiga", "hallod" no "hal".
+_COMMON = re.compile(r"(?:csinal|kell|tud|hall|mond|ert|un[ok]|unal|akar|szeret|jatsz|jatek|kerdes|valasz|nehez|konnyu|gondol|lehet|kerek|kerem|segit|varj|"
+                     r"nezd|latt|lattam|voltam|megy|menj|jon|gyere|legy|nincs|vannak|nekem|neked|ilyen|olyan|minden|valami|nagyon|megint|mar|meg|csak|de|mert|sem|is)\w*")
+_OWN = ("m", "am", "em", "om", "im", "aim", "eim", "nk", "unk", "ink")  # "kutyám is van" talks about the child's own dog.
 _LETTER_NAMES = {fold(name): letter for name, letter in games._LETTER_NAMES.items()}
 _PLACES = {"elso": "első", "1": "első", "masodik": "második", "2": "második", "harmadik": "harmadik", "3": "harmadik"}
 
 
 def supported(game, move, sentence):
-    sentence = re.sub(r"\bhát\b", " ", sentence.lower())  # Folded, "hát" (well) and "hat" (six) are the same.
+    move, sentence = (re.sub(r"\bhát\b", " ", said.lower()) for said in (move, sentence))  # Folded, "hát" (well) and "hat" (six) are the same.
     words = fold(sentence).split()
     if isinstance(game, games.TicTacToe) and (cell := games.place(move)) is not None:
         return _cell_said(cell, words)
@@ -27,26 +31,36 @@ def supported(game, move, sentence):
     asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
     wanted, common = fold(move).split(), frozenset()
     if asked and (picked := quiz.choice(asked, move)) is not None:
-        if any(quiz.choice(asked, f"a {place}") == picked for word in words for start, place in _PLACES.items() if word.startswith(start)):
+        places = {quiz.choice(asked, f"a {place}") for word in words for start, place in _PLACES.items() if word in (start, start + "at", start + "ra")}
+        options = [set(fold(option).split()) for option in asked.options]
+        others = {word for i, option in enumerate(options) if i not in (picked, asked.gone) for word in option - options[picked]}
+        if places - {picked, asked.gone} or _named(others - _IGNORED, words):
+            return False  # More than one is named: the child has to say which.
+        if picked in places:
             return True
-        common = set.intersection(*(set(fold(option).split()) for option in asked.options))
-        wanted += fold(asked.options[picked]).split()  # "Kínában", passed on as "a harmadik".
+        common = set.intersection(*options)
+        wanted += options[picked]  # "Kínában", passed on as "a harmadik".
     content = [word for word in wanted if word not in _IGNORED and word not in common]
     if not content:
-        return set(fold(move).split()) <= set(words)
-    heard = [word for word in (*words, *map("".join, zip(words, words[1:]))) if word not in _IGNORED]
-    return any(_alike(a, b) for a in (*content, "".join(content)) for b in heard)
+        return set(fold(move).split()) <= set(words) - humor._QUESTION
+    return _named((*content, "".join(content)), words)
+
+
+def _named(wanted, words):
+    """Whether one of the wanted words was said, perhaps in two parts."""
+    said = [word for word in words if word not in _IGNORED]
+    telling = [word for word in said if not _COMMON.fullmatch(word)]
+    return any(a in said or any(_alike(a, b) for b in (*telling, *map("".join, zip(telling, telling[1:])))) for a in wanted)
 
 
 def _cell_said(cell, words):
     """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
+    if any(games._COLUMN[m[1]] + 3 * games._ROW[m[2]] == cell for m in games._CELL.finditer(" ".join(words))):
+        return True
     columns, rows = set(), set()
     for word, after in zip(words, (*words[1:], "")):
-        if m := re.fullmatch(r"(a|b|c)([123])", word):
-            columns.add("abc".index(m[1]))
-            rows.add(int(m[2]) - 1)
-        if word in ("a", "b", "be", "c", "ce") and not (word == "a" and after in ("egyes", "kettes", "harmas")):  # "a kettes": the article
-            columns.add("abc".index(word[0]))
+        if word in games._COLUMN and not (word == "a" and after in ("egyes", "kettes", "harmas")):  # "a kettes": the article
+            columns.add(games._COLUMN[word])
         stem = re.sub(r"(?:ra|re|ba|be|t)$", "", word)
         rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
         if side := games._SIDE.get(word) or games._SIDE.get(stem):
@@ -61,9 +75,11 @@ def _alike(a, b):
     """Loosely the same word, so that a slightly misheard answer still counts."""
     from core.kids.listener import numeral
 
-    if quiz._same(a, b):
+    if a == b:
         return True
     if numeral(a) is not None or numeral(b) is not None:
-        return False
-    a, b = humor._sound([a]), humor._sound([b])
-    return min(len(a), len(b)) >= 3 and a[:3] == b[:3] or min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.7
+        return numeral(a) == numeral(b)
+    a, b = sorted((humor._sound([a]), humor._sound([b])), key=len)
+    if b.startswith(a):
+        return b[len(a):] in quiz._ENDINGS or b[len(a):] not in _OWN and len(b) - len(a) <= (2 if len(a) == 3 else 5) and len(a) >= 3
+    return len(a) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.8
