@@ -694,7 +694,7 @@ async function story(view) {
 }
 
 // What the children's modes draw from. Read-only.
-const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz"};
+const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz", game: "Játékok"};
 async function kidsPage(view) {
   const [data, sessions] = await Promise.all([api("kids"), api("kids/sessions")]);
   const line = (label, text) => el("p", "", el("strong", "", label + " "), text);
@@ -741,6 +741,8 @@ async function kidsPage(view) {
   view.append(mode("quiz", "Ismeretterjesztő kérdések három válasszal, magyarázattal és forrással.",
     "Semmi. A kérdést és az értékelést a szerver adja. Tantárggyal kérve („kvízezzünk matekból”) viszont tanulás indul, ott a modell kérdez.",
     [checked("quiz"), table("quiz"), browse("quiz")]));
+  view.append(mode("game", "Szókitaláló: szavak három tippel. A memória és az amőba szabályai a szerverben vannak, ezekhez nyitott tábla kell.",
+    "Semmi. A játékot a szerver vezeti, a modell nem vesz részt benne.", [checked("game"), table("game"), browse("game")]));
 
   function browse(key) {
     const list = el("div", "stack"), search = input("search", "", {placeholder: "Keresés"});
@@ -750,9 +752,10 @@ async function kidsPage(view) {
       const needle = search.value.toLocaleLowerCase("hu");
       const hits = rows.filter(r => JSON.stringify(Object.values(r)).toLocaleLowerCase("hu").includes(needle));
       list.replaceChildren(small(hits.length + " találat"), ...hits.map(r => {
-        const box = el("details", "", el("summary", "", (r.active ? "" : "⏸ ") + (r.title || r.question || r.subject + ": " + r.text)));
+        const box = el("details", "", el("summary", "", (r.active ? "" : "⏸ ") + (r.title || r.question || r.word || r.subject + ": " + r.text)));
         if (key === "story") box.append(line("Műfaj:", r.kind), line("Vázlat:", r.seed));
         else if (key === "learning") box.append(line("Szint:", r.level), line("Tanterv:", r.curriculum || "tanterven felüli"));
+        else if (key === "game") box.append(line("Fajta:", r.category), line("Tippek:", r.clues.join(" / ")), line("Elfogadja még:", r.accept.join(", ") || "–"));
         else {
           box.append(line("Megfejtés:", ((r.picture || "") + " " + r.answer).trim()));
           if (r.wrong) box.append(line("Rossz válaszok:", r.wrong.join(", ")));

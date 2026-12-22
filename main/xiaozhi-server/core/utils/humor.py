@@ -35,7 +35,7 @@ _lock = threading.Lock()
 _MAX_DEVICES = 128
 _MAX_HISTORY_BYTES = 8_000_000
 _MAX_KEY = 128
-_LAST_DEMO_RIDDLE = 250  # The public demo keeps its first catalogue; newer riddles are for robots.
+_LAST_FIRST_RIDDLE = 250  # The public demo and robots without the children's modes keep the first catalogue.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
 _QUOTES = re.compile("[\"'„“”‚‘’«»‹›]")
 _INFINITIVE = r"(?:mondani|meselni|feladni|feltenni)"
@@ -570,10 +570,10 @@ def current_move(conn, text):
     if any(words.replace(" ", "") == cmd.replace(" ", "") for cmd in configured):
         return RiddleMove("ordinary")
     if not isinstance(game, Riddle):
-        from core.kids import quiz
+        from core.kids import games, quiz
 
-        return quiz.route(game, text)
-    move = route_riddle(game, text)
+        return (quiz if isinstance(game, quiz.Quiz) else games).route(game, text)
+    move = route_riddle(game, text, numbers=kids.enabled(conn))
     reserved = set(" ".join(configured).split()) - _GUESS_FILLERS - _WEAK_COMMAND_WORDS
     if move.action in ("wrong", "unclear") and reserved.intersection(words.split()):
         return RiddleMove("ordinary")
@@ -615,7 +615,7 @@ def _history(path):
         if not isinstance(data, dict) or len(data) > _MAX_DEVICES or any(len(key) > _MAX_KEY for key in data):
             raise ValueError("Invalid history")
         for lists in data.values():
-            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale"}:
+            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale", "word"}:
                 raise ValueError("Invalid history keys")
             for ids in lists.values():
                 if not isinstance(ids, list) or len(ids) > 150 or not all(_text(i) and len(i) <= _MAX_KEY for i in ids):
@@ -676,10 +676,14 @@ def _round(path, device, kind):
     return _Round()
 
 
+def _first_catalogue(item):
+    return not item["id"][1:].isdigit() or int(item["id"][1:]) <= _LAST_FIRST_RIDDLE
+
+
 def pick_recent(kind, age, recent, fits, *, rng=random):
     """Choose from a session's oldest-first history without a device or file-backed history."""
     pool, _ = _pool(_catalog(kind), None, min(age, 4) if type(age) is int else age, None, None)
-    pool = [item for item in pool if (kind != "riddles" or int(item["id"][1:]) <= _LAST_DEMO_RIDDLE) and fits(item)]
+    pool = [item for item in pool if (kind != "riddles" or _first_catalogue(item)) and fits(item)]
     return _Round().draw(pool, recent, rng) if pool else None
 
 
@@ -702,6 +706,8 @@ def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, sp
     if age is None or (type(age) is int and age > trusted):
         age = trusted
     items = _catalog(kind)
+    if kind == "riddles" and not kids.enabled(conn):
+        items = [item for item in items if _first_catalogue(item)]
     if band and kind == "riddles":
         items, age = [i for i in items if kids.fits(band, i)], band["to"]
     pool, relaxed = _pool(items, category, age, topic, difficulty)

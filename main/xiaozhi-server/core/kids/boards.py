@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from core import board, kids
+from core.kids import games
 from core.agent_policy import allowed
 from core.utils import story_mode
 
@@ -60,6 +61,8 @@ def quiz_ops(item, options, solved=False):
 
 def riddle_step(previous, move, item=None):
     """Board operations for a riddle or quiz reply, or None when the picture stays."""
+    if move.action.startswith("game"):
+        return games.ops(move.game) if move.game and move.game.kind and move.action != "game_wait" else None
     if move.action.startswith("quiz"):
         if item:
             return quiz_ops(item, item["options"])

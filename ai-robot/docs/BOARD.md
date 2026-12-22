@@ -41,7 +41,7 @@ Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only vi
 
 A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. Page loads and WebSocket upgrades share a limit of 16 pending initial link checks. Excess requests and checks that exceed five seconds receive HTTP 503. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Each link also allows ten resumes per rolling minute across reconnects. Excess resumes close the socket with code 4008. Upgrades, sends, pings, pongs and explicit closes each have a five-second deadline.
 
-Supported operations are clear, text, markdown, math, shape, svg, diagram, image, quiz and highlight. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. The raster manifest is empty, so image requests currently fail validation.
+Supported operations are clear, text, markdown, math, shape, svg, diagram, image, quiz, grid and highlight. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`; only the server's games use it, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. The raster manifest is empty, so image requests currently fail validation.
 
 ## Riddles and stories
 

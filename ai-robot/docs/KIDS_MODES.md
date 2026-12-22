@@ -86,6 +86,18 @@ shuffled choices and judges the answer by itself: the words, "B", "a második" o
 answer with an explanation and asks whether to go on. No score is compared with anyone. A question or tale is not repeated until the
 band's others were used (`kids_played.json`, per robot). Any other request ends the quiz and is answered normally.
 
+## Games (`core/kids/games.py`)
+
+"Játsszunk amőbát / memóriát / szókitalálót!", or "Játsszunk valamit!" for a short menu. Rules, state and judging are server code, no
+model call. A live game sits in `conn.active_riddle`, starts with its first sound and ends after five idle minutes. Any other request ends
+it and is answered normally; two replies that make no sense are asked back. Afterwards the robot offers another round.
+
+- **Word guessing** works by voice alone. `words_hu.json` holds the words (checked like all content): category, size and three clues. Every
+  miss brings the next clue, then the start of the word, then the answer. "Van benne A betű?" is free. Guesses use the riddle rules.
+- **Tic-tac-toe** (3x3, "B2-re teszek" or "a jobb felső sarokba") and **memory** (6, 8 or 12 cards, "kettő és öt") need an open board; without one
+  the robot says so and offers word guessing. The robot always says its move, so a lost viewer does not break a running game.
+- Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
+
 ## Board (`core/kids/boards.py`)
 
 - **Riddles and quiz:** built by the server, not by the model. Question, then the hints already given, then the picture and answer once the
@@ -113,10 +125,10 @@ Deleting the history deletes it.
 
 ## Limits kept on purpose
 
-- The age question counts as asked only from its first sound. An abort or a closed connection forgets it.
-- After the question only an age, a name, a refusal to tell ("titok") or a go-ahead resumes the riddle or tale. Everything else is a normal turn.
+- The age question counts as asked only from its first sound. An abort before that, or a closed connection, forgets it.
+- After the question only an age, a common first name or one known in the household, a refusal to tell ("titok") or a go-ahead resumes the riddle or tale. Everything else is a normal turn.
 - `<story>` rules apply to a clear request for a tale and its continuation, not to "mesélj a Holdról".
-- The public demo keeps its first riddle list (up to `r0250`) and matcher; new riddles do not reach it by themselves.
+- The public demo and robots with the modes off keep the first riddle list (up to `r0250`) and matcher.
 - The history of used items is read only up to 8 MB; a damaged or larger file counts as empty. The admin page reads one day at a time.
 
 ## Reuse outside this server
@@ -137,8 +149,7 @@ kids:
 
 Same rules: shared age source, bands, voice first, board optional, checked content, admin page.
 
-1. **Spoken games:** word guessing, memory, tic-tac-toe. Rules and state are server code; moves are spoken ("B2-re teszek"). Word
-   guessing works by voice alone. Memory and a long tic-tac-toe need the board: without a viewer the robot says so and offers another game.
+1. **Spoken games:** done, see above.
 2. **Languages:** one mode, English and German as data. German nouns always come with article and plural. The child's language is stored
    with the profile and asked once. No pronunciation scoring. First step: how the current voice speaks each language, and
    whether the recogniser understands a child's answers.

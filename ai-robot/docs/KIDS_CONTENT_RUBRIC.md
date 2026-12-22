@@ -1,6 +1,6 @@
 # Children's content: check rubric (2026-12-22)
 
-For riddles, quiz questions, tale outlines and learning topics. The writer of an item never checks it. The checker gets the
+For riddles, quiz questions, words to guess, tale outlines and learning topics. The writer of an item never checks it. The checker gets the
 items and this page, not the writer's reasoning, and changes no content file.
 
 Check every item on its own:
@@ -17,6 +17,10 @@ Check every item on its own:
 6. **Source and rights.** The source exists and supports the item. Folk or public-domain matter, or own wording. Not a copy
    of a modern retelling, textbook, poem or song that is still protected.
 7. **Topics only.** Fits the grades; `curriculum` names a fitting part of the core curriculum, or is empty for an extra.
+
+8. **Words to guess only.** The robot says the category, the number of syllables (ages 4-6) or letters, and the first clue; the
+   other two clues follow after each miss. The clues go from hard to easy and fit no other likely word once all three are known.
+   `syllables` is the correct Hungarian syllable division.
 
 Score 0-10 for overall quality. Result per item:
 

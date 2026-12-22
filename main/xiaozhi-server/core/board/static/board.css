@@ -78,3 +78,7 @@ figcaption,.quiz p{color:var(--soft);margin-top:.65rem}
 @media(max-width:680px){.number{justify-self:center}.choice{align-items:center;text-align:center}}
 .picture .emoji{font-size:clamp(5rem,18vw,10rem);line-height:1.15}
 .picture figcaption{color:var(--ink);font-size:clamp(1.5rem,3.4vw,2.2rem);font-weight:800;line-height:1.25}
+.grid{display:grid;gap:10px;width:min(100%,460px);margin:auto}
+.columns2{grid-template-columns:repeat(2,1fr)}.columns3{grid-template-columns:repeat(3,1fr)}.columns4{grid-template-columns:repeat(4,1fr)}
+.cell{display:grid;place-items:center;aspect-ratio:1;border:2px solid var(--line);border-radius:18px;color:var(--soft);font-size:clamp(1.4rem,5vw,2.2rem);font-weight:700}
+.cell.marked{background:var(--mint);border-color:var(--brand);color:var(--ink);font-size:clamp(2.2rem,8vw,3.6rem);font-weight:900}

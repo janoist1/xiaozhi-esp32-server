@@ -6,6 +6,7 @@ from core import voiceid
 from plugins_func.functions import family_core
 
 from . import catalog
+from .first_topics import SUBJECTS as FIRST
 
 LAST_GRADE = 8
 TIPS = {"answer": "Never give away the answer in the reply that asks.", "miss": "second miss "}
@@ -28,7 +29,7 @@ def grade_for_age(age):
 
 
 def topics(subject, grade):
-    return catalog.FIRST_TOPICS[subject][catalog.band(grade)]
+    return FIRST[subject]["topics"][catalog.band(grade)]
 
 
 def look_up(conn, services, text, speaker):

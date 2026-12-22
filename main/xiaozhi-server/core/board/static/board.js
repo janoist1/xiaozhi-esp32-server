@@ -155,6 +155,12 @@ function diagram({id, nodes, edges, alt}) {
   return el("figure", "", graph, el("figcaption", "", list));
 }
 
+function grid(op) {
+  const box = el("div", "grid columns" + op.columns), marked = new Set(op.marked);
+  op.cells.forEach((text, i) => box.append(el("div", marked.has(i) ? "cell marked" : "cell", text)));
+  return box;
+}
+
 function quiz(op) {
   const choices = el("div", "choices");
   op.choices.forEach((text, i) => choices.append(el("div", "choice", el("b", "", "ABC"[i]), el("span", "", text))));
@@ -210,6 +216,7 @@ function render(ops) {
       case "image":
       case "svg": figures.push(asset(op, highlights.get(op.id))); break;
       case "diagram": figures.push(diagram(op)); break;
+      case "grid": figures.push(grid(op)); break;
       case "quiz": quizzes.push(quiz(op)); break;
     }
   }

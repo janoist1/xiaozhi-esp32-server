@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from core import kids
-from core.kids import library, listener as who, played, quiz
+from core.kids import boards, games, library, listener as who, played, quiz
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
@@ -87,6 +87,8 @@ def route(conn, query, speaker, move):
             if listener:
                 if pending.mode == "riddle":
                     return Plan(humor.RiddleMove("get_riddle"), listener)
+                if pending.mode == "game":
+                    return Plan(_start(pending.request, listener), listener)
                 if pending.mode == "quiz":
                     return Plan(humor.RiddleMove("quiz"), listener)
                 outline, remember = pick_tale(conn, listener, who.without_age(pending.request) or pending.request)
@@ -98,23 +100,34 @@ def route(conn, query, speaker, move):
         elif move.action == "ordinary" and not (playing and not playing.expired):
             if humor.requested_tool(who.without_age(text)) == "get_riddle":
                 move = humor.RiddleMove("get_riddle")
-        if move.action in ("get_riddle", "quiz"):
-            mode = "riddle" if move.action == "get_riddle" else "quiz"
+        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear"):
+            if kind := games.requested(text) or games.requested(who.without_age(text)):
+                move = humor.RiddleMove("game", game=games.Request(wanted=kind))
+            elif games.menu_requested(text) and not getattr(conn, "lesson", None):
+                return Plan(games.menu(boards.connected(conn)))
+        if move.action in ("get_riddle", "quiz", "game"):
+            mode = "riddle" if move.action == "get_riddle" else move.action
         elif move.action == "ordinary" and (story or getattr(conn, "story_active", False)):
             mode = "story"
         else:
             return plan
         listener = who.resolve(conn, services, text, speaker)
         if mode != "story" or (story and wants_tale(text)):
-            asked = who.question(conn, listener, mode, text)
+            asked = who.question(conn, listener, mode, move.game.wanted if mode == "game" else text)
             if asked:
                 return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
+        if mode == "game":
+            return Plan(_start(move.game.wanted, listener, move.game.robot_first), listener)
         tale = wants_tale(text) if story else getattr(conn, "kids_tale", False)  # "Folytasd!"
         outline, remember = pick_tale(conn, listener, who.without_age(text) or text) if story and tale else (None, None)
         return Plan(move, listener, tale=tale, outline=outline, remember=remember)
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)
         return plan  # Never cost the child the riddle or the tale.
+
+
+def _start(kind, listener, robot_first=False):
+    return humor.RiddleMove("game", game=games.Request(band=listener.band, wanted=kind, robot_first=robot_first))
 
 
 def settle(conn, plan):
@@ -153,12 +166,12 @@ def note_riddle(conn, sid, plan, move, item):
     if not kids.enabled(conn):
         return
     listener = plan.listener
-    if move.action in ("get_riddle", "quiz") and listener:
-        who.note(conn, sid, "quiz" if move.action == "quiz" else "riddle", listener, item=item["id"] if item else "", move=move.action)
+    if move.action in ("get_riddle", "quiz", "game") and listener:
+        who.note(conn, sid, "riddle" if move.action == "get_riddle" else move.action, listener, item=item["id"] if item else "", move=move.action)
     elif plan.question:
         who.note(conn, sid, plan.question.mode, listener, move="ask_age")
     else:
-        turn_record.kids(conn, sid, dict(mode="quiz" if move.action.startswith("quiz") else "riddle", item=item["id"] if item else "", move=move.action))
+        turn_record.kids(conn, sid, dict(mode=next((m for m in ("quiz", "game") if move.action.startswith(m)), "riddle"), item=item["id"] if item else "", move=move.action))
 
 
 def _quoted(text):

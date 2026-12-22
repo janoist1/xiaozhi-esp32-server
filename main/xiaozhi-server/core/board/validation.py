@@ -15,6 +15,7 @@ FIELDS = {
     "diagram": "id nodes edges alt",
     "image": "id asset alt",
     "quiz": "id question choices",
+    "grid": "id columns cells marked",
     "highlight": "target part",
 }
 UNSAFE = re.compile(
@@ -145,6 +146,14 @@ def validate_item(op, kind):
                     f"{pos},{size}: integers, positive size, inside 0-1000")
     elif kind == "diagram":
         diagram(op)
+    elif kind == "grid":
+        cells, marked = op["cells"], op["marked"]
+        require(type(op["columns"]) is int and 2 <= op["columns"] <= 4, "columns: require 2-4")
+        require(isinstance(cells, list) and 1 <= len(cells) <= 16, "cells: require 1-16 strings")
+        for cell in cells:
+            plain(cell, "cell", 12)
+        require(isinstance(marked, list) and len(marked) <= len(cells)
+                and all(type(i) is int and 0 <= i < len(cells) for i in marked), "marked: indexes of cells")
     elif kind == "quiz":
         plain(op["question"], "question", 180)
         choices = op["choices"]

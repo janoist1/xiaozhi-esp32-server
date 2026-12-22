@@ -7,7 +7,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parents[2] / "config/assets/kids"
 _BAND_TEXTS = ("id", "label", "language", "story", "avoid", "learning")
-MODES = ("story", "learning", "riddle", "quiz")
+MODES = ("story", "learning", "riddle", "quiz", "game")
 
 
 def settings(config):
@@ -59,6 +59,18 @@ def pictures():
     except (OSError, ValueError, KeyError, AttributeError) as exc:
         log.warning("Riddle pictures unavailable (%s)", type(exc).__name__)
         return {}
+
+
+@lru_cache(maxsize=1)
+def names():
+    """Common Hungarian first names, folded. Only to tell "Bence." from "Pizza."."""
+    from core.utils.stop_phrases import fold
+
+    try:
+        return frozenset(fold(n) for n in json.loads((ASSETS / "names_hu.json").read_text(encoding="utf-8"))["names"])
+    except (OSError, ValueError, KeyError, AttributeError) as exc:
+        log.warning("First names unavailable (%s)", type(exc).__name__)
+        return frozenset()
 
 
 def band_for(age):

@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 
 from core import kids
-from core.kids import library, listener as who
+from core.kids import games, library, listener as who
 from core.learning import settings as learning_settings
 from core.learning.catalog import SUBJECTS, grade_for_age
 
@@ -20,7 +20,8 @@ SOURCES = {
 UNKNOWN_LESSON = "nem ismert, Mikrobi megkérdezi az évfolyamot"
 NO_RULES = "életkori szabály nélkül"
 _MOVES = {"correct": "eltalálta", "reveal": "feladta, megfejtés elhangzott", "quiz_right": "eltalálta", "quiz_reveal": "nem találta el, megoldás elhangzott"}
-KINDS = {"riddle": "riddle", "quiz": "quiz", "story": "tale", "learning": "topic"}  # mode -> prepared content
+_GAME_MOVES = {"game_won": "a gyerek nyert", "game_lost": "a robot nyert", "game_draw": "döntetlen", "game_reveal": "nem találta ki"}
+KINDS = {"riddle": "riddle", "quiz": "quiz", "story": "tale", "learning": "topic", "game": "word"}  # mode -> prepared content
 STATUSES = {library.PASS: "ellenőrizve, használja", library.FIX: "javításra vár, nem használja", library.DROP: "elvetve, nem használja",
             library.UNCHECKED: "ellenőrzésre vár, nem használja"}
 
@@ -76,7 +77,8 @@ def summary(services):
     return dict(
         enabled=_on(options.get("enabled", True)), ask=_on(options.get("ask_age", True)), questions=data["ask"], children=known,
         modes=dict(story=_on((config.get("story_mode") or {}).get("enabled", True)),
-                   learning=_on(learning_settings(config).get("enabled", True)), riddle=True, quiz=_on(options.get("enabled", True))),
+                   learning=_on(learning_settings(config).get("enabled", True)), riddle=True, quiz=_on(options.get("enabled", True)),
+                   game=_on(options.get("enabled", True))),
         bands=[dict({k: band[k] for k in ("id", "label", "language", "story", "avoid", "learning")},
                     content={mode: dict(active=len(_active(_content(mode, band))), mix=_mix(_content(mode, band))) for mode in KINDS})
                for band in data["bands"]],
@@ -100,6 +102,8 @@ def items(services, query):
             first, last = r["grades"]
             row.update(subject=SUBJECTS[r["subject"]]["name"], text=r["text"], curriculum=r["curriculum"],
                        level="óvodás" if last == 0 else f"{first}-{last}. osztály")
+        elif mode == "game":
+            row.update({k: r[k] for k in ("category", "word", "accept", "clues")})
         elif mode == "story":
             row.update({k: r[k] for k in ("title", "kind", "seed")})
         else:
@@ -115,11 +119,11 @@ def sessions(services, query):
     days = int(query.get("days", 7))
     if not 1 <= days <= MAX_DAYS:
         raise ValueError("Invalid range")
-    known = {r["id"]: r for kind in ("riddle", "quiz", "tale") for r in library.listed(kind)}
+    known = {r["id"]: r for kind in ("riddle", "quiz", "tale", "word") for r in library.listed(kind)}
     found = {}
     for back in range(days):  # Newest first, one day in memory at a time, until there are enough.
         day = (date.today() - timedelta(days=back)).isoformat()
-        for row in services.turns({"from": day, "to": day}):
+        for row in sorted(services.turns({"from": day, "to": day}), key=lambda r: str(r.get("ts", "")), reverse=True):
             try:
                 _session(row, known, found)
             except (TypeError, KeyError, AttributeError):
@@ -153,6 +157,10 @@ def _session(row, known, found):
     item = known.get(used.get("item"))
     if item and "title" in item:
         text = f'{item["id"]}: „{item["title"]}” vázlata alapján, élőben elmesélve'
+    elif used["mode"] == "game" and used.get("move") == "game":
+        text = f'Szókitaláló, {item["id"]}: {item["word"]}' if item else games.NAMES.get(used.get("item"), "játék").capitalize()
+    elif used["mode"] == "game" and used.get("move") in _GAME_MOVES:
+        text = f'{item["word"] if item else games.NAMES.get(used.get("item"), "játék").capitalize()}: {_GAME_MOVES[used["move"]]}'
     elif item and used.get("move") in ("get_riddle", "quiz"):
         text = f'{item["id"]}: {item["question"]}'
     elif item and used.get("move") in _MOVES:

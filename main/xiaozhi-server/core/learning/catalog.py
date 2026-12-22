@@ -9,26 +9,23 @@ import re
 from core.kids import library
 from core.utils.exit_phrases import _words
 
+from .first_topics import SUBJECTS as FIRST
+
 BANDS = ((0, 0), (1, 2), (3, 4), (5, 6), (7, 8), (9, 10))  # 0: pre-school, only from the age
 GRADES = range(1, 11)
 
 
 def _subjects():
     """Subject -> name and topics by grades. The topics are data (topics_hu.json); only checked ones are used."""
-    names = {"matematika": "Matematika", "magyar": "Magyar nyelv és irodalom", "kornyezet": "Környezet és természet",
-             "tortenelem": "Történelem", "angol": "Angol", "digitalis": "Digitális világ"}
     checked = library.active("topic")
-    return {key: {"name": name, "topics": {b: tuple(t["text"] for t in checked if t["subject"] == key and t["grades"][0] == b[0])
-                                           for b in BANDS}} for key, name in names.items()}
+    if not checked:  # A damaged file must not take the subjects away.
+        near = {b: (max(1, min(b[0], 7)), max(2, min(b[1], 8))) for b in BANDS}
+        return {key: {"name": item["name"], "topics": {b: item["topics"][near[b]] for b in BANDS}} for key, item in FIRST.items()}
+    return {key: {"name": item["name"], "topics": {b: tuple(t["text"] for t in checked if t["subject"] == key and t["grades"][0] == b[0])
+                                                   for b in BANDS}} for key, item in FIRST.items()}
 
 
 SUBJECTS = _subjects()
-# Topics added together with the children's modes; without those modes the first list stays in use.
-_ADDED = frozenset(("mondókák és kiszámolók", "népmesék a magyar tájakról", "nemzeti parkok: Hortobágy, Aggtelek, Balaton-felvidék",
-                    "népszokások: busójárás, locsolkodás, betlehemezés", "gyerekek élete régen és más országokban",
-                    "híres várak: Eger, Munkács, Déva", "magyar feltalálók és tudósok", "magyarok a szomszédos országokban",
-                    "Neumann János és az első számítógépek"))
-FIRST_TOPICS = {key: {b: tuple(t for t in topics if t not in _ADDED) for b, topics in item["topics"].items()} for key, item in SUBJECTS.items()}
 
 # Folded word stems. Longer names first where one contains the other.
 _SUBJECT_STEMS = (

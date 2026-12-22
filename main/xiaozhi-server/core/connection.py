@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, modes as kids_modes, quiz as kids_quiz  # ai-robot
+from core.kids import boards as kids_boards, games as kids_games, modes as kids_modes, quiz as kids_quiz  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -188,7 +188,7 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
-                self._pending_riddle = self._pending_board = self.kids_question = None
+                self._pending_riddle = self._pending_board = None  # A question that was heard stays open.
                 if self._humor_starter:
                     # Azure sends the caption first. Only packets sent for this turn count as heard.
                     flow = getattr(self, "audio_flow_control", {})
@@ -1471,6 +1471,10 @@ class ConnectionHandler:
             text, commit = kids_quiz.start(self, band, previous if isinstance(previous, kids_quiz.Quiz) else None)
             self.kids_quiz_band = band
 
+        elif move.action == "game":
+            move, commit = kids_games.start(self, move.game, kids_boards.connected(self))
+            text = move.text
+
         text = voiceid.output(self, text)
         item = commit.item if commit and not joke else None
         ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
@@ -1499,7 +1503,7 @@ class ConnectionHandler:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
                 if plan.question:  # An unheard question must not claim the next turn.
                     self._pending_riddle = lambda: kids_modes.arm(self, plan.question)
-                self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith("quiz") else None
+                self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith(("quiz", "game")) else None
             if in_dialogue:
                 self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
                 self.dialogue.put(Message(role="assistant", content=text))
@@ -1534,7 +1538,7 @@ class ConnectionHandler:
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
             move = humor.current_move(self, query)
-            if move.action in ("wrong", "quiz_unclear") and lesson.claims(self, query):
+            if move.action in ("wrong", "quiz_unclear", "game_unclear") and lesson.claims(self, query):
                 move = humor.RiddleMove("ordinary")
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move

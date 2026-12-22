@@ -33,7 +33,7 @@ _BARE_FILLER = {"a", "az", "en", "mar", "meg", "majdnem", "csak", "vagyok", "let
 _ORDINALS = {"elso": 1, "masodik": 2, "harmadik": 3, "negyedik": 4, "otodik": 5, "hatodik": 6, "hetedik": 7, "nyolcadik": 8,
              "kilencedik": 9, "tizedik": 10, "tizenegyedik": 11, "tizenkettedik": 12}
 _NAME = r"([A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{1,19})"
-_WEAK_NAME = re.compile(rf"^{_NAME}\s*[,.]")  # "Bence, hét", but also "Bocsi, hét éves vagyok"
+_WEAK_NAME = re.compile(rf"^{_NAME}\s*(?:[,.!]|$)")  # "Bence, hét", but also "Bocsi, hét éves vagyok"
 _NAME_PATTERNS = (re.compile(rf"\bnevem (?:az, hogy )?(?:{_NAME.replace('(', '(?:')} )*{_NAME}\b"), re.compile(rf"\b{_NAME}(?: a nevem| vagyok)\b"),
                   re.compile(rf"\b(?:vagyok|én) {_NAME}\b"), _WEAK_NAME)
 _DATIVE = re.compile(rf"\b{_NAME[:-1]}n[ae]k)(?: is)? h[ií]vnak\b")
@@ -309,10 +309,18 @@ def answer(conn, services, text, speaker):
     listener = resolve(conn, services, text, speaker, name=name, clear=not name or _said_clearly(text, name))
     if age is not None and listener.source != SAID:
         listener = replace(listener, age=age, grade=None, source=SAID)
+    if age is None and re.fullmatch(_NAME, text.strip(" .,!?")) and not _is_name(conn, services, listener, name):
+        name = ""  # "Pizza." and "Tényleg." have the shape of a name too.
     # Only an age, a name, a refusal to tell or a go-ahead resumes. Anything else is an ordinary turn.
     if listener.source == SAID or (name and _name_only(text, name) and not _no_name(words)) or _DECLINE.fullmatch(words) or _START.fullmatch(words):
         return listener
     return None
+
+
+def _is_name(conn, services, listener, name):
+    """A common first name, or one this household already uses."""
+    return bool(listener.profile) or family_core._key(name) in kids.names() or any(
+        family_core._key(m["name"]) == family_core._key(name) for m in (family_of(conn, services, listener.household) if listener.household else ()))
 
 
 def _no_name(words):

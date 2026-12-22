@@ -10,11 +10,12 @@ from functools import lru_cache
 from core import kids
 
 log = logging.getLogger(__name__)
-KINDS = {"riddle": "../humor/riddles_hu.json", "quiz": "quiz_hu.json", "tale": "tales_hu.json", "topic": "topics_hu.json"}
+KINDS = {"riddle": "../humor/riddles_hu.json", "quiz": "quiz_hu.json", "tale": "tales_hu.json", "topic": "topics_hu.json", "word": "words_hu.json"}
 PASS, FIX, DROP, UNCHECKED = "pass", "fix", "drop", "unchecked"
 OWN = "saját szöveg"
 _REQUIRED = {"quiz": ("id", "band", "question", "answer", "explanation", "origin", "source"),
              "tale": ("id", "band", "title", "kind", "seed", "origin", "source"),
+             "word": ("id", "band", "category", "word", "origin", "source"),
              "topic": ("id", "text", "origin")}
 
 
@@ -74,11 +75,14 @@ def validate(kind, data):
             if len(options) != 3 or len({o.casefold() for o in options}) != 3 or any(len(o) > 48 for o in options) \
                     or len(item["question"]) > 180 or not all(isinstance(a, str) and a for a in item["accept"]):
                 raise ValueError(f"Invalid choices {item['id']}")
+        if kind == "word" and ("".join(item["syllables"]) != item["word"] or not item["word"].isalpha() or len(item["clues"]) != 3
+                               or not all(isinstance(c, str) and c and item["word"] not in c.lower().split() for c in item["clues"])):
+            raise ValueError(f"Invalid word {item['id']}")
         seen.add(item["id"])
     return items
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def everything(kind):
     """All items with their checks, also the inactive ones, for the checker. Raises when a file is damaged."""
     items = _load(KINDS[kind])["items"] if kind == "riddle" else validate(kind, _load(KINDS[kind]))
@@ -86,7 +90,7 @@ def everything(kind):
                  check=dict(check(item), digest=digest(item))) for item in items]
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def active(kind):
     """Only what the checker passed. A damaged file costs this content, never the conversation."""
     try:
