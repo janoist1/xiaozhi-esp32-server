@@ -298,6 +298,7 @@ class ConnectionHandler:
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
+        self._refused_move = None  # the turn in which the model passed on a move that the child did not make
         self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
@@ -1589,7 +1590,10 @@ class ConnectionHandler:
                 except Exception as exc:  # The tale is on all the same.
                     self.logger.bind(tag=TAG).warning(f"Tale not recorded ({type(exc).__name__})")
                 return None, kids_entry.tell(plan, wanted.topic)
-            return plan, kids_entry.told(wanted, plan)
+            told = kids_entry.told(self, wanted, plan)
+            if told == kids_entry.NO_MOVE:
+                self._refused_move = sid
+            return plan, told
         except Exception as exc:
             self.logger.bind(tag=TAG).warning(f"start_mode failed ({type(exc).__name__})")
             return None, kids_entry.UNAVAILABLE
@@ -1623,7 +1627,9 @@ class ConnectionHandler:
                     return True
                 if move.action == "ordinary":
                     self.active_riddle = self.last_humor = None
-                elif move.action != "game_talk":
+                elif move.action == "game_talk":
+                    self.active_riddle = move.game
+                else:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
 
@@ -1698,6 +1704,8 @@ class ConnectionHandler:
                 and not force_final_answer
         ):
             functions = list(self.func_handler.get_functions())
+            if getattr(self, "_refused_move", None) == current_sentence_id:  # Once per turn: now it has to answer the child.
+                functions = [f for f in functions if f["function"]["name"] != "start_mode"]
             if depth == 0 and not isolated(self):
                 functions.append(DIRECT_ANSWER_TOOL)
 
@@ -1779,7 +1787,7 @@ class ConnectionHandler:
             else:
                 lesson.with_lesson(self, messages, "board_show" in advertised_tools)
                 kids_modes.with_story(self, messages)
-            if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, self.told_own_name)):
+            if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, getattr(self, "told_own_name", False))):
                 board.with_instruction(messages, varied)
             if functions is not None:
                 llm_responses = self.llm.response_with_functions(

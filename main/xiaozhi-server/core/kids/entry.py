@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import games, languages, library, lines, listener as who, modes, quiz, routines, state
+from core.kids import games, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
 
@@ -18,7 +18,7 @@ KINDS = (QUIZ, RIDDLE, *_GAMES, languages.KIND, TALE, LESSON, *_ROUTINES, TIMER,
 LANGUAGES = {"english": "en", "german": "de"}
 STARTED = "Started. The server speaks and judges this mode by itself. Do not continue it from your head."
 JUDGED = "The server has judged the move and answered it. Say nothing about it."
-NO_MOVE = "The open game does not understand that as a move. Ask for it once more in one short sentence, in the form given."
+NO_MOVE = "Not accepted: the game does not understand it as a move, or the user did not say it. Answer the user's own words now, without this tool."
 STOPPED = "The game is over, and the server has said goodbye to it."
 NOTHING_OPEN = "No game is open. Just answer."
 FAILED = "Ez most nem sikerült. Játsszunk valami mást?"
@@ -72,12 +72,15 @@ def plan(conn, wanted, text, speaker):
         action = "end" if isinstance(game, humor.Riddle) else "quiz_end" if isinstance(game, quiz.Quiz) else "game_end"
         return modes.Plan(move(action, lines.of(conn).say("game.end"))) if game else None
     if wanted.kind == MOVE:  # The words of the child without the chatter around them, judged like any other move.
-        step = humor.current_move(conn, wanted.topic) if state.open_game(conn) else None
+        game = state.open_game(conn)
+        step = humor.current_move(conn, wanted.topic) if game and passed_on.supported(game, wanted.topic, text) else None
         return modes.Plan(step) if step and step.text else None
     listener = who.resolve(conn, services, text, speaker, request=True)
     if wanted.kind == MENU:
         return modes.Plan(games.menu(modes.boards.connected(conn)))
     if wanted.kind == TIMER:
+        if routines.runs(conn, wanted.seconds, text):
+            return None
         step = routines.set_timer(conn, routines.Timer(wanted.seconds))
         return modes.Plan(move("routine", step.text), routine=step)
     if wanted.kind in _ROUTINES:
@@ -94,12 +97,14 @@ def plan(conn, wanted, text, speaker):
     return modes.enter(conn, services, move("game", game=games.Request(wanted=kind)), "game", listener, text)
 
 
-def told(wanted, started):
+def told(conn, wanted, started):
     """What the model reads as the result of its call."""
     if wanted.kind == STOP:
         return STOPPED if started else NOTHING_OPEN
     if wanted.kind == MOVE:
-        return JUDGED if started else NO_MOVE
+        return JUDGED if started else NO_MOVE if state.open_game(conn) else NOTHING_OPEN
+    if wanted.kind == TIMER and not started:
+        return f"That timer is running already: {routines.time_left(conn)} (data) are left. Do not set it again. Answer the user briefly."
     return STARTED if started else UNAVAILABLE
 
 

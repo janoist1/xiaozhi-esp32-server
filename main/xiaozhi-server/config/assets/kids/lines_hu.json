@@ -158,10 +158,10 @@
   ],
   "memory.won": [
    "Megvan az összes pár! Pontosan {tries} próbálkozás kellett hozzá.",
-   "Kész, elfogytak a kártyák! Összesen {tries} próbálkozás volt, és végig szépen figyeltél.",
+   "Kész, minden kártya megfordult! Összesen {tries} próbálkozás volt, és végig szépen figyeltél.",
    "Minden kép megtalálta a párját! Számoltam ám, {tries} próbálkozás kellett hozzá.",
    "Ez volt az utolsó pár, mindet megtaláltad! Nálam {tries} próbálkozás jött ki.",
-   "Hurrá, üres a tábla, nincs több rejtett pár! Ehhez {tries} próbálkozás kellett, meg jó sok figyelem.",
+   "Hurrá, minden kártya megfordult, nincs több rejtett pár! Ehhez {tries} próbálkozás kellett, meg jó sok figyelem.",
    "Sikerült, minden pár előkerült! Ehhez {tries} próbálkozás kellett, és végig kitartottál."
   ],
   "memory.won.quick": [
@@ -170,12 +170,12 @@
    "Hiszen most kezdtük, és már kész is vagy! Nagyon jól ment!"
   ],
   "memory.remind": [
-   "Két számot várok tőled, például azt, hogy kettő és öt.",
-   "Mondd meg, melyik kártyákat fordítsam fel! Mondjuk az egyest és a négyest?",
-   "Válassz két kártyát, és mondd a számukat! Lehet például három és hat.",
-   "Minden kártyának van egy száma. Ha azt mondod, négy és kettő, azokat fordítom fel.",
-   "Szólj, hányasokat nyissam ki! Így is jó: az ötöst meg az egyest.",
-   "Bármelyik két szám jöhet, ami még játékban van. Én például a hatost és a hármast is szívesen felfordítom."
+   "Két számot várok tőled, például azt, hogy {one} és {two}.",
+   "Mondd meg, melyik kártyákat fordítsam fel! Mondjuk {this} és {that}?",
+   "Válassz két kártyát, és mondd a számukat! Lehet például {one} és {two}.",
+   "Minden kártyának van egy száma. Ha azt mondod, {one} és {two}, azokat fordítom fel.",
+   "Szólj, hányasokat nyissam ki! Így is jó: {this} meg {that}.",
+   "Bármelyik két szám jöhet, ami még játékban van. Én például {this} és {that} is szívesen felfordítom."
   ],
   "memory.range": [
    "Olyan kártyánk nincs. Egytől {count}-ig válogathatsz!",
@@ -214,10 +214,10 @@
    "Na, lássuk, hová tegyem az első O-t! Utána te jössz az X-szel."
   ],
   "ttt.turn.teach": [
-   "Te jössz! Mondd a mező betűjét és számát, például azt, hogy A1!",
-   "Most te teszel. Hová kerüljön az X, mondjuk C3-ra?",
-   "Rajtad a sor! Elég egy betű meg egy szám, ilyesmi: B1.",
-   "Hová tegyem az X-edet? Úgy mondd, mint egy címet: A3 vagy C2."
+   "Te jössz! Mondd a mező betűjét és számát, például azt, hogy {cell}!",
+   "Most te teszel. Hová kerüljön az X, mondjuk {on}?",
+   "Rajtad a sor! Elég egy betű meg egy szám, ilyesmi: {cell}.",
+   "Hová tegyem az X-edet? Úgy mondd, mint egy címet: {cell} vagy {other}."
   ],
   "ttt.turn": [
    "Te jössz!",
@@ -272,11 +272,11 @@
    "Elfogyott a hely, úgyhogy ezen a körön osztozunk."
   ],
   "ttt.remind": [
-   "Mondj egy betűt A-tól C-ig, meg egy számot egytől háromig! Például azt, hogy B3.",
+   "Mondj egy betűt A-tól C-ig, meg egy számot egytől háromig! Például azt, hogy {cell}.",
    "Minden mezőnek van neve, a középsőé B2. Melyikre tegyem az X-et?",
-   "Egy betű és egy szám kell nekem, mondjuk A2. Te melyiket választod?",
+   "Egy betű és egy szám kell nekem, mondjuk {cell}. Te melyiket választod?",
    "Hová tegyem az X-et? A sarkok neve például A1, A3, C1 és C3.",
-   "Úgy találok oda, ha megmondod a mező nevét, például C2."
+   "Úgy találok oda, ha megmondod a mező nevét, például {cell}."
   ],
   "word.miss": [
    "Nem erre gondoltam.",

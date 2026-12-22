@@ -1,0 +1,10 @@
+about: Talking about the running timer does not start it again, a new wish does
+owner: kids-modes
+board: true
+steps:
+  - say: Állíts be egy hétperces időzítőt!
+    expect: {mode: routine, reply: hét perc.+A táblán látod}
+  - say: Zoé, menj már! Robi, hét perc, ugye? Szólj, ha letelt.
+    expect: {mode: none, words: 30, reply_not: Rendben hét perc}
+  - say: Állíts be egy nyolcperces időzítőt!
+    expect: {mode: routine, reply: nyolc perc, reply_not: tábl}

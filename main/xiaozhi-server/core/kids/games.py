@@ -42,6 +42,7 @@ class Live:
     unclear: int = 0
     over: bool = False
     hesitated: bool = False
+    talked: bool = field(default=False, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     kind = ""
@@ -97,12 +98,25 @@ def menu(viewer):
     return humor.RiddleMove("game_menu", f"Jó, játsszunk! {', '.join(names[:-1])} vagy {names[-1]} legyen?", Offer(kinds=kinds))
 
 
+def _examples(game):
+    """What a line may suggest: only free cells, or cards that are not found yet, whatever is on them."""
+    if isinstance(game, TicTacToe):
+        free = [i for i, cell in enumerate(game.cells) if not cell] or [4]
+        one, two = random.sample(free, 2) if len(free) > 1 else free * 2
+        return dict(cell=cell_name(one), other=cell_name(two), on=_on(one))
+    if isinstance(game, Memory):
+        left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
+        one, two = random.sample(left, 2) if len(left) > 1 else (1, 2)
+        return dict(one=_COUNTED[one], two=_COUNTED[two], this=_CARDS[one] + "t", that=_CARDS[two] + "t")
+    return {}
+
+
 def _cue(game, teach, short, remind):
     """How to go on: explained twice in a conversation and again after a long silence, else a few words or nothing."""
     if game.lines.teach(teach):
-        return game.lines.say(teach)
+        return game.lines.say(teach, **_examples(game))
     if humor.paused(game):
-        return game.lines.say(remind)
+        return game.lines.say(remind, **_examples(game))
     return game.lines.say(short) if random.random() < 0.7 else ""
 
 
@@ -202,8 +216,8 @@ def _place_move(game, text, rng):
         return _finish(game, "game_lost", "ttt.lost", said, cells=cells)
     if all(cells):
         return _finish(game, "game_draw", "ttt.draw", said, cells=cells)
-    text = _join(said, game.lines.say("ttt.block") if stopped else "", _cue(game, "ttt.turn.teach", "ttt.turn", "ttt.remind"))
-    return humor.RiddleMove("game_move", text, replace(game, cells=cells, unclear=0))
+    game = replace(game, cells=cells, unclear=0)
+    return humor.RiddleMove("game_move", _join(said, game.lines.say("ttt.block") if stopped else "", _cue(game, "ttt.turn.teach", "ttt.turn", "ttt.remind")), game)
 
 
 def _finish(game, action, key, said="", *, cells):
@@ -217,7 +231,7 @@ def _listed(names):
 def _where_tictactoe(game):
     parts = [f"{owner}: {_listed(held)}." for owner, who in (("A te jeleid", CHILD), ("Az enyéim", ROBOT))
              if (held := [cell_name(i) for i, c in enumerate(game.cells) if c == who])]
-    return " ".join([*parts, game.lines.say("ttt.remind")])
+    return " ".join([*parts, game.lines.say("ttt.remind", **_examples(game))])
 
 
 # --- Memory ------------------------------------------------------------------------------------------------------------
@@ -226,6 +240,7 @@ PICTURES = {"🍎": "alma", "🐶": "kutya", "🚗": "autó", "🌞": "nap", "�
             "🦋": "pillangó", "⭐": "csillag", "🍄": "gomba", "🐸": "béka", "⚽": "labda", "🔑": "kulcs"}
 _PAIRS = {"4-6": 3, "7-9": 4}
 _CARDS = ("", "az egyes", "a kettes", "a hármas", "a négyes", "az ötös", "a hatos", "a hetes", "a nyolcas", "a kilences", "a tízes", "a tizenegyes", "a tizenkettes")
+_COUNTED = ("", "egy", "kettő", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz", "tizenegy", "tizenkettő")
 _CARD_FORMS = {form: n for n, forms in enumerate((
     "", "1 egy egyes elso", "2 ketto kettes ket masodik", "3 harom harmat harmas harmadik", "4 negy negyes negyedik", "5 ot otos otodik", "6 hat hatos hatodik",
     "7 het hetes hetedik", "8 nyolc nyolcas nyolcadik", "9 kilenc kilences kilencedik", "10 tiz tizes tizedik", "11 tizenegy tizenegyes tizenegyedik",
@@ -254,18 +269,23 @@ def cards_said(text, count):
     for word in fold(text).split():
         if word in _CARD_FILLERS:
             continue
-        forms = (word, *(word[:-len(end)] for end in ("ost", "at", "et", "ot", "t") if word.endswith(end)))
-        number = next((_CARD_FORMS[f] for f in forms if f in _CARD_FORMS), None)
-        if number is None and word.isdigit():
-            digits = [int(d) for d in word]  # "kettő öt" is often written as "25".
-            if len(digits) != 2 or not all(1 <= d <= count for d in digits):
-                return [int(word)] if len(word) < 4 else None
-            numbers += digits
-        elif number is None:
+        if not (named := card_numbers(word, count)):
             return None
-        else:
-            numbers.append(number)
+        numbers += named
     return numbers or None
+
+
+def card_numbers(word, count):
+    """The numbers in one folded word, usually one or none."""
+    if word == "ott":  # there, not five
+        return []
+    forms = (word, *(word[:-len(end)] for end in ("ost", "at", "et", "ot", "t") if word.endswith(end)))
+    if number := next((_CARD_FORMS[f] for f in forms if f in _CARD_FORMS), None):
+        return [number]
+    if not word.isdigit() or len(word) > 3:
+        return []
+    digits = [int(d) for d in word]  # "kettő öt" is often written as "25".
+    return digits if len(digits) == 2 and all(1 <= d <= count for d in digits) else [int(word)]
 
 
 def _open_cards(game, text):
@@ -278,7 +298,7 @@ def _open_cards(game, text):
     if any(not 1 <= n <= len(game.cards) for n in numbers):
         return unclear("memory.range", count=len(game.cards))
     if len(numbers) + len(waiting) > 2:
-        return unclear("memory.many")
+        return unclear("memory.first.teach" if waiting else "memory.many")
     opened = (*waiting, *(n - 1 for n in numbers))
     if any(i in game.found for i in opened):
         return unclear("memory.taken")
@@ -314,14 +334,14 @@ def _miss(game, opened):
         text = say("memory.miss.long")
     else:
         text = say("memory.miss.seen" if partners & game.seen else "memory.miss")
-    return _join(text, say("memory.remind") if humor.paused(game) else "")
+    return _join(text, say("memory.remind", **_examples(game)) if humor.paused(game) else "")
 
 
 def _where_memory(game):
     left = (len(game.cards) - len(game.found)) // 2
     if len(game.shown) == 1:
         return f"Fent van {_CARDS[game.shown[0] + 1]}: {PICTURES[game.cards[game.shown[0]]]}. {game.lines.say('memory.first')}"
-    return f"Még {quiz.count(left)} pár van hátra. {game.lines.say('memory.remind')}"
+    return f"Még {quiz.count(left)} pár van hátra. {game.lines.say('memory.remind', **_examples(game))}"
 
 
 # --- Word guessing -----------------------------------------------------------------------------------------------------
@@ -375,6 +395,10 @@ def letter_asked(text):
     return None
 
 
+def _word_reminder(game):
+    return humor.riddle_reminder(game.riddle) if game.riddle.hints_given == len(game.riddle.item["hints"]) else game.lines.say("word.remind")
+
+
 def _word_move(game, text):
     move, letters, say = humor.RiddleMove, split(game.word), game.lines.say
     small = (game.band or {}).get("id") == "4-6"  # They do not spell yet.
@@ -404,12 +428,12 @@ def _word_move(game, text):
         hints, given = step.game.item["hints"], step.game.hints_given
         if given == len(hints):
             return solved("game_reveal", f"{say('word.reveal')} {step.game.item['explanation']}")
-        return move("game_hint", _join(say("word.miss"), hints[given], say("word.remind") if remind else ""),
-                    replace(game, riddle=replace(step.game, hints_given=given + 1)))
+        game = replace(game, riddle=replace(step.game, hints_given=given + 1))
+        return move("game_hint", _join(say("word.miss"), hints[given], _word_reminder(game) if remind else ""), game)
     if step.action == "wait":
         return move("game_wait", say("game.wait"), game)
     if step.action == "unclear":
-        return move("game_unclear", step.text if step.game.asked_hint else f"{say('game.unclear')} {say('word.remind')}", game, step.talk)
+        return move("game_unclear", step.text if step.game.asked_hint else f"{say('game.unclear')} {_word_reminder(game)}", game, step.talk)
     return move({"hint": "game_hint", "repeat": "game_repeat"}.get(step.action, "game_wait"), step.text, game)
 
 
@@ -481,7 +505,10 @@ def reminder(game):
         return None
     if isinstance(game, languages.Round):
         return languages.reminder(game)
-    return lambda: game.lines.say({MEMORY: "memory.remind", TICTACTOE: "ttt.remind", WORD: "word.remind"}[game.kind])
+    if isinstance(game, WordGame):
+        return lambda: _word_reminder(game)
+    key = "ttt.remind" if game.kind == TICTACTOE else "memory.first.teach" if len(game.shown) == 1 else "memory.remind"
+    return lambda: game.lines.say(key, **_examples(game))
 
 
 def route(game, transcript, *, rng=random):
