@@ -52,6 +52,7 @@ class Quiz:
     streak: int = 0  # right answers in a row
     last_move: float | None = None
     hesitated: bool = False
+    talked: bool = field(default=False, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property

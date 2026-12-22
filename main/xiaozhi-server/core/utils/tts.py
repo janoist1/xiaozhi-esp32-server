@@ -137,6 +137,7 @@ class MarkdownCleaner:
     # 预编译所有正则表达式（按执行频率排序）
     # replace_xxx 的静态方法必须定义在此列表之前，列表里统一取 __func__
     REGEXES = [
+        (re.compile(r'<br\s*/?>', re.I), ' '),
         (re.compile(r'```.*?```', re.DOTALL), ''),  # 代码块
         (re.compile(r'^#+\s*', re.MULTILINE), ''),  # 标题
         # 粗体

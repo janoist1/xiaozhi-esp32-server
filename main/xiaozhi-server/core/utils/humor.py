@@ -109,6 +109,7 @@ _QUESTION = frozenset(fold(word) for word in turn_end.QUESTION_WORDS)
 _WAIT = frozenset(fold(word) for word in "várj várjál jó nem oké igen persze gondolkodom gondolkozom".split())
 _WAIT_FILLERS = _WAIT | {"na", "hat", "hm", "meg", "egy", "kicsit", "csak", "pillanat", "mar", "most",
                          "koszonom", "koszi"}
+_BARE = frozenset({"igen", "nem", "jo", "oke", "ok", "persze", "aha"})
 _HESITATION = re.compile(r"\b(?:ö{2,}m?|öm+|h+m+|izé)\b[\s,.…?!-]*", re.I)
 # These end a game at once. Anything else that it does not understand may go to the model while the game stays open.
 _STOPS = frozenset(fold(p) for p in (*DEFAULT_STOP_PHRASES, "csend", "csönd"))
@@ -153,6 +154,7 @@ class Riddle:
     unclear: int = 0  # Consecutive replies that were not understood.
     asked_hint: bool = False
     hesitated: bool = False
+    talked: bool = field(default=False, compare=False)  # The model had the last word, so a bare "Igen" answers it.
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
@@ -406,6 +408,11 @@ def _number_guess(item, words):
     return numbers == wanted if len(numbers) == 1 else None
 
 
+def _bare_reply(words):
+    words = set(offer_reply(words).split())
+    return bool(words & _BARE) and words <= _BARE | {"na", "hat", "akkor", "robi", "mikrobi"}
+
+
 def _waits(words):
     if words in _KEEP_GOING:
         return True
@@ -514,13 +521,18 @@ def _repeats_clue(question, text):
     return longest >= 6 or (longest >= 4 and sum(b.size for b in blocks) >= len(clue) / 2)
 
 
+def riddle_reminder(game):
+    """How to go on. After the last hint no more help may be offered."""
+    return game.lines.say("riddle.remind") if game.hints_given < len(game.item["hints"]) else "Ha feladod, mondd azt, hogy feladom!"
+
+
 def _ask_again(game, unclear, unsure, lines=None):
     """Not understood. Without lines the wording of robots without the children's modes."""
     game, talk = replace(game, unclear=unclear + 1), not unsure
     if (unclear or unsure) and game.hints_given < len(game.item["hints"]):
         lead = "Semmi baj!" if unsure else lines.say("game.unclear") if lines else "Ezt sem értettem."
         return RiddleMove("unclear", f"{lead} Kérsz egy tippet?", replace(game, asked_hint=True), talk)
-    text = f"{lines.say('game.unclear')} {lines.say('riddle.remind')}" if lines else "Ezt nem értettem. Tippelj újra, vagy mondd, hogy feladom!"
+    text = f"{lines.say('game.unclear')} {riddle_reminder(game)}" if lines else "Ezt nem értettem. Tippelj újra, vagy mondd, hogy feladom!"
     return RiddleMove("unclear", text, game, talk)
 
 
@@ -554,7 +566,7 @@ def route_riddle(game, transcript, *, numbers=True):
     if game.no_reveal_turns:
         game = replace(game, no_reveal_turns=game.no_reveal_turns - 1)
     if (require_explicit and words == "nem tudom") or (game.asked_give_up and words in OFFER_YES):
-        return RiddleMove("confirm", lines.say("riddle.remind") if lines else "Ha feladod, mondd, hogy feladom.", game)
+        return RiddleMove("confirm", riddle_reminder(game) if lines else "Ha feladod, mondd, hogy feladom.", game)
     if game.asked_give_up and words in OFFER_NO:
         return RiddleMove("continue", "Rendben, tippelj tovább!",
                           replace(game, asked_give_up=False, no_reveal_turns=2))
@@ -598,7 +610,7 @@ def route_riddle(game, transcript, *, numbers=True):
     missed = replace(game, misses=game.misses + 1)
     if lines:
         remind = lines.teach("riddle.remind") or paused(game)
-        return RiddleMove("wrong", " ".join([lines.say("riddle.wrong"), *([lines.say("riddle.remind")] if remind else [])]), missed)
+        return RiddleMove("wrong", " ".join([lines.say("riddle.wrong"), *([riddle_reminder(game)] if remind else [])]), missed)
     retry = ("Nem talált. Próbáld újra, vagy mondd, hogy feladom!",
              "Még nem az. Tippelj újra, vagy mondd, hogy feladom!",
              "Most nem találtad el. Próbálkozz újra, vagy mondd, hogy feladom!")
@@ -623,12 +635,14 @@ def current_move(conn, text):
     if not kids.enabled(conn):
         return _route(game, text, configured, numbers=False)
     said = without_hesitation(_transcript(text))
+    if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
+        return RiddleMove("game_talk", "", game)
     if said:
-        move = _route(replace(game, hesitated=False) if game.hesitated else game, said, configured)
+        move = _route(replace(game, hesitated=False, talked=False), said, configured)
     else:
         move = _transcript(text).strip() and _still_thinking(game) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
-        return RiddleMove("game_talk", "", game)
+        return RiddleMove("game_talk", "", replace(game, talked=True))
     return move
 
 
@@ -649,7 +663,7 @@ def _still_thinking(game):
     from core.kids import games, quiz
 
     remind, action = (
-        (lambda: game.lines.say("riddle.remind"), "wait") if isinstance(game, Riddle)
+        (lambda: riddle_reminder(game), "wait") if isinstance(game, Riddle)
         else (quiz.reminder(game), "quiz_wait") if isinstance(game, quiz.Quiz) else (games.reminder(game), "game_wait"))
     if not remind:
         return None

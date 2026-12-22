@@ -1,0 +1,20 @@
+about: A bare yes or no after the robot's question in a game is understood as the answer to it
+owner: kids-modes
+board: true
+steps:
+  - say: Hét éves vagyok. Játsszunk memóriát!
+    expect: {mode: game, item: memory}
+  - say: Unom.
+    expect: {mode: none, reply: '\?', tools_not: '.'}
+  - say: Nem.
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.'}
+  - say: Egy és kettő.
+    expect: {mode: game, model_calls: 0, reply: Az egyes .+ A kettes}
+  - say: Kilépek.
+    expect: {mode: game, model_calls: 0}
+  - say: Játsszunk amőbát!
+    expect: {mode: game, item: tictactoe}
+  - say: Unom.
+    expect: {mode: none, reply: '\?', tools_not: '.'}
+  - say: Igen.
+    expect: {mode: game, item: game_end, model_calls: 1, tools: start_mode}
