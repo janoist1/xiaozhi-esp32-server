@@ -1492,7 +1492,10 @@ class ConnectionHandler:
                 return True
             self.story_active = False
             kids_modes.settle(self, plan)
-            self._mode_opening = (sid, text) if inside else None
+            # "Rendben, két perc." is a segment of its own and confirms the timer. Other modes begin with a question, and
+            # their short first sentence ("Jó, játsszunk!") may be the model's own preamble.
+            timer = plan.routine is not None and plan.routine.note == "timer"
+            self._mode_opening = (sid, text.split(".")[0] if timer else text) if inside else None
             if ops:
                 self._pending_board = (sid, ops)  # Shown with the first audio packet.
             speech = kids_languages.speech(move.game)

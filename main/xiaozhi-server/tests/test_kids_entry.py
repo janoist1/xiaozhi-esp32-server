@@ -191,6 +191,19 @@ def test_a_short_confirmation_counts_as_heard(talk):
     assert real._pending_riddle is None
 
 
+@pytest.mark.parametrize("wanted, preamble", [(dict(kind="menu"), "Jó, játsszunk!"), (dict(kind="tale"), "Szívesen mesélek!")])
+def test_a_preamble_like_the_first_short_sentence_opens_nothing(talk, wanted, preamble):
+    real, b, say = talk
+    real.kids_asked = wanted["kind"] == "menu"  # the tale asks for the age first
+    say("Valami ilyesmit kérnék.", [("start_mode", wanted)])
+    question = real.said.pop()
+    assert question.startswith(preamble)
+    play(real, preamble)
+    assert real._pending_riddle
+    play(real, question)
+    assert real._pending_riddle is None
+
+
 def test_an_interrupted_filler_leaves_nothing_open(talk):
     real, b, say = talk
     real.kids_asked = True
