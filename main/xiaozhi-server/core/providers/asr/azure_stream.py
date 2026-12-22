@@ -203,9 +203,12 @@ def _learned_phrases(conn):
 
 def _kids_phrases(conn):
     from core import kids
-    from core.kids import games
+    from core.kids import games, routines
 
-    return games.phrase_hints(getattr(conn, "active_riddle", None)) if kids.enabled(conn) else ()
+    if not kids.enabled(conn):
+        return ()
+    desk = routines.desk_of(conn)
+    return games.phrase_hints(getattr(conn, "active_riddle", None), routine=bool(desk and desk.item))
 
 
 def _record_phrase_learning(conn, text, raw_text):

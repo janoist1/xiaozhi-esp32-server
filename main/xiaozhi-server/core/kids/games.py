@@ -469,16 +469,26 @@ def route(game, transcript, *, rng=random):
     return move("game_unclear", f"Ezt nem értettem. {ask}", replace(game, unclear=game.unclear + 1))
 
 
-REQUESTS = ("kvízezzünk", "kérek egy kvízt", "kvízkérdést", "találós kérdést", "szókitalálót", "játsszunk amőbát", "játsszunk memóriát",
-            "tanuljunk angolul", "tanuljunk németül", "mossunk fogat", "állíts be időzítőt")
+REQUESTS = ("kvíz", "kvízezzünk", "kvízkérdés", "kérek egy kvízkérdést", "találós kérdés", "találós kérdést", "mesélj egy mesét", "szókitalálót",
+            "játsszunk amőbát", "játsszunk memóriát", "tanuljunk angolul", "tanuljunk németül", "mossunk fogat", "állíts be időzítőt")
+CONTROLS = ("tippelek", "feladom", "következő", "segítség")
+# Never a bare "A": in Hungarian that is the commonest word of all.
+CHOICES = ("A betű", "B betű", "C betű", "az első", "a második", "a harmadik")
 
 
-def phrase_hints(game):
-    """Words the recogniser should expect: how to ask for a mode, and the choices the child has just heard. Never a riddle's answer."""
+def phrase_hints(game, routine=False):
+    """Words the recogniser should expect: how to ask for a mode and steer it, and the choices the child has just heard. Never the answer of a
+    riddle or a guessed word: the recogniser would turn wrong guesses into it."""
     from core.kids import languages
 
     asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) and not game.backwards else None
-    return (*(asked.options if asked and not asked.solved else ()), *REQUESTS)
+    if asked and not asked.solved:
+        own = (*asked.options, *CHOICES)
+    elif isinstance(game, TicTacToe) and not game.over:
+        own = tuple(cell_name(i) for i, c in enumerate(game.cells) if not c)
+    else:
+        own = ()
+    return (*own, *(("kész", "kész vagyok") if routine else ()), *CONTROLS, *REQUESTS)
 
 
 def ops(game):

@@ -776,7 +776,14 @@ def test_no_riddle_accepts_another_riddles_answer_by_sound():
 def test_recogniser_expects_requests_and_open_choices_but_no_riddle_answer():
     from core.kids import games
 
-    assert {"kvízezzünk", "kvízkérdést"} <= set(games.phrase_hints(None))
-    assert {"nyolc", "négy", "hat"} <= set(games.phrase_hints(game()))
-    item = RIDDLES[0]
-    assert games.phrase_hints(humor.Riddle(item, 0.0)) == games.REQUESTS and item["answer"] not in games.REQUESTS
+    idle = games.phrase_hints(None)
+    assert {"kvíz", "kvízezzünk", "kérek egy kvízkérdést", "találós kérdés", "tippelek", "feladom", "következő", "segítség"} <= set(idle) and len(idle) <= 20
+    running = games.phrase_hints(game())
+    assert {"nyolc", "négy", "hat", "B betű", "a második"} <= set(running) and "A" not in running and len(running) <= 30
+    assert "kész" in games.phrase_hints(None, routine=True) and "kész" not in idle
+    assert [quiz.choice(game(), said) for said in ("A betű", "B betű", "C betű", "az első", "a második", "a harmadik")] == [0, 1, 2, 0, 1, 2]
+    assert "A1" in games.phrase_hints(games.TicTacToe()) and "A1" not in games.phrase_hints(games.TicTacToe(cells=("X",) + (None,) * 8))
+    for item in RIDDLES:  # None of the fixed words is a riddle's answer, and an open riddle adds nothing.
+        assert games.phrase_hints(humor.Riddle(item, 0.0)) == idle and not {item["answer"], *item["accept"]} & set(idle)
+    for word in library.everything("word"):
+        assert not {word["word"], *word["accept"]} & set(idle)
