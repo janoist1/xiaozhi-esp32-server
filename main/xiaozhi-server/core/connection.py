@@ -297,6 +297,7 @@ class ConnectionHandler:
         self.lesson = None
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
+        self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
         # tts相关变量
@@ -1439,9 +1440,14 @@ class ConnectionHandler:
     def _turn_cancelled(self, current_sentence_id):
         return self.client_abort or current_sentence_id != self.sentence_id
 
+    def opening_heard(self, sid):
+        """False while only a filler or the model's preamble was sent, but not yet the mode it started."""
+        opening = getattr(self, "_mode_opening", None)
+        return not opening or opening[0] != sid or spoken_history.began(self, *opening)
+
     def _finish_riddle_start(self, sid, *, heard):
         with self._turn_lock:
-            if sid != self.sentence_id:
+            if sid != self.sentence_id or heard and not self.opening_heard(sid):
                 return
             activate, self._pending_riddle = self._pending_riddle, None
             if heard and activate:
@@ -1486,6 +1492,7 @@ class ConnectionHandler:
                 return True
             self.story_active = False
             kids_modes.settle(self, plan)
+            self._mode_opening = (sid, text) if inside else None
             if ops:
                 self._pending_board = (sid, ops)  # Shown with the first audio packet.
             speech = kids_languages.speech(move.game)
@@ -1510,7 +1517,10 @@ class ConnectionHandler:
                     self._pending_riddle = plan.routine.apply
                     self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
             elif not commit:
-                self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
+                offer = replace(move.game, last_move=time.monotonic()) if move.game else None
+                self.active_riddle = None if inside else offer
+                if inside and offer:  # The offer may still wait behind a filler.
+                    self._pending_riddle = lambda: setattr(self, "active_riddle", offer)
                 if plan.question:  # An unheard question must not claim the next turn.
                     self._pending_riddle = lambda: kids_modes.arm(self, plan.question)
                 self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith(("quiz", "game")) else None
@@ -1541,8 +1551,15 @@ class ConnectionHandler:
             if kids_entry.as_lesson(self, wanted, text, speaker):
                 if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending and not kids_state.open_game(self):  # chat() has counted this turn already.
                     return None, f"Learning mode is on already.{kids_entry.about(wanted.topic)} Go on with the <lesson> rules."
-                turn = lesson.on_user_turn(self, kids_entry.lesson_request(wanted, text), speaker, sid)
-                if not turn or not turn.current:
+                with self._turn_lock:
+                    if self._turn_cancelled(sid):
+                        return None, kids_entry.UNAVAILABLE
+                    self.story_active = False  # A tale would keep the lesson away.
+                for said in (text, ""):  # "Ne mesét, inkább tanulni!" would refuse the lesson; the model has understood it.
+                    turn = lesson.on_user_turn(self, kids_entry.lesson_request(wanted, said), speaker, sid)
+                    if turn and turn.current:
+                        break
+                else:
                     return None, "No learning mode now. Teach it yourself in small steps, with one question at a time."
                 with self._turn_lock:
                     if not lesson.commit(self, turn, sid, message):
@@ -1557,7 +1574,10 @@ class ConnectionHandler:
                     if self._turn_cancelled(sid):
                         return None, kids_entry.UNAVAILABLE
                     kids_entry.begin_tale(self, plan, sid)
-                kids_modes.finish(self, plan)
+                try:
+                    kids_modes.finish(self, plan)
+                except Exception as exc:  # The tale is on all the same.
+                    self.logger.bind(tag=TAG).warning(f"Tale not recorded ({type(exc).__name__})")
                 return None, kids_entry.tell(plan, wanted.topic)
             return plan, kids_entry.told(wanted, plan)
         except Exception as exc:
@@ -1738,7 +1758,7 @@ class ConnectionHandler:
             if "board_show" in advertised_tools:
                 telling = kids_boards.telling(self)
                 board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else
-                                       board.INSTRUCTION + board.drawing_note(board.hub.board(self.device_id)))
+                                       board.INSTRUCTION + board.drawing_note(self.device_id, getattr(self, "scope", None)))
             else:
                 messages = board.without_board_calls(messages)
             if playing := kids_state.block(self):

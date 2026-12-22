@@ -50,12 +50,12 @@ def facts(turns):
     every = [norm(s) for one in said for s in one if len(s.split()) >= 3]
     counts = Counter(every)
     back = [s for a, b in zip(said, said[1:]) for s in {norm(x) for x in a if len(x.split()) >= 3} & {norm(x) for x in b}]
-    openings = [" ".join(norm(one[0]).split()[:2]) for one in said if one]
+    openings = [" ".join(norm(one[0]).split()[:2]) if one else "" for one in said]
     modes = [((t.row.get("kids") or {}).get("mode") or "") for _, t in turns]
     first = next((i + 1 for i, m in enumerate(modes) if m), None)
     asked = sum(bool(re.search(r"hogy hívnak|hány éves|mi a neved", t.reply, re.I)) for _, t in turns)
     return dict(turns=len(turns), first_mode_turn=first, repeated_sentences=sum(n - 1 for n in counts.values() if n > 1),
-                repeated_back_to_back=len(back), same_opening_twice_in_a_row=sum(a == b for a, b in zip(openings, openings[1:])),
+                repeated_back_to_back=len(back), same_opening_twice_in_a_row=sum(a == b != "" for a, b in zip(openings, openings[1:])),
                 asked_who=asked, words_per_reply=round(sum(len(" ".join(s).split()) for s in said) / max(1, len(said))),
                 most_repeated=[f"{n}x {s}" for s, n in counts.most_common(3) if n > 1])
 
@@ -126,7 +126,7 @@ def report(sessions, folder):
                     + " | ".join(str(s.facts.get(k)) for k in keys) + " |" + (f" {s.result.error}" if s.result.error else ""))
     for s in sessions:
         rows.append(f"\n{s.case['name']}: {s.verdict.get('best', '')}")
-        rows += [f"  - {p.get('kind')}: \"{p.get('quote')}\" {p.get('why')}" for p in s.verdict.get("problems", [])]
+        rows += [f"  - {p.get('kind')}: \"{p.get('quote')}\" {p.get('why')}" if isinstance(p, dict) else f"  - {p}" for p in s.verdict.get("problems") or []]
         rows += [f"  - counted: {line}" for line in s.facts.get("most_repeated", [])]
     text = "\n".join(rows)
     (folder / "report.md").write_text(text, encoding="utf-8")

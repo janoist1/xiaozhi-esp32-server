@@ -38,10 +38,11 @@ def assignment(scope):
 
 
 def _continues(old, parts):
-    """The same drawing with something added or changed. A new subject under the same ID shares nothing with the old one."""
+    """The same drawing with something added, moved or taken away: most of its pictures are still there."""
     if not old or old["op"] != "draw" or not isinstance(parts, list):
         return False
-    return bool({part.split(" ")[0] for part in old["parts"]} & {part.split(" ")[0] for part in parts if isinstance(part, str)})
+    before, now = {part.split(" ")[0] for part in old["parts"]}, {part.split(" ")[0] for part in parts if isinstance(part, str)}
+    return 2 * len(before & now) > len(before)
 
 
 class Viewer:
@@ -84,7 +85,7 @@ class Board:
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
         self.scene = Scene()
-        self.drawn = None  # the last turn that drew
+        self.shown = self.drawn = None  # the last turn in which the model showed something, and in which it drew
         self.log = deque()
         self.times = deque()
         self.calls = set()
@@ -128,18 +129,22 @@ class Board:
 
     def redraw(self, turn, ops):
         """A new drawing replaces the board, whatever the model remembered to clear. An update of the drawing on the board keeps it,
-        and the batches of one reply belong together."""
-        if not isinstance(ops, list):
+        and the batches of one reply belong together. A running clock stays."""
+        if not isinstance(ops, list) or not ops:
             return ops
         parts = {op["id"]: op.get("parts") for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("id"), str)}
-        if not parts:
-            return ops
         cleared = ops[0] == {"op": "clear"}
-        if self.drawn == turn:
-            return ops[1:] if cleared else ops
-        if cleared or not self.scene.items or all(_continues(self.scene.items.get(key), new) for key, new in parts.items()):
+        if self.shown == turn:
+            return ops[1:] if cleared and len(ops) > 1 and (parts or self.drawn == turn) else ops
+        if cleared or not parts or not self.scene.items or all(_continues(self.scene.items.get(key), new) for key, new in parts.items()):
             return ops
-        return [{"op": "clear"}, *ops]
+        return [{"op": "clear"}, *(op for op in self.scene.items.values() if op["op"] == "countdown"), *ops]
+
+    def showed(self, turn, ops):
+        """The batch was accepted, perhaps to appear with the first sound."""
+        self.shown = turn
+        if any(op["op"] == "draw" for op in ops):
+            self.drawn = turn
 
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
@@ -285,8 +290,11 @@ INSTRUCTION = (
 )
 
 
-def drawing_note(target):
-    """What the board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+def drawing_note(device, scope=None):
+    """What the robot's own open board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+    target = hub.boards.get(normalize(device))
+    if not target or not hub.connected(device, scope):
+        return ""
     drawings = [dict(id=op["id"], back=op["back"], parts=op["parts"], alt=op["alt"]) for op in target.scene.items.values() if op["op"] == "draw"]
     if not drawings:
         return ""
