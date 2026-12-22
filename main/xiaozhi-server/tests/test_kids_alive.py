@@ -354,7 +354,7 @@ def test_every_quiz_answer_can_be_denied_and_confirmed():
 
 
 def test_a_withdrawn_cell_is_asked_again():
-    for text in ("B2! Mégse!", "B2! Visszavonom!", "B2! Bocsi, tévedtem!", "B2! Elrontottam!", "Jó, akkor B2! Jaj, mégsem!"):
+    for text in ("B2! Vissza!", "B2! Jaj, vissza!", "B2! Mégse!", "B2! Visszavonom!", "B2! Bocsi, tévedtem!", "B2! Elrontottam!", "Jó, akkor B2! Jaj, mégsem!"):
         game = tictactoe()
         move = humor.current_move(player(game), text)
         assert (move.action, move.game.cells) == ("game_unclear", game.cells) and has(move.text, "ttt.remind"), text
@@ -370,6 +370,7 @@ CHATTY = ("Szerintem {} lesz az, mert az a legjobb!", "Jaj, mondtam már, hogy {
 
 def test_every_solution_is_accepted_in_a_chatty_sentence():
     failed = []
+    assert library.active("word") and library.active("quiz")
     for sentence in CHATTY:
         for item in humor._catalog("riddles"):
             for said in {form.strip("?") for form in (item["answer"], *item["accept"][:1])}:
@@ -377,7 +378,7 @@ def test_every_solution_is_accepted_in_a_chatty_sentence():
                     continue  # "Szerintem mi lesz az" asks.
                 if not passed_on.supported(humor.Riddle(item, time.monotonic()), said, sentence.format(said)):
                     failed.append((item["id"], sentence.format(said)))
-        for item in library.active("words"):
+        for item in library.active("word"):
             game = games.WordGame(band=SMALL, word=item, riddle=games._word_riddle(item, SMALL, lines.Lines()))
             if not passed_on.supported(game, item["word"], sentence.format(item["word"])):
                 failed.append((item["id"], sentence.format(item["word"])))
@@ -401,7 +402,7 @@ def test_the_model_may_pass_on_only_the_corrected_option():
     assert not passed_on.supported(KING, "Mátyás király", "Hát, valamelyik király, mert az híres!")
 
 
-GO_ON = ("Jee, eltaláltam! Igen, mehet még egy kérdés!", "Jee, eltaláltam! Igen, mehet", "Igen, mehetünk! Jött egy új kérdés? Hihi,", "Igen, kezdjük gyorsan!", "Igen! Nagyon okos vagyok!",
+GO_ON = ("Igen, kérek szépen!", "Kérünk!", "Kérünk szépen!", "Igen, kérünk még egyet!", "Jee, eltaláltam! Igen, mehet még egy kérdés!", "Jee, eltaláltam! Igen, mehet", "Igen, mehetünk! Jött egy új kérdés? Hihi,", "Igen, kezdjük gyorsan!", "Igen! Nagyon okos vagyok!",
          "Igen! Ügyes vagy, Robi!", "Hihi, de jó! Igen, jöhet!", "Jaj, de izgi! Igen, igen, igen!", "Igen, folytassuk! Jaj, én tudtam, hogy", "Igen, jöhet! Csak ne legyen nagyon nehéz!", "Jöhet! De ez nehéz lesz, ugye? Mondj egy nehezet!", "Igen, kérek még egyet! Csak most nehezebbet, jó?")
 AGAIN = {
     "Játsszunk még egyet?": "Játsszunk! / Még egyet!", "Jöhet egy új kör?": "Jöhet! / Jöhet egy új kör! / Új kör!", "Kezdjük újra?": "Kezdjük! / Kezdjük újra! / Újra!",
@@ -699,7 +700,8 @@ def test_the_model_cannot_solve_it_for_the_child(talk, ask):  # noqa: F811
     ("riddle", "csiga", "Csi ga! Mondtam már!", True), ("riddle", "csiga", "Kutya? Vagy nem is tudom.", False),
     ("riddle", "kérek egy tippet", "Ez nehéz.", True), ("riddle", "kérek egy tippet", "Ez nehéz, talán a csiga!", False), ("riddle", "feladom", "Jaj, feladom, túl nehéz ez nekem!", True),
     ("riddle", "feladom", "Unom ezt.", False),
-    ("riddle", "feladom", "Nem, feladom!", True), ("riddle", "feladom", "Nem, mondd meg, légyszi!", True), ("riddle", "feladom", "Nem adom fel!", False), ("riddle", "feladom", "Nem, nem adom fel!", False),
+    ("riddle", "feladom", "Nem, feladom!", True), ("riddle", "feladom", "Nem, mondd meg, légyszi!", True), ("riddle", "feladom", "Nem adom fel!", False), ("riddle", "feladom", "Sosem adom fel!", False), ("riddle", "feladom", "Dehogy adom fel!", False),
+    ("riddle", "feladom", "Soha nem adom fel!", False), ("riddle", "feladom", "Dehogyis adom fel!", False), ("riddle", "feladom", "Eszem ágában sincs feladni!", False), ("riddle", "feladom", "Nem, nem adom fel!", False),
     ("quiz", "nyolc", "Unom ezt.", False), ("quiz", "nyolc", "Mondtam már, hogy nyolc, nem érted?", True), ("quiz", "nyolc", "A második, mondtam már!", True),
     ("quiz", "nyolc", "Az első, mondtam már!", False), ("quiz", "a második", "Hát, a nyolc, azt hiszem!", True), ("quiz", "a második", "Ez nehéz.", False),
     ("quiz", "hat", "Hát, ezt unom.", False), ("quiz", "hat", "Hát, a hat, na!", True), ("quiz", "kérek egy tippet", "Ez nehéz.", False),

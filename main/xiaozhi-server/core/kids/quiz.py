@@ -16,12 +16,12 @@ _REQUEST = re.compile(
     rf"(?:(?:na|jo|akkor|most|gyere) )*(?:(?:kvizezzunk|kvizezhetnenk|kvizezunk)(?: (?:egyet|egy kicsit|egy jot))?"
     rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami|par|nehany|nekem|nekunk) )*{_QUIZ}"
     rf"|(?:(?:egy|uj) )?{_QUIZ}(?: (?:kerek|kerunk|johet|legyen|szeretnek|szeretnenk|akarok))?)")
-_YES = frozenset("igen jo johet mehet mehetunk persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
+_YES = frozenset("igen jo johet mehet mehetunk persze kerek kerunk kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
                  "feltehetsz tegyel mondj mondjal".split())
 _NO = frozenset("nem ne nincs eleg hagyjuk abba abbahagyjuk vege befejeztuk fejezzuk be".split())
 ENOUGH = _NO - {"nem", "ne", "nincs", "be"}  # These also end an open question.
 _TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj fel egyhez "
-                                 "kedvem ujabb ujabbat uj".split())
+                                 "kedvem ujabb ujabbat uj szepen".split())
 _FILLERS = frozenset("a az egy ez azt ugye szerintem talan biztos biztosan na jo legyen valasz valaszom tipp tippem betu lesz lehet mondjuk robi mikrobi "
                      "mondom hogy es persze gondolom hiszem tuti tutira vagyok benne van volt biztosra en asszem akkor hoppa ja jaj o oh".split())
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
@@ -59,7 +59,7 @@ _JOY = frozenset("jaj jee je juhu hurra hihi haha hehe hu huha wow yes ez az ann
                  "tetszik tetszett joo juj".split())
 _PRAISED = frozenset("okos ugyes szuper klassz kiraly meno vicces jo".split())
 # "B2! Mégse!", "Bocsi, tévedtem": what was said before it no longer counts. "Mégse B2" denies what comes after.
-TAKES_BACK = re.compile(r"(?:\b(?:bocs\w*|jaj|ja|hoppá)[\s,.!]+)*\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|visszavonom(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
+TAKES_BACK = re.compile(r"(?:\b(?:bocs\w*|jaj|ja|hoppá)[\s,.!]+)*\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|vissza(?:vonom)?(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
 MODE = "quiz"
 
