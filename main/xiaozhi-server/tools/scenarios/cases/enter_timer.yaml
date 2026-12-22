@@ -1,18 +1,19 @@
 about: A timer starts from short, loose and misheard sentences
 owner: product
 board: true
+# Never the same length twice in a row: that is a remark about the running timer (timer_mentioned_again).
 each:
   confirm: "Igen, azt!"
   expect: {mode: routine, item: timer}
   say:
     - "Kétperces időzítő."
-    - "Időzíts két percet!"
+    - "Időzíts három percet!"
     - "Mérj nekem két percet, légy szíves!"
-    - "Két perc múlva szóljál rám!"
+    - "Négy perc múlva szóljál rám!"
     - "Tartsunk három perc pihenőt!"
     - "Számold vissza az egy percet!"
     - "Kapcsolj be egy két perces időzőt!"
     - "Stoppolj le egy percet nekem!"
-    - "Egy perc szünetet szeretnék most tartani."
+    - "Három perc szünetet szeretnék most tartani."
     - "Jelezz, ha letelt két perc!"
-    - "Állíts be kétperces időzítőt!"
+    - "Állíts be háromperces időzítőt!"

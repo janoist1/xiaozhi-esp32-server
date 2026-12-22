@@ -338,6 +338,19 @@ def test_the_last_option_after_a_correction_counts(game, text, chosen):
         assert quiz.choice(game, text) is None and move.action in ("quiz_unclear", "ordinary")
 
 
+@pytest.mark.parametrize("text", [
+    "Piros, fehér, zöld? Nem, várj, zöld, fehér, piros!", "Fehér, piros, zöld, vagy inkább zöld, fehér, piros", "Zöld! Jaj, fehér, piros, zöld!",
+    "Zöld, fehér, piros!", "Nem piros, fehér, zöld, hanem fehér, piros, zöld!"])
+def test_another_order_of_the_flag_colours_is_never_right(text):
+    """With the real question: its accepted form holds the same three words."""
+    from core.kids import library
+
+    item = next(i for i in library.active("quiz") if "zászló" in i["question"] and i["answer"].startswith("piros"))
+    assert item["accept"]
+    game = quiz.Quiz(item, (item["answer"], *item["wrong"]), time.monotonic())
+    assert quiz.choice(game, text) != 0 and quiz.choice(game, "Piros, fehér, zöld!") == 0
+
+
 BREAD = asked("Miből készül a palacsinta?", "lisztből, tejből és tojásból", "homokból és vízből", "csak cukorból")
 
 
