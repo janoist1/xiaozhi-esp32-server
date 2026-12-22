@@ -87,9 +87,10 @@ def test_language_is_stored_only_with_a_sure_child(tmp_path):
         assert languages.resolve(later, services, "language", child) == "language:de"
         assert languages.resolve(later, services, "language:en", child) == "language:en"
         assert languages.resolve(later, services, "language", who.replace(child, certain=False)) == "language"
-        languages.save(here, services, "language:en", who.replace(child, name="Anna"))
+        languages.save(here, services, "language:en", who.replace(child, name="Anna", profile={"name": "Anna"}))
+        languages.save(here, services, "language:en", who.replace(child, name="Zsófi"))
     members = {m["name"]: m for m in services.family.members("home")}
-    assert members["Peti"]["age"] == 8 and members["Anna"][family_core.LANGUAGE] == "en"
+    assert set(members) == {"Peti", "Anna"} and members["Peti"]["age"] == 8 and members["Anna"][family_core.LANGUAGE] == "en"
     services.family.replace_member("home", "Peti", dict(name="Peti", age=8, facts=[]))
     assert services.family.members("home")[0][family_core.LANGUAGE] == "de"
     assert "de" not in family_core.describe(members["Peti"]).split()

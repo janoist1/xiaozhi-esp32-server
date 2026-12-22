@@ -201,6 +201,13 @@ def _learned_phrases(conn):
     return islice(phrases, LEARNED_PHRASE_LIMIT)
 
 
+def _kids_phrases(conn):
+    from core import kids
+    from core.kids import games
+
+    return games.phrase_hints(getattr(conn, "active_riddle", None)) if kids.enabled(conn) else ()
+
+
 def _record_phrase_learning(conn, text, raw_text):
     try:
         bot_reply = phrase_learning.last_bot_reply(conn)
@@ -298,6 +305,7 @@ class ASRProvider(ASRProviderBase):
 
         readers = (
             ("learned", 50, lambda: _learned_phrases(conn)),
+            ("kids", 45, lambda: _kids_phrases(conn)),
             ("config", 40, lambda: self.config_phrases),
             ("prompt", 30, lambda: extract_prompt_phrases(getattr(conn, "prompt", None))),
             ("tools", 20, lambda: extract_tool_results(dialogue())),

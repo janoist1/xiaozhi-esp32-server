@@ -32,6 +32,7 @@ class Plan:
     story: bool = False
     outline: dict | None = field(default=None, repr=False)  # the prepared tale to tell, and
     remember: object = field(default=None, repr=False)      # what marks it as told
+    overheard: who.Listener | None = field(default=None, repr=False)  # an age said in ordinary talk
     tale: bool = False  # a story for a child, so an unknown age gets the youngest band
     request: str = field(default="", repr=False)  # the tale asked for before the question
 
@@ -81,6 +82,7 @@ def route(conn, query, speaker, move):
         return plan
     try:
         text = humor._transcript(query)
+        plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
         story = story_mode.enabled(conn) and story_mode.is_story_request(text)
         if pending and not pending.expired and move.action == "ordinary" and not story and not who.moves_on(text):
             listener = who.answer(conn, services, text, speaker)
@@ -139,8 +141,8 @@ def _start(conn, services, kind, listener, robot_first=False):
 
 def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
-    if plan.listener:
-        who.remember(conn, plan.listener)
+    if listener := plan.listener or plan.overheard:
+        who.remember(conn, listener)
     conn.kids_question = None
 
 

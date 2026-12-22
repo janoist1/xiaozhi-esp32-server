@@ -469,6 +469,18 @@ def route(game, transcript, *, rng=random):
     return move("game_unclear", f"Ezt nem értettem. {ask}", replace(game, unclear=game.unclear + 1))
 
 
+REQUESTS = ("kvízezzünk", "kérek egy kvízt", "kvízkérdést", "találós kérdést", "szókitalálót", "játsszunk amőbát", "játsszunk memóriát",
+            "tanuljunk angolul", "tanuljunk németül")
+
+
+def phrase_hints(game):
+    """Words the recogniser should expect: how to ask for a mode, and the choices the child has just heard. Never a riddle's answer."""
+    from core.kids import languages
+
+    asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) and not game.backwards else None
+    return (*(asked.options if asked and not asked.solved else ()), *REQUESTS)
+
+
 def ops(game):
     """The whole picture of a game. A word appears only when it is solved."""
     from core.kids import languages

@@ -131,7 +131,8 @@ def save(conn, services, wanted, listener):
     if not _profile_allowed(conn, listener):
         return
     try:
-        if (_member(services, listener) or {}).get(family_core.LANGUAGE) != lang:
+        member = _member(services, listener)
+        if (member or listener.profile) and (member or {}).get(family_core.LANGUAGE) != lang:  # Not a stranger who only plays.
             services.family.set_language(listener.household, listener.name, lang)
     except Exception as exc:
         log.warning("Language not saved (%s)", type(exc).__name__)

@@ -11,10 +11,11 @@ from core.utils.exit_phrases import is_exit_phrase
 from core.utils.stop_phrases import fold
 
 _ASK = r"(?:kerek|kerunk|szeretnek|szeretnenk|mondj|adj|tegyel fel|johet|legyen|csinaljunk|jatsszunk|inditsd el)"
+_QUIZ = r"kviz(?:t|est)?(?: ?(?:kerdes(?:t|eket)?|jatekot))?"  # The recogniser often writes "kvíz kérdést".
 _REQUEST = re.compile(
     rf"(?:(?:na|jo|akkor|most|gyere) )*(?:(?:kvizezzunk|kvizezhetnenk|kvizezunk)(?: (?:egyet|egy kicsit|egy jot))?"
-    rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami) )*kviz(?:t|jatekot|kerdest|est)?"
-    rf"|(?:egy )?kviz(?:t|kerdest|jatekot)?(?: (?:kerek|kerunk|johet|legyen))?)")
+    rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami|par|nehany|nekem|nekunk) )*{_QUIZ}"
+    rf"|(?:(?:egy|uj) )?{_QUIZ}(?: (?:kerek|kerunk|johet|legyen|szeretnek|szeretnenk|akarok))?)")
 _YES = frozenset("igen jo johet mehet persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot".split())
 _NO = frozenset("nem ne eleg hagyjuk abba vege befejeztuk fejezzuk be".split())
 _TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj".split())
@@ -116,7 +117,7 @@ def choice(game, text):
         return None
     fillers = _FILLERS | {"hat"} if "hát" in text.lower() else _FILLERS  # Folded, "hát" (well) and "hat" (six) are the same.
     said = [w for w in words.split() if w not in fillers]
-    exact = [i for i, option in enumerate(game.options) if said and said == _names(option)]  # "piros, fehér, zöld": the order counts
+    exact = [i for i, option in enumerate(game.options) if humor.sounds_like(option, text) or said and said == _names(option)]  # "piros, fehér, zöld": the order counts
     if exact:
         return exact[0]
     if letter := _LETTER.fullmatch(words):

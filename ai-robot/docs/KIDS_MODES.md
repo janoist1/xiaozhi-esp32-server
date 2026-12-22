@@ -75,8 +75,10 @@ The question needs no model call. The next reply always moves on: an age is used
 or a go-ahead starts the mode at the youngest band. Anything else is simply answered. The age is asked only for a riddle, a
 quiz, or a clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
 
-If the child gives both a name and an age, they go to the family memory (same rules and grant as the existing
-`family_memory` tool), unless an age is already stored. The admin **Család** tab can correct them. A probable voice of
+An age said in ordinary talk ("tíz éves vagyok") counts for the rest of the connection too, but only as a plain statement about the speaker.
+
+If the child gives both a name and an age and the family already knows that name, a missing age is added to the family memory (same grant as
+the existing `family_memory` tool). Somebody new who only plays is kept for the conversation, not stored. The admin **Család** tab can correct them. A probable voice of
 somebody over 16 is ignored: a child may be speaking. A known adult is not asked and gets no child rules. Jokes keep their own fixed limit.
 
 ## Quiz (`core/kids/quiz.py`)
@@ -84,7 +86,8 @@ somebody over 16 is ignored: a child may be speaking. A known adult is not asked
 "Kvízezzünk!" starts it; with a subject ("kvízezzünk matekból") it is a lesson, as before. The server reads a question with three
 shuffled choices and judges the answer by itself: the words, "B", "a második" or a number. One wrong try is allowed, then it tells the
 answer with an explanation and asks whether to go on. No score is compared with anyone. A question or tale is not repeated until the
-band's others were used (`kids_played.json`, per robot). Any other request ends the quiz and is answered normally.
+band's others were used (`kids_played.json`, per robot). The recogniser gets the open choices and the usual requests as phrase hints; a
+riddle's answer never. A riddle answer also counts when it is only spelled as it sounds ("adagáj" for "a dagály"). Any other request ends the quiz and is answered normally.
 
 ## Games (`core/kids/games.py`)
 
