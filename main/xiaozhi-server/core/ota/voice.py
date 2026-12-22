@@ -72,11 +72,20 @@ async def answer(conn, action="status"):
                 "on, then answer \"igen\" to its question.")
     try:
         await store.workers.run(store.offer_now, device)
-        await asyncio.wait_for(conn.websocket.send(json.dumps({"type": "ota", "op": "check"})), timeout=1)
     except ValueError:
         return f"{current} The update cannot be offered right now; say so briefly."
     except Exception as exc:
         log.warning(f"firmware_update offer failed: {type(exc).__name__}")
+        return "The update could not be requested right now; say so briefly."
+    try:
+        await asyncio.wait_for(conn.websocket.send(json.dumps({"type": "ota", "op": "check"})), timeout=1)
+    except Exception as exc:
+        # Without the poll the robot would ask at some later check, maybe to an empty room: withdraw.
+        log.warning(f"firmware_update poll request failed: {type(exc).__name__}")
+        try:
+            await store.workers.run(store.cancel_offer_now, device)
+        except Exception as cancel_exc:
+            log.warning(f"firmware_update offer withdrawal failed: {type(cancel_exc).__name__}")
         return "The update could not be requested right now; say so briefly."
     # The robot asks right after this reply, once the conversation has ended.
     conn.close_after_chat = True

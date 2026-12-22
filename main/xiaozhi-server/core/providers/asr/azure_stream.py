@@ -86,7 +86,9 @@ class _Transcript:
     def _notify(self):
         # Only wake a waiter for events *after* the decision. Earlier finals
         # may already have been superseded by a partial for a new segment.
-        if (self.waiting or self.ota and self.first_final is not None) and not self.loop.is_closed():
+        # An OTA reply wakes only on its answer or the end of the stream, never on noise or a filler.
+        wake = self.first_final is not None or self.stopped if self.ota else self.waiting
+        if wake and not self.loop.is_closed():
             self.loop.call_soon_threadsafe(self.ready.set)
 
     def update(self, event, final):
@@ -106,7 +108,11 @@ class _Transcript:
                 return
             self.partial = ""
             if self.ota:
-                self.first_final = "" if r.reason == sdk.ResultReason.NoMatch else text
+                # The first real reply decides, as before; noise (NoMatch) and bare hesitation sounds
+                # before it do not close the window. A background sentence still ends it as unclear.
+                text = "" if r.reason == sdk.ResultReason.NoMatch else text
+                if not consent.is_filler(text):
+                    self.first_final = text
                 self._notify()
                 return
             if r.reason == sdk.ResultReason.NoMatch:
@@ -183,7 +189,9 @@ class _Turn:
         peak = float(np.max(np.abs(samples))) if samples.size else 0
         if peak > self.peak:
             self.peak = peak
-            self.gain = min(24.0, -3.0 - 20 * math.log10(peak / 32768))
+            # Less boost for an OTA reply: room noise must not be lifted into words.
+            limit = 12.0 if self.ota_reply else 24.0
+            self.gain = min(limit, -3.0 - 20 * math.log10(peak / 32768))
         if not self.gain:
             return frame
         return np.clip(samples * (10 ** (self.gain / 20)), -32768, 32767).astype("<i2").tobytes()
@@ -364,7 +372,7 @@ class ASRProvider(ASRProviderBase):
         await super().receive_audio(conn, pcm_frame, audio_have_voice)
         now = time.monotonic()
         turn = self._turn
-        if self.isolated and (audio_have_voice or turn):
+        if self.isolated and (audio_have_voice or turn or (owner and owner.reply)):
             # Reserve whole seconds before opening the stream or crossing the
             # paid boundary. Avoid rewriting the file for every 60 ms frame.
             size = turn.audio_bytes + len(pcm_frame) if turn else sum(map(len, conn.asr_audio))
@@ -377,7 +385,9 @@ class ASRProvider(ASRProviderBase):
                     return
                 paid += seconds * 32000
         if turn is None:
-            if not audio_have_voice:
+            # An OTA reply streams from its first frame: Azure finds the speech itself, so a quiet or
+            # far "igen" that Silero misses is still heard.
+            if not audio_have_voice and not (owner and owner.reply):
                 return
             self._turn = turn = _Turn(conn, started=now, owner=owner)
             turn.result.private = self.isolated

@@ -638,9 +638,11 @@ class OtaStore:
                        "SELECT rowid FROM event WHERE device = ? ORDER BY rowid DESC LIMIT 1 OFFSET ?), 0)",
                        (device, device, HISTORY_LIMIT - 1))
             # Firmware schema 1 queues reports without a boot ID or a sequence number.
+            # Any report on the flagged assignment (offered, declined, deferred, ...) means the robot has
+            # acted on the offer-now request: a lost "offered" report must not make it ask again after "nem".
             db.execute("UPDATE device SET state = ?, "
-                       "offer_now = CASE WHEN assignment_id = ? AND ? = 'offered' THEN 0 ELSE offer_now END WHERE id = ?",
-                       (event["state"], event["assignment_id"], event["state"], device))
+                       "offer_now = CASE WHEN assignment_id = ? THEN 0 ELSE offer_now END WHERE id = ?",
+                       (event["state"], event["assignment_id"], device))
 
     def legacy_post(self, device, board, running, slot, *, observation=None, deadline=None):
         order = self.next_observation() if observation is None else observation
@@ -797,6 +799,10 @@ class OtaStore:
             available = release["version"] if release and self._allowed_target(db, row, release) else None
             return dict(running=row["running"], available=available, state=row["state"],
                         downgrade=bool(available and row["downgrade_sha"] == row["sha"]))
+
+    def cancel_offer_now(self, device):
+        with self._db() as db:
+            db.execute("UPDATE device SET offer_now = 0 WHERE id = ?", (device,))
 
     def offer_now(self, device):
         with self._db() as db:
