@@ -18,7 +18,7 @@ _RULES = (
     "- They do not understand or ask what to do: explain only the next step, simpler than before, in your own words.\n"
     "- Something else: answer it briefly, then lead back to the open question.\n"
     "{hard}"
-    "- Tired of it, or it is too hard: ask once, for example \"{leave}\" If you asked that already, do not ask again: help, or stop if they want to. "
+    "- Tired of it, or it is too hard: ask once, for example \"{leave}\" Only if your last reply asked that, do not ask again: help, or stop if they want to. "
     "A bare \"igen\" to such a question means stop, a bare \"nem\" means that the game goes on: then ask for the next move.\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
     "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
