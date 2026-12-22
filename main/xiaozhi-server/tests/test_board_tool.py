@@ -350,6 +350,9 @@ def test_the_tool_says_which_picture_shows_no_feeling(tool):
         result = await draw(1, "🦁 30 60 50 sad", "🐱 70 60 50 Szomorú,")
         assert "queued" in result.result and "🦁 cannot show a feeling" in result.result and "🐱" not in result.result
         assert b.scene.items["pic"]["parts"] == ["🦁 30 60 50 sad", "🐱 70 60 50 sad"]
-        assert "feeling" not in (await draw(2, "🐱 70 60 50 sad", "🦁 30 60 50")).result
+        b.times.clear()
+        proud = (await draw(1, "🤖 30 60 50 proud")).result
+        assert "queued" in proud and "does not show: proud" in proud
+        assert "does not show" not in result.result and "feeling" not in (await draw(2, "🐱 70 60 50 sad", "🦁 30 60 50")).result
         assert "🤖 50 60 50 sad" in (await draw(3, "🐱 70 60")).result  # The refusal shows the right form.
     asyncio.run(check())

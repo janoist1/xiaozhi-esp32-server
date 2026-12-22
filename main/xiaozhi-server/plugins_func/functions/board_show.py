@@ -53,6 +53,7 @@ async def board_show(conn, /, ops=None, **extra):
         else:
             board.require(isinstance(ops, list) and 1 <= len(ops) <= 12, "ops: require 1-12 operations")
             turn = getattr(conn, "turn_count", 1)
+            undrawn = faces.undrawn(ops)
             ops = target.redraw(turn, faces.tidied(ops), held=kids_boards.held(conn), keep=kids_boards.keeps(conn))
             if kids_boards.hold(conn, target, ops):
                 result = "queued"
@@ -65,6 +66,8 @@ async def board_show(conn, /, ops=None, **extra):
     if result == "queued":
         plain = faces.faceless(ops)
         note = f" {' '.join(plain)} cannot show a feeling and looks as usual: do not claim one." if plain else ""
+        if undrawn:
+            note += f" The picture does not show: {', '.join(undrawn)}. Do not claim it."
         spoken = getattr(conn, "board_spoken_sid", None)
         if spoken and spoken == conn.sentence_id:
             return ActionResponse(Action.RECORD, "queued: on the board." + note)

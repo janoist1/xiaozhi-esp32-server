@@ -19,9 +19,16 @@ CHARACTERS = CHILDREN + "🤖🧸🐱🐈🐶🐕🦊🐻🐰🐇🐲🐉🦖�
 CAT_FACES = {"😸": "happy", "😿": "sad", "🙀": "surprised", "😾": "angry"}
 # What the model may write for a mood, without accents. A Hungarian word can slip in from the child's sentence.
 WORDS = {word: mood for mood, words in {
-    "happy": "happy cheerful joyful excited smiling laughing vidam boldog mosolygos nevetos", "sad": "sad crying unhappy tearful szomoru siro",
-    "surprised": "surprised shocked amazed scared afraid meglepett ijedt", "angry": "angry mad furious grumpy merges duhos haragos",
+    "happy": "happy cheerful joyful excited smiling laughing vidam boldog mosolygos mosolygo nevetos neveto", "sad": "sad crying unhappy tearful szomoru siro",
+    "surprised": "surprised shocked amazed scared afraid meglepett ijedt csodalkozo", "angry": "angry mad furious grumpy merges duhos haragos",
     "sleepy": "sleepy sleeping asleep tired almos alvo faradt"}.items() for word in words.split()}
+_NOT = {"nem", "not", "no", "false"}
+# Feelings without a face of ours. Only these are reported: "robot 🤖 50 60 50" names what the picture does show.
+UNSEEN = frozenset("proud bored shy confused embarrassed ashamed disgusted jealous nervous worried lonely curious calm loving disappointed guilty sick hungry "
+                   "buszke unott unatkozo felenk szegyenlos zavart undorodo irigy feltekeny ideges aggodo aggodalmas maganyos kivancsi nyugodt szerelmes "
+                   "csalodott beteg ehes".split())
+FACE_EMOJIS = {emoji: mood for mood, emojis in {"happy": "😀😃😄😁😆😊🙂😂🤣", "sad": "😢😭☹🙁😞😔🥺", "surprised": "😮😲😯😱😨", "angry": "😠😡🤬",
+                                                "sleepy": "😴😪🥱"}.items() for emoji in emojis}
 # Base, shade, light and nose shade of the skin. A child is drawn in one of them; a skin tone on its emoji picks another.
 SKIN = {"light": ("#F2C49A", "#CF9468", "#FFE0C2", "#DDA377"), "medium": ("#D9A066", "#AD6846", "#F6CDA6", "#B9754A"),
         "dark": ("#9A6240", "#6F4229", "#BC8258", "#7F4E33")}
@@ -112,29 +119,70 @@ def moods(art):
     return pictures
 
 
-def tidy(part):
-    """However the model wrote it, a part as "emoji x y size[ flip][ mood]": "🤖 sad 50 60 50", "🤖 50 60 50 Álmos, flip". Words that mean nothing here
-    are left out. What has no three numbers stays as it is, for the validation to refuse."""
+def _feeling(word, known):
+    """The known word in this one, also as an adverb: "szomorúan"."""
+    return word if word in known else next((stem for end in ("an", "en", "n") if word.endswith(end) and (stem := word[:-len(end)]) in known), None)
+
+
+def _mood(words):
+    """(mood, feelings we cannot draw). "nem szomorú" is no mood."""
+    moods, unseen = [], []
+    words = [word for word in words if word not in ("very", "so", "too", "nagyon", "annyira")]  # "not very sad"
+    for before, word in zip(["", *words], words):
+        if before in _NOT:
+            continue
+        if known := _feeling(word, WORDS):
+            moods.append(WORDS[known])
+        elif _feeling(word, UNSEEN):
+            unseen.append(word)
+    return moods[0] if moods else None, unseen
+
+
+def _read(part):
+    """(the part in our form, feelings we cannot draw), or None for what the validation should refuse."""
     if not isinstance(part, str) or len(part) > 120:
-        return part
+        return None
     tokens, numbers, words = part.split(), [], []
-    emoji = next((token for token in tokens if re.search("[\u2190-\u2bff\U0001f000-\U0001faff]", token)), None)
-    if not emoji:
-        return part
+    emojis = [token for token in tokens if re.search("[\u2190-\u2bff\U0001f000-\U0001faff]", token)]
+    if not emojis:
+        return None
+    emoji = next((e for e in emojis if _plain(e) in set(CHARACTERS)), emojis[0])  # "😢 🤖" is a robot.
     tokens.remove(emoji)
+    others = [other for other in emojis if other != emoji]
     for token in tokens:
         if re.fullmatch(r"[0-9]{1,3}[,;.]?", token):
             numbers.append(token.rstrip(",;."))
         elif any(ch.isdigit() for ch in token):
-            return part
+            return None
         else:
             words += fold(token).split()
     if len(numbers) != 3:
-        return part
-    mood = next((WORDS[word] for word in words if word in WORDS), None)
+        return None
+    mood, unseen = _mood(words)
+    mood = mood or next((FACE_EMOJIS[face] for face in map(_plain, others) if face in FACE_EMOJIS), None)
     if emoji in CAT_FACES:
         emoji, mood = "🐱", mood or CAT_FACES[emoji]
-    return " ".join(filter(None, (emoji, *numbers, "flip" if "flip" in words else None, mood)))
+    flip = any(word == "flip" and not _NOT & {before, after} for before, word, after in zip(["", *words], words, [*words[1:], ""]))
+    return " ".join(filter(None, (emoji, *numbers, "flip" if flip else None, mood))), unseen
+
+
+def _plain(emoji):
+    return re.sub("[\ufe0f\U0001f3fb-\U0001f3ff]", "", emoji)
+
+
+def tidy(part):
+    """However the model wrote it, a part as "emoji x y size[ flip][ mood]": "🤖 sad 50 60 50", "🤖 50 60 50 Álmos, flip". Words that mean nothing here
+    are left out. What has no three numbers stays as it is, for the validation to refuse."""
+    read = _read(part)
+    return read[0] if read else part
+
+
+def undrawn(ops):
+    """The feelings in the model's own parts that the picture does not show: "🤖 50 60 50 proud"."""
+    if not isinstance(ops, list):
+        return []
+    reads = [_read(part) for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("parts"), list) for part in op["parts"]]
+    return list(dict.fromkeys(word for read in reads if read for word in read[1]))[:5]
 
 
 def tidied(ops):
@@ -150,7 +198,7 @@ def faceless(ops):
     found = []
     for part in (part for op in ops if op["op"] == "draw" for part in op["parts"]):
         emoji, *_, last = part.split(" ")
-        plain = re.sub("[\ufe0f\U0001f3fb-\U0001f3ff]", "", emoji)
+        plain = _plain(emoji)
         if last in MOODS and (plain not in set(CHARACTERS) or plain not in set(CHILDREN) and plain != emoji.replace("\ufe0f", "")) and emoji not in found:
             found.append(emoji)
     return found
