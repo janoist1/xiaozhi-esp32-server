@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from core import kids
 from core.agent_policy import allowed
 from core.kids import games, library, played, quiz
+from core.kids.lines import of as lines_of
 from core.learning import phrases
 from core.utils import humor
 from plugins_func.functions import family_core
@@ -26,6 +27,7 @@ _ASK = frozenset("tanuljunk tanulni tanulhatnank tanulhatunk tanulnal tanits tan
 _FILLERS = _ASK | frozenset("a az egy egyet nehany par meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk engem minket "
                             "nekem kicsit uj szot szavakat szavakra szo kifejezest mondatot mondatokat legyen is ujra robi mikrobi ma".split())
 
+_MORE = frozenset("harom harmat haromhoz tanuljunk tanulhatunk".split())
 _SCHOOL = re.compile(r"\b(?:hazi|lecke|dolgozat|temazaro|feladat|nyelvtan|iskola|suli|ora)\w*")
 
 
@@ -162,7 +164,7 @@ def start(conn, request, *, rng=random):
         return humor.RiddleMove("game_menu", "Ehhez most nincs hozzád való anyagom. Kérsz egy találós kérdést?", games.Offer()), None
     order = list(range(len(lesson["words"])))
     rng.shuffle(order)
-    game = _ask(Round(band=band, lesson=lesson, order=tuple(order)), rng)
+    game = _ask(Round(band=band, lines=lines_of(conn), lesson=lesson, order=tuple(order)), rng)
 
     def activate():
         conn.last_humor, conn.story_active = None, False
@@ -178,7 +180,8 @@ def _ask(game, rng):
     options = [w[wanted] for w in words]
     rng.shuffle(options)
     item = dict(id=game.lesson["id"], question=word[given], answer=word[wanted], accept=word["accept"] if wanted == "means" else [], explanation="")
-    return replace(game, asked=quiz.Quiz(item, tuple(options), time.monotonic()), unclear=0)
+    # Its texts are not used here, so it keeps lines of its own.
+    return replace(game, asked=quiz.Quiz(item, tuple(options), time.monotonic(), streak=game.asked.streak if game.asked else 0), unclear=0)
 
 
 def _pair(word, band):
@@ -197,7 +200,7 @@ def _teach(game):
     name = library.languages()[lesson["lang"]]["name"]
     # Few sentences: each one is a request to the speech service.
     return (f"Három új {name} {lesson['kind']} jön, a téma: {lesson['topic']}! {'. '.join(_pair(w, lesson['band']) for w in lesson['words'])}. "
-            f"Ismételd velem hangosan, {', '.join(w['say'] for w in lesson['words'])}!")
+            f"{game.lines.say('lang.repeat')} {', '.join(w['say'] for w in lesson['words'])}!")
 
 
 def _options(game):
@@ -223,10 +226,11 @@ def _next(game, lead, rng):
         game = _ask(replace(game, at=game.at + 1), rng)
         return f"{lead} {_question(game)}", game
     count = {0: "Ezeket majd még gyakoroljuk!", 1: "Egyet már tudsz a háromból!", 2: "Kettőt már tudsz a háromból!"}.get(game.right, "Mind a hármat tudod, szuper!")
-    return f"{lead} {count} Jöhet még három?", replace(game, over=True)
+    return f"{lead} {count} {game.lines.say('lang.more')}", replace(game, over=True)
 
 
-_ACTIONS = {"quiz_wait": "game_wait", "quiz_end": "game_end"}
+def reminder(game):
+    return lambda: _options(game)
 
 
 def route(game, transcript, *, rng=random):
@@ -237,29 +241,32 @@ def route(game, transcript, *, rng=random):
         return move("game", game=games.Request(wanted=f"{KIND}:{lang}"))
     said = set(" ".join(re.sub(r"\b(?:koszonom|koszi)\b", "", humor.request_words(text)).split()).split())
     if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS and (isinstance(game, Choose) or game.over):
-        return move("game_end", "Rendben, köszönöm a játékot!" if game.kind else "Rendben, akkor máskor tanulunk.")
+        return move("game_end", game.lines.say("game.end") if game.kind else "Rendben, akkor máskor tanulunk.")
     if isinstance(game, Choose):
         return move("ordinary")
     if game.over:
-        if said & quiz._YES and said <= quiz._TURN_FILLERS | {"harom", "szo", "szot"}:
-            return move("game", game=games.Request(wanted=f"{KIND}:{game.lesson['lang']}"))
+        if quiz.agrees(said, _MORE | {"szo", "szot"}) or said == {"meg"} or quiz.goes_on(text, _MORE):
+            return move("game", game=games.again(game))
         return move("ordinary")
     if humor._REPEAT.fullmatch(humor.request_words(text)):
         return move("game_repeat", (_teach(game) + " " if game.at == 0 and game.asked.gone is None else "") + _question(game), game)
     step = quiz.route(replace(game.asked, unclear=game.unclear >= games.MAX_UNCLEAR), text)
+    say = game.lines.say
     if step.action == "quiz_right":
-        text, after = _next(replace(game, right=game.right + 1), ("Eltaláltad!", "Úgy van!", "Ügyes vagy!")[game.at % 3], rng)
+        text, after = _next(replace(game, right=game.right + 1, asked=step.game), quiz.praise(replace(step.game, lines=game.lines)), rng)
         return move("game_right", text, after)
     if step.action == "quiz_reveal":
-        text, after = _next(game, "Semmi baj!" if game.asked.gone is None else "Most nem sikerült.", rng)
+        text, after = _next(replace(game, asked=step.game), say("quiz.giveup" if game.asked.gone is None else "quiz.out"), rng)
         return move("game_missed", text, after)
     if step.action == "quiz_wrong":
         game = replace(game, asked=step.game, unclear=0)
-        return move("game_wrong", f"Nem ez az, de kapsz még egy esélyt. {_options(game)}", game)
-    if step.action == "quiz_unclear":
-        return move("game_unclear", f"{'Azt már próbáltad.' if step.text.startswith('Azt már') else 'Ezt nem értettem.'} {_options(game)}", replace(game, unclear=game.unclear + 1))
-    if step.action in _ACTIONS:
-        return move(_ACTIONS[step.action], step.text, game if step.game else None)
+        return move("game_wrong", f"{say('quiz.wrong')} {_options(game)}", game)
+    if step.action == "quiz_unclear":  # Without talk it was understood: the choice that was tried before.
+        return move("game_unclear", f"{say('quiz.unclear' if step.talk else 'quiz.tried')} {_options(game)}", replace(game, unclear=game.unclear + 1), step.talk)
+    if step.action == "quiz_wait":
+        return move("game_wait", say("game.wait"), game)
+    if step.action == "quiz_end":
+        return move("game_end", say("game.end"))
     return step  # Another mode, or an ordinary turn.
 
 

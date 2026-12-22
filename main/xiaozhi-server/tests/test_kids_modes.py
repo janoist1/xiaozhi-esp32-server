@@ -10,7 +10,7 @@ import pytest
 
 from core import board, kids
 from core.admin import kids as admin
-from core.kids import boards, library, listener as who, modes, quiz
+from core.kids import boards, library, lines, listener as who, modes, quiz
 from core.learning.catalog import SUBJECTS, grade_for_age
 from core.learning.store import LearningStore
 from core.utils import humor, story_mode, turn_record
@@ -591,7 +591,7 @@ def test_quiz_round():
     assert quiz.route(move.game, "hat").action == "quiz_unclear"
     assert quiz.route(move.game, "négy").action == "quiz_reveal"
     move = quiz.route(move.game, "nyolc")
-    assert move.game.right == 1 and move.text.endswith("Jöhet a következő?")
+    assert move.game.right == 1 and move.text.endswith(tuple(lines.catalog()["quiz.next"]))
     assert quiz.route(move.game, "Igen!").action == "quiz"
     assert quiz.route(move.game, "Nem, köszönöm.").action == "quiz_end"
     assert quiz.route(move.game, "Mesélj inkább!").action == "ordinary"
@@ -633,7 +633,7 @@ def test_quiz_through_the_chat(live, viewer, checked):
     play(real)
     assert (LEGS["explanation"] in shown(b)) == viewer and LEGS["explanation"] in said[2]
     real.chat("Nem kérek többet")
-    assert real.active_riddle is None and "köszönöm" in said[3]
+    assert real.active_riddle is None and said[3] in lines.catalog()["game.end"]
     real.llm.response_with_functions.assert_not_called()
 
 

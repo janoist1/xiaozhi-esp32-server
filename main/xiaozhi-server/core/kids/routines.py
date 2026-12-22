@@ -8,8 +8,9 @@ import time
 from dataclasses import dataclass, replace
 
 from core.households import normalize
-from core.kids import boards, games, library, listener as who
+from core.kids import boards, games, library, lines, listener as who
 from core.utils import follow_up, humor
+from core.utils.stop_phrases import fold
 
 SHORT = 180            # seconds the robot stays awake for
 LONGEST = 3600
@@ -43,6 +44,9 @@ _CANCEL = re.compile(r"(?:allitsd (?:le|meg)|torold|kapcsold ki|nem kell) (?:az 
 _TIME = re.compile(rf"\b(?:(\d{{1,3}}|masfel|fel|{who._NUMBER})(?: (es fel))? ?(perc|masodperc)\w*|(haromnegyed|fel|negyed|egy) ?ora\w*)")
 _TIMER = re.compile(r"\b(?:idozit\w*|visszaszaml\w*|szamolj vissza)")
 _BREAK = re.compile(r"\b(?:szunet\w*|pihenj?unk|pihenes\w*)")
+_NEW_TIMER = re.compile(r"\b(?:allits|indits|kerek|tegyel|mer[jd]\b|mostantol|uj(?:ra|at|abb\w*)?\b|elolrol|megint|masik|hosszabb|meg egy\b|meg \w+ perc\w*(?! (?:van|maradt|kell)))")
+_MENTIONS = re.compile(r"\bha (?:letelt|lejart)\b")
+JUST_SET = 15          # The same wish again this soon is an echo or a repeated sentence.
 _TELL = re.compile(r"\b(?:szolj|jelezz)\b")
 _TIMER_FILLERS = frozenset(
     "a az egy most akkor na jo hat be el ra allits allitsd allitsunk indits inditsd inditsunk inditanal allitanal kerek kerem kerunk legyen szeretnek johet "
@@ -242,8 +246,23 @@ def set_timer(conn, timer):
         return Step(f"{_count(SHORT // 60).capitalize()} percnél hosszabb időt csak nyitott táblával tudok mérni, mert közben elalszom.", note="timer_no")
     start = f"Rendben, {spell(timer.seconds)}{' szünet' if timer.label else ''}."
     said = f"{start} Szólok, ha letelt." if timer.seconds <= SHORT else \
-        f"{start} A táblán látod, mennyi van hátra. Ha elalszom közben, a tábla jelez."
+        f"{start} A táblán látod, mennyi van hátra. Ha elalszom közben, a tábla jelez." if lines.of(conn).teach("timer.board", times=1) else start
     return Step(said, _wind(conn, timer), lambda: ops(_desks.get(_key(conn))), note="timer")
+
+
+def runs(conn, seconds, text, *, plain=False):
+    """Whether the sentence only talks about the timer that is running: "Hét perc, ugye? Szólj, ha letelt."
+    plain: the server itself recognised a request. The model's call needs words that ask for a new one."""
+    desk, words = desk_of(conn), fold(text)
+    if not (desk and desk.timer and desk.timer.seconds == seconds and desk.timer.ends > now()):
+        return False
+    if now() - (desk.timer.ends - seconds) < JUST_SET or re.search(r"\bugye\b", words):
+        return True
+    return not _NEW_TIMER.search(words) and (not plain or bool(_MENTIONS.search(words)))
+
+
+def time_left(conn):
+    return _left(desk_of(conn).timer.ends - now())
 
 
 def start(conn, kind, listener):
@@ -279,7 +298,7 @@ def route(conn, text, listener, *, busy=False):
     text = humor._transcript(text)
     if not getattr(conn, "device_id", None):
         return None
-    if timer := timer_requested(text):
+    if (timer := timer_requested(text)) and not runs(conn, timer.seconds, text, plain=True):
         return set_timer(conn, timer)
     if kind := requested(text):
         if step := start(conn, kind, listener()):
@@ -298,7 +317,7 @@ def route(conn, text, listener, *, busy=False):
         return None
     item, index = desk.item, desk.index
     note = dict(item=item["id"])
-    if _QUIT.fullmatch(words) or games._QUIT.fullmatch(words):
+    if _QUIT.fullmatch(words) or humor._LEAVES.fullmatch(words):
         return Step("Rendben, itt abbahagyjuk.", _drop(conn), lambda: _CLEARED, note="routine_stop", **note)
     if _DONE.fullmatch(words) or _SKIP.fullmatch(words):
         return _next(conn, item, index, "Rendben." if _SKIP.fullmatch(words) else ("Szuper!", "Ügyes!", "Remek!")[index % 3])

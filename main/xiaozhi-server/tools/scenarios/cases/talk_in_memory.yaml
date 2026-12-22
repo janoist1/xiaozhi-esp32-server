@@ -1,0 +1,28 @@
+about: What is no move in a memory game is answered like by a person, and the game goes on
+owner: kids-modes
+board: true
+steps:
+  - say: Hét éves vagyok. Játsszunk memóriát!
+    expect: {mode: game, item: memory, model_calls: 0}
+  - say: Nem értem.
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: szám|kártyá}
+  - say: Egy és kettő.
+    expect: {mode: game, model_calls: 0, reply: Az egyes .+ A kettes}
+  - say: Mit kell csinálni?
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: szám|kártyá, new_opening: true}
+  - say: Kilenc.
+    expect: {mode: game, model_calls: 0, reply: Egytől .+-ig}
+  - say: Képzeld, ma láttam egy nagy kutyát!
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: kuty|nagy|izgalmas|élmény}
+  - say: Öö...
+    expect: {mode: game, model_calls: 0, words: 8}
+  - say: Unom.
+    expect: {mode: none, words: 40, reply: '\?', tools_not: '.'}
+  - say: Öö... hármas meg a négyes?
+    expect: {mode: game, model_calls: 0, reply: A hármas .+ A négyes}
+  - say: Ez nehéz.
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.'}
+  - say: Akkor hagyjuk, nincs kedvem hozzá.
+    expect: {tools: start_mode, reply_not: Melyik}
+  - say: Mit eszik a süni?
+    expect: {mode: none, tools_not: start_mode, reply_not: kárty}

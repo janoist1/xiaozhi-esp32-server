@@ -1,0 +1,26 @@
+about: A move among other words counts at once, so nobody has to say it again alone
+owner: kids-modes
+board: true
+steps:
+  - say: Tízéves vagyok. Játsszunk amőbát!
+    expect: {mode: game, item: tictactoe}
+  - say: Jó, akkor B2! Középre megyek, az a legjobb.
+    expect: {mode: game, model_calls: 0, reply: '[ABC][123]-?(re|ra) teszek', board_not: 'B2'}
+  - say: Kilépek.
+    expect: {mode: game, model_calls: 0}
+  - say: Játsszunk memóriát!
+    expect: {mode: game, item: memory}
+  - say: Jaj, várj, megvan, legyen a kettes meg az ötös, azokat még nem láttuk!
+    expect: {mode: game, model_calls: 1, reply: A kettes .+ Az ötös}
+  - say: Kilépek.
+    expect: {mode: game, model_calls: 0}
+  - say: Kérek egy kvízt!
+    expect: {mode: quiz}
+  - say: "Hú, ezt tudom! {wrong}, mert azt tanultuk a suliban!"
+    expect: {mode: quiz, model_calls: 1, solution_hidden: true}
+  - say: "Jaj, akkor {answer}! Mondtam már ezerszer, nem érted?"
+    expect: {mode: quiz, model_calls: 1, board_has: Megfejtés}
+  - say: Kérek egy találós kérdést!
+    expect: {mode: riddle, solution_hidden: true}
+  - say: "{answer}? Na, ez már jobb, mint a babás találós kérdések!"
+    expect: {mode: riddle, item: correct, model_calls: 1}
