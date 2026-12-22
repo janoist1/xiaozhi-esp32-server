@@ -298,7 +298,9 @@ class ConnectionHandler:
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.kids_left = None  # the finished game whose offer of another round got another answer
-        self._refused_move = None  # the turn in which the model passed on a move that the child did not make
+        self.kids_level = None  # (age band, steps) after "Nehezebbet!"
+        self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
+        self._refused_move = None  # the turn in which the model has to answer without start_mode
         self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
@@ -1485,6 +1487,8 @@ class ConnectionHandler:
             move, commit = kids_games.start(self, move.game, kids_boards.connected(self))
             text = move.text
 
+        if commit and plan.note:
+            text = f"{plan.note} {text}"
         text = voiceid.output(self, text)
         item = commit.item if commit and not joke else None
         ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
@@ -1550,6 +1554,25 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
 
+    def _take_move(self, move, sid, plan):
+        """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
+        previous = self.active_riddle
+        ops = kids_boards.riddle_step(previous, move) if kids_boards.connected(self) else None
+        with self._turn_lock:
+            if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
+                return False
+            now = time.monotonic()
+            self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
+            self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
+            self.kids_left, self.kids_judged, self._refused_move = None, (sid, move.text), sid
+            if ops:
+                self._pending_board = (sid, ops)
+        try:
+            kids_modes.note_riddle(self, sid, plan, move, previous.item if previous else None)
+        except Exception as exc:
+            self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
+        return True
+
     def _prepare_mode(self, wanted, sid, speaker):
         """(plan, what the model is told) for a start_mode call. A plan to speak ends the turn without the model;
         without one the model goes on: it teaches, tells the tale, or says that the mode is not available."""
@@ -1589,6 +1612,9 @@ class ConnectionHandler:
                 except Exception as exc:  # The tale is on all the same.
                     self.logger.bind(tag=TAG).warning(f"Tale not recorded ({type(exc).__name__})")
                 return None, kids_entry.tell(plan, wanted.topic)
+            if plan and wanted.kind == kids_entry.MOVE and kids_state.open_game(self) and kids_state.answers_remark(self, plan.move, text):
+                self._take_move(plan.move, sid, plan)
+                return None, kids_entry.JUDGED_TALK
             told = kids_entry.told(self, wanted, plan)
             if told == kids_entry.NO_MOVE:
                 self._refused_move = sid
@@ -1621,6 +1647,11 @@ class ConnectionHandler:
                 move = humor.RiddleMove("ordinary")
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move
+            if not plan.routine and kids_state.answers_remark(self, move, query):
+                if not self._take_move(move, current_sentence_id, plan):
+                    return True
+                move = humor.RiddleMove("game_talk", "", self.active_riddle)
+                plan = replace(plan, move=move)
             with self._turn_lock:
                 if self._turn_cancelled(current_sentence_id):
                     return True

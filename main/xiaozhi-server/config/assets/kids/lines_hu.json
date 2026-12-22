@@ -509,6 +509,25 @@
   ],
   "board.wait": [
    "Kivel játszom?"
+  ],
+  "memory.picture": [
+   "Azt még nem tudjuk, hol van. Mondj egy számot, például azt, hogy {one}!",
+   "Ahhoz egy szám kell nekem. Megnézzük mondjuk {this}?",
+   "Keressük meg együtt! Melyik számot fordítsam fel, talán {this}?"
+  ],
+  "level.up": [
+   "Jó, jöjjön valami nehezebb!",
+   "Rendben, mostantól nehezebb lesz!"
+  ],
+  "level.down": [
+   "Jó, jöjjön valami könnyebb!",
+   "Rendben, mostantól könnyebb lesz!"
+  ],
+  "level.top": [
+   "Ennél nehezebbet nem tudok, de jön egy másik!"
+  ],
+  "level.bottom": [
+   "Ennél könnyebbet nem tudok, de jön egy másik!"
   ]
  }
 }

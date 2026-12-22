@@ -2,10 +2,10 @@
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import boards, games, languages, library, listener as who, played, quiz, routines
+from core.kids import boards, games, languages, level, library, lines, listener as who, played, quiz, routines
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
@@ -36,6 +36,7 @@ class Plan:
     routine: routines.Step | None = field(default=None, repr=False)
     tale: bool = False  # a story for a child, so an unknown age gets the youngest band
     request: str = field(default="", repr=False)  # the tale asked for before the question
+    note: str = ""  # said before the next item: that it is harder or easier now
 
     @property
     def asks_story(self):
@@ -93,6 +94,8 @@ def route(conn, query, speaker, move):
         if pending and not pending.expired and move.action == "ordinary" and not story and not who.moves_on(text):
             listener = who.answer(conn, services, text, speaker)
             if listener:
+                if pending.mode != "story":
+                    listener = _leveled(conn, listener)
                 if pending.mode == "riddle":
                     return Plan(humor.RiddleMove("get_riddle"), listener)
                 if pending.mode == "game":
@@ -144,12 +147,30 @@ def enter(conn, services, move, mode, listener, text):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
-    if mode == "game":
-        return Plan(_start(conn, services, move.game.wanted, listener, move.game.robot_first), listener)
     if mode != "story":
-        return Plan(move, listener)
+        listener, note = _wished(conn, _leveled(conn, listener), text)
+        if mode == "game":
+            move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
+        return Plan(move, listener, note=note)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
+
+
+def _leveled(conn, listener):
+    """The listener with what was wished for earlier. It belongs to this age: a brother or sister starts afresh."""
+    band, steps = getattr(conn, "kids_level", None) or (None, 0)
+    return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
+
+
+def _wished(conn, listener, text):
+    """(listener, what to say) after "Nehezebbet!". An age in the same sentence already chooses."""
+    step = 0 if listener.adult or who.find_age(text) else level.wanted(text)
+    if not step:
+        return listener, ""
+    harder = replace(listener, level=listener.level + step)
+    if harder.band == listener.band:
+        return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom")
+    return harder, lines.of(conn).say("level.up" if step > 0 else "level.down")
 
 
 def _start(conn, services, kind, listener, robot_first=False):
@@ -162,6 +183,8 @@ def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
     if listener := plan.listener or plan.overheard:
         who.remember(conn, listener)
+        if plan.note:
+            conn.kids_level = (replace(listener, level=0).band["id"], listener.level)
     conn.kids_question = None
 
 

@@ -18,6 +18,7 @@ KINDS = (QUIZ, RIDDLE, *_GAMES, languages.KIND, TALE, LESSON, *_ROUTINES, TIMER,
 LANGUAGES = {"english": "en", "german": "de"}
 STARTED = "Started. The server speaks and judges this mode by itself. Do not continue it from your head."
 JUDGED = "The server has judged the move and answered it. Say nothing about it."
+JUDGED_TALK = "The server has judged the move. Speak the reply now, as <game> says."
 NO_MOVE = "Not accepted: the game does not understand it as a move, or the user did not say it. Answer the user's own words now, without this tool."
 STOPPED = "The game is over, and the server has said goodbye to it."
 NOTHING_OPEN = "No game is open. Just answer."

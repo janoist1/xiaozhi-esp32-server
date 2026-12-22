@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import library, played
+from core.kids import level, library, played
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -38,6 +38,7 @@ _ASIDES = frozenset("konnyu egyszeru nehez megvan tudom ezt igen hu hihi jee hmm
 # "A tüdőd? Nem, várj, a szíved!": what comes after one of these replaces what was said before.
 _CORRECTS = re.compile(r"\b(varj|varjal|inkabb|megis|hanem|jaj|vagy nem)\b")
 _UNFINISHED = re.compile(r" (?:varj|varjal|inkabb|megis|hanem|jaj|vagy nem)$")  # "A Gellért-hegy? Jaj," was cut off before the correction.
+_IMPATIENT = re.compile(r"\bnem (?:érted|hallod|látod|tudtad)\b")
 _BARE_NO = re.compile(r"(?:(?:de|ja|vagy|o|nem) )*nem(?: (?:jo|az|is))?")
 _SMALL = frozenset("csak is mert hogy nem ne se sem".split())  # In an option these do not name it.
 _NOT = frozenset("nem ne se sem".split())
@@ -127,7 +128,7 @@ def start(conn, band, previous=None, *, rng=random):
         previous = None
     options = [item["answer"], *item["wrong"]]
     rng.shuffle(options)
-    game = Quiz(item, tuple(options), time.monotonic(), asked=previous.asked + 1 if previous else 1, right=previous.right if previous else 0,
+    game = Quiz(item, tuple(options), time.monotonic(), asked=previous.asked + previous.solved if previous else 1, right=previous.right if previous else 0,
                 streak=previous.streak if previous else 0, lines=lines_of(conn))
 
     def activate():
@@ -160,6 +161,8 @@ def choice(game, text):
     if _UNFINISHED.search(fold(text)):
         return None
     said = _choice(game, text)
+    if said is None:
+        said = _choice_beside(game, text)
     if nth := _NTH.fullmatch(text.strip()):
         place = _choice(game, f"a {('első', 'második', 'harmadik')[int(nth[3]) - 1]}")
         if said is None:
@@ -167,6 +170,22 @@ def choice(game, text):
         if nth[2] and said != place:
             return None
     return said
+
+
+def _choice_beside(game, text):
+    """The option that is a sentence of its own, when no other sentence denies it, corrects it or names another one."""
+    own, found = telling(game), set()
+    for part in re.split(r"[.!?;:…]+", text):
+        words = fold(re.sub(r"\bmint (?:az? )?\w+", " ", _IMPATIENT.sub(" ", part.lower())))
+        if not words:
+            continue
+        if (picked := _choice(game, part)) is not None:
+            found.add(picked)
+            continue
+        if _NOT.intersection(words.split()) or _CORRECTS.search(words) and "?" not in text or "vagy" in words.split()[:1] and len(words.split()) < 3:
+            return None
+        found |= {i for i, names in enumerate(own) if any(_same(word, name) for word in words.split() for name in names)}
+    return found.pop() if len(found) == 1 and any(_choice(game, part) is not None for part in re.split(r"[.!?;:…]+", text) if fold(part)) else None
 
 
 def telling(game):
@@ -222,7 +241,7 @@ def goes_on(text, more=frozenset()):
             agreed = agreed or bool(set(words) & (_GO | more))
             continue
         if _HARD.intersection(words) and set(words) <= _HOW_HARD | _TURN_FILLERS | more:
-            agreed = agreed or bool(set(words) & (_GO | more))
+            agreed = agreed or bool(set(words) & (_GO | more) or level.wanted(said))
             continue
         if words[:1] == ["igen"]:
             agreed, words = True, words[1:]

@@ -646,6 +646,8 @@ def current_move(conn, text):
     game = getattr(conn, "active_riddle", None)
     if not game or game.expired:
         previous = None if game or getattr(conn, "story_active", False) else getattr(conn, "last_humor", None)
+        if previous == "get_riddle" and kids.enabled(conn) and _only_level(_transcript(text)):
+            return RiddleMove("get_riddle")
         return RiddleMove(requested_tool(text, previous) or "ordinary")
     config = getattr(conn, "config", {})
     commands = (config.get("wakeup_words"), getattr(conn, "cmd_exit", config.get("exit_commands")),
@@ -662,13 +664,54 @@ def current_move(conn, text):
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
         return RiddleMove("game_talk", "", replace(game, talked_at=time.monotonic()))
     if said:
-        said = isinstance(getattr(game, "riddle", game), Riddle) and _said_twice(said) or said
+        if again := _other_level(game, said):
+            return again
+        riddle = getattr(game, "riddle", game)
+        said = isinstance(riddle, Riddle) and (_said_twice(said) or _answer_beside(riddle.item, said)) or said
         move = _route(replace(game, hesitated=False, talked=False), said, configured)
     else:
         move = _transcript(text).strip() and _still_thinking(game) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
         return RiddleMove("game_talk", "", replace(game, talked=True, talked_at=time.monotonic()))
     return move
+
+
+def _answer_beside(item, text):
+    """The answer in "Akkor második vagyok? Várj, ugyanaz, mint akit megelőztem!": in a sentence of its own, and nothing after it takes it back."""
+    found = None
+    for part in re.split(r"[.!?…]+", text):
+        words = fold(part).split()
+        if not words or words == ["nem"]:  # "Második vagyok! Nem?"
+            continue
+        if _answers(item, part):
+            found = part
+        elif {"nem", "ne", "sem", "inkabb", "megis", "vagy"}.intersection(words) or found and 0 < len(
+                [w for w in words if w not in _GUESS_FILLERS | _WAIT_FILLERS]) <= 2 and not _DECLINES.search(" ".join(words)):
+            return None  # Perhaps another guess.
+    return found
+
+
+_LEVEL_FILLERS = frozenset("jatek jatekot szo szot szavakat talalos kviz kvizt rejtvenyt feladvanyt tudsz".split())
+
+
+def _only_level(text):
+    """Whether the sentence is only "Valami nehezebbet kérek!"."""
+    from core.kids import level, quiz
+
+    return bool(level.wanted(text)) and set(request_words(text).split()) <= quiz._HOW_HARD | quiz._TURN_FILLERS | _LEVEL_FILLERS | {"inkabb", "kerunk", "szeretnek", "lehetne"}
+
+
+def _other_level(game, text):
+    """The next item instead of the open or finished one. modes.enter() chooses how hard it is."""
+    from core.kids import games, quiz
+
+    if not _only_level(text) or isinstance(game, (games.Offer, games.Request)):
+        return None
+    if isinstance(game, Riddle):
+        return RiddleMove("get_riddle")
+    if isinstance(game, quiz.Quiz):
+        return RiddleMove("quiz")
+    return RiddleMove("game", game=games.again(game)) if game.kind else None
 
 
 def judge_guess(conn, text):
