@@ -1,0 +1,10 @@
+about: A picture with a title replaces the old picture, in whatever order the model sends them
+owner: product
+board: true
+steps:
+  - say: "Rajzolj egy házat!"
+    expect: {tools: board_show, drawings: 1, board_has: "🏠|🏡"}
+  - say: "Írd ki nagy betűvel, hogy CICA, és utána rajzolj alá egy cicát!"
+    expect: {tools: board_show, drawings: 1, board_has: ["CICA|Cica", "🐱|🐈"]}
+  - say: "Most írd ki, hogy KUTYA, és rajzolj alá egy kutyát!"
+    expect: {tools: board_show, drawings: 1, board_has: ["KUTYA|Kutya", "🐶|🐕|🐩"]}

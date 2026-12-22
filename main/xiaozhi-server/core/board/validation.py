@@ -34,8 +34,6 @@ UNSAFE = re.compile(
 )
 MATH = re.compile(r"\\(?:times|div|cdot|frac)(?![A-Za-z])|[0-9A-Za-z+\-*/=×÷·()[\] ^.,{}]")
 
-
-
 MERGED = 32  # operations in one frame: the server joins the batches of a reply that wait for its first sound
 
 
