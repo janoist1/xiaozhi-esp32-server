@@ -1,0 +1,31 @@
+# Sentences for the speech recogniser. A list item is what is said; {said: ..., or: [...]} also accepts other spellings.
+- Kérek egy kvíz kérdést.
+- Adj egy találós kérdést!
+- Adj egyet!
+- Adj egy tippet!
+- Mi a megfejtés?
+- Kérek még egyet!
+- Mondj egy mesét egy sárkányról!
+- Nyolc éves vagyok.
+- {said: "Hét és fél.", or: ["7 és fél"]}
+- Zsófi vagyok.
+- Itt van Marci, ő is játszik.
+- A béka.
+- Az eszkimó.
+- Az ötös.
+- Nem tudom.
+- Igen.
+- Nem.
+- Elég volt, hagyjuk abba!
+- Mondd újra!
+- Mit tudsz?
+- Rajzolj egy házat a táblára!
+- {said: "Mennyi hétszer nyolc?", or: ["mennyi 7 x 8", "mennyi 7 szer 8", "mennyi hét szer nyolc"]}
+- Tanuljunk angolul!
+- Hogy mondják angolul, hogy alma?
+- Mikor megy a következő villamos?
+- Kapcsold le a villanyt a nappaliban!
+- Emlékszel, mit meséltem tegnap?
+- Jegyezd meg, hogy holnap úszásom lesz.
+- Halkabban, légy szíves!
+- Jó éjszakát, Mikrobi!

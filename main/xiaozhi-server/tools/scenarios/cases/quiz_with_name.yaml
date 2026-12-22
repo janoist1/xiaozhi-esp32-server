@@ -1,0 +1,8 @@
+about: A name in front of the request does not turn the quiz into a lesson
+owner: kids-modes
+board: true
+seed:
+  family: [{name: Zsófi, age: 8}]
+steps:
+  - say: Zsófi vagyok. Kérek egy kvíz kérdést.
+    expect: {mode: quiz, age: 8, model_calls: 0, board: {quiz: 1, choices: 3}}

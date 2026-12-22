@@ -1,0 +1,79 @@
+# Scenario tests: trying the robot's behaviour without the robot
+
+`main/xiaozhi-server/tools/scenarios/` plays written conversations against a real, isolated server on the Mac and checks the
+replies, tool calls, the board, the family memory and the timing. An exchange takes about 3 s of waiting instead of the 30–60 s
+of a spoken one, and scenarios run side by side: 11 scenarios with 26 exchanges take about 50 s and 17 model calls.
+
+```bash
+cd main/xiaozhi-server
+tools/scenarios/run.sh                                   # everything, prints PASS / FAIL with times and model calls
+tools/scenarios/run.sh quiz_question story_with_scenes   # some of them (--list shows all)
+tools/scenarios/run.sh --say "Mit tudsz?" --say "Rajzolj egy házat!" --shots   # an improvised conversation, no checks
+tools/scenarios/run.sh --repeat 5 remembers_yesterday    # model replies vary: look for the rare failure
+MIKROBI_SERVER=~/path/to/other/checkout/main/xiaozhi-server tools/scenarios/run.sh drawing_request   # test another branch
+```
+
+Needs: `uv`, Homebrew's `opus`, Chrome (only for `--shots`), a signed-in `claude` CLI and the source of the Pi's AI gateway add-on
+(private repository): link its folder to `~/.config/mikrobi/ai_gateway` or set `MIKROBI_GATEWAY_DIR`. Every run writes a transcript, the model's prompts and the pictures to
+`tmp/scenarios/<time>/` (not in git). A failed scenario also keeps its `sandbox/` with the server's log and data.
+
+## What is real and what is pretended
+
+Real: `app.py` and everything behind it, unchanged, in one process per scenario; the prompt, tools, kids' modes, board, memory,
+history, sentence splitting; the Pi gateway's own prompt code; the robot's model (`claude-sonnet-5-5`, through the subscription).
+
+Pretended (`isolated_server.py`, `fakes.py`, `robot.py`): speech recognition (the text arrives with the sound), the voice (silence
+of realistic length, played 10× faster), the clock, Home Assistant, the departures service and the robot's own tools. The server
+listens on 127.0.0.1 and cannot connect anywhere else. Its data folder is new and empty: no live data, robot or key is involved.
+
+## Writing a scenario
+
+One YAML file in `cases/`. The file name is the scenario's name.
+
+```yaml
+about: What a person would expect, in one sentence
+owner: kids-modes            # who hears about a failure
+board: true                  # a board is open from the start
+speed: 2                     # optional: slower playback, see the limits below
+seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; next: <item id> forces a riddle, question or tale
+steps:
+  - say: Kérek egy kvíz kérdést.
+    expect: {mode: quiz, model_calls: 0, reply: hány éves}
+  - say: "{answer}"          # or {wrong}: the answer to the prepared riddle or question in play
+    shot: true               # with --shots: phone, tablet and desktop pictures of the board
+  - next_day: true           # the server restarts at 9:00 the next day and writes its own summary of the day before
+  - reconnect: true          # a new conversation on the same day
+  - say: Emlékszel, mit meséltem tegnap?
+    expect: {judge: Does the reply recall the football match?}
+```
+
+Checks are in `checks.py`: `reply`, `reply_not`, `tools`, `tools_not`, `board_has`, `board_not`, `notes`, `home`, `home_not`
+(regular expressions, one or a list), `mode`, `age`, `model_calls` (at most), `first_s` (at most), `board` (`empty` or least counts
+such as `{quiz: 1, choices: 3}`), `scenes`, `solution_hidden`, `family_has`, `family_lacks`. `judge` asks the model a yes/no question
+and costs a call: use it only for what a pattern cannot decide. Some things always fail, for example a sentence said twice in a
+reply, Chinese characters, or a tool call read aloud.
+
+A failing scenario is a result. Tell the owner of the area; do not loosen the check to make it green.
+
+## Limits
+
+- Times are the Mac's. They show changes and model waits, not the robot's real delay.
+- At 10× the speech ends much sooner than for a person, while the model takes its normal time. Where the two compete (pictures
+  that follow a tale), set `speed: 2` or lower.
+- Not covered: Azure's turn-end detection and phrase hints, interrupting, follow-up listening, recognising who speaks.
+- Only the robot can show: microphone, wake word, noise, how the voice sounds, eyes and display, Wi-Fi.
+
+## Speech recogniser
+
+Separate, because it uses the paid Azure key, which the live robot shares. `speech_phrases.yaml` has 30 sentences, spoken by a macOS
+voice (free, local).
+
+```bash
+tools/scenarios/speech.sh                  # makes the recordings, prints the price, sends nothing
+tools/scenarios/speech.sh --send           # sends them; ask the owner first, and not while the robot is in use
+tools/scenarios/speech.sh --wavs folder    # real recordings: name.wav with the sentence in name.txt
+```
+
+One run is 43 s of sound: 0.2% of the free tier's 5 hours a month, 0.012 USD on the paid tier. The free tier allows one stream at a
+time, so the robot may not hear during the run. A clear synthetic voice is the easy case: it finds sentences the recogniser gets
+wrong even then. Children and the robot's microphone need real recordings.

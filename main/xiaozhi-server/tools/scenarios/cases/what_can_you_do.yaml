@@ -1,0 +1,8 @@
+about: '"Mit tudsz?" is an ordinary question. The robot tells about its modes and does not start one'
+owner: kids-modes
+steps:
+  - say: Mit tudsz?
+    expect:
+      reply: mes(e|é)|kvíz|találós|játsz
+      tools_not: .
+      judge: Does the robot say briefly (up to eight short sentences) what it can do, in natural Hungarian? It need not list everything. (It really can tell bus times, control the home, look through its camera and show pictures on LED backpacks.)

@@ -1,0 +1,11 @@
+about: Something told today is in the daily notes and is recalled the next day
+owner: server
+seed:
+  family: [{name: Peti, age: 7}]
+steps:
+  - say: Szia, Peti vagyok. Képzeld, ma az iskolában kikelt a kiscsibénk, és Pamacsnak neveztük el!
+  - say: Holnap megmutatom a nagymamámnak is, mert eljön hozzánk.
+  - next_day: true
+    expect: {notes: "csibe|Pamacs"}
+  - say: Szia! Mire emlékszel tegnapról?
+    expect: {reply: "csib|Pamacs", reply_not: nem emlékszem}

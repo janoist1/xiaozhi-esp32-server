@@ -1,0 +1,14 @@
+about: '"Kérek egy kvíz kérdést." starts the checked quiz after one question about the age, on the board too'
+owner: kids-modes
+board: true
+steps:
+  - say: Kérek egy kvíz kérdést.
+    expect: {mode: quiz, model_calls: 0, reply: hány éves, board: empty}
+  - say: Nyolc éves vagyok.
+    expect: {mode: quiz, age: 8, model_calls: 0, board: {quiz: 1, choices: 3}, solution_hidden: true}
+    shot: true
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0, reply_not: hány éves, solution_hidden: true}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, board_has: Megfejtés}
+    shot: true

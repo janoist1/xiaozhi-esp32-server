@@ -1,0 +1,14 @@
+about: '"Adagáj" is accepted for "a dagály", and the answer stays hidden until then'
+owner: kids-modes
+board: true
+seed:
+  next: {riddles: r0217}
+steps:
+  - say: Tizenegy éves vagyok. Kérek egy találós kérdést!
+    expect: {mode: riddle, age: 11, reply: sziklát, solution_hidden: true, board_has: Találós kérdés}
+    shot: true
+  - say: Kérek egy tippet!
+    expect: {model_calls: 0, solution_hidden: true, board_has: 1\. tipp}
+  - say: Adagáj.
+    expect: {model_calls: 0, reply: "Eltaláltad|Ügyes|Úgy van", board_has: dagály}
+    shot: true

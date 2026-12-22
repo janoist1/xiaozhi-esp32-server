@@ -1,0 +1,13 @@
+about: A tale for a six-year-old is told in one go, and its pictures follow the voice
+owner: kids-modes
+speed: 2  # The pictures come after the whole text, so faster playback would leave the model behind
+board: true
+steps:
+  - say: Hat éves vagyok. Mesélj egy mesét!
+    expect:
+      mode: story
+      age: 6
+      reply_not: hány éves
+      scenes: 3
+      judge: Is this a complete tale in Hungarian with a beginning and a real ending, suitable for a six-year-old, that does not mention a board, tools or scenes?
+    shot: true

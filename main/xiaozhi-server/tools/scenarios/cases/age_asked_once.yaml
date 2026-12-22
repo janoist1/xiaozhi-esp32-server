@@ -1,0 +1,12 @@
+about: An age said earlier in the conversation is used and never asked again
+owner: kids-modes
+board: true
+steps:
+  - say: Szia! Tíz éves vagyok, és szeretem a dínókat.
+    expect: {reply_not: hány éves}
+  - say: Kérek egy találós kérdést!
+    expect: {mode: riddle, age: 10, reply_not: hány éves, solution_hidden: true}
+  - say: Feladom.
+    expect: {model_calls: 0, board_has: Megfejtés}
+  - say: Kérek egy kvíz kérdést.
+    expect: {mode: quiz, age: 10, reply_not: hány éves, board: {quiz: 1}}
