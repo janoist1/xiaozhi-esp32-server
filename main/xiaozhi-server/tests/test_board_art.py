@@ -69,7 +69,8 @@ def test_moods():
     ("😢 🤖 50 60 50", "🤖 50 60 50 sad"), ("🤖 50 60 50 happy 😢", "🤖 50 60 50 happy"), ("🤖 50 60 50 almost happy", "🤖 50 60 50 happy"),
     ("🤖 50 60 50 no flip", "🤖 50 60 50"), ("🤖 50 60 50 without flip", "🤖 50 60 50"),
     ("🤖 😢 50 60 50 not sad", "🤖 50 60 50"), ("🤖 50 60 50 flip not sad", "🤖 50 60 50 flip"), ("🤖 50 60 50 nem túl szomorú", "🤖 50 60 50"),
-    ("🐱 🐶 50 60 50", "🐱 50 60 50"), ("🤖 50 60 50 not very sad", "🤖 50 60 50"), ("🤖 50 60 50 mosolygó", "🤖 50 60 50 happy"), ("🐱 50 60 50 dühösen", "🐱 50 60 50 angry"),
+    ("🐱 🐶 50 60 50", "🐱 50 60 50"), ("😿 50 60 50 not sad", "🐱 50 60 50"), ("🤖 50 60 50 flip not", "🤖 50 60 50"), ("🤖 50 60 50 never sad", "🤖 50 60 50"),
+    ("🤖 50 60 50 sírva", "🤖 50 60 50 sad"), ("🤖 50 60 50 félős", "🤖 50 60 50 surprised"), ("🐱 50 60 50 alszik", "🐱 50 60 50 sleepy"), ("🤖 50 60 50 not very sad", "🤖 50 60 50"), ("🤖 50 60 50 mosolygó", "🤖 50 60 50 happy"), ("🐱 50 60 50 dühösen", "🐱 50 60 50 angry"),
     ("🤖 50 60 50 szomorúan", "🤖 50 60 50 sad"), ("🤖 50 60 50 nem szomorú", "🤖 50 60 50"),
     ("🤖 50 60 50 csodálkozó", "🤖 50 60 50 surprised"), ("🤖 50 60 50 flip=false", "🤖 50 60 50"), ("🤖 50 60 50 flip=true sad", "🤖 50 60 50 flip sad"),
     # Left alone, for the validation to refuse.
@@ -90,6 +91,7 @@ def test_words_the_picture_does_not_show():
         return faces.undrawn([{"op": "clear"}, dict(DRAW, parts=list(parts))])
     assert words("🤖 50 60 50 büszke", "🐱 50 60 50 proud sad", "🐶 50 60 50 büszkén") == ["buszke", "proud", "buszken"]
     assert words("🐱 🐶 50 60 50", "🤖 <b>🦁 5 5 5 sad") == ["🐶", "🦁"]
+    assert words("👧 🏽 50 60 50", "👧🏽 👧 50 60 50", "☃ ☃️ 50 60 50") == []
     assert words("robot 🤖 50 60 50 sad", "🐶 kutya 50 60 50", "🤖 50 60 50 sad 😢", "<script>😢 🐶 50 60 50", "🤖 50 60 50 not proud") == []
     assert words("🤖 50 60 50 flip very-sad", "🍎 9 9 9", "👧🏽 50 60 50 nem szomorú", "🤖 50") == []
     assert faces.undrawn(None) == faces.undrawn([1, {"op": "draw"}]) == []
@@ -166,6 +168,15 @@ def test_no_sun_in_the_rain():
     assert set(re.findall(r'"(\w+)"', re.search(r"const sunny = new Set\((.*?)\)", (STATIC / "board.js").read_text())[1])) == set(poses.SUNNY)
     assert all("part-sun" not in MADE[f"story-{back}-sunless"] for back in poses.SUNNY)
     assert sum("part-sun" in ART["story-" + back].read_text(encoding="utf-8") for back in poses.WET) == 4
+
+
+def test_a_skin_tone_with_something_the_picture_does_not_show():
+    def read(part):
+        return faces.tidy(part), faces.undrawn([dict(DRAW, parts=[part])])
+    assert read("👸🏽 50 60 50 proud kick") == ("👸🏽 50 60 50", ["proud", "kick"])
+    assert read("🤖 👦🏽 50 60 50 sad kick") == ("🤖 50 60 50 sad kick", ["👦"])  # The second figure by its name, without the tone.
+    assert read("👧🏿 👦🏽 50 60 50 flip proud bed") == ("👧🏿 50 60 50 flip bed", ["proud", "👦"])
+    assert read("👧🏽 👧🏽 50 60 50 kick") == ("👧🏽 50 60 50 kick", []) and read("🛏️ 🏽 50 60 50 bed") == ("🛏️ 50 60 50", [])
 
 
 def test_unexpected_operations_are_left_to_the_validation():
