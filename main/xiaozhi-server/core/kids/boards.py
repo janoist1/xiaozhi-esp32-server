@@ -6,17 +6,19 @@ from dataclasses import dataclass, field
 from core import board, kids
 from core.kids import games
 from core.agent_policy import allowed
+from core.board.validation import PART
 from core.utils import story_mode
 
 log = logging.getLogger(__name__)
 MAX_SCENES = 6
-MAX_MARK = 200       # characters; a longer "marker" is the tale itself after a stray bracket
+MAX_MARK = 300       # characters; a longer "marker" is the tale itself after a stray bracket
 MIN_TALE = 300       # characters; less is only an opening line
 STORY_INSTRUCTION = (
     "A picture board is connected. Tell the whole story exactly as without a board, and never mention the board. "
     "Put 3 to 5 picture markers into the text, evenly from beginning to end: the first right after the first sentence, "
-    "every other one on a line of its own, before the part of the story it shows. A marker is one to three emojis and a caption "
-    "of at most five Hungarian words in double square brackets: [[🐻🌲 Maci az erdőben]]. The listener does not hear the markers. "
+    "every other one on a line of its own, before the part of the story it shows. The listener does not hear them. "
+    "A marker stands in double square brackets, with | between its fields: the back, the parts, and a caption of at most five Hungarian words. "
+    f"Example: [[forest | 🐻 35 70 45 | 🍯 60 80 20 | Maci az erdőben]]. {board.DRAWING} "
     "Use no other brackets, and do not call board_show."
 )
 
@@ -38,11 +40,17 @@ def publish(conn, ops):
         return "invalid"
 
 
+def cover(name, alt):
+    """A ready picture beside the question. It belongs to the category and never shows an answer."""
+    return [{"op": "image", "id": "cover", "asset": name, "alt": alt}] if name in board.PICTURES else []
+
+
 def riddle_ops(item, hints_given=0, solved=False):
     """The whole riddle scene. The answer and its picture exist only in the solved one."""
     ops = [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés" if solved else "Találós kérdés"},
            {"op": "markdown", "id": "question", "text": item["question"]}]
     if not solved:
+        ops += cover("riddle-" + item.get("category", ""), "Rejtély")
         return ops + [{"op": "markdown", "id": f"hint{i}", "text": f"**{i}. tipp:** {hint}"}
                       for i, hint in enumerate(item["hints"][:hints_given], 1)]
     answer = item["answer"][:1].upper() + item["answer"][1:]
@@ -51,12 +59,13 @@ def riddle_ops(item, hints_given=0, solved=False):
 
 
 def quiz_ops(item, options, solved=False):
+    picture = cover(kids.quiz_covers().get(item["id"], ""), "Kvíz")
     if not solved:
-        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Kvíz"},
+        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Kvíz"}, *picture,
                 {"op": "quiz", "id": "question", "question": item["question"], "choices": list(options)}]
     answer = item["answer"][:1].upper() + item["answer"][1:]
-    return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés"}, {"op": "markdown", "id": "question", "text": item["question"]},
-            {"op": "text", "id": "answer", "text": answer}, {"op": "markdown", "id": "why", "text": item["explanation"]}]
+    return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Megfejtés"}, *picture,
+            {"op": "markdown", "id": "question", "text": item["question"]}, {"op": "text", "id": "answer", "text": answer}, {"op": "markdown", "id": "why", "text": item["explanation"]}]
 
 
 def riddle_step(previous, move, item=None):
@@ -76,6 +85,31 @@ def riddle_step(previous, move, item=None):
     if move.action in ("hint", "repeat") and move.game:
         return riddle_ops(move.game.item, move.game.hints_given)
     return None
+
+
+def hold(conn, target, ops):
+    """Before the first sound of a reply, keep its valid pictures for heard(). False: publish now, or let publish say why not."""
+    lock = getattr(conn, "_turn_lock", None)
+    if lock is None or not target.viewers or target.revoked or not isinstance(ops, list):
+        return False
+    if target.owner not in (None, getattr(conn, "session_id", None)):
+        return False
+    board.require(ops, "ops: require 1-12 operations")
+    with lock:
+        sid, pending = conn.sentence_id, getattr(conn, "_pending_board", None)
+        if getattr(conn, "voiced_sid", None) == sid:
+            return False
+        call = (conn.turn_count, board.call_id.get())
+        if call in target.calls:
+            return True
+        if pending and pending[0] == sid and isinstance(pending[1], list):
+            ops = ops if ops and ops[0] == {"op": "clear"} else pending[1] + ops
+        target.scene.apply(ops)
+        board.wire(target.frame(target.seq + 1, max(1, conn.turn_count), ops))
+        conn._pending_board = (sid, ops)
+        if call[1]:
+            target.calls.add(call)
+    return True
 
 
 def heard(conn, sid):
@@ -107,13 +141,18 @@ def _letters(text):
 
 
 def _scene(mark):
-    """One marker as a board operation, or None."""
-    op = {"op": "text", "id": "scene", "text": " ".join(mark.split())[:160]}
-    try:
-        board.Scene().apply([op])
-        return op if op["text"] else None
-    except board.Invalid:
-        return None
+    """One marker as a board operation, or None: "forest | 🐻 35 70 45 | Maci az erdőben". A bad field costs only itself."""
+    back, *parts = (" ".join(field.split()) for field in mark.split("|"))
+    alt = parts.pop() if parts else back
+    drawn = [part for part in parts if PART.fullmatch(part)]
+    emojis = " ".join(part.split()[0] for part in drawn[:3])
+    for op in ({"op": "draw", "id": "scene", "back": back, "parts": drawn, "alt": alt},
+               {"op": "text", "id": "scene", "text": f"{emojis} {alt}".strip()[:160]}):
+        try:
+            board.Scene().apply([op])
+            return op
+        except board.Invalid:
+            continue
 
 
 class Marks:
@@ -198,4 +237,6 @@ def show_scene(conn):
     due = sum(letters <= heard for letters, _ in story.scenes)
     if due > story.shown:
         story.shown = due
-        publish(conn, [{"op": "clear"}, {"op": "text", "id": "title", "text": "Mese"}, story.scenes[due - 1][1]])
+        scene = story.scenes[due - 1][1]  # The caption of a drawn scene is its heading.
+        title = [] if scene["op"] == "draw" else [{"op": "text", "id": "title", "text": "Mese"}]
+        publish(conn, [{"op": "clear"}, *title, scene])

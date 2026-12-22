@@ -42,18 +42,20 @@ def chosen(args):
     return [load(files[name]) for name in dict.fromkeys(args.names or files)]
 
 
-def report(results, took, folder, repeated):
+def report(results, took, folder, repeated, checked):
     results = sorted(results, key=lambda r: r.name)
     for r in results:
         first = [f"{t.first_s:.1f}{'*' * t.filler}" for t, _, _ in r.turns if t.first_s is not None]
-        print(f"{r.status:5} {r.name:24} {r.took_s:5.0f} s  {len(r.turns)} steps  {r.calls} model calls  "
+        status = r.status if checked or r.status != "PASS" else "DONE"  # An improvised conversation expects nothing.
+        print(f"{status:5} {r.name:24} {r.took_s:5.0f} s  {len(r.turns)} steps  {r.calls} model calls  "
               f"first sentence {' / '.join(first)} s")
         for problem in r.problems + ([r.error] if r.error else []):
             print(f"        {problem}" + (f"  [{r.owner}]" if r.owner else ""))
     turns = [t for r in results for t, _, _ in r.turns if t.said]
     spent = sum(t.total_s for t in turns)
     if turns:
-        print(f"\n{sum(r.status == 'PASS' for r in results)}/{len(results)} passed in {took:.0f} s. {sum(r.calls for r in results)} model calls. "
+        passed = f"{sum(r.status == 'PASS' for r in results)}/{len(results)} passed" if checked else "Not checked, played"
+        print(f"\n{passed} in {took:.0f} s. {sum(r.calls for r in results)} model calls. "
               f"{len(turns)} exchanges, {spent / len(turns):.1f} s each ({took / len(turns):.1f} s with the parallel runs and start-up); "
               f"the robot would have talked {sum(t.speech_s for t in turns) / len(turns):.0f} s in each.")
         print("* a filler such as \"Hmm, gondolkodom\": the model needed longer. Times are from this Mac, not from the robot.")
@@ -107,7 +109,7 @@ async def main():
             await photographer.stop()
     if args.say:
         print((folder / "say" / "transcript.md").read_text(encoding="utf-8"))
-    report(results, time.monotonic() - started, folder, args.repeat > 1)
+    report(results, time.monotonic() - started, folder, args.repeat > 1, not args.say)
     print(about)
     for path in photographer.taken if photographer else ():
         print(path)

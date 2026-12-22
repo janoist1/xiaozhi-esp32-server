@@ -1,0 +1,36 @@
+# Style sheet: Mikrobi board pictures
+
+How the pictures are used: `ai-robot/docs/BOARD.md`, "Pictures". Every `*.svg` here is public. Drawn for this project by Codex (gpt-6.3-astra, high)
+from this sheet, except the four plain backdrops (sky, room, space, underwater) and `part-tree.svg`, which Claude drew.
+
+Audience: children and teenagers 4-16, on a phone (picture about 330 px wide) and a tablet. Warm, clever, not babyish.
+
+**Format.** One standalone SVG per picture: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">`, no width/height, 5-14 KB, at most 16 KB.
+Allowed elements only: svg, defs, linearGradient, radialGradient, stop, g, path, circle, ellipse, rect, line, polyline, polygon.
+Styling only with presentation attributes. No style attribute or element, class, filter, mask, clipPath, pattern, use, image, text, script, link, animation, comment.
+References only as `url(#id)` to a gradient of the same file. Numbers with at most one decimal.
+
+**Composition.** The background fills the entire 800x600 (the page rounds the corners). One clear focus that takes 50-70% of the height, 2-3 depth
+layers, nothing important within 30 px of the edge. Must read at 330 px width: no detail smaller than 6 units, no hairlines.
+
+**Line.** No black outlines. Shapes are separated by colour. Where a detail needs a line: 5-8 units, round caps and joins, a darker shade of its fill.
+
+**Form.** Slightly chunky, rounded, friendly geometry with natural silhouettes built from good Bézier curves, never a pile of raw circles and
+rectangles. Every main object has three tones: base, one shade shape on the lower right, one light shape on the upper left. Soft contact shadow
+under standing objects: ellipse #0E3B36 at opacity .18.
+
+**Light.** Warm, from the upper left, the same in every picture.
+
+**Palette** (tints and shades between neighbours are fine):
+deep green #0F3D38, board green #1F6B5C, leaf #4FA66A, spring #9BD07A, mint #DFF4E9, sky #A9DDEB, sky deep #4AA8C7, cyan accent #38E1FF,
+night #1B2A52, violet #7C6BC4, cream #FFF6E0, sand #F3D9A4, sun #FFC93C, sun light #FFE58A, orange #F4893B, coral #E8604C, berry #B83A5B,
+rose #F6B7B0, brown #8A5535, dark brown #54331F, stone #A9B4B8, slate #5B6C78, ink #163935, white #FFFEFA. Skin tones: #F6CDA6, #D9A066, #8D5A3B.
+The pictures sit on a very light or on a dark green page, so the background must never be near-white or near-black at the edges.
+
+**Faces.** Small ink oval eyes with a white glint, a simple smile, soft rose cheeks. Animals keep real anatomy cues, simplified.
+
+**Never:** letters, digits, question marks, flags, logos, known characters, weapons in use, anything frightening.
+
+**Reusable parts.** An object that could be used alone in other pictures (sun, cloud, tree, house, animal, person, vehicle, tool...) is one complete
+group `<g id="part-NAME">` that contains the whole object without its ground shadow, uses flat fills and opacity only (no gradients), and is
+not covered by other objects. Put transforms on an outer g, not inside the part.

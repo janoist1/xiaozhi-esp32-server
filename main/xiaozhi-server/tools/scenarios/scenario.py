@@ -166,7 +166,8 @@ class Player:
             return [f"judge gave no verdict: {text[:80]!r}"]
 
     def _write(self):
-        lines = [f"# {self.case['name']}: {self.result.status}", "", self.case.get("about", ""), ""]
+        checked = self.result.status != "PASS" or any("expect" in step for step in self.case["steps"])
+        lines = [f"# {self.case['name']}: {self.result.status if checked else 'DONE'}", "", self.case.get("about", ""), ""]
         for turn, board, problems in self.result.turns:
             tools = ", ".join(call["name"] for call in turn.row.get("tools", []))
             lines += [f"**Child:** {turn.said}", "", f"**Robot:** {turn.reply}", "",

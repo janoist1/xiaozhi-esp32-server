@@ -62,6 +62,17 @@ def pictures():
 
 
 @lru_cache(maxsize=1)
+def quiz_covers():
+    """Quiz question ID -> board picture. Optional decoration."""
+    try:
+        rows = json.loads((ASSETS / "covers_hu.json").read_text(encoding="utf-8"))["quiz"]
+        return {key: picture for picture, keys in rows.items() for key in keys}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
+        log.warning("Quiz pictures unavailable (%s)", type(exc).__name__)
+        return {}
+
+
+@lru_cache(maxsize=1)
 def names():
     """Common Hungarian first names, folded. Only to tell "Bence." from "Pizza."."""
     from core.utils.stop_phrases import fold

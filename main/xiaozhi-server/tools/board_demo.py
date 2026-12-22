@@ -35,6 +35,9 @@ EXTRA = [
       "alt": "Egy egészet két egyforma félre bontunk."}],
     [{"op": "svg", "id": "circle", "asset": "halves", "alt": "Két egyforma félkör."},
      {"op": "highlight", "target": "circle", "part": 1}],
+    [{"op": "clear"}, {"op": "draw", "id": "pic", "back": "meadow", "parts": ["🏠 55 58 50", "🐕 28 74 25 flip"], "alt": "Kutya a ház előtt"}],
+    [{"op": "clear"}, {"op": "image", "id": "cover", "asset": "quiz-space", "alt": "Csillagvizsgáló"},
+     {"op": "quiz", "id": "quiz", "question": "Melyik bolygón élünk?", "choices": ["a Földön", "a Marson", "a Jupiteren"]}],
 ]
 
 

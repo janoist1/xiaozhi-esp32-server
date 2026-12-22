@@ -126,13 +126,13 @@ három?" work like the quiz, without a model call. From 10 years the middle ques
   riddle is solved or given up. The operations are built from the game state, and the answer is only passed in by the closing move.
   They are published with the first audio packet of the spoken reply, so the board is never ahead of the voice and never delays it.
 - **Stories:** the reply stays one uninterrupted tale (decision: only the button stops a story), so there are **no choices per
-  scene**. The model writes 3-5 short markers into the tale itself, `[[🐻🌲 Maci az erdőben]]`. The server takes them out of the stream
+  scene**. The model writes 3-5 short markers into the tale itself, `[[forest | 🐻 35 70 45 | Maci az erdőben]]`. The server takes them out of the stream
   before speech, subtitles and history (`boards.Marks`) and shows a scene with the sentence that follows its marker; the first one with
   the first sound. No JSON, no tool call: long `board_show` calls broke in about one tale of five. A badly closed marker costs at most
   its picture, never the text of the tale.
 - **Learning:** unchanged.
-- **Pictures** are emoji, drawn large by the viewer. Riddle pictures are in `pictures_hu.json`. A reviewed set of local
-  illustrations (for example openly licensed SVGs) could fill the board's empty image manifest later. No image generation.
+- **Pictures:** each riddle category and each quiz question has a cover (`riddle-*`, `covers_hu.json`) that never shows an answer. Story scenes are
+  `draw` operations on one of the backdrops. The answer of a riddle is an emoji from `pictures_hu.json`. See "Pictures" in [BOARD.md](BOARD.md).
 
 Without a viewer no board code runs, and the prompt has no board text.
 

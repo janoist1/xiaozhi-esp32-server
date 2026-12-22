@@ -3,5 +3,5 @@ owner: board-visuals
 board: true
 steps:
   - say: Rajzolj nekem egy házat a táblára!
-    expect: {tools: board_show, board: {any: 1}, reply_not: "nem tudok rajzolni|nincs tábla"}
+    expect: {tools: board_show, board: {draw: 1}, reply_not: "nem tudok rajzolni|nincs tábla"}
     shot: true

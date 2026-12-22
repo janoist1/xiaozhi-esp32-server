@@ -15,9 +15,13 @@ DESC = {
             "digits, _ or -, reuse to update same type). text(text) heading/label <=160, "
             "markdown(text) explanation <=600 with **bold** and line breaks only, "
             r"math(tex,alt) <=120, arithmetic, variables, ^, \frac{a}{b}, \times, \div, \cdot. "
-            "shape(kind,x,y,w,h,tone,alt) rect/ellipse, integer bounds within 1000x1000, positive size, "
+            "draw(back,parts,alt) for every picture: up to 16 parts on a backdrop, built from any emojis; alt is its short Hungarian title, "
+            f"so add no text. {board.DRAWING} "
+            'Example: {"op":"draw","id":"pic","back":"meadow","parts":["🏠 60 50 55","🐕 25 70 25"],"alt":"Kutya a ház előtt"}. '
+            "shape(kind,x,y,w,h,tone,alt) only for geometry, rect/ellipse, integer bounds within 1000x1000, positive size, "
             "mint/amber/ink. svg(asset,alt) pizza4 (clockwise from upper right), halves (right then left), "
-            "tenframe (10 cells in reading order), line10 (0-10). image(asset,alt) local photos, none available. "
+            "tenframe (10 cells in reading order), line10 (0-10). image(asset,alt) ready pictures: "
+            f"{', '.join(name for name in board.PICTURES if name.startswith(('learn-', 'quiz-')))}; one opens a topic or stands beside a quiz. "
             "diagram(nodes,edges,alt) up to 8 unique {id,label} nodes (label <=40), 12 {from,to} arrows by id. "
             "quiz(question,choices) question <=180, three distinct strings <=48 for A/B/C, answered by voice. "
             "highlight(target,part) select one part of an existing asset by item ID, starting at 1. "
@@ -45,6 +49,8 @@ async def board_show(conn, /, ops=None, **extra):
         target = board.hub.board(conn.device_id)
         if target.binding != board.assignment(getattr(conn, "scope", None)):
             result = "stale"
+        elif kids_boards.hold(conn, target, ops):
+            result = "queued"
         else:
             result = target.publish(
                 getattr(conn, "turn_count", 1), ops,

@@ -11,6 +11,7 @@ import pytest
 
 from core import board
 from core.board.routes import send
+from core.kids import boards as kids_boards
 from tests.test_llm_guard import make_connection
 from tools.board_demo import FRAMES
 
@@ -228,6 +229,8 @@ def test_real_chat_dispatch(tool, robot, speech, envelope):
         assert requests[0].args[1][0]["content"] == "static"
         assert requests[0].args[1][1]["content"].endswith(board.INSTRUCTION)
         assert plugin.DESC in requests[0].kwargs["functions"]
+        assert not b.seq  # Never before the voice.
+        kids_boards.heard(conn, conn.sentence_id)
         assert conn.turn_count == b.turn == 1
         assert json.loads(viewer.queue.get_nowait())["seq"] == 1
         assert any(c.args[0].role == "tool" for c in conn.dialogue.put.call_args_list)

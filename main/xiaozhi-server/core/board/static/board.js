@@ -66,12 +66,36 @@ const templates = {
     return line;
   }
 };
-const images = new Map(); // Only reviewed local raster paths may be added here.
+// Reviewed local pictures only; the server knows the names.
+const artwork = name => "/board/static/art/" + name + ".svg";
+// Emojis with a drawing of our own. The rest use the emoji font of the device.
+const ownParts = {
+  "☀": "sun", "☁": "cloud", "🌳": "tree", "🌲": "pine", "🌺": "flower",
+  "🌹": "rose", "🍄": "mushroom", "🏠": "house", "🏰": "castle", "🏔": "mountain", "⛵": "sailboat",
+  "🐚": "shell", "🌕": "moon", "⭐": "star", "🧮": "abacus", "🍎": "apple", "💡": "bulb",
+  "🕯": "candle", "🧭": "compass", "🌍": "earth", "⚙": "gear", "❤": "heart", "💻": "laptop",
+  "🔍": "magnifier", "🔬": "microscope", "🎨": "palette", "🤖": "robot", "📜": "scroll", "🛡": "shield",
+  "🌱": "seedling", "🧸": "teddy", "🔭": "telescope", "🏛": "temple", "🧳": "suitcase", "🎁": "gift",
+  "👦": "child", "🧒": "child",
+};
+const partOf = emoji => ownParts[emoji.replaceAll("\ufe0f", "")];
+
+// A backdrop with parts on it. Each part is "emoji x y size [flip]", in percent, x and y at its centre.
+function draw({back, parts, alt}) {
+  const scene = drawing("0 0 800 600", alt, "scene");
+  scene.append(svg("image", {href: artwork("story-" + back), width: 800, height: 600}));
+  for (const part of parts) {
+    const [emoji, x, y, percent, flip] = part.split(" "), size = percent * 6, own = partOf(emoji);
+    const node = own ? svg("image", {href: artwork("part-" + own), x: -size/2, y: -size/2, width: size, height: size}) :
+      svg("text", {"font-size": size * .86, "text-anchor": "middle", dy: ".35em"}, emoji);
+    scene.append(svg("g", {transform: "translate(" + x*8 + " " + y*6 + ")" + (flip ? " scale(-1 1)" : "")}, node));
+  }
+  return el("figure", "", scene);
+}
 
 function asset(op, part) {
-  if (op.op === "image" && !images.has(op.asset)) return el("figure", "", op.alt);
   const node = op.op === "svg" ? templates[op.asset](op.alt) :
-    Object.assign(el("img"), {src: images.get(op.asset), alt: op.alt});
+    Object.assign(el("img", "scene"), {src: artwork(op.asset), alt: op.alt});
   const figure = el("figure", "", node);
   if (part) {
     node.querySelectorAll(".piece").forEach((item, index) => {
@@ -232,7 +256,11 @@ function quiz(op) {
 function picture(text) {
   const parts = text.match(/^((?:\p{Extended_Pictographic}[\p{Emoji_Modifier}\u200d\ufe0f\p{Extended_Pictographic}]*\s*){1,3})(.*)$/u);
   if (!parts) return null;
-  const emoji = el("div", "emoji", parts[1].trim());
+  const emoji = el("div", "emoji");
+  for (const {segment} of new Intl.Segmenter().segment(parts[1].replace(/\s/g, ""))) {
+    const own = partOf(segment);
+    emoji.append(own ? Object.assign(el("img"), {src: artwork("part-" + own), alt: ""}) : segment);
+  }
   emoji.setAttribute("aria-hidden", "true");
   return el("figure", "picture", emoji, el("figcaption", "", parts[2].trim()));
 }
@@ -252,7 +280,7 @@ function render(ops) {
   }
   clearInterval(ticking);
   const figures = [], copy = [], quizzes = [], alts = [];
-  let shapes, title;
+  let shapes, title, caption;
   for (const op of items.values()) {
     switch (op.op) {
       case "text":
@@ -274,6 +302,10 @@ function render(ops) {
         shapes.append(shape(op));
         alts.push(op.alt);
         break;
+      case "draw":
+        figures.push(draw(op));
+        caption ??= op.alt;
+        break;
       case "image":
       case "svg": figures.push(asset(op, highlights.get(op.id))); break;
       case "diagram": figures.push(diagram(op)); break;
@@ -284,7 +316,10 @@ function render(ops) {
   }
   if (![...items.values()].some(op => op.op === "countdown")) letSleep();
   if (shapes) shapes.setAttribute("aria-label", alts.join(" "));
-  byId("title").textContent = title || (items.size ? "Tanuljunk együtt!" : "Várjuk Mikrobit…");
+  // A picture and a quiz share the upper area. Without either the quiz takes the whole sheet.
+  const quizOnly = quizzes.length && !figures.length && !copy.length;
+  if (figures.length && !copy.length) copy.push(...quizzes.splice(0));
+  byId("title").textContent = title || caption || (quizOnly && "Kvíz") || (items.size ? "Nézd csak!" : "Várjuk Mikrobit…");
   byId("drawing").replaceChildren(...figures);
   byId("copy").replaceChildren(...copy);
   byId("quizzes").replaceChildren(...quizzes);
