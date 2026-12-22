@@ -29,6 +29,7 @@ from core.providers.asr.phrases import (
     DEFAULT_PHRASE_LIMIT, build_phrases, extract_context_phrases, extract_prompt_phrases,
     extract_tool_phrases, extract_tool_results,
 )
+from core.utils.util import speech_lead_in
 from core.providers.asr.turn_end import (
     ADAPTIVE_MAX_MS, DEFAULT_NAMES, DEFAULTS, MIN_SHORT_MS, adapt_short_ms, pause_p75, turn_end_wait,
 )
@@ -250,6 +251,8 @@ def _stop(recognizer):
 
 
 class ASRProvider(ASRProviderBase):
+    preroll_ms = 1800  # searched for the beginning of the speech, see speech_lead_in
+
     def __init__(self, config: dict, delete_audio_file: bool):
         super().__init__()
         self.interface_type = InterfaceType.STREAM
@@ -375,6 +378,11 @@ class ASRProvider(ASRProviderBase):
         await super().receive_audio(conn, pcm_frame, audio_have_voice)
         now = time.monotonic()
         turn = self._turn
+        if turn is None and audio_have_voice and conn.client_listen_mode != "manual":
+            conn.asr_audio = speech_lead_in(conn.asr_audio, ASRProviderBase.preroll_ms)
+            lead_in = sum(map(len, conn.asr_audio)) // 32
+            if lead_in > ASRProviderBase.preroll_ms:
+                logger.info(f"voice detected late, lead-in {lead_in} ms")
         if self.isolated and (audio_have_voice or turn or (owner and owner.reply)):
             # Reserve whole seconds before opening the stream or crossing the
             # paid boundary. Avoid rewriting the file for every 60 ms frame.
