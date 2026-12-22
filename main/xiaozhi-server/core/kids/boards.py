@@ -17,7 +17,7 @@ STORY_INSTRUCTION = (
     "A picture board is connected. Tell the whole story first, exactly as without a board, and never mention the board. "
     "Then, as the very last thing in the same response, call board_show exactly once with 3 to 5 ops in story order: "
     '{"op":"text","id":"scene1","text":"🐻🌲 Maci az erdőben"}, then scene2 and so on. Each text is one to three emojis and a caption '
-    "of at most five Hungarian words. No other ops. The server shows each scene when the story gets there. Say nothing after the call."
+    "of at most five Hungarian words, without quotation marks. No other ops. The server shows each scene when the story gets there. Say nothing after the call."
 )
 
 

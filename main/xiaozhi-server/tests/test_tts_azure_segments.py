@@ -148,3 +148,24 @@ def test_back_up_before_open_quote_with_punctuation(provider):
     text = prefix + ' "Induljunk! Menjünk tovább'
     tts = provider(first_segment_force_chars=len(text))
     assert feed(tts, text) == [prefix]
+
+
+@pytest.mark.parametrize("quotes", ["„”", "„“", '„"', '""', "“”"])
+def test_a_tale_with_dialogue_is_spoken_sentence_by_sentence(provider, quotes):
+    o, c = quotes
+    tale = (f"Arra jött egy kis egér. {o}Jé, egy kis házikó!{c} – mondta. Bebújt a kesztyűbe.\n\nJött egy béka. {o}Ki lakik itt?{c} – kérdezte. "
+            f"{o}Én, az egér. Gyere be!{c} A béka beugrott.\n\nJött egy nyúl. {o}Befér még egy?{c} {o}Befér!{c} Bent volt a nyúl is. Vége")
+    tts, segments = provider(), []
+    for ch in tale:  # As it streams in.
+        tts.tts_text_buff.append(ch)
+        while segment := tts._get_segment_text():
+            segments.append(segment)
+    assert len(segments) == 11 and max(map(len, segments)) < 45
+    assert any("házikó" in s and s.endswith("mondta") for s in segments) and any("lakik" in s and s.endswith("kérdezte") for s in segments)
+
+
+def test_an_open_quote_waits(provider):
+    tts = provider()
+    tts.is_first_sentence = False
+    tts.tts_text_buff = ["„Gyere be! Van még hely. "]
+    assert tts._get_segment_text() is None

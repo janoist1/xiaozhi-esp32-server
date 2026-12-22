@@ -199,13 +199,37 @@ class TTSProvider(TTSProviderBase):
             return bool(rest) and rest[0].isupper()
         return nxt.isspace() or nxt in "\"'”»)]"
 
+    _HUNGARIAN_QUOTE = re.compile("„([^„”“\"]*)[”“\"]")
+    _QUOTE_GOES_ON = re.compile(r"\s+[–—-](?:\s|$)")  # „Ki lakik itt?” – kérdezte.
+
+    @classmethod
+    def _paired_quotes(cls, text):
+        """Same length. Upstream pairs “…” but closes „ only with the German “, so a Hungarian „…” stayed open for ever."""
+        return cls._HUNGARIAN_QUOTE.sub("“\\1”", text).replace("„", "“")
+
+    def _sentence_cut(self, text, pos, punctuations):
+        """The first safe cut from pos on that does not tear "– kérdezte" from its quote, -1 to wait for more text."""
+        quotes = self._paired_quotes(text)
+        while True:
+            cut = self._quote_safe_cut(quotes, pos, punctuations)
+            if cut == -1 or quotes[cut] not in self._CLOSERS:
+                return cut
+            rest = quotes[cut + 1:]
+            if not rest.strip():
+                return -1  # The next word decides.
+            if not self._QUOTE_GOES_ON.match(rest):
+                return cut
+            pos = next((i for i in range(cut + 1, len(quotes)) if quotes[i] in punctuations
+                        and (quotes[i] != "." or self._is_sentence_dot(quotes, i))), -1)
+            if pos == -1:
+                return -1
+
     def _forced_first_cut(self, text):
         """Last safe word end before the possibly incomplete final token."""
         if self.first_force_chars <= 0 or len(text.strip()) < self.first_force_chars:
             return -1
         words = list(re.finditer(r"\S+", text))
-        # Upstream pairs “…” but uses „ only for German quotes. Accept Hungarian „…” too.
-        quote_text = text.replace("„", "“")
+        quote_text = self._paired_quotes(text)
         latest_end = len(text)
         for word in reversed(words[:-1]):
             if word.end() - words[0].start() < self.first_min_chars:
@@ -238,7 +262,7 @@ class TTSProvider(TTSProviderBase):
                 cut = i
                 break
         if cut != -1:
-            cut = self._quote_safe_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT)
+            cut = self._sentence_cut(current_text, cut, strong + (".",))
         if cut == -1 and self.is_first_sentence:
             cut = self._forced_first_cut(current_text)
         if cut == -1:
