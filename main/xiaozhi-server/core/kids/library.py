@@ -11,13 +11,14 @@ from core import kids
 
 log = logging.getLogger(__name__)
 KINDS = {"riddle": "../humor/riddles_hu.json", "quiz": "quiz_hu.json", "tale": "tales_hu.json", "topic": "topics_hu.json", "word": "words_hu.json",
-         "language": "languages_hu.json"}
+         "language": "languages_hu.json", "routine": "routines_hu.json"}
 PASS, FIX, DROP, UNCHECKED = "pass", "fix", "drop", "unchecked"
 OWN = "saját szöveg"
 _REQUIRED = {"quiz": ("id", "band", "question", "answer", "explanation", "origin", "source"),
              "tale": ("id", "band", "title", "kind", "seed", "origin", "source"),
              "word": ("id", "band", "category", "word", "origin", "source"),
              "language": ("id", "lang", "band", "kind", "topic", "origin", "source"),
+             "routine": ("id", "band", "kind", "name", "start", "end", "origin", "source"),
              "topic": ("id", "text", "origin")}
 
 
@@ -86,6 +87,10 @@ def validate(kind, data):
         if kind == "word" and ("".join(item["syllables"]) != item["word"] or not item["word"].isalpha() or len(item["clues"]) != 3
                                or not all(isinstance(c, str) and c and item["word"] not in c.lower().split() for c in item["clues"])):
             raise ValueError(f"Invalid word {item['id']}")
+        if kind == "routine" and not (2 <= len(item["steps"]) <= 8 and all(
+                0 < len(s["say"]) <= 160 and 0 < len(s["short"]) <= 40 and 0 <= s.get("seconds", 0) <= 180 for s in item["steps"])
+                and sum(s.get("seconds", 0) for s in item["steps"]) <= 300):  # They keep the conversation open.
+            raise ValueError(f"Invalid steps {item['id']}")
         if kind == "language":
             _validate_round(item, data["languages"])
         seen.add(item["id"])

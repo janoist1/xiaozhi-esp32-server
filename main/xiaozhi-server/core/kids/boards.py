@@ -90,7 +90,7 @@ def heard(conn, sid):
         if not pending or not pending[0] == sid == conn.sentence_id:
             return
         conn._pending_board = None
-    publish(conn, pending[1])
+    publish(conn, pending[1]() if callable(pending[1]) else pending[1])
 
 
 @dataclass

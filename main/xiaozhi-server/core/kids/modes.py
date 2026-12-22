@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from core import kids
-from core.kids import boards, games, languages, library, listener as who, played, quiz
+from core.kids import boards, games, languages, library, listener as who, played, quiz, routines
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
@@ -33,6 +33,7 @@ class Plan:
     outline: dict | None = field(default=None, repr=False)  # the prepared tale to tell, and
     remember: object = field(default=None, repr=False)      # what marks it as told
     overheard: who.Listener | None = field(default=None, repr=False)  # an age said in ordinary talk
+    routine: routines.Step | None = field(default=None, repr=False)
     tale: bool = False  # a story for a child, so an unknown age gets the youngest band
     request: str = field(default="", repr=False)  # the tale asked for before the question
 
@@ -96,6 +97,10 @@ def route(conn, query, speaker, move):
                 outline, remember = pick_tale(conn, listener, who.without_age(pending.request) or pending.request)
                 return Plan(move, listener, story=True, tale=True, request=pending.request, outline=outline, remember=remember)
         playing = getattr(conn, "active_riddle", None)
+        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_unclear"):
+            open_game = playing and not playing.expired
+            if step := routines.route(conn, text, lambda: who.resolve(conn, services, text, speaker), busy=bool(open_game or getattr(conn, "lesson", None))):
+                return Plan(humor.RiddleMove("routine", step.text), overheard=plan.overheard, routine=step)
         if move.action in ("ordinary", "wrong", "unclear") and not getattr(conn, "lesson", None) and library.active("quiz") and (
                 quiz.requested(text) or quiz.requested(who.without_age(text))):
             move = humor.RiddleMove("quiz")
@@ -177,6 +182,8 @@ def note_riddle(conn, sid, plan, move, item):
     if not kids.enabled(conn):
         return
     listener = plan.listener
+    if plan.routine:
+        return turn_record.kids(conn, sid, dict(mode="routine", item=plan.routine.item, move=plan.routine.note))
     language = "lang" in (item or {}) or (plan.question and languages.is_request(plan.question.request))
     if move.action in ("get_riddle", "quiz", "game") and listener:
         who.note(conn, sid, "riddle" if move.action == "get_riddle" else "language" if language else move.action, listener, item=item["id"] if item else "", move=move.action)
