@@ -103,6 +103,7 @@ _MAP = {
     "family_core": "plugins_func/functions/family_core.py",
     "family_memory": "plugins_func/functions/family_memory.py",
     "follow_up": "core/utils/follow_up.py",
+    "spoken_dedupe": "core/utils/spoken_dedupe.py",
     "plugin_executor": "core/providers/tools/server_plugins/plugin_executor.py",
     "receiveAudioHandle": "core/handle/receiveAudioHandle.py",
     "listenMessageHandler": "core/handle/textHandler/listenMessageHandler.py",
