@@ -3,7 +3,7 @@
 How the pictures are used: `ai-robot/docs/BOARD.md`, "Pictures". Every `*.svg` here is public. Drawn for this project by Codex (gpt-6.3-astra, high)
 from this sheet. Claude drew the four plain backdrops (sky, room, space, underwater), `story-city.svg`, `part-tree.svg`, the characters except the robot,
 the child and the teddy, and the skyscraper, rainbow, rocket, fire engine, car, butterfly,
-blossom and daisy.
+blossom, daisy, shark, tulip, ball, rain cloud and bed.
 
 Audience: children and teenagers 4-16, on a phone (picture about 330 px wide) and a tablet. Warm, clever, not babyish.
 
@@ -36,6 +36,10 @@ picture smiles a little. `../faces.py` replaces the group by a happy, sad, surpr
 the places of eyes and mouth, its emoji in `CHARACTERS`, its name in `characters` and its emoji in `board.js`, and its emoji in `DRAWING`. The skin of a child uses only
 the four colours of one tone in `SKIN`, because the server swaps them for other tones. The robot, the child and the teddy are cut from
 pictures, so change the group there, too. Vehicles face left, like their emojis.
+
+**Poses.** `../poses.py` draws the bed around any character: a new one needs the place of its chin in `SLEEPERS`. For `kick` a figure has its leg on the right,
+with shoe and trouser leg, in one `<g id="leg">` without inner groups, and its turn in `KICKERS`. A backdrop with a day sky names the sky gradient `sky`,
+the glow `glow` or `dawn`, and has its sun in `part-sun` and its clouds in `part-cloud*`, because the rainy version is made from it (`WET`, `SUNNY`).
 
 **Never:** letters, digits, question marks, flags, logos, known characters, weapons in use, anything frightening.
 

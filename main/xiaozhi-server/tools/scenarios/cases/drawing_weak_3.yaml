@@ -2,10 +2,11 @@ about: Nobody and nothing comes into a drawing as a main figure that was not ask
 owner: board-visuals
 board: true
 each:
-  expect: {tools: board_show, drawings: 1, board_not: "[🧑👨👩👮]"}
+  expect: {tools: board_show, drawings: 1, board_not: "[🧑👨👩👮👦👧🧒🐸🔥]"}
   shot: true
   say:
     - "Rajzolj egy tűzoltóautót!"
     - "Rajzolj egy szivárványt eső után!"
     - "Rajzolj egy focizó robotot!"
     - "Rajzolj egy iskolát!"
+    - "Rajzolj egy mentőautót!"

@@ -104,6 +104,7 @@ def test_words_the_picture_does_not_show():
     (["🛏 20 60 40", "🐱 80 70 40 sleepy"], ["🛏 20 60 40", "🐱 80 70 40 sleepy"]), (["🛏 50 60 50", "🐱 50 40 30 happy"], ["🛏 50 60 50", "🐱 50 40 30 happy"]),
     (["🛏 50 60 50", "🐢 50 60 40 sleepy"], ["🛏 50 60 50", "🐢 50 60 40 sleepy"]),
     (["🐰 50 70 40", "🌧️ 50 40 40"], ["🌧️ 50 22 40", "🐰 50 70 40"]),
+    (["☁️ 30 20 30", "🌧️ 50 20 40", "🏠 50 70 40"], ["🌧️ 50 20 40", "🏠 50 70 40"]),
     # The ball flies from the foot, to the side where the model put it.
     (["👦 40 65 50 kick", "⚽ 70 85 15"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["⚽ 10 85 15", "👧 50 65 50 happy kick"], ["⚽ 31 74 11", "👧 50 65 50 flip happy kick"]),
     (["👦 40 65 50 kick"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["👦 95 65 60 kick", "⚽ 99 85 15"], ["👦 72 65 60 kick", "⚽ 94 76 13"]),
@@ -122,6 +123,8 @@ def test_the_backdrop_does_not_repeat_the_house():
         return faces.tidied([dict(DRAW, back=name, parts=list(parts))])[0]["back"]
     assert back("yard", "🏠 50 60 50") == back("castle", "🏰 50 60 50") == "meadow"
     assert back("yard", "🐶 50 60 50") == "yard" and back("night", "🏠 50 60 50") == "night" and back(["yard"], "🏠 50 60 50") == ["yard"]
+    assert back("sea", "🐟 9 70 15", "🦈 50 65 50") == "underwater"  # Not on the beach.
+    assert back("sea", "🐬 50 35 30") == back("sea", "👦 50 70 50", "🐟 70 80 15") == back("sea", "🦈 5") == back("sea") == "sea"
 
 
 def test_poses():

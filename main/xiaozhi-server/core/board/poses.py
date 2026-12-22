@@ -18,6 +18,7 @@ POSES = ("bed", "kick")
 WORDS = {word: pose for pose, words in {"bed": "bed inbed agyban", "kick": "kick kicks kicking focizo focizik"}.items() for word in words.split()}
 BED, BALL, SNORE, RAIN = "🛏", "⚽", "💤", ("🌧", "⛈", "🌦")
 WET = ("meadow", "sky", "yard", "town", "city", "castle", "mountain", "sea")  # backdrops with a day sky
+SWIMMERS = "🦈🐟🐠🐡🐙🦑🐳🐋🐬"
 SUNNY = ("meadow", "city", "castle", "sea")
 
 
@@ -81,7 +82,12 @@ def pictures(art, moods):
 
 
 def backdrop(back, parts):
-    """The backdrop, or the meadow when the model draws what the backdrop already shows: a second house in the yard."""
+    """The backdrop, or a better one: the meadow when the model draws what the backdrop already shows (a second house in the yard), and underwater
+    when the main figure is a sea animal that would lie on the beach. Parts must be tidy; anything else keeps the backdrop."""
+    if back == "sea" and parts and all(isinstance(part, str) and len(part.split(" ")) > 3 and part.split(" ")[3].isdecimal() for part in parts):
+        emoji, _, y, size, *_ = max(parts, key=lambda part: int(part.split(" ")[3])).split(" ")
+        if emoji[0] in SWIMMERS and y.isdecimal() and int(y) > 45:
+            return "underwater"
     shown = {"yard": "🏠🏡", "castle": "🏰"}.get(back, "") if isinstance(back, str) else ""
     return "meadow" if shown and any(isinstance(part, str) and part[:1] in shown for part in parts) else back
 
@@ -113,7 +119,7 @@ def arrange(parts, characters):
     clouds = [part for part in parts if part.plain in RAIN]  # High up and behind everything, so that no drop falls in front of a house.
     for cloud in clouds:
         cloud.y = min(cloud.y, 22)
-    parts = clouds + [part for part in parts if part not in clouds]
+    parts = clouds + [part for part in parts if part not in clouds and not (clouds and part.plain == "☁")]  # A white cloud would cover the rain.
     return [str(part) for part in parts]
 
 

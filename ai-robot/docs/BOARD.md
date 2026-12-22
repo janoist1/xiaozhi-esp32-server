@@ -62,7 +62,17 @@ a backdrop and 1-16 parts, back to front. A part is an emoji, its centre in perc
 (robot, children, princess, teddy, cat, dog, fox, bear, rabbit, dragon, T-rex, unicorn, snowman) take a mood as one more word, `🤖 50 60 50 sad`: happy, sad,
 surprised, angry or sleepy, before or after `flip`. `core/board/faces.py` draws the face and `/board/static/art/part-robot-sad.svg` serves it. Before
 anything reaches the page, `faces.tidy` brings a part into this form: a mood before the numbers, a Hungarian word, capitals or punctuation cost nothing, and unknown
-words are left out. A mood on anything without a face gives the plain picture, and the tool result names it so that the model claims no feeling. A skin tone on a child
+words are left out.
+
+After the mood a figure can take a pose: `bed` lies tucked up in a bed (every character), `kick` kicks a ball (boy, girl, robot). `core/board/poses.py`
+makes these pictures from the same art (`part-bear-sleepy-bed.svg`) and `arrange` repairs the layout: a sleepy or `bed` character on a 🛏 is laid into it and
+the 🛏 goes, the ⚽ moves in front of the kicking foot (the figure turns towards it), a rain cloud goes up and behind everything. A pose a figure has no
+picture of is dropped and named in the tool result. The page picks the backdrop: with 🌧, ⛈ or 🌦 a day sky becomes `story-meadow-rain.svg` without its
+sun, unless there is a 🌈; with a ☀️ of its own `story-meadow-sunless.svg`, so that there are never two suns. A house drawn on `yard` or a castle on
+`castle` moves the scene to the meadow, because those backdrops show one already, and a shark goes from the beach of `sea` to `underwater`. Scenarios with pictures: `drawing_weak_1` to `_3`; at most five
+requests each, because more reconnects within a minute close the board.
+
+A mood on anything without a face gives the plain picture, and the tool result names it so that the model claims no feeling. A skin tone on a child
 picks one of three skins. The model
 knows every emoji, so there is no list to send and nothing can be missing: emojis without a drawing of our own use the emoji font of the viewer's device.
 `alt` is the heading when there is no title.
