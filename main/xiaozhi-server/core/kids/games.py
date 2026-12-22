@@ -27,7 +27,8 @@ _NAMED = {
 _ASK = frozenset("jatsszunk jatszunk jatszhatnank jatszhatunk jatszani jatszanal kerek kerunk johet legyen inditsd inditsunk kezdjunk".split())
 _ASK_FILLERS = _ASK | frozenset("a az egy egyet meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk "
                                 "jatek jatekot jatekkal kicsit masik uj valami valamit lehetne lehet is ujra tudsz tudunk".split())
-_ONCE_MORE = frozenset("jatsszunk jatszunk jatszanek kezdjuk ujra megint kor kort uj menet jatekhoz".split())
+_ONCE_MORE = frozenset("jatsszunk jatszunk jatszanek jatszom jatszok kezdjuk kezdhetjuk ujra megint egyszer kor kort uj menet jatekhoz nekifutunk nekifussunk fussunk "
+                       "futunk neki gyerunk szivesen veled".split())
 _MENU = re.compile(r"(?:(?:na|jo|gyere|akkor|hat|most|unatkozom) )*(?:jatsszunk|jatszunk|jatszhatnank|(?:szeretnek|akarok) jatszani)"
                    r"(?: (?:valamit|egyet|egyutt|velem|most|egy kicsit|egy jot))*|(?:mit|milyen jatekot|milyen jatekokat) (?:tudsz jatszani|jatszhatunk|jatsszunk)|milyen jatekokat tudsz")
 _SURRENDER = re.compile(r"(?:(?:na|jo|akkor|en) )*feladom")
@@ -44,6 +45,7 @@ class Live:
     over: bool = False
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)
+    talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     kind = ""
@@ -53,7 +55,7 @@ class Live:
         return self.expired_at(time.monotonic())
 
     def expired_at(self, now):
-        return now >= (self.started if self.last_move is None else self.last_move) + IDLE_SECONDS
+        return humor.idle(self, now) >= IDLE_SECONDS
 
     @property
     def item(self):
@@ -163,7 +165,7 @@ def winner(cells):
 
 def place(text):
     """The one cell named in the sentence, or None."""
-    words = fold(text)
+    words = re.sub(r"\b(te(?:dd|gyed|szem|szek)|rak(?:d|om|ok)) be egy\b", r"\1", fold(text))  # "Tedd be egy sarokba" names no B1.
     found = {_COLUMN[m[1]] + 3 * _ROW[m[2]] for m in _CELL.finditer(words)}
     rest = _CELL.sub(" ", words).split()
     if not found:
@@ -565,7 +567,7 @@ def route(game, transcript, *, rng=random):
     if game.over:
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", game.lines.say("game.end"))
-        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE or quiz.goes_on(text, _ONCE_MORE):
+        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE or plain == "meg" or quiz.goes_on(text, _ONCE_MORE):
             return move("game", game=again(game))
         return move("ordinary")
     if said & quiz.ENOUGH and said <= quiz._NO | quiz._TURN_FILLERS or humor._LEAVES.fullmatch(plain) \

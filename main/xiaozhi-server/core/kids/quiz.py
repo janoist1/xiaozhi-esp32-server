@@ -17,7 +17,7 @@ _REQUEST = re.compile(
     rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami|par|nehany|nekem|nekunk) )*{_QUIZ}"
     rf"|(?:(?:egy|uj) )?{_QUIZ}(?: (?:kerek|kerunk|johet|legyen|szeretnek|szeretnenk|akarok))?)")
 _YES = frozenset("igen jo johet mehet mehetunk persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
-                 "feltehetsz tegyel".split())
+                 "feltehetsz tegyel mondj mondjal".split())
 _NO = frozenset("nem ne nincs eleg hagyjuk abba abbahagyjuk vege befejeztuk fejezzuk be".split())
 ENOUGH = _NO - {"nem", "ne", "nincs", "be"}  # These also end an open question.
 _TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj fel egyhez "
@@ -67,6 +67,7 @@ class Quiz:
     last_move: float | None = None
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)
+    talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
@@ -74,7 +75,7 @@ class Quiz:
         return self.expired_at(time.monotonic())
 
     def expired_at(self, now):
-        return now >= (self.started if self.last_move is None else self.last_move) + humor._RIDDLE_IDLE_SECONDS
+        return humor.idle(self, now) >= humor._RIDDLE_IDLE_SECONDS
 
 
 def requested(text):

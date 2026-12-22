@@ -39,6 +39,7 @@ _MAX_LISTS = 20
 _MAX_KEY = 128
 _LAST_FIRST_RIDDLE = 250  # The public demo and robots without the children's modes keep the first catalogue.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
+_TALK_SECONDS = 600  # Talk between two moves keeps a game open, but not longer than this after the last move.
 _PAUSE_SECONDS = 45  # After this long a silence the rules are said again.
 _QUOTES = re.compile("[\"'„“”‚‘’«»‹›]")
 _INFINITIVE = r"(?:mondani|meselni|feladni|feltenni)"
@@ -155,6 +156,7 @@ class Riddle:
     asked_hint: bool = False
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)  # The model had the last word, so a bare "Igen" answers it.
+    talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
@@ -162,8 +164,15 @@ class Riddle:
         return self.expired_at(time.monotonic())
 
     def expired_at(self, now):
-        since = self.started if self.last_move is None else self.last_move
-        return now >= since + _RIDDLE_IDLE_SECONDS
+        return idle(self, now) >= _RIDDLE_IDLE_SECONDS
+
+
+def idle(game, now):
+    """Seconds since the last move, or since the model last talked about the open game."""
+    since = game.started if game.last_move is None else game.last_move
+    if game.talked_at is not None:
+        since = max(since, min(game.talked_at, since + _TALK_SECONDS))
+    return now - since
 
 
 def _transcript(text):
@@ -636,13 +645,13 @@ def current_move(conn, text):
         return _route(game, text, configured, numbers=False)
     said = without_hesitation(_transcript(text))
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
-        return RiddleMove("game_talk", "", game)
+        return RiddleMove("game_talk", "", replace(game, talked_at=time.monotonic()))
     if said:
         move = _route(replace(game, hesitated=False, talked=False), said, configured)
     else:
         move = _transcript(text).strip() and _still_thinking(game) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
-        return RiddleMove("game_talk", "", replace(game, talked=True))
+        return RiddleMove("game_talk", "", replace(game, talked=True, talked_at=time.monotonic()))
     return move
 
 

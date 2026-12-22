@@ -12,26 +12,38 @@ _IGNORED = (humor._GUESS_FILLERS | quiz._FILLERS | humor._QUESTION | {"ezt"}) - 
 _COMMON = re.compile(r"(?:csinal|kell|tud|hall|mond|ert|un[ok]|unal|akar|szeret|jatsz|jatek|kerdes|valasz|nehez|konnyu|gondol|lehet|kerek|kerem|segit|varj|"
                      r"nezd|latt|lattam|voltam|megy|menj|jon|gyere|legy|nincs|vannak|nekem|neked|ilyen|olyan|minden|valami|nagyon|megint|mar|meg|csak|de|mert|sem|is)\w*")
 _OWN = ("m", "am", "em", "om", "im", "aim", "eim", "nk", "unk", "ink")  # "kutyám is van" talks about the child's own dog.
+_GIVES_UP = re.compile(r"\b(?:felad(?:om|juk|nam|ni)|fel \w+ adni|ad(?:om|juk) fel|passz|mondd (?:mar |csak )?meg|aruld (?:mar )?el|mi (?:volt )?a (?:helyes )?(?:megoldas|megfejtes|valasz))\b")
+_HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
+_DENIED = re.compile(r"\b(?:nem|ne|se|sem) (?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"
+_ASIDE = re.compile(r"\bmint (?:az? )?\w+|\w+ (?:éves|perc|óra)\w*")  # "Gyorsabb, mint a nyúl", "Öt éves vagyok"
+_SAYS_A = re.compile(r"\bá\b|\ba[- ]+(?:betű|van|benne)|\b(?:benne|van) (?:egy )?a\b")  # the letter, not the article
 _LETTER_NAMES = {fold(name): letter for name, letter in games._LETTER_NAMES.items()}
 _PLACES = {"elso": "első", "1": "első", "masodik": "második", "2": "második", "harmadik": "harmadik", "3": "harmadik"}
 
 
 def supported(game, move, sentence):
     move, sentence = (re.sub(r"\bhát\b", " ", said.lower()) for said in (move, sentence))  # Folded, "hát" (well) and "hat" (six) are the same.
+    if _GIVES_UP.fullmatch(fold(move)):
+        return bool(_GIVES_UP.search(fold(sentence))) and not _HOLDS_ON.search(fold(sentence))
+    asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
+    if not asked or not any("mint" in option for option in asked.options):
+        sentence = _ASIDE.sub(" ", sentence) if not asked else re.sub(r"\bmint (?:az? )?\w+", " ", sentence)
+    whole, sentence = sentence, _DENIED.sub(" ", sentence)
     words = fold(sentence).split()
     if isinstance(game, games.TicTacToe) and (cell := games.place(move)) is not None:
-        return _cell_said(cell, words)
+        return _cell_said(cell, words, "á" in re.findall(r"\w+", sentence))
     if isinstance(game, games.Memory) and (numbers := games.cards_said(move, len(game.cards))):
         return set(numbers) <= {n for word in words for n in games.card_numbers(word, len(game.cards))}
     secret = game.riddle.item if isinstance(game, games.WordGame) else game.item if isinstance(game, humor.Riddle) else None
     if secret and humor._HINT.fullmatch(humor.request_words(move)):  # "Ez nehéz" asks for one, too, but an answer must be judged.
         return not humor.names_answer(secret, sentence)
     if isinstance(game, games.WordGame) and (letter := games.letter_asked(move)):
+        if letter == "a":
+            return bool(_SAYS_A.search(sentence))
         return any(letter in (said, _LETTER_NAMES.get(fold(said))) for said in re.findall(r"[^\W\d_]+", sentence))
-    asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
     wanted, common = fold(move).split(), frozenset()
     if asked and (picked := quiz.choice(asked, move)) is not None:
-        if (last := quiz.decided(asked, sentence, loose=True)) is not None:
+        if (last := quiz.decided(asked, whole, loose=True)) is not None:
             return picked == last
         places = {quiz.choice(asked, f"a {place}") for word in words for start, place in _PLACES.items() if word in (start, start + "at", start + "ra")}
         options, own = [set(fold(option).split()) for option in asked.options], quiz.telling(asked)
@@ -45,7 +57,7 @@ def supported(game, move, sentence):
     content = [word for word in wanted if word not in _IGNORED and word not in common]
     if not content:
         return set(fold(move).split()) <= set(words) - humor._QUESTION
-    return _named((*content, "".join(content)), words)
+    return _named(content if asked else content[-1:], words) or len(content) > 1 and _joined("".join(content), words)  # "Piros biciklim" is not "piros alma".
 
 
 def _named(wanted, words):
@@ -55,13 +67,18 @@ def _named(wanted, words):
     return any(a in said or any(_alike(a, b) for b in (*telling, *map("".join, zip(telling, telling[1:])))) for a in wanted)
 
 
-def _cell_said(cell, words):
+def _joined(wanted, words):
+    """Whether an answer of several words was written as one."""
+    return any(SequenceMatcher(None, wanted, said).ratio() >= 0.8 for said in (*words, *map("".join, zip(words, words[1:]))))
+
+
+def _cell_said(cell, words, letter_a):
     """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
     if any(games._COLUMN[m[1]] + 3 * games._ROW[m[2]] == cell for m in games._CELL.finditer(" ".join(words))):
         return True
     columns, rows = set(), set()
-    for word, after in zip(words, (*words[1:], "")):
-        if word in games._COLUMN and not (word == "a" and after in ("egyes", "kettes", "harmas")):  # "a kettes": the article
+    for word in words:
+        if word in games._COLUMN and (word != "a" or letter_a):  # else the article
             columns.add(games._COLUMN[word])
         stem = re.sub(r"(?:ra|re|ba|be|t)$", "", word)
         rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}

@@ -119,7 +119,7 @@ def _next_round(conn, services, text, speaker):
     return modes.enter(conn, services, humor.RiddleMove("game", game=games.again(game)), "game", listener, text)
 
 
-_NO_TOPICS = ("kviz", "kerd", "vegy", "alta", "barm", "tuda", "mind")
+_NO_TOPICS = ("kviz", "kerd", "vegy", "alta", "barm", "tuda", "mind", "nehe", "konn", "egys", "kics", "nagy", "ujab", "masi", "kove")
 
 
 def _wants_topic(conn, topic, text):

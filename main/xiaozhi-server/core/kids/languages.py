@@ -27,7 +27,7 @@ _ASK = frozenset("tanuljunk tanulni tanulhatnank tanulhatunk tanulnal tanits tan
 _FILLERS = _ASK | frozenset("a az egy egyet nehany par meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk engem minket "
                             "nekem kicsit uj szot szavakat szavakra szo kifejezest mondatot mondatokat legyen is ujra robi mikrobi ma".split())
 
-_MORE = frozenset("harom harmat haromhoz tanuljunk".split())
+_MORE = frozenset("harom harmat haromhoz tanuljunk tanulhatunk".split())
 _SCHOOL = re.compile(r"\b(?:hazi|lecke|dolgozat|temazaro|feladat|nyelvtan|iskola|suli|ora)\w*")
 
 
@@ -246,7 +246,7 @@ def route(game, transcript, *, rng=random):
         return move("ordinary")
     if game.over:
         if said & quiz._YES and said <= quiz._TURN_FILLERS | _MORE | {"szo", "szot"} \
-                or quiz.goes_on(text, _MORE):
+                or said == {"meg"} or quiz.goes_on(text, _MORE):
             return move("game", game=games.again(game))
         return move("ordinary")
     if humor._REPEAT.fullmatch(humor.request_words(text)):

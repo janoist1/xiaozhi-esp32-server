@@ -338,6 +338,11 @@ def test_the_last_option_after_a_correction_counts(game, text, chosen):
         assert quiz.choice(game, text) is None and move.action in ("quiz_unclear", "ordinary")
 
 
+def test_a_comparison_names_no_option():
+    text = "A gepárd! Az nagyon gyors! Gyorsabb, mint a ló, ugye?"
+    assert passed_on.supported(FAST, "a gepárd", text) and not passed_on.supported(FAST, "a ló", text)
+
+
 def test_the_model_may_pass_on_only_the_corrected_option():
     text = "Mondtam már, hogy a tüdőd! Nem, várj, a szíved mert úgy dobog!"
     assert quiz.choice(HEART, text) is None and passed_on.supported(HEART, "a szíved", text) and not passed_on.supported(HEART, "a tüdőd", text)
@@ -349,6 +354,28 @@ def test_the_model_may_pass_on_only_the_corrected_option():
 GO_ON = ("Jee, eltaláltam! Igen, mehet még egy kérdés!", "Jee, eltaláltam! Igen, mehet", "Igen, mehetünk! Jött egy új kérdés? Hihi, a Merkúr tényleg pici!",
          "Igen, mehetünk! Jött egy új kérdés? Hihi,", "Igen, még egyet! Jaj, ezertizennégy méter, az nagyon magas! Jöhet!", "Igen, folytassuk! Jaj, én tudtam, hogy Párizs! Jöhet a következő!",
          "Igen, folytassuk! Jaj, én tudtam, hogy")
+AGAIN = {
+    "Játsszunk még egyet?": "Játsszunk! / Még egyet!", "Jöhet egy új kör?": "Jöhet! / Jöhet egy új kör! / Új kör!", "Kezdjük újra?": "Kezdjük! / Kezdjük újra! / Újra!",
+    "Van kedved még egy játékhoz?": "Van! / Van kedvem! / Még egy játékhoz van!", "Még egyszer?": "Még egyszer! / Még! / Igen! Még egyszer!",
+    "Játszanál még velem?": "Játszanék! / Játszom! / Igen, játszanék még veled! / Szívesen!", "Mehet még egy menet?": "Mehet! / Mehet még egy menet! / Még egy menet!",
+    "Na, nekifutunk megint?": "Nekifutunk! / Fussunk neki! / Megint! / Nekifutunk megint!",
+    "Jöhet a következő?": "Jöhet! / Jöhet a következő!", "Kérsz még egyet?": "Kérek! / Kérek még egyet! / Még egyet!", "Mehetünk tovább?": "Mehetünk! / Tovább! / Mehetünk tovább!",
+    "Mondjak egy újabb kérdést?": "Mondj! / Mondjál! / Mondj egy újabbat!", "Van kedved még egyhez?": "Van! / Van kedvem! / Még egyhez van!", "Folytassuk?": "Folytassuk!",
+    "Na, nézzünk még egyet?": "Nézzünk! / Nézzünk még egyet!", "Feltehetek még egy kérdést?": "Feltehetsz! / Tegyél fel! / Még egy kérdést!",
+    "Jöhet még három?": "Jöhet! / Jöhet még három!", "Tanuljunk még hármat?": "Tanuljunk! / Még hármat!", "Kérsz három új szót?": "Kérek! / Kérek három új szót!",
+    "Mehet a következő három?": "Mehet! / Mehet a következő három!", "Van kedved még háromhoz?": "Van! / Még háromhoz van!"}
+
+
+@pytest.mark.parametrize("key, kinds", [("game.again", ("memory", "tictactoe", "word")), ("quiz.next", ("quiz",)), ("lang.more", ("language",))])
+def test_every_offer_of_another_round_understands_its_natural_answers(key, kinds):
+    for line in lines.catalog()[key]:
+        for kind in kinds:
+            game = replace(OPEN[kind](), **{"solved" if kind == "quiz" else "over": True})
+            for text in ("Igen!", "Még!", *AGAIN[line].split(" / ")):  # A new line needs its answers here.
+                assert humor.current_move(player(game), text).action in ("quiz", "game"), (line, text)
+            assert humor.current_move(player(game), "Nem!").action in ("quiz_end", "game_end")
+
+
 OTHER = ("Jöhet, jöhet! Jaj, várj, tudtad, hogy a dinoszauruszok...", "Igen, de inkább amőbázzunk!", "Igen, dinós kvíz! Jee, a T-rex a kedvencem!", "Igen, és mesélj egy mesét!",
          "Igen! Kapcsold fel a lámpát!", "Igen, de előbb inni kérek!", "Képzeld, van egy kutyám!", "Jó volt! Van egy kutyám!", "Igen! Hány éves vagy?", "Igen! Szia!",
          "Igen... vagy nem, elég volt!", "Jöhet a mese!")
@@ -376,6 +403,37 @@ def test_a_clear_cell_with_a_remark_is_a_move(text, cell):
     game = tictactoe()
     move = humor.current_move(player(game), text)
     assert (move.action, move.game.cells[cell]) == ("game_move", "X") if cell is not None else move.action != "game_move"
+
+
+@pytest.mark.parametrize("kind", OPEN)
+def test_talk_keeps_a_game_open_but_not_for_ever(kind):
+    def at(second, game, text):
+        with patch.object(humor.time, "monotonic", return_value=1000.0 + second):
+            return humor.current_move(player(game), text)
+    fresh = replace(OPEN[kind](), started=1000.0)
+    game = fresh
+    for second in (60, 120, 175):
+        move = at(second, game, "Képzeld, ma láttam egy nagy kutyát!")
+        assert move.action == "game_talk"
+        game = move.game
+    assert not game.expired_at(1185) and not game.expired_at(1350) and game.expired_at(1000 + 175 + 300)
+    if kind == "riddle":
+        assert at(185, game, "A csiga!").action == "correct" and at(185, fresh, "A csiga!").action == "ordinary"
+    for second in range(200, 2000, 100):
+        move = at(second, game, "Képzeld, ma láttam egy nagy kutyát!")
+        if move.action != "game_talk":
+            break
+        game = move.game
+    assert 700 < second <= 1000  # Ten minutes after the last move, and then the usual silence.
+
+
+@pytest.mark.parametrize("kind", ["riddle", "quiz", "word", "language"])
+def test_a_give_up_in_other_words_is_supported(kind):
+    game = OPEN[kind]()
+    for text in ("Mondd meg a megoldást, légyszi, mert ez nehéz!", "Feladjuk, jó?", "Fel akarom adni ezt.", "Jaj, nem tudom, mondd meg!", "Jaj, feladom, túl nehéz ez nekem!"):
+        assert passed_on.supported(game, "feladom", text), text
+    for text in ("Nem adom fel!", "Ne áruld el!", "Nem akarom feladni!", "Ne mondd meg!", "Ez nehéz.", "Ez egy nehéz feladat."):
+        assert not passed_on.supported(game, "feladom", text), text
 
 
 def test_every_pair_is_called_a_pair():
@@ -523,7 +581,7 @@ def test_an_unknown_quiz_topic_is_refused_honestly(talk):  # noqa: F811
     assert isinstance(real.active_riddle, quiz.Quiz)
 
 
-@pytest.mark.parametrize("text, topic", [("Kvízezzünk valamit most!", "általános tudás"), ("Valami kvízes!", "állatok"), ("Valami kvízes!", "kvíz")])
+@pytest.mark.parametrize("text, topic", [("Kvízezzünk valamit most!", "általános tudás"), ("Valami kvízes!", "állatok"), ("Kicsit nehezebb jöhet!", "kicsit nehezebb"), ("Valami kvízes!", "kvíz")])
 def test_a_topic_the_child_did_not_name_does_no_harm(talk, text, topic):  # noqa: F811
     real, b, say = talk
     real.kids_asked = True
@@ -559,6 +617,10 @@ def test_the_model_cannot_solve_it_for_the_child(talk, ask):  # noqa: F811
     ("tictactoe", "A1", "Á-egy! Á-egy! Nem hallod?", True), ("tictactoe", "C3", "Kilenc.", False), ("tictactoe", "B2", "Jó, akkor a kettest!", False),
     ("tictactoe", "B2", "Unom ezt.", False), ("tictactoe", "B2", "B3, mondtam már!", False),
     ("memory", "kettő és öt", "Jaj, legyen a kettest meg az ötöst, na!", True), ("memory", "kettő és öt", "Azt a kettest, amelyik ott van!", False),
+    ("tictactoe", "A1", "Ez a játék egy hülyeség.", False), ("tictactoe", "A1", "Á... na, egy, az!", True), ("tictactoe", "B2", "Ne a B2-re!", False),
+    ("memory", "öt", "Öt éves vagyok.", False), ("memory", "öt", "Nem az öt, inkább a hat!", False), ("memory", "hat", "Nem az öt, inkább a hat!", True),
+    ("word", "Van benne A betű?", "Unom ezt a játékot.", False), ("word", "Van benne A betű?", "Na és az a betű, az van?", True), ("riddle", "csiga", "Nem a csiga, tudom!", False),
+    ("riddle", "piros alma", "Van egy nagy piros biciklim.", False), ("riddle", "piros alma", "Jaj, hát az alma, na!", True),
     ("tictactoe", "B2", "Pé kettő, mondtam már!", True), ("tictactoe", "B2", "Jaj, bekettő, na!", True), ("tictactoe", "C3", "Szé három, nem érted?", True),
     ("riddle", "csiga", "Mit kell csinálni?", False), ("riddle", "csiga", "Szerintem ez nehéz.", False), ("riddle", "csiga", "Láttam a csigám nyomát.", False),
     ("quiz", "nyolc", "Hat vagy nyolc, nem is tudom!", False), ("quiz", "nyolc", "Az első vagy a második, nem?", False), ("memory", "hat", "Hát, unom.", False), ("memory", "kettő és öt", "A 25, na!", True)])
@@ -585,7 +647,7 @@ def test_a_wrong_option_that_was_not_chosen_costs_no_try(talk):  # noqa: F811
     assert real.active_riddle == game and real.said == []
 
 
-@pytest.mark.parametrize("text, cell", [("Pé kettő", 4), ("Bekettő!", 4), ("Szé három", 8)])
+@pytest.mark.parametrize("text, cell", [("Pé kettő", 4), ("Bekettő!", 4), ("Szé három", 8), ("Tedd be egy sarokba!", None), ("Tedd B1-be!", 1)])
 def test_misheard_columns(text, cell):
     assert games.place(text) == cell
 
@@ -741,7 +803,8 @@ def test_a_running_timer_is_not_set_again(timers):
         step = routines.route(real, text, None)
         assert step and step.note == "timer", text
     for text, new in (("Kezdd elölről a hét percet!", True), ("Újra a hetet!", True), ("Kéne még hét perc!", True), ("Hosszabb legyen, hét perc!", True),
-                      ("Tegyél fel hét percet!", True), ("Még hét perc van hátra?", False), ("Hét perc, ugye?", False), ("Szólj, ha letelt!", False)):
+                      ("Tegyél fel hét percet!", True), ("Mérj újabb hét percet!", True), ("Mérd a fogmosást, hét perc!", True),
+                      ("Rosszul mondtam, hét perc legyen mostantól!", True), ("Még hét perc van hátra?", False), ("Hét perc, ugye?", False), ("Szólj, ha letelt!", False)):
         assert routines.runs(real, 420, text) is not new, text
     say("Hét perc, ugye? Szólj, ha letelt.", "Igen!")
     assert real.said == [] and routines.desk_of(real).timer.ends == ends
