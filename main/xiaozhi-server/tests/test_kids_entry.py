@@ -180,6 +180,30 @@ def test_an_offer_opens_when_it_is_heard(talk, wanted):
     assert real.active_riddle is not None and real._pending_riddle is None
 
 
+def test_a_short_confirmation_counts_as_heard(talk):
+    real, b, say = talk
+    say("Kéne az a kétperces izé.", [("start_mode", dict(kind="timer", minutes=2))])
+    assert real.said[0].startswith("Rendben, két perc.")
+    real.said.clear()
+    play(real, "Rendben!")
+    assert real._pending_riddle
+    play(real, "Rendben, két perc.")
+    assert real._pending_riddle is None
+
+
+@pytest.mark.parametrize("wanted, preamble", [(dict(kind="menu"), "Jó, játsszunk!"), (dict(kind="tale"), "Szívesen mesélek!")])
+def test_a_preamble_like_the_first_short_sentence_opens_nothing(talk, wanted, preamble):
+    real, b, say = talk
+    real.kids_asked = wanted["kind"] == "menu"  # the tale asks for the age first
+    say("Valami ilyesmit kérnék.", [("start_mode", wanted)])
+    question = real.said.pop()
+    assert question.startswith(preamble)
+    play(real, preamble)
+    assert real._pending_riddle
+    play(real, question)
+    assert real._pending_riddle is None
+
+
 def test_an_interrupted_filler_leaves_nothing_open(talk):
     real, b, say = talk
     real.kids_asked = True
@@ -196,6 +220,16 @@ def test_a_lesson_instead_of_a_tale(talk):
     say("Mesélj egy mesét!", "Egyszer volt.")
     say("Ne mesét, inkább tanulni!", [("start_mode", dict(kind="lesson", topic="matek"))], "Mennyi hétszer nyolc?")
     assert real.lesson.subject and not real.story_active
+
+
+def test_back_from_a_tale_to_the_open_lesson(talk):
+    real, b, say = talk
+    say("Harmadikos vagyok, tanuljunk matekot!", "Mennyi hétszer nyolc?")
+    say("Mesélj egy mesét!", "Egyszer volt.")
+    assert real.lesson and real.story_active
+    say("Na most a szorzósat megint.", [("start_mode", dict(kind="lesson", topic="szorzótábla"))], "Mennyi hatszor hét?")
+    prompt = real.llm.response_with_functions.call_args.args[1][-1]["content"]
+    assert not real.story_active and "<lesson>" in prompt and "<story>" not in prompt and real.lesson.grade == 3
 
 
 def test_a_tale_that_cannot_be_recorded_is_told(talk):

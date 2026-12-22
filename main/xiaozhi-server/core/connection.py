@@ -1492,7 +1492,10 @@ class ConnectionHandler:
                 return True
             self.story_active = False
             kids_modes.settle(self, plan)
-            self._mode_opening = (sid, text) if inside else None
+            # "Rendben, két perc." is a segment of its own and confirms the timer. Other modes begin with a question, and
+            # their short first sentence ("Jó, játsszunk!") may be the model's own preamble.
+            timer = plan.routine is not None and plan.routine.note == "timer"
+            self._mode_opening = (sid, text.split(".")[0] if timer else text) if inside else None
             if ops:
                 self._pending_board = (sid, ops)  # Shown with the first audio packet.
             speech = kids_languages.speech(move.game)
@@ -1550,7 +1553,9 @@ class ConnectionHandler:
         text = humor._transcript(message.content) if message else ""
         try:
             if kids_entry.as_lesson(self, wanted, text, speaker):
-                if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending and not kids_state.open_game(self):  # chat() has counted this turn already.
+                open_lesson = getattr(self, "lesson", None)
+                if open_lesson and open_lesson.teaching and not open_lesson.ending and not self.story_active \
+                        and not kids_state.open_game(self):  # chat() has counted this turn already.
                     return None, f"Learning mode is on already.{kids_entry.about(wanted.topic)} Go on with the <lesson> rules."
                 with self._turn_lock:
                     if self._turn_cancelled(sid):
