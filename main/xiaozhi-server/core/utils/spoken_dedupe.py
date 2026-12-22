@@ -8,6 +8,7 @@ the robot said it twice. Sentences are compared without case, punctuation, emoji
 import re
 import unicodedata
 
+MIN_WORDS = 3
 _SENTENCE = re.compile(r"[^.!?…]+[.!?…]*")
 
 
@@ -24,6 +25,13 @@ def unspoken_part(text, streamed):
     said = _norm(streamed)
     if not said:
         return text
+    whole = {_norm(s) for s in _SENTENCE.findall(streamed)}
     said = f" {said} "
-    keep = [s for s in _SENTENCE.findall(text) if _norm(s) and f" {_norm(s)} " not in said]
+
+    def repeated(sentence):
+        n = _norm(sentence)
+        # A short sentence ("Kész.") counts only as a whole streamed sentence, not as words inside a longer one.
+        return n in whole or (len(n.split()) >= MIN_WORDS and f" {n} " in said)
+
+    keep = [s for s in _SENTENCE.findall(text) if _norm(s) and not repeated(s)]
     return " ".join(s.strip() for s in keep)
