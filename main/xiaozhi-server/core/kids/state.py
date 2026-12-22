@@ -38,6 +38,24 @@ def open_game(conn):
     return game if game.kind and not game.over else None
 
 
+def finished(game):
+    """Whether it is over and has just offered another round."""
+    return bool(game and not game.expired and not isinstance(game, humor.Riddle) and (game.solved if isinstance(game, quiz.Quiz) else game.kind and game.over))
+
+
+def leave(conn, game, sid):
+    """The child answered the offer of another round with something for the model. Keep it for a while: "Jaj, mondok valamit! ... Na, jöhet!" goes on
+    with the same quiz. Runs under the turn lock."""
+    if finished(game):
+        conn.kids_left = (game, sid)
+
+
+def left(conn, *, now=False):
+    """The game of such an offer, or None. now: only in the very turn that answered it."""
+    game, sid = getattr(conn, "kids_left", None) or (None, None)
+    return game if game and not game.expired and (not now or sid == conn.sentence_id) else None
+
+
 def _riddle(game):
     item = game.item
     return "a riddle", "a guess, a request for a hint, or giving up", dict(question=item["question"], hints_given=item["hints"][:game.hints_given])
@@ -80,6 +98,16 @@ def _word(game):
     return "word guessing: the server thought of a word", "a guess, a question for one letter such as \"van benne K betű?\", or asking for help", state
 
 
+_KINDS = {games.TICTACTOE: "tic_tac_toe", games.MEMORY: "memory", games.WORD: "word_guessing", languages.KIND: "language"}  # in start_mode
+
+
+def _offer(game):
+    kind = "quiz" if isinstance(game, quiz.Quiz) else _KINDS[game.kind]
+    return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one. If the user's words hold a yes or a wish to "
+            f"go on, call start_mode with kind \"{kind}\" at once and say nothing yourself: only the server can ask the next question. Never announce or "
+            "promise one. Anything else: answer it briefly, then ask whether to go on, unless they are tired of it.\n</game>")
+
+
 def _describe(game):
     if isinstance(game, humor.Riddle):
         return _riddle(game)
@@ -94,7 +122,9 @@ def block(conn):
     """The <game> part of this turn's prompt, or "". It never enters the stored history."""
     game = open_game(conn) if kids.enabled(conn) else None
     if not game:
-        return ""
+        busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)
+        over = left(conn, now=True) if kids.enabled(conn) and not busy else None
+        return _offer(over) if over else ""
     name, move, state = _describe(game)
     hints = isinstance(game, (humor.Riddle, games.WordGame))
     band = getattr(game, "band", None) or {}

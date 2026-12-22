@@ -31,14 +31,16 @@ def supported(game, move, sentence):
     asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
     wanted, common = fold(move).split(), frozenset()
     if asked and (picked := quiz.choice(asked, move)) is not None:
+        if (last := quiz.decided(asked, sentence, loose=True)) is not None:
+            return picked == last
         places = {quiz.choice(asked, f"a {place}") for word in words for start, place in _PLACES.items() if word in (start, start + "at", start + "ra")}
-        options = [set(fold(option).split()) for option in asked.options]
-        others = {word for i, option in enumerate(options) if i not in (picked, asked.gone) for word in option - options[picked]}
+        options, own = [set(fold(option).split()) for option in asked.options], quiz.telling(asked)
+        others = {word for i, names in enumerate(own) if i not in (picked, asked.gone) for word in names}
         if places - {picked, asked.gone} or _named(others - _IGNORED, words):
             return False  # More than one is named: the child has to say which.
         if picked in places:
             return True
-        common = set.intersection(*options)
+        common = options[picked] - own[picked] if own[picked] else set.intersection(*options)  # "Király" alone is not "Mátyás király".
         wanted += options[picked]  # "Kínában", passed on as "a harmadik".
     content = [word for word in wanted if word not in _IGNORED and word not in common]
     if not content:

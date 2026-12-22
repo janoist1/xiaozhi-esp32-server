@@ -676,7 +676,7 @@ def retire(conn):
     with getattr(conn, "_turn_lock", nullcontext()):
         conn._humor_cancelled = True
         conn._pending_riddle = None
-        conn.active_riddle = conn.last_humor = None
+        conn.active_riddle = conn.last_humor = conn.kids_left = None
         conn.kids_question = conn._pending_board = None
 
 

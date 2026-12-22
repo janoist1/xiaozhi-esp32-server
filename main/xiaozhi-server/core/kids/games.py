@@ -16,6 +16,7 @@ WORD, MEMORY, TICTACTOE = "word", "memory", "tictactoe"
 NAMES = {WORD: "szókitaláló", MEMORY: "memória", TICTACTOE: "amőba"}
 NEEDS_BOARD = (MEMORY, TICTACTOE)
 IDLE_SECONDS = 300
+MAX_REMARK = 10  # words beside a move
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.
 
 _NAMED = {
@@ -199,8 +200,25 @@ def _put(cells, index, who):
     return (*cells[:index], who, *cells[index + 1:])
 
 
+def _place_beside(text):
+    """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
+    if "?" in text or humor._QUOTES.search(text):
+        return None
+    for ends in (r"[.!…]+", r"[.,;:!…]+"):
+        parts = [part for part in re.split(ends, text) if fold(part)]
+        cells = [place(part) for part in parts]
+        rest = [fold(part) for part, cell in zip(parts, cells) if cell is None]
+        words = " ".join(rest).split()
+        if len(set(cells) - {None}) == 1 and not any(_CELL.search(part) or humor.ended(part) for part in rest) and len(words) <= MAX_REMARK \
+                and not humor._QUESTION.intersection(words) and "vagy" not in words and not quiz.asks_else(" ".join(words)):
+            return next(cell for cell in cells if cell is not None)
+    return None
+
+
 def _place_move(game, text, rng):
     index = place(text)
+    if index is None:
+        index = _place_beside(text)
     if index is None:
         return None
     if game.cells[index]:
@@ -321,8 +339,9 @@ def _open_cards(game, text):
         return humor.RiddleMove("game_won", _join(said, won, say("game.again")), replace(game, over=True))
     recalled = before.seen.issuperset(opened[len(waiting):])  # Both cards of one move, or the one said to an open card.
     praise = say("memory.streak" if game.streak > 1 else "memory.recall" if recalled else "memory.pair")
-    ahead = say("memory.last") if left == 1 else f"Még {quiz.count(left)} pár van hátra." if random.random() < 0.3 else ""
-    return humor.RiddleMove("game_move", _join(said, praise, ahead), game)
+    first = not before.found
+    ahead = say("memory.last") if left == 1 else f"Még {quiz.count(left)} pár van hátra." if not first and random.random() < 0.3 else ""
+    return humor.RiddleMove("game_move", _join(said, praise, say("memory.done") if first else "", ahead), game)
 
 
 def _miss(game, opened):
@@ -498,6 +517,13 @@ def _chosen(offer, words):
     return None
 
 
+def again(game):
+    """The request for another round of a finished game."""
+    if game.kind == "language":
+        return Request(wanted=f"{game.kind}:{game.lesson['lang']}")
+    return Request(wanted=game.kind, robot_first=game.kind == TICTACTOE and not game.robot_first)
+
+
 def reminder(game):
     """The words that say how to go on, or None when no move is expected."""
     from core.kids import languages
@@ -533,12 +559,14 @@ def route(game, transcript, *, rng=random):
             return chosen
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", "Rendben, akkor máskor játszunk.")
+        if len(game.kinds) < 2 and quiz.goes_on(text):
+            return _chosen(game, "igen")
         return move("ordinary")
     if game.over:
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", game.lines.say("game.end"))
-        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE:
-            return move("game", game=Request(wanted=game.kind, robot_first=game.kind == TICTACTOE and not game.robot_first))
+        if said & (quiz._YES | _ONCE_MORE) and said <= quiz._TURN_FILLERS | _ONCE_MORE or quiz.goes_on(text, _ONCE_MORE):
+            return move("game", game=again(game))
         return move("ordinary")
     if said & quiz.ENOUGH and said <= quiz._NO | quiz._TURN_FILLERS or humor._LEAVES.fullmatch(plain) \
             or _SURRENDER.fullmatch(plain) and not isinstance(game, WordGame):

@@ -301,6 +301,92 @@ def test_the_state_says_what_the_child_knows():
     assert state.block(player(memory(), kids=False)) == ""
 
 
+# --- An answer that corrects itself, a yes with a remark, a cell with a remark --------------------------------------------
+
+def asked(question, answer, *wrong, accept=(), **known):
+    options = known.pop("options", (answer, *wrong))
+    return quiz.Quiz(dict(LEGS, question=question, answer=answer, wrong=list(wrong), accept=list(accept)), options, time.monotonic(), **known)
+
+
+PEAK = asked("Melyik Magyarország legmagasabb hegycsúcsa?", "a Kékes", "a Gellért-hegy", "a Badacsony")
+HEART = asked("Melyik testrészed pumpálja a vért?", "a szíved", "a tüdőd", "a gyomrod", accept=["szív"])
+TOWER = asked("Melyik városban áll az Eiffel-torony?", "Párizsban", "Londonban", "Rómában", accept=["Párizs"])
+KING = asked("Ki volt az első magyar király?", "Szent István", "Szent László", "Mátyás király", accept=["István"])
+FAST = asked("Melyik állat fut a leggyorsabban?", "a gepárd", "a ló", "a csiga")
+
+PLANT = asked("Mire van szüksége a zöld növénynek?", "fényre, vízre és levegőre", "homokra és sóra", "csak sötétségre", accept=["fényre"])
+FLAG = asked("Milyen sorrendben állnak a magyar zászló színei?", "piros, fehér, zöld", "zöld, fehér, piros", "fehér, piros, zöld")
+
+
+@pytest.mark.parametrize("game, text, chosen", [
+    (PEAK, "Ez nehéz! Hmm... a Gellért-hegy? Nem, várj, a Badacsony?", "a Badacsony"), (PEAK, "A Badacsony! Nem, várj... a Badacsony, igen, az lesz!", "a Badacsony"),
+    (HEART, "Ez nehéz! Hmm... a tüdőd? Nem, várj, a szíved!", "a szíved"), (TOWER, "Ez nehéz... Londonban? Vagy nem, Párizsban! Igen, Párizsban van!", "Párizsban"),
+    (TOWER, "Londonban vagy nem, Párizsban", "Párizsban"), (TOWER, "Párizs, vagy inkább Róma!", "Rómában"), (TOWER, "London! Jaj, mégis Párizs!", "Párizsban"),
+    (FAST, "Nem a ló, hanem a gepárd!", "a gepárd"), (FAST, "A gepárd, nem a ló!", "a gepárd"), (FAST, "Az első? Nem, várj, a második!", "a ló"),
+    (PEAK, "Jaj, nem a Badacsony? Akkor a Kékes! A Kékes lesz, ugye?", "a Kékes"), (KING, "Ez könnyű! Szent István! Ugye ő volt az első király?", "Szent István"),
+    (PLANT, "Ez nehéz! Hmm... homokra és sóra? Nem, várj, fényre, vízre és levegőre!", "fényre, vízre és levegőre"), (PLANT, "Csak várj, homokra!", "homokra és sóra"),
+    (FLAG, "Piros, fehér, zöld? Nem, várj, zöld, fehér, piros!", None), (TOWER, "London vagy Párizs?", None), (TOWER, "London, Párizs", None), (TOWER, "A Párizs vagy a London? Nem, várj!", None), (FAST, "A ló nem a gepárd", None),
+    (FAST, "Nem a ló.", None), (FAST, "Nem a ló, nem is a gepárd.", None), (TOWER, "London? Nem, várj, Párizs vagy Róma?", None), (FAST, "A gepárd! Nem, nem a gepárd!", None),
+    (TOWER, "Londonban lakik a nénikém. Nem, várj, Párizsban voltunk nyáron.", None), (FAST, "Várj, mi az a gepárd?", None), (KING, "A király!", None)])
+def test_the_last_option_after_a_correction_counts(game, text, chosen):
+    move = quiz.route(game, text)
+    if chosen:
+        assert game.options[quiz.choice(game, text)] == chosen and move.action == ("quiz_right" if chosen == game.item["answer"] else "quiz_wrong")
+        assert passed_on.supported(game, chosen, text)
+        assert not any(passed_on.supported(game, other, text) for other in game.options if other != chosen)
+    else:
+        assert quiz.choice(game, text) is None and move.action in ("quiz_unclear", "ordinary")
+
+
+def test_the_model_may_pass_on_only_the_corrected_option():
+    text = "Mondtam már, hogy a tüdőd! Nem, várj, a szíved mert úgy dobog!"
+    assert quiz.choice(HEART, text) is None and passed_on.supported(HEART, "a szíved", text) and not passed_on.supported(HEART, "a tüdőd", text)
+    assert not passed_on.supported(TOWER, "Párizs", "London vagy Párizs, na, mondd meg!")
+    assert passed_on.supported(KING, "Szent István", "Szent István, mert ugye ő volt az a híres király!")
+    assert not passed_on.supported(KING, "Mátyás király", "Hát, valamelyik király, mert az híres!")
+
+
+GO_ON = ("Jee, eltaláltam! Igen, mehet még egy kérdés!", "Jee, eltaláltam! Igen, mehet", "Igen, mehetünk! Jött egy új kérdés? Hihi, a Merkúr tényleg pici!",
+         "Igen, mehetünk! Jött egy új kérdés? Hihi,", "Igen, még egyet! Jaj, ezertizennégy méter, az nagyon magas! Jöhet!", "Igen, folytassuk! Jaj, én tudtam, hogy Párizs! Jöhet a következő!",
+         "Igen, folytassuk! Jaj, én tudtam, hogy")
+OTHER = ("Jöhet, jöhet! Jaj, várj, tudtad, hogy a dinoszauruszok...", "Igen, de inkább amőbázzunk!", "Igen, dinós kvíz! Jee, a T-rex a kedvencem!", "Igen, és mesélj egy mesét!",
+         "Igen! Kapcsold fel a lámpát!", "Igen, de előbb inni kérek!", "Képzeld, van egy kutyám!", "Jó volt! Van egy kutyám!", "Igen! Hány éves vagy?", "Igen! Szia!",
+         "Igen... vagy nem, elég volt!", "Jöhet a mese!")
+
+
+def test_a_yes_with_a_remark_goes_on():
+    over = (question(solved=True), memory(over=True), tictactoe(over=True), word(over=True), replace(language(), over=True))
+    for game in over:
+        for text in GO_ON:
+            assert humor.current_move(player(game), text).action in ("quiz", "game"), text
+        for text in OTHER:
+            assert humor.current_move(player(game), text).action == "ordinary", text
+    for text in ("Igen igen, kérdezz még! Jöhet a következő!", "Kérdezz még valamit!"):
+        assert humor.current_move(player(question(solved=True)), text).action == "quiz", text
+    assert humor.current_move(player(tictactoe(over=True)), GO_ON[0]).game.robot_first
+    assert humor.current_move(player(games.Offer(kinds=("word",))), "Hihi, de jó! Igen, jöhet!").game.wanted == "word"
+    assert humor.current_move(player(games.Offer(kinds=("word", "memory"))), "Hihi, de jó! Igen, jöhet!").action == "ordinary"
+
+
+@pytest.mark.parametrize("text, cell", [
+    ("C1! Nehogy már te nyerj, te lassú vasdarab!", 2), ("Jó, akkor B2! Középre megyek, az a legjobb.", 4), ("Hihi, most figyelek! A jobb alsóba!", 8),
+    ("C1! Vagy B2!", None), ("C1! Az jó lesz?", None), ("C1! Nem, mégsem!", None), ("C1, nem B2!", None), ("C1! Miért te kezdted", None), ("Azt láttam, hogy C1 foglalt!", None),
+    ("C1! Kapcsold fel a lámpát!", None), ("C1! Szia!", None), ("Láttam egy kutyát!", None)])
+def test_a_clear_cell_with_a_remark_is_a_move(text, cell):
+    game = tictactoe()
+    move = humor.current_move(player(game), text)
+    assert (move.action, move.game.cells[cell]) == ("game_move", "X") if cell is not None else move.action != "game_move"
+
+
+def test_every_pair_is_called_a_pair():
+    for key in ("memory.pair", "memory.recall", "memory.streak"):
+        assert all(re.search(r"\bpár(?:ja)?\b", line) for line in lines.catalog()[key]), key
+    for _ in range(10):
+        first = games.route(memory(), "Egy és négy")
+        assert has(first.text, "memory.pair") and has(first.text, "memory.done") and "van hátra" not in first.text
+        assert not has(games.route(first.game, "Kettő és öt").text, "memory.done")
+
+
 # --- Whole turns ---------------------------------------------------------------------------------------------------------
 
 def start(real, say, text="Játsszunk memóriát!"):
@@ -359,7 +445,7 @@ def test_the_model_passes_on_a_move_among_other_words(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
     assert start(real, say, "Játsszunk amőbát!")
-    say("Jó, akkor B2! Középre megyek, az a legjobb.", [("start_mode", dict(kind="move", topic="B2"))])
+    say("Jó, akkor B2 lesz az, mert az a legjobb.", [("start_mode", dict(kind="move", topic="B2"))])
     game = real.active_riddle  # At once, as for a move without the model: an abort must not lose the game.
     assert game.cells[4] == "X" and "teszek" in real.said[0] and real.llm.response_with_functions.call_count == 1
     play(real)
@@ -382,6 +468,68 @@ def test_a_move_without_a_game_is_no_move(talk):  # noqa: F811
     say("Akkor B2!", [("start_mode", dict(kind="move", topic="B2"))], "Mit szeretnél?")
     assert real.active_riddle is None and real.said == []
     assert "No game is open" in json.dumps([m.content for m in real.dialogue.dialogue if m.role == "tool"])
+
+
+def results(real):
+    return json.dumps([m.content for m in real.dialogue.dialogue if m.role == "tool"], ensure_ascii=False)
+
+
+@pytest.mark.parametrize("call", [dict(kind="move", topic="igen"), dict(kind="quiz")])
+def test_the_same_quiz_goes_on_through_the_model(talk, call):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Kvízezzünk!")
+    say(real.active_riddle.item["answer"])
+    assert real.active_riddle.solved
+    say("Jöhet, csak ne legyen nehéz!", [("start_mode", call)])
+    assert "another one" in json.dumps(real.llm.response_with_functions.call_args.args[1])
+    play(real)
+    assert (real.active_riddle.asked, real.active_riddle.right) == (2, 1) and real.kids_left is None and "No game is open" not in results(real)
+
+
+def test_the_quiz_goes_on_after_small_talk_but_not_after_a_no(talk):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Kvízezzünk!")
+    say(real.active_riddle.item["answer"])
+    say("Várj, tudtad, hogy van egy kutyám?", "Nem tudtam! Folytassuk?")
+    say("Akkor B2!", [("start_mode", dict(kind="move", topic="B2"))], "Mit szeretnél?")
+    assert real.active_riddle is None and "No game is open" in results(real)
+    assert "another one" not in json.dumps(real.llm.response_with_functions.call_args_list[0].args[1])
+    say("Igen, jöhet a következő!", [("start_mode", dict(kind="move", topic="jöhet"))])
+    play(real)
+    assert real.active_riddle.asked == 2
+    say(real.active_riddle.item["answer"])
+    say("Nem, inkább mondok valamit!", [("start_mode", dict(kind="move", topic="nem"))], "Mondd csak!")
+    assert real.active_riddle is None and real.said == []
+
+
+def test_a_finished_board_game_goes_on_through_the_model(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Játsszunk amőbát!")
+    real.active_riddle = tictactoe(over=True, last_move=time.monotonic())
+    say("Jöhet, csak ne legyen nehéz!", [("start_mode", dict(kind="move", topic="jöhet"))])
+    play(real)
+    assert real.active_riddle.robot_first and "O" in real.active_riddle.cells
+
+
+def test_an_unknown_quiz_topic_is_refused_honestly(talk):  # noqa: F811
+    real, b, say = talk
+    real.kids_asked = True
+    dinos = [("start_mode", dict(kind="quiz", topic="dinoszauruszok"))]
+    say("Igen, dinós kvíz! Jee, a T-rex a kedvencem!", dinos, "Dinós kvízem nincs. Jó lesz vegyes?")
+    assert real.active_riddle is None and real.said == [] and "quizzes have no topics" in results(real)
+    say("Jó, legyen!", dinos)  # The model may repeat the topic; the child took mixed questions.
+    play(real)
+    assert isinstance(real.active_riddle, quiz.Quiz)
+
+
+@pytest.mark.parametrize("text, topic", [("Kvízezzünk valamit most!", "általános tudás"), ("Valami kvízes!", "állatok"), ("Valami kvízes!", "kvíz")])
+def test_a_topic_the_child_did_not_name_does_no_harm(talk, text, topic):  # noqa: F811
+    real, b, say = talk
+    real.kids_asked = True
+    say(text, [("start_mode", dict(kind="quiz", topic=topic))])
+    play(real)
+    assert isinstance(real.active_riddle, quiz.Quiz)
 
 
 @pytest.mark.parametrize("ask", ["Mondj egy találós kérdést!", "Kvízezzünk!"])
