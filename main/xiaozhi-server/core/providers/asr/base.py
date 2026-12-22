@@ -33,6 +33,8 @@ logger = setup_logging()
 
 
 class ASRProviderBase(ABC):
+    preroll_ms = 600  # ai-robot: sound kept from before the VAD hears a voice
+
     def __init__(self):
         pass
 
@@ -95,7 +97,7 @@ class ASRProviderBase(ABC):
 
             # 如果没有语音，且之前也没有声音，缓存部分音频
             if not audio_have_voice and not conn.client_have_voice:
-                conn.asr_audio = tail_bytes(conn.asr_audio)
+                conn.asr_audio = tail_bytes(conn.asr_audio, self.preroll_ms)
                 return
 
             # 自动模式下通过VAD检测到语音停止时触发识别
