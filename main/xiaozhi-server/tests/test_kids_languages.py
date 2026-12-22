@@ -10,13 +10,15 @@ import pytest
 from core import kids
 from core.admin import kids as admin
 from core.kids import games, languages, library, listener as who, modes
-from core.providers.tts import azure, engines
+from core.providers.tts import engines
 from core.utils import foreign_speech, humor
 from core.utils.tts_cache import PhraseCache
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_modes import ask, checked, conn, live, play, shown  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
+from tests.test_tts_multi import _import
 
+azure = _import("core.providers.tts.azure")  # Works without data/.config.yaml.
 ANDREW = "en-US-AndrewMultilingualNeural"
 ROUNDS = library._load(library.KINDS["language"])["items"]
 
