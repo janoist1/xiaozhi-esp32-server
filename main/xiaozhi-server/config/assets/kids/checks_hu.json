@@ -548,7 +548,7 @@
   "t016": {"digest": "097c45476684", "status": "pass", "date": "2026-12-22", "score": 8, "note": ""},
   "t017": {"digest": "ddb246e83d93", "status": "pass", "date": "2026-12-22", "score": 8, "note": ""},
   "t018": {"digest": "6bf227464041", "status": "pass", "date": "2026-12-22", "score": 9, "note": ""},
-  "t019": {"digest": "d24cb920ec5d", "status": "fix", "date": "2026-12-22", "score": 6, "note": "A megjelölt Benedek-kötetben a történetet nem sikerült igazolni, a „mégis tréfás és szerény” is hozzátétel. A source legyen ellenőrizhető kötet és cím. A vége legyen konkrét: „A király magával viszi, és a legényből híres, legendásan erős hadvezér lesz.”"},
+  "t019": {"digest": "1cfe7eebeed2", "status": "pass", "date": "2026-12-22", "score": 7, "note": ""},
   "t020": {"digest": "093bb3c63d10", "status": "pass", "date": "2026-12-22", "score": 8, "note": ""},
   "t021": {"digest": "3c783c0fc89b", "status": "pass", "date": "2026-12-22", "score": 8, "note": ""},
   "t023": {"digest": "7afba688ae72", "status": "pass", "date": "2026-12-22", "score": 8, "note": ""},
