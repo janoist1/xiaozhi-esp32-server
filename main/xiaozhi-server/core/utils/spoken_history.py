@@ -14,6 +14,7 @@ are not in the history (thinking fillers) are skipped. Tool-call and tool messag
 from core.utils.stop_phrases import fold
 
 INTERRUPTED = "[félbeszakítva]"
+_OPENING = 16  # letters: more than "Jó!" or "Rendben!", which a preamble may say too
 
 
 def _compact(text):
@@ -34,6 +35,11 @@ def spoken(conn, text):
 def spoken_texts(conn, sid):
     turn = getattr(conn, "_spoken_turn", None)
     return list(turn["texts"]) if turn and turn["sid"] == sid else []
+
+
+def began(conn, sid, text):
+    """Whether the start of text went out in this turn, perhaps after a filler or a preamble, even inside the same segment."""
+    return _compact(text)[:_OPENING] in _compact(" ".join(spoken_texts(conn, sid)))
 
 
 def on_abort(conn):

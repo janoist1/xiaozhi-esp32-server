@@ -13,7 +13,8 @@ from core.kids import boards, entry, games, languages, listener as who, modes, q
 from core.learning import lesson
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
-from tests.test_kids_modes import HOME, ask, conn, live, play, shown  # noqa: F401 (fixtures)
+from core.utils import spoken_history, textUtils
+from tests.test_kids_modes import HOME, ask, conn, live, play as packet, shown  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
 
 
@@ -22,6 +23,13 @@ def desks():
     routines._desks.clear()
     yield
     routines._desks.clear()
+
+
+def play(real, *before):
+    """The reply goes out as the voice sends it: per sentence its text, then its sound."""
+    for text in (*before, *real.said):
+        spoken_history.spoken(real, textUtils.get_string_no_punctuation_or_emoji(text))
+        packet(real)
 
 
 def enter(conn, text, **wanted):  # noqa: F811
@@ -35,6 +43,11 @@ def enter(conn, text, **wanted):  # noqa: F811
 def test_wrong_arguments(wrong):
     with pytest.raises(ValueError):
         entry.choice(**wrong)
+
+
+def test_arguments_of_another_kind_do_no_harm():
+    assert entry.choice("quiz", minutes=0, language=["english"]) == entry.choice("quiz", language="none") == entry.Choice("quiz")
+    assert entry.choice("timer", minutes="2").seconds == 120 and entry.choice("timer", minutes=0).seconds == 0
 
 
 @pytest.mark.parametrize("kind, wanted", [("tic_tac_toe", "tictactoe"), ("memory", "memory"), ("word_guessing", "word")])
@@ -130,6 +143,68 @@ def test_the_model_starts_a_game_in_its_own_turn(talk):
     assert "Te vagy az X" not in kept and entry.STARTED in kept
     say("B2")
     assert real.active_riddle.cells[4] == "X" and not real.llm.response_with_functions.called
+
+
+def test_a_sound_before_the_mode_does_not_open_it(talk):
+    real, b, say = talk
+    b.subscribe()
+    real.kids_asked = True
+    say("Egy amővelt.", [("start_mode", dict(kind="tic_tac_toe"))])
+    said, real.said[:] = list(real.said), []
+    play(real, "Hmm, gondolkodom", "Jó!", "Te")
+    assert real._pending_riddle and real.active_riddle is None and "B2" not in shown(b)
+    play(real, "Rendben, kezdjük is " + said[0])  # A preamble without punctuation shares the segment.
+    assert isinstance(real.active_riddle, games.TicTacToe) and "B2" in shown(b)
+
+
+@pytest.mark.parametrize("asked", [False, True])
+@pytest.mark.parametrize("kind", [k for k in entry.KINDS if k not in (entry.TALE, entry.LESSON, entry.MENU)])
+def test_every_mode_opens_with_its_own_words(talk, kind, asked):
+    real, b, say = talk
+    real.kids_asked = asked
+    real.tts.speaks_foreign = lambda: True
+    b.subscribe()
+    say("Azt!", [("start_mode", dict(kind=kind, minutes=2, language="english"))])
+    assert real.said and real._pending_riddle
+    play(real)
+    assert real._pending_riddle is None
+
+
+@pytest.mark.parametrize("wanted", [dict(kind="menu"), dict(kind="language")])
+def test_an_offer_opens_when_it_is_heard(talk, wanted):
+    real, b, say = talk
+    real.kids_asked, real.tts.speaks_foreign = True, lambda: True
+    say("Azt!", [("start_mode", wanted)])
+    assert real.active_riddle is None and real._pending_riddle
+    play(real)
+    assert real.active_riddle is not None and real._pending_riddle is None
+
+
+def test_an_interrupted_filler_leaves_nothing_open(talk):
+    real, b, say = talk
+    real.kids_asked = True
+    say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
+    real.said.clear()
+    play(real, "Hmm, gondolkodom")
+    say("Kettő.", "Mi kettő?")
+    assert real.llm.response_with_functions.called and real.active_riddle is None and real._mode_opening[0] != real.sentence_id
+
+
+def test_a_lesson_instead_of_a_tale(talk):
+    real, b, say = talk
+    real.kids_asked = True
+    say("Mesélj egy mesét!", "Egyszer volt.")
+    say("Ne mesét, inkább tanulni!", [("start_mode", dict(kind="lesson", topic="matek"))], "Mennyi hétszer nyolc?")
+    assert real.lesson.subject and not real.story_active
+
+
+def test_a_tale_that_cannot_be_recorded_is_told(talk):
+    real, b, say = talk
+    real.kids_asked = True
+    prepare = entry.plan
+    with patch.object(entry, "plan", lambda *args: replace(prepare(*args), remember=Mock(side_effect=OSError))):
+        say("Egy messét.", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
+    assert real.story_active and "Story mode is on" in next(m.content for m in real.dialogue.dialogue if m.role == "tool")
 
 
 def test_the_age_question_then_the_game(talk):

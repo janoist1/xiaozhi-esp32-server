@@ -121,9 +121,10 @@ def heard(conn, sid):
         show_scene(conn)
     if not getattr(conn, "_pending_board", None):
         return
+    opening_heard = getattr(conn, "opening_heard", None)
     with conn._turn_lock:
         pending = conn._pending_board
-        if not pending or not pending[0] == sid == conn.sentence_id:
+        if not pending or not pending[0] == sid == conn.sentence_id or opening_heard and not opening_heard(sid):
             return
         conn._pending_board = None
     publish(conn, pending[1]() if callable(pending[1]) else pending[1])
