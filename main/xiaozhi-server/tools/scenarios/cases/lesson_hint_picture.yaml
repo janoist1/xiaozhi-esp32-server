@@ -1,0 +1,8 @@
+about: A hint picture in a lesson leaves the open question on the board
+owner: product
+board: true
+steps:
+  - say: "Másodikos vagyok, tanuljunk matekot! Tegyél fel egy kvízkérdést az összeadásról, és írd ki a táblára is!"
+    expect: {mode: learning, board: {quiz: 1}}
+  - say: "Ez nehéz, segíts egy kicsit, mutass hozzá valamit a táblán!"
+    expect: {mode: learning, tools: board_show, board: {quiz: 1}}

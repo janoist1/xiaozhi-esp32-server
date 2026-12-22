@@ -16,6 +16,8 @@ turn_end = load_module("asr_turn_end", "turn_end")
 
 
 class FakeBase:
+    preroll_ms = 600
+
     async def receive_audio(self, conn, frame, voiced):
         conn.asr_audio.append(frame)
 
@@ -41,6 +43,7 @@ def load_stream():
         "core.providers.asr.phrases": phrases,
         "core.providers.asr.turn_end": turn_end,
         "core.utils": SimpleNamespace(phrase_learning=None),
+        "core.utils.util": SimpleNamespace(speech_lead_in=lambda frames, preroll_ms: frames, tail_bytes=lambda frames, preroll_ms: frames),
         "numpy": SimpleNamespace(),
         "azure": None,
     }
@@ -111,6 +114,34 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         await self.finish(4, "És még valami fontos.")
         self.assertEqual(self.provider.bumps, 1)
         self.assertEqual(self.provider.params["short_ms"], 950)
+
+    async def test_a_turn_starts_with_the_sound_the_lead_in_keeps(self):
+        self.stream.speech_lead_in = Mock(side_effect=lambda frames, preroll_ms: frames[-2:])
+        for i in range(5):
+            await self.frame(1 + i * 0.06, False, bytes([i]) * 1920)
+        self.stream.speech_lead_in.assert_not_called()
+        turn = await self.frame(1.3, data=b"v" * 1920)
+        self.stream.speech_lead_in.assert_called_once()
+        self.assertEqual([c.args[0][:1] for c in turn.stream.write.call_args_list], [b"\4", b"v"])
+        self.assertEqual((turn.audio_bytes, len(self.conn.asr_audio)), (2 * 1920, 2))
+        await self.frame(1.36, data=b"w" * 1920)
+        self.stream.speech_lead_in.assert_called_once()
+
+    async def test_the_lead_in_searches_a_bounded_tail(self):
+        """The VAD can latch without opening a turn, and then the base class no longer trims."""
+        self.stream.tail_bytes = Mock(side_effect=lambda frames, preroll_ms: frames[-30:])
+        self.stream.speech_lead_in = Mock(side_effect=lambda frames, preroll_ms: frames)
+        self.conn.asr_audio = [bytes(1920)] * 500
+        turn = await self.frame(1)
+        self.assertEqual(self.stream.tail_bytes.call_args.args[1], self.provider.preroll_ms)
+        self.assertEqual(self.stream.speech_lead_in.call_args.args[1], 660)  # 600 ms and the frame with the voice
+        self.assertEqual(turn.audio_bytes, 30 * 1920)
+
+    async def test_push_to_talk_keeps_every_frame(self):
+        self.stream.speech_lead_in = Mock()
+        self.conn.client_listen_mode = "manual"
+        await self.frame(1)
+        self.stream.speech_lead_in.assert_not_called()
 
     async def test_empty_echo_does_not_meter_signal_bump_or_replace_timing(self):
         await self.frame(1)

@@ -227,6 +227,7 @@ def board_turn(turn):
     module, conn = turn
     module.board = board
     module.redact = lambda value: value
+    conn.device_id = "robot"
     conn.func_handler.get_functions.return_value = [{"function":{"name":"board_show"}}]
     conn.dialogue.get_llm_dialogue_with_memory.return_value = []
     return module, conn
