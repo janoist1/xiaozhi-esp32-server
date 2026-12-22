@@ -13,7 +13,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
   ["Tábla", boards], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -141,8 +141,35 @@ async function boards(view) {
   }
 }
 
+async function portal(view) {
+  const result = el("div", "stack");
+  const create = button("Belépési link készítése", async () => {
+    const current = generation;
+    const {url, qr} = await api("portal/link", "POST", {});
+    if (current !== generation) return;
+    result.replaceChildren(Object.assign(el("a", "board-link", url), {href: url, target: "_blank", rel: "noreferrer"}));
+    if (qr) {
+      const src = URL.createObjectURL(new Blob([qr], {type: "image/svg+xml"}));
+      previewUrls.add(src);
+      result.append(Object.assign(el("img", "board-qr"), {src, alt: "Belépés a családi oldalra"}));
+    }
+  }, "primary");
+  const revoke = button("Kijelentkezés mindenhol", () => {
+    if (confirm("Mindenkit kijelentkeztetsz a családi oldalról? A belépési linkek is lejárnak."))
+      return change("portal/logout-all", "POST", {});
+  }, "danger");
+  view.append(card(title("Családi oldal"), small("A linkkel egyszer lehet belépni, 10 percen belül. " +
+    "Aki belép, láthatja a család beszélgetéseit és emlékeit. Csak a családdal oszd meg!"),
+    row(create, revoke), result));
+}
+
 async function overview(view) {
   const info = await api("overview");
+  if (info.portal_enabled && !tabs.some(([, render]) => render === portal)) {
+    const index = tabs.length;
+    tabs.push(["Portál", portal]);
+    nav.append(button("Portál", () => { active = index; return refresh(); }));
+  }
   if (info.ota_enabled && !tabs.some(([, render]) => render === firmware)) {
     const index = tabs.length;
     tabs.push(["Frissítések", firmware]);
@@ -664,6 +691,103 @@ async function story(view) {
       return change("story", "PUT", body);
     }, "primary"), ...(changed ? [button("Vissza az alapra", () => change("story", "DELETE", {}))] : [])));
   view.append(card1);
+}
+
+// What the children's modes draw from. Read-only.
+const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz"};
+async function kidsPage(view) {
+  const [data, sessions] = await Promise.all([api("kids"), api("kids/sessions")]);
+  const line = (label, text) => el("p", "", el("strong", "", label + " "), text);
+  const mode = (key, prepared, live, controls) => {
+    const box = card(title(kidsModes[key]));
+    if (!data.modes[key]) box.append(row(badge("Kikapcsolva", true)));
+    box.append(row(badge("Előre elkészített")), el("p", "", prepared), row(badge("Élőben kitalált", true)), el("p", "", live), ...controls);
+    return box;
+  };
+  const table = key => {
+    const rows = data.bands.map(b => {
+      const c = b.content[key], where = c.mix.places.map(([name, n]) => name + " " + n).join(", ");
+      return el("tr", "", el("td", "", b.id + " év"), el("td", "", String(c.active)), el("td", "", String(c.mix.hu)),
+        el("td", "", String(c.mix.world)), el("td", "", String(c.mix.general)), el("td", "", where || "–"));
+    });
+    const head = ["Sáv", "Használható", "Magyar", "Világ", "Általános", "Honnan"].map(t => el("th", "", t));
+    const wrap = el("div", "", el("table", "wrap", el("thead", "", el("tr", "", ...head)), el("tbody", "", ...rows)));
+    return wrap;
+  };
+  const checked = key => {
+    const c = data.checks[key], waiting = c.unchecked + c.fix;
+    return small("Külön ellenőr nézte át: " + c.pass + " megfelelt" + (c.score == null ? "" : ", átlag " + c.score + "/10") + (c.date ? ", utoljára " + c.date : "")
+      + (waiting ? ". Még vár: " + waiting : "") + (c.drop ? ". Elvetve: " + c.drop : "") + ". Csak a megfelelt anyagot használja.");
+  };
+
+  view.append(card(title("Hány évesnek beszél?"),
+    small("Mikrobi ebben a sorrendben keresi: amit a gyerek épp mond, amit korábban mondott a beszélgetésben, a tanulói profil évfolyama, végül a családi emlékezet."),
+    small("A biztosan felismert hang azonosítja a gyereket. A csak valószínű hang legfeljebb a szintet állítja be."),
+    small(!data.enabled ? "Az életkor szerinti működés ki van kapcsolva a szerver beállításaiban."
+      : data.ask ? "Ha nem tudja, beszélgetésenként egyszer megkérdezi: „" + data.questions.riddle + "” Válasz nélkül a legkisebbeknek való tartalommal folytatja."
+        : "Ha nem tudja, nem kérdez rá, hanem a legkisebbeknek való tartalmat használja."),
+    ...(data.children.length ? data.children.map(c => row(el("strong", "", c.name), badge(c.age + " év"), small(c.band + " éves sáv, " + c.source)))
+      : [small("Még egy gyerek életkorát sem ismeri. A Család fülön megadható.")])));
+
+  view.append(mode("story", "Népmesék, mondák és mítoszok rövid vázlata. Ezekből választ, ha a gyerek nem mond témát, vagy csak annyit kér, hogy magyar, székely vagy görög legyen. Korosztályonként szabályok is vannak a nyelvről, a hosszról és a kerülendő dolgokról.",
+    "A mese szövege, minden alkalommal. Ha a gyerek maga mond témát, a történet is. Nyitott táblánál a jelenetek képeit is a modell választja.",
+    [checked("story"), table("story"), browse("story")]));
+  const c = data.curriculum;
+  view.append(mode("learning", "Témák hat tantárgyból: " + c.linked + " a tantervhez kötődik, " + c.extra + " azon felüli. Ide tartozik a tanulói profil és a korábbi órák jegyzete is.",
+    "A magyarázat, a példák és a kérdések. Ezeket tanár nem ellenőrizte.",
+    [small("Tanterv: " + c.name + ", " + c.source + ", megnézve: " + c.checked + ". " + c.note), checked("learning"), table("learning"), browse("learning")]));
+  view.append(mode("riddle", "Találós kérdések tippekkel és megfejtéssel. Egy kérdés több sávban is szerepelhet.",
+    "Semmi. A kérdést, a tippet és az értékelést a szerver adja, a modell nem vesz részt benne.", [checked("riddle"), table("riddle"), browse("riddle")]));
+  view.append(mode("quiz", "Ismeretterjesztő kérdések három válasszal, magyarázattal és forrással.",
+    "Semmi. A kérdést és az értékelést a szerver adja. Tantárggyal kérve („kvízezzünk matekból”) viszont tanulás indul, ott a modell kérdez.",
+    [checked("quiz"), table("quiz"), browse("quiz")]));
+
+  function browse(key) {
+    const list = el("div", "stack"), search = input("search", "", {placeholder: "Keresés"});
+    const band = select(data.bands.map(b => [b.id, b.id + " év (" + b.label + ")"]));
+    let rows = [];
+    const draw = () => {
+      const needle = search.value.toLocaleLowerCase("hu");
+      const hits = rows.filter(r => JSON.stringify(Object.values(r)).toLocaleLowerCase("hu").includes(needle));
+      list.replaceChildren(small(hits.length + " találat"), ...hits.map(r => {
+        const box = el("details", "", el("summary", "", (r.active ? "" : "⏸ ") + (r.title || r.question || r.subject + ": " + r.text)));
+        if (key === "story") box.append(line("Műfaj:", r.kind), line("Vázlat:", r.seed));
+        else if (key === "learning") box.append(line("Szint:", r.level), line("Tanterv:", r.curriculum || "tanterven felüli"));
+        else {
+          box.append(line("Megfejtés:", ((r.picture || "") + " " + r.answer).trim()));
+          if (r.wrong) box.append(line("Rossz válaszok:", r.wrong.join(", ")));
+          box.append(line("Elfogadja még:", r.accept.join(", ") || "–"));
+          if (r.hints) box.append(line("Tippek:", r.hints.join(" / ")));
+          box.append(line("Magyarázat:", r.explanation));
+        }
+        const c = r.check;
+        box.append(line("Eredet:", r.origin), line("Forrás:", r.source),
+          line("Ellenőrzés:", c.text + (c.score == null ? "" : ", " + c.score + "/10") + (c.date ? ", " + c.date : "") + (c.note ? ". " + c.note : "")),
+          small(r.id + (r.difficulty ? ", nehézség: " + r.difficulty + "/3" : "")));
+        return box;
+      }));
+    };
+    const load = async () => {
+      const wanted = band.value;
+      const loaded = await api("kids/items?" + new URLSearchParams({mode: key, band: wanted}));
+      if (wanted === band.value) { rows = loaded; draw(); }
+    };
+    band.onchange = () => load().catch(showError);
+    search.oninput = draw;
+    return el("details", "", el("summary", "", "Böngészés"), row(field("Korosztály", band), field("Keresés", search)), button("Mutasd", load), list);
+  }
+
+  const rules = card(title("Szabályok korosztályonként"), small("Szó szerint ezt kapja a modell a meséhez és a tanuláshoz."));
+  for (const b of data.bands) rules.append(el("details", "", el("summary", "", b.id + " év: " + b.label), line("Nyelv:", b.language),
+    line("Mese:", b.story), line("Kerülendő:", b.avoid), line("Tanulás:", b.learning)));
+  view.append(rules);
+
+  const recent = card(title("Az elmúlt hét alkalmai"));
+  if (!sessions.length) recent.append(small("Még nem volt ilyen alkalom, vagy ki van kapcsolva az előzmények mentése."));
+  for (const s of sessions) recent.append(el("details", "", el("summary", "", when(s.ts) + ", " + kidsModes[s.mode]),
+    ...s.ages.map(a => line("Életkor:", (a.child ? a.child + ", " : "") + (a.age == null ? "" : a.age + " év, ") + (a.band ? a.band + " éves sáv, " : "") + a.source)),
+    ...s.items.map(text => el("p", "", text))));
+  view.append(recent);
 }
 
 // Per-device voice (TTS router, type: multi): engine + voice, preview, usage/cost per engine.

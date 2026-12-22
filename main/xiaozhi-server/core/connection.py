@@ -30,6 +30,7 @@ from core.utils.util import (
     check_asr_update,
 )
 from typing import Dict, Any
+from contextlib import nullcontext
 from collections import deque
 from core.utils.modules_initialize import (
     initialize_modules,
@@ -50,6 +51,8 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
+from core.kids import boards as kids_boards, modes as kids_modes, quiz as kids_quiz  # ai-robot
+from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from core import thinking_filler
@@ -173,7 +176,7 @@ class ConnectionHandler:
             self._sentence_id = value
             self._humor_cancelled = False
             self._humor_starter = False
-            self._pending_riddle = None
+            self._pending_riddle = self._pending_board = None
 
     @property
     def client_abort(self):
@@ -185,7 +188,7 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
-                self._pending_riddle = None
+                self._pending_riddle = self._pending_board = self.kids_question = None
                 if self._humor_starter:
                     # Azure sends the caption first. Only packets sent for this turn count as heard.
                     flow = getattr(self, "audio_flow_control", {})
@@ -291,6 +294,10 @@ class ConnectionHandler:
         self.dialogue = Dialogue()
         self.active_riddle = None
         self.last_humor = None
+        self.lesson = None
+        self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
+        self.kids_asked = self.kids_tale = False
+        self.kids_quiz_band = None
 
         # tts相关变量
         self.sentence_id = None
@@ -1440,9 +1447,13 @@ class ConnectionHandler:
             if heard and activate:
                 activate()
 
-    def _reply_humor(self, move, sid, query, speaker):
+    def _reply_humor(self, move, sid, query, speaker, plan=None):
         joke = move.action == "tell_joke"
-        if not joke:
+        plan = plan or kids_modes.Plan(move)
+        # The model tells the story afterwards, so it must see what was asked for.
+        in_dialogue = joke or plan.asks_story
+        previous = self.active_riddle
+        if not in_dialogue:
             # Keep riddles out of model prompts, including the memory digest.
             turn_record.flag(self, sid, "riddle")
         turn_timing.begin_reply(self, sid)
@@ -1451,15 +1462,26 @@ class ConnectionHandler:
             if not allowed(self, "server_plugin", move.action):
                 return True
             starter = tell_joke if joke else get_riddle
-            reply = starter(self, _speaker=speaker)
+            level = {} if joke or not plan.listener else {"_band": plan.listener.band}
+            reply = starter(self, _speaker=speaker, **level)
             text, commit = reply.response, reply.commit
 
+        elif move.action == "quiz":
+            band = plan.listener.band if plan.listener else self.kids_quiz_band
+            text, commit = kids_quiz.start(self, band, previous if isinstance(previous, kids_quiz.Quiz) else None)
+            self.kids_quiz_band = band
+
         text = voiceid.output(self, text)
+        item = commit.item if commit and not joke else None
+        ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
         # Publish state and the entire playback turn under one ownership check.
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
                 return True
             self.story_active = False
+            kids_modes.settle(self, plan)
+            if ops:
+                self._pending_board = (sid, ops)  # Shown with the first audio packet.
             self.tts.store_tts_text(sid, text)
             if commit and not joke:
                 # Arm before publishing to TTS. A caption alone cannot start a game.
@@ -1475,8 +1497,10 @@ class ConnectionHandler:
                 self._humor_starter = True
             elif not commit:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
-                self.last_humor = "get_riddle" if move.text else None
-            if joke:
+                if plan.question:  # An unheard question must not claim the next turn.
+                    self._pending_riddle = lambda: kids_modes.arm(self, plan.question)
+                self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith("quiz") else None
+            if in_dialogue:
                 self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
                 self.dialogue.put(Message(role="assistant", content=text))
                 self._playback_only_sid = None
@@ -1485,6 +1509,9 @@ class ConnectionHandler:
         # The device history lock and disk I/O must never delay abort, wake or close.
         if commit:
             commit.remember()
+        if not joke:
+            kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
+            kids_modes.finish(self, plan)
         return True
 
     def chat(self, query, depth=0, speaker=None, current_sentence_id=None):
@@ -1507,6 +1534,10 @@ class ConnectionHandler:
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
             move = humor.current_move(self, query)
+            if move.action in ("wrong", "quiz_unclear") and lesson.claims(self, query):
+                move = humor.RiddleMove("ordinary")
+            plan = kids_modes.route(self, query, speaker, move)
+            move = plan.move
             with self._turn_lock:
                 if self._turn_cancelled(current_sentence_id):
                     return True
@@ -1516,24 +1547,46 @@ class ConnectionHandler:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
 
+        lesson_turn = None
         if query is not None:
             self.logger.bind(tag=TAG).info(f"大模型收到用户消息: {redact(query)}")
             if depth == 0:
                 story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
+                if plan.story:  # The tale asked for before the question about the age.
+                    self.story_active = True
+                if move.action == "ordinary":
+                    lesson_turn = lesson.on_user_turn(self, query, speaker, current_sentence_id)
 
         # 为最顶层时新建会话ID和发送FIRST请求
         if depth == 0:
             self.turn_count = getattr(self, "turn_count", 0) + 1
             if move.action != "ordinary":
-                return self._reply_humor(move, current_sentence_id, query, speaker)
-            self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.FIRST,
-                    content_type=ContentType.ACTION,
+                return self._reply_humor(move, current_sentence_id, query, speaker, plan)
+            message = Message(role="user", content=voiceid.user_message(self, query, speaker))
+            # The lesson hook read files: a newer turn, an abort, a wake or a close in the meantime owns the reply.
+            # The lesson changes together with the first output, or not at all.
+            # Turns without a lesson publish as before, without the lock.
+            with self._turn_lock if lesson_turn else nullcontext():
+                if lesson_turn and not lesson.commit(self, lesson_turn, current_sentence_id, message):
+                    return True
+                self.dialogue.put(message)
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.FIRST,
+                        content_type=ContentType.ACTION,
+                    )
                 )
-            )
+            if lesson_turn:
+                lesson.save_notes(self, lesson_turn)
+                lesson.record(self, current_sentence_id)
+            with self._turn_lock:
+                ours = not self._turn_cancelled(current_sentence_id)
+                if ours:  # A late worker must not touch the state of a newer turn.
+                    kids_modes.settle(self, plan)
+                    kids_modes.begin_story(self, plan, current_sentence_id)
+            if ours:
+                kids_modes.finish(self, plan)
             turn_timing.begin_reply(self, current_sentence_id)
             thinking_filler.arm(self, current_sentence_id)  # ai-robot: "Hmm, gondolkodom..." after 2.5 s silence
 
@@ -1633,9 +1686,12 @@ class ConnectionHandler:
                     functions.append(board_tool)
             advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             if "board_show" in advertised_tools:
-                board.with_instruction(messages)
+                telling = kids_boards.telling(self)
+                board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else board.INSTRUCTION)
             else:
                 messages = board.without_board_calls(messages)
+            lesson.with_lesson(self, messages, "board_show" in advertised_tools)
+            kids_modes.with_story(self, messages)
             if functions is not None:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,
@@ -2169,6 +2225,7 @@ class ConnectionHandler:
                             da_response = self._clean_response_garbage(da_response)
                             if any(c.isalnum() for c in da_response):
                                 self.board_spoken_sid = current_sentence_id
+                                self.board_spoken_text = (current_sentence_id, da_response)
                             self.tts.store_tts_text(current_sentence_id, da_response)
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
@@ -2196,6 +2253,7 @@ class ConnectionHandler:
                     streamed_text = "".join(response_message)
                     if any(c.isalnum() for c in streamed_text):
                         self.board_spoken_sid = current_sentence_id
+                        self.board_spoken_text = (current_sentence_id, streamed_text)
                     self.tts.store_tts_text(current_sentence_id, streamed_text)
                 response_message.clear()
 
@@ -2521,8 +2579,9 @@ class ConnectionHandler:
         """资源清理方法"""
         with self._turn_lock:
             self._humor_closed = True
-            self._pending_riddle = None
+            self._pending_riddle = self._pending_board = self.kids_question = None
             self.active_riddle = self.last_humor = None
+        lesson.finish(self)
         consent.end(self)
         voiceid.disconnect(self)
         try:

@@ -8,6 +8,7 @@ from pathlib import Path
 from core import households
 from core.admin_mcp import display_name
 from core.device_scope import private_logs, store_path
+from core.learning.store import LearningStore
 from core.utils.device_status import DeviceStatus
 from core.utils.history_store import HistoryStore, valid_day
 from core.utils.log_redact import safe_text
@@ -27,6 +28,7 @@ class Services:
         self.stop = threading.Event()
         self.worker = threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True)
         self.voice = None
+        self.learning = LearningStore(store_path(config, "learning.json"), scoped=bool(config.get("_scope_root")))
         self.history = HistoryStore(config, self.devices)
         try:
             self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
@@ -61,6 +63,7 @@ class Services:
                     self.voice.archive.reconcile()
                 except Exception:
                     log.exception("voiceid: archive reconciliation failed")
+            self.learning.purge()
             try:
                 self.history.housekeeping()
                 self.memories.run()  # The digest rechecks its owner and settings before scanning.

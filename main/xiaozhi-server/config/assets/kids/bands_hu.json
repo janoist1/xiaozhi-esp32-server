@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "default_age": 4,
+  "adult_age": 17,
+  "ask": {
+    "riddle": "Jó, játsszunk! Hogy hívnak, és hány éves vagy?",
+    "story": "Szívesen mesélek! Hogy hívnak, és hány éves vagy?",
+    "riddle_named": "Jó, játsszunk! Hány éves vagy, {name}?",
+    "story_named": "Szívesen mesélek! Hány éves vagy, {name}?"
+  },
+  "bands": [
+    {
+      "id": "4-6",
+      "story_words": 170,
+      "from": 4,
+      "to": 6,
+      "label": "Óvodás, kisiskolás",
+      "language": "Nagyon rövid, egyszerű mondatok, hétköznapi szavak. Egy új szót azonnal magyarázz meg.",
+      "story": "Egy főszereplő, egy apró gond, sok ismétlés, állatok és ismerős helyek. Nyugodt, vidám befejezés, minden szereplő biztonságban van. 20-25 rövid mondat, legfeljebb 170 szó.",
+      "avoid": "Ne legyen benne halál, sérülés, elhagyott gyerek, gonosz üldöző, sötétben leselkedő szörny vagy ijesztgetés.",
+      "learning": "Játékosan, tárgyakkal, állatokkal és mozgással, írás és olvasás nélkül.",
+      "riddles": [{"min_age": 4, "difficulty": [1, 2]}]
+    },
+    {
+      "id": "7-9",
+      "story_words": 270,
+      "from": 7,
+      "to": 9,
+      "label": "Alsó tagozatos",
+      "language": "Rövid, világos mondatok. Egy-két érdekes új szó jöhet, rögtön megmagyarázva.",
+      "story": "Kaland, barátság, próbatétel, humor, varázslat. Két-három fordulat, a hős ötlettel oldja meg a bajt, jó befejezés. 25-35 mondat, legfeljebb 270 szó.",
+      "avoid": "Enyhe izgalom jöhet, de véres vagy kegyetlen jelenet, szereplő halála és reménytelen vég ne.",
+      "learning": "Hétköznapi példákkal, kis lépésekben, sok dicsérettel.",
+      "riddles": [{"min_age": 7}, {"min_age": 4, "difficulty": [2, 3]}]
+    },
+    {
+      "id": "10-13",
+      "story_words": 370,
+      "from": 10,
+      "to": 13,
+      "label": "Felső tagozatos",
+      "language": "Természetes, élénk nyelv, gügyögés és kicsinyítő szavak nélkül. Pontos szakszavak röviden megmagyarázva.",
+      "story": "Rejtély, felfedezés, tudomány, történelem, sci-fi, csapatmunka. Valódi döntés és meglepő fordulat, nem szájbarágós tanulság. 30-40 mondat, legfeljebb 370 szó.",
+      "avoid": "Feszültség és veszteség előfordulhat tapintatosan. Ne legyen részletezett erőszak, szerelmi jelenet, ivás vagy drog.",
+      "learning": "Az összefüggést is kérdezd, ne csak a végeredményt. Kösd olyan dologhoz, ami érdekelheti.",
+      "riddles": [{"min_age": 10}, {"min_age": 7, "difficulty": [2, 3]}]
+    },
+    {
+      "id": "14-16",
+      "story_words": 400,
+      "from": 14,
+      "to": 16,
+      "label": "Középiskolás",
+      "language": "Beszélj vele egyenrangúan, tömören, finom humorral. Ne gyerekesen, ne erőltetett szlenggel, ne kioktatóan.",
+      "story": "Inkább novella, mint mese: hiteles szereplők, erkölcsi dilemma, sci-fi, krimi vagy irónia, elgondolkodtató vagy nyitva hagyott vég. 30-40 mondat, legfeljebb 400 szó.",
+      "avoid": "Komoly téma jöhet, de ne legyen részletezett erőszak, szexuális tartalom, önbántás leírása, és ne tűnjön vonzónak az ivás vagy a drog.",
+      "learning": "Indokoltass, vitassatok meg több megoldást. Vizsgára készülőnek adj tömör összefoglalót és ellenőrző kérdést.",
+      "riddles": [{"min_age": 14}, {"min_age": 10}, {"min_age": 7, "difficulty": [3]}]
+    }
+  ]
+}

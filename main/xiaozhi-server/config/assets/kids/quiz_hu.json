@@ -1,0 +1,1137 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "id": "q001",
+   "band": "4-6",
+   "question": "Melyik állattól kapjuk a tejet a kakaóhoz?",
+   "answer": "a tehéntől",
+   "wrong": [
+    "a tyúktól",
+    "a kacsától"
+   ],
+   "accept": [
+    "tehén",
+    "tehéntől",
+    "boci"
+   ],
+   "explanation": "A tehén füvet eszik, és tejet ad. Ebből lesz a sajt és a túró is.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Szarvasmarha"
+  },
+  {
+   "id": "q002",
+   "band": "4-6",
+   "question": "Hány lába van egy póknak?",
+   "answer": "nyolc",
+   "wrong": [
+    "négy",
+    "hat"
+   ],
+   "accept": [],
+   "explanation": "A póknak nyolc lába van, a bogaraknak csak hat.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Pókok"
+  },
+  {
+   "id": "q003",
+   "band": "4-6",
+   "question": "Mi lesz a hernyóból, ha megnő?",
+   "answer": "pillangó",
+   "wrong": [
+    "béka",
+    "madár"
+   ],
+   "accept": [
+    "lepke"
+   ],
+   "explanation": "A hernyó bebábozódik, és szárnyas pillangó bújik elő a bábból.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Lepkék"
+  },
+  {
+   "id": "q004",
+   "band": "4-6",
+   "question": "Mikor hullanak le a falevelek a fákról?",
+   "answer": "ősszel",
+   "wrong": [
+    "tavasszal",
+    "nyáron"
+   ],
+   "accept": [
+    "ősz"
+   ],
+   "explanation": "Ősszel sok fa megsárgul, aztán lehullatja a levelét. Tavasszal újat növeszt.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Ősz"
+  },
+  {
+   "id": "q005",
+   "band": "4-6",
+   "question": "Melyik madár rak nagy fészket a falusi villanyoszlopok tetejére?",
+   "answer": "a gólya",
+   "wrong": [
+    "a pingvin",
+    "a kacsa"
+   ],
+   "accept": [
+    "gólya",
+    "gólyák"
+   ],
+   "explanation": "A gólya tavasszal jön vissza hozzánk Afrikából, és gyakran ugyanabba a fészekbe költözik.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Fehér_gólya"
+  },
+  {
+   "id": "q006",
+   "band": "4-6",
+   "question": "Milyen színt kapsz, ha összekevered a kék és a sárga festéket?",
+   "answer": "zöldet",
+   "wrong": [
+    "pirosat",
+    "lilát"
+   ],
+   "accept": [
+    "zöld"
+   ],
+   "explanation": "A kékből és a sárgából zöld lesz. Próbáld ki festékkel!",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Zöld"
+  },
+  {
+   "id": "q007",
+   "band": "4-6",
+   "question": "Melyik a legmagasabb állat a világon?",
+   "answer": "a zsiráf",
+   "wrong": [
+    "az elefánt",
+    "a ló"
+   ],
+   "accept": [
+    "zsiráf"
+   ],
+   "explanation": "A zsiráf olyan magas, hogy benézhetne az emeleti ablakon, így eléri a fák lombját is.",
+   "origin": "world",
+   "source": "hu.wikipedia.org/wiki/Zsiráf"
+  },
+  {
+   "id": "q008",
+   "band": "4-6",
+   "question": "Miből készül a palacsinta?",
+   "answer": "lisztből, tejből és tojásból",
+   "wrong": [
+    "krumpliból és káposztából",
+    "jégből és mézből"
+   ],
+   "accept": [
+    "liszt tej tojás",
+    "lisztből",
+    "liszt",
+    "tojásból"
+   ],
+   "explanation": "A palacsintatésztát lisztből, tejből és tojásból keverjük, aztán serpenyőben sütjük.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Palacsinta"
+  },
+  {
+   "id": "q009",
+   "band": "4-6",
+   "question": "Kit várunk december elején, amikor kitisztítjuk a csizmánkat?",
+   "answer": "a Mikulást",
+   "wrong": [
+    "a húsvéti nyulat",
+    "a tűzoltót"
+   ],
+   "accept": [
+    "Mikulás",
+    "Télapót",
+    "Télapó"
+   ],
+   "explanation": "A Mikulást hatodikára várjuk, dióval, mandarinnal és csokival érkezik.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Mikulás"
+  },
+  {
+   "id": "q010",
+   "band": "4-6",
+   "question": "Melyik mesebeli állat talált egy gyémánt félkrajcárt?",
+   "answer": "a kiskakas",
+   "wrong": [
+    "a kismalac",
+    "a nyuszi"
+   ],
+   "accept": [
+    "kakas",
+    "kiskakas"
+   ],
+   "explanation": "A magyar népmesében a kiskakas találta meg, és ügyesen vissza is szerezte a török császártól.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/A_kiskakas_gyémánt_félkrajcárja"
+  },
+  {
+   "id": "q011",
+   "band": "4-6",
+   "question": "Melyik madár nem tud repülni, de nagyon ügyesen úszik?",
+   "answer": "a pingvin",
+   "wrong": [
+    "a fecske",
+    "a gólya"
+   ],
+   "accept": [
+    "pingvin"
+   ],
+   "explanation": "A pingvin a szárnyával evez a víz alatt, mint egy kis búvár.",
+   "origin": "world",
+   "source": "hu.wikipedia.org/wiki/Pingvinfélék"
+  },
+  {
+   "id": "q012",
+   "band": "4-6",
+   "question": "Mi melegít minket nappal az égről?",
+   "answer": "a Nap",
+   "wrong": [
+    "a Hold",
+    "a csillagszóró"
+   ],
+   "accept": [
+    "napocska",
+    "nap"
+   ],
+   "explanation": "A Nap ad fényt és meleget, ettől nőnek a virágok is.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Nap"
+  },
+  {
+   "id": "q013",
+   "band": "4-6",
+   "question": "Melyik állat hordja a hátán a házát?",
+   "answer": "a csiga",
+   "wrong": [
+    "a sündisznó",
+    "a nyúl"
+   ],
+   "accept": [
+    "csiga",
+    "csigabiga"
+   ],
+   "explanation": "A csiga visszabújik a házába, ha megijed vagy ha nagy a szárazság.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Csigák"
+  },
+  {
+   "id": "q014",
+   "band": "4-6",
+   "question": "Melyik hangszerbe kell belefújni, hogy megszólaljon?",
+   "answer": "a furulyába",
+   "wrong": [
+    "a dobba",
+    "a hegedűbe"
+   ],
+   "accept": [
+    "furulya"
+   ],
+   "explanation": "A furulya régi pásztorhangszer. Belefújsz, és az ujjaiddal a lyukakat takarod.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Furulya"
+  },
+  {
+   "id": "q015",
+   "band": "4-6",
+   "question": "Hol utazik a kenguru kicsinye?",
+   "answer": "az anyukája erszényében",
+   "wrong": [
+    "az anyukája hátán",
+    "egy fészekben"
+   ],
+   "accept": [
+    "erszényben",
+    "erszényében",
+    "zsebében",
+    "az erszényben"
+   ],
+   "explanation": "A kis kenguru sokáig az erszényben lakik, ott meleg van, és tejet is kap.",
+   "origin": "au",
+   "source": "hu.wikipedia.org/wiki/Kengurufélék"
+  },
+  {
+   "id": "q016",
+   "band": "4-6",
+   "question": "Mit eszik a panda a legszívesebben?",
+   "answer": "bambuszt",
+   "wrong": [
+    "halat",
+    "sajtot"
+   ],
+   "accept": [
+    "bambusz"
+   ],
+   "explanation": "Az óriáspanda Kínában él, és majdnem egész nap bambuszt rágcsál.",
+   "origin": "cn",
+   "source": "hu.wikipedia.org/wiki/Óriáspanda"
+  },
+  {
+   "id": "q017",
+   "band": "7-9",
+   "question": "Melyik Magyarország legnagyobb tava?",
+   "answer": "a Balaton",
+   "wrong": [
+    "a Velencei-tó",
+    "a Fertő tó"
+   ],
+   "accept": [
+    "Balaton"
+   ],
+   "explanation": "A Balaton olyan nagy, hogy magyar tengernek is becézik.",
+   "origin": "dunantul",
+   "source": "hu.wikipedia.org/wiki/Balaton"
+  },
+  {
+   "id": "q018",
+   "band": "7-9",
+   "question": "Melyik folyó választja el egymástól Budát és Pestet?",
+   "answer": "a Duna",
+   "wrong": [
+    "a Tisza",
+    "a Maros"
+   ],
+   "accept": [
+    "Duna"
+   ],
+   "explanation": "A Duna két partján feküdt Buda és Pest. Óbudával együtt 1873-ban lett belőlük Budapest.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Budapest"
+  },
+  {
+   "id": "q019",
+   "band": "7-9",
+   "question": "Ki volt az első magyar király?",
+   "answer": "Szent István",
+   "wrong": [
+    "Mátyás király",
+    "Szent László"
+   ],
+   "accept": [
+    "István",
+    "István király",
+    "első István"
+   ],
+   "explanation": "Szent Istvánt ezer körül koronázták királlyá, augusztus huszadikán rá is emlékezünk.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/I._István_magyar_király"
+  },
+  {
+   "id": "q020",
+   "band": "7-9",
+   "question": "Milyen sorrendben állnak a magyar zászló színei fentről lefelé?",
+   "answer": "piros, fehér, zöld",
+   "wrong": [
+    "zöld, fehér, piros",
+    "fehér, piros, zöld"
+   ],
+   "accept": [
+    "piros fehér zöld"
+   ],
+   "explanation": "A magyar zászló felül piros, középen fehér, alul zöld.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Magyarország_zászlaja"
+  },
+  {
+   "id": "q021",
+   "band": "7-9",
+   "question": "Melyik bolygó van a legközelebb a Naphoz?",
+   "answer": "a Merkúr",
+   "wrong": [
+    "a Mars",
+    "a Jupiter"
+   ],
+   "accept": [
+    "Merkúr"
+   ],
+   "explanation": "A Merkúr a legkisebb bolygó, és mindössze nyolcvannyolc nap alatt kerüli meg a Napot.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Merkúr"
+  },
+  {
+   "id": "q022",
+   "band": "7-9",
+   "question": "Melyik testrészed pumpálja a vért?",
+   "answer": "a szíved",
+   "wrong": [
+    "a tüdőd",
+    "a gyomrod"
+   ],
+   "accept": [
+    "szív",
+    "a szív",
+    "a szívem",
+    "szívem"
+   ],
+   "explanation": "A szív egy erős izom, egész életedben dobog, éjszaka is.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Szív"
+  },
+  {
+   "id": "q023",
+   "band": "7-9",
+   "question": "Melyik állat a leggyorsabb futó a világon?",
+   "answer": "a gepárd",
+   "wrong": [
+    "a ló",
+    "a nyúl"
+   ],
+   "accept": [
+    "gepárd"
+   ],
+   "explanation": "A gepárd rövid távon olyan gyors, mint egy autó az országúton, de hamar elfárad.",
+   "origin": "world",
+   "source": "hu.wikipedia.org/wiki/Gepárd"
+  },
+  {
+   "id": "q024",
+   "band": "7-9",
+   "question": "Mire van szüksége a zöld növénynek, hogy táplálékot készítsen magának?",
+   "answer": "fényre, vízre és levegőre",
+   "wrong": [
+    "homokra és sóra",
+    "csak sötétségre"
+   ],
+   "accept": [
+    "fény víz levegő",
+    "fényre",
+    "napfényre",
+    "vízre és fényre"
+   ],
+   "explanation": "A növény a levelében, napfény segítségével, vízből és a levegő szén-dioxidjából cukrot készít.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Fotoszintézis"
+  },
+  {
+   "id": "q025",
+   "band": "7-9",
+   "question": "Ki találta fel a bűvös kockát?",
+   "answer": "Rubik Ernő",
+   "wrong": [
+    "Bíró László",
+    "Puskás Tivadar"
+   ],
+   "accept": [
+    "Rubik"
+   ],
+   "explanation": "Rubik Ernő építész és tanár 1974-ben készítette el, hogy a diákjainak szemléltesse a térbeli mozgásokat.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Rubik-kocka"
+  },
+  {
+   "id": "q026",
+   "band": "7-9",
+   "question": "Melyik városban búcsúztatják a telet a busók?",
+   "answer": "Mohácson",
+   "wrong": [
+    "Győrben",
+    "Egerben"
+   ],
+   "accept": [
+    "Mohács"
+   ],
+   "explanation": "A mohácsi busók szőrös bundában és faálarcban vonulnak fel farsangkor.",
+   "origin": "dunantul",
+   "source": "hu.wikipedia.org/wiki/Busójárás"
+  },
+  {
+   "id": "q027",
+   "band": "7-9",
+   "question": "Melyik Magyarország legmagasabb hegycsúcsa?",
+   "answer": "a Kékes",
+   "wrong": [
+    "a Badacsony",
+    "a Gellért-hegy"
+   ],
+   "accept": [
+    "Kékes",
+    "Kékestető"
+   ],
+   "explanation": "A Kékes a Mátrában van, és ezertizennégy méter magas.",
+   "origin": "felfold",
+   "source": "hu.wikipedia.org/wiki/Kékes"
+  },
+  {
+   "id": "q028",
+   "band": "7-9",
+   "question": "A mondák szerint melyik király járta álruhában az országot?",
+   "answer": "Mátyás király",
+   "wrong": [
+    "Szent István",
+    "Könyves Kálmán"
+   ],
+   "accept": [
+    "Mátyás",
+    "Hunyadi Mátyás"
+   ],
+   "explanation": "Mátyás király a mondákban álruhában nézte meg, igazságosan bánnak-e az emberekkel.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/I._Mátyás_magyar_király"
+  },
+  {
+   "id": "q029",
+   "band": "7-9",
+   "question": "Hány másodperc egy perc?",
+   "answer": "hatvan",
+   "wrong": [
+    "száz",
+    "tíz"
+   ],
+   "accept": [],
+   "explanation": "Hatvan másodperc egy perc, és hatvan perc egy óra.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Perc"
+  },
+  {
+   "id": "q030",
+   "band": "7-9",
+   "question": "Melyik városban áll az Eiffel-torony?",
+   "answer": "Párizsban",
+   "wrong": [
+    "Londonban",
+    "Rómában"
+   ],
+   "accept": [
+    "Párizs"
+   ],
+   "explanation": "Az Eiffel-torony Párizsban, Franciaországban áll, és vasból építették.",
+   "origin": "fr",
+   "source": "hu.wikipedia.org/wiki/Eiffel-torony"
+  },
+  {
+   "id": "q031",
+   "band": "7-9",
+   "question": "Melyik a legnagyobb állat a Földön?",
+   "answer": "a kék bálna",
+   "wrong": [
+    "az elefánt",
+    "az óriáspolip"
+   ],
+   "accept": [
+    "kék bálna",
+    "bálna",
+    "kékbálna"
+   ],
+   "explanation": "A kék bálna hosszabb két autóbusznál, és apró rákokkal táplálkozik.",
+   "origin": "world",
+   "source": "hu.wikipedia.org/wiki/Kék_bálna"
+  },
+  {
+   "id": "q032",
+   "band": "7-9",
+   "question": "Hol találták fel a papírt?",
+   "answer": "Kínában",
+   "wrong": [
+    "Mexikóban",
+    "Norvégiában"
+   ],
+   "accept": [
+    "Kína"
+   ],
+   "explanation": "A papírt Kínában készítették először, körülbelül kétezer évvel ezelőtt.",
+   "origin": "cn",
+   "source": "hu.wikipedia.org/wiki/Papír"
+  },
+  {
+   "id": "q033",
+   "band": "7-9",
+   "question": "Melyik hangszeren játszott világhírűen Liszt Ferenc?",
+   "answer": "zongorán",
+   "wrong": [
+    "hegedűn",
+    "furulyán"
+   ],
+   "accept": [
+    "zongora"
+   ],
+   "explanation": "Liszt Ferenc már gyerekként koncertezett, és zeneszerzőként is híres lett.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Liszt_Ferenc"
+  },
+  {
+   "id": "q034",
+   "band": "7-9",
+   "question": "Hány fokon fagy meg a víz?",
+   "answer": "nulla fokon",
+   "wrong": [
+    "tíz fokon",
+    "száz fokon"
+   ],
+   "accept": [
+    "nulla",
+    "nullán"
+   ],
+   "explanation": "Nulla Celsius-fokon a víz jéggé fagy, száz fokon pedig forr.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Víz"
+  },
+  {
+   "id": "q035",
+   "band": "10-13",
+   "question": "Melyik várat védte meg Dobó István 1552-ben az oszmán sereggel szemben?",
+   "answer": "az egri várat",
+   "wrong": [
+    "a budai várat",
+    "a munkácsi várat"
+   ],
+   "accept": [
+    "Eger",
+    "egri",
+    "az egrit",
+    "egri vár"
+   ],
+   "explanation": "Dobó alig kétezer emberrel tartotta meg Eger várát. Erről szól az Egri csillagok.",
+   "origin": "felfold",
+   "source": "hu.wikipedia.org/wiki/Eger_ostroma_(1552)"
+  },
+  {
+   "id": "q036",
+   "band": "10-13",
+   "question": "Ki vezette a magyar sereget 1456-ban Nándorfehérvárnál?",
+   "answer": "Hunyadi János",
+   "wrong": [
+    "Dózsa György",
+    "Rákóczi Ferenc"
+   ],
+   "accept": [
+    "Hunyadi"
+   ],
+   "explanation": "Hunyadi János és Kapisztrán János győzelme megállította az oszmánokat. Nándorfehérvár ma Belgrád.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Nándorfehérvári_diadal"
+  },
+  {
+   "id": "q037",
+   "band": "10-13",
+   "question": "Miből vont ki Szent-Györgyi Albert nagy mennyiségű C-vitamint?",
+   "answer": "szegedi paprikából",
+   "wrong": [
+    "burgonyából",
+    "diólevélből"
+   ],
+   "accept": [
+    "paprika",
+    "paprikából",
+    "szegedi paprika"
+   ],
+   "explanation": "Szent-Györgyi Albert 1937-ben kapott Nobel-díjat, többek között a C-vitamin vizsgálatáért.",
+   "origin": "alfold",
+   "source": "hu.wikipedia.org/wiki/Szent-Györgyi_Albert"
+  },
+  {
+   "id": "q038",
+   "band": "10-13",
+   "question": "Mivel mentett meg rengeteg édesanyát Semmelweis Ignác?",
+   "answer": "kézmosással",
+   "wrong": [
+    "védőoltással",
+    "röntgennel"
+   ],
+   "accept": [
+    "kézmosás",
+    "kézfertőtlenítéssel",
+    "fertőtlenítéssel"
+   ],
+   "explanation": "Semmelweis rájött, hogy az orvosok kezéről kerül át a betegség, ezért klóros kézmosást rendelt el.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Semmelweis_Ignác"
+  },
+  {
+   "id": "q039",
+   "band": "10-13",
+   "question": "Melyik folyó partján fekszik Szeged?",
+   "answer": "a Tisza partján",
+   "wrong": [
+    "a Duna partján",
+    "a Rába partján"
+   ],
+   "accept": [
+    "Tisza",
+    "a Tisza",
+    "Tiszán"
+   ],
+   "explanation": "Szeged a Tisza és a Maros találkozásánál épült.",
+   "origin": "alfold",
+   "source": "hu.wikipedia.org/wiki/Szeged"
+  },
+  {
+   "id": "q040",
+   "band": "10-13",
+   "question": "Ki írta a János vitézt?",
+   "answer": "Petőfi Sándor",
+   "wrong": [
+    "Arany János",
+    "Jókai Mór"
+   ],
+   "accept": [
+    "Petőfi"
+   ],
+   "explanation": "Petőfi Sándor 1844-ben írta Kukorica Jancsi történetét.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/János_vitéz"
+  },
+  {
+   "id": "q041",
+   "band": "10-13",
+   "question": "Melyik mai országban élnek a moldvai csángók?",
+   "answer": "Romániában",
+   "wrong": [
+    "Szlovákiában",
+    "Szerbiában"
+   ],
+   "accept": [
+    "Románia"
+   ],
+   "explanation": "A csángók egy része ma is beszéli a magyar nyelv régies, moldvai változatát.",
+   "origin": "moldva",
+   "source": "hu.wikipedia.org/wiki/Csángók"
+  },
+  {
+   "id": "q042",
+   "band": "10-13",
+   "question": "Melyik tó alakult ki egy kialudt vulkán kráterében?",
+   "answer": "a Szent Anna-tó",
+   "wrong": [
+    "a Balaton",
+    "a Fertő tó"
+   ],
+   "accept": [
+    "Szent Anna-tó",
+    "Szent Anna tó",
+    "a Szent Anna"
+   ],
+   "explanation": "A Szent Anna-tó a Székelyföldön, a Csomád hegységben van, a vizét szinte csak az eső táplálja.",
+   "origin": "szekely",
+   "source": "hu.wikipedia.org/wiki/Szent_Anna-tó"
+  },
+  {
+   "id": "q043",
+   "band": "10-13",
+   "question": "Miért látjuk előbb a villámot, mint ahogy halljuk a dörgést?",
+   "answer": "mert a fény gyorsabb a hangnál",
+   "wrong": [
+    "mert a dörgés később keletkezik",
+    "mert a felhő visszatartja a hangot"
+   ],
+   "accept": [
+    "a fény gyorsabb",
+    "mert gyorsabb a fény",
+    "gyorsabb a fény"
+   ],
+   "explanation": "A hang körülbelül három másodperc alatt tesz meg egy kilométert, a fény szinte azonnal ideér.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Villám"
+  },
+  {
+   "id": "q044",
+   "band": "10-13",
+   "question": "Hány fok egy háromszög belső szögeinek összege?",
+   "answer": "száznyolcvan",
+   "wrong": [
+    "kilencven",
+    "háromszázhatvan"
+   ],
+   "accept": [
+    "száznyolcvan fok"
+   ],
+   "explanation": "Vágd le egy papírháromszög három sarkát, és illeszd össze őket: egyenes szöget kapsz.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Háromszög"
+  },
+  {
+   "id": "q045",
+   "band": "10-13",
+   "question": "Hol rendezték az ókori olimpiai játékokat?",
+   "answer": "Olümpiában",
+   "wrong": [
+    "Rómában",
+    "Spártában"
+   ],
+   "accept": [
+    "Olimpiában",
+    "Olümpia",
+    "Olimpia"
+   ],
+   "explanation": "A görögök négyévente gyűltek össze Olümpiában, Zeusz tiszteletére.",
+   "origin": "gr",
+   "source": "hu.wikipedia.org/wiki/Ókori_olimpiai_játékok"
+  },
+  {
+   "id": "q046",
+   "band": "10-13",
+   "question": "Melyik a világ legnagyobb óceánja?",
+   "answer": "a Csendes-óceán",
+   "wrong": [
+    "az Atlanti-óceán",
+    "az Indiai-óceán"
+   ],
+   "accept": [
+    "Csendes-óceán",
+    "Csendes óceán",
+    "a Csendes"
+   ],
+   "explanation": "A Csendes-óceán nagyobb, mint az összes szárazföld együttvéve.",
+   "origin": "world",
+   "source": "hu.wikipedia.org/wiki/Csendes-óceán"
+  },
+  {
+   "id": "q047",
+   "band": "10-13",
+   "question": "Milyen képekből álló írást használtak az ókori Egyiptomban?",
+   "answer": "hieroglifákat",
+   "wrong": [
+    "rovásírást",
+    "ékírást"
+   ],
+   "accept": [
+    "hieroglifa",
+    "hieroglifák"
+   ],
+   "explanation": "A hieroglifákat a rosette-i kő segítségével sikerült megfejteni 1822-ben.",
+   "origin": "eg",
+   "source": "hu.wikipedia.org/wiki/Hieroglif_írás"
+  },
+  {
+   "id": "q048",
+   "band": "10-13",
+   "question": "Melyik nyelv szótárát készítette el Kőrösi Csoma Sándor?",
+   "answer": "a tibeti nyelvét",
+   "wrong": [
+    "a japán nyelvét",
+    "az arab nyelvét"
+   ],
+   "accept": [
+    "tibeti",
+    "a tibetit",
+    "tibeti nyelv",
+    "tibet"
+   ],
+   "explanation": "A háromszéki Kőrösi Csoma Sándor a magyarok őshazáját kereste, és tibeti–angol szótárt írt.",
+   "origin": "szekely",
+   "source": "hu.wikipedia.org/wiki/Kőrösi_Csoma_Sándor"
+  },
+  {
+   "id": "q049",
+   "band": "10-13",
+   "question": "Melyik gázból van a legtöbb a levegőben?",
+   "answer": "nitrogénből",
+   "wrong": [
+    "oxigénből",
+    "szén-dioxidból"
+   ],
+   "accept": [
+    "nitrogén"
+   ],
+   "explanation": "A levegő körülbelül hetvennyolc százaléka nitrogén, és csak huszonegy százaléka oxigén.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Légkör"
+  },
+  {
+   "id": "q050",
+   "band": "10-13",
+   "question": "Melyik országban áll az inkák hegyi városa, Machu Picchu?",
+   "answer": "Peruban",
+   "wrong": [
+    "Mexikóban",
+    "Spanyolországban"
+   ],
+   "accept": [
+    "Peru"
+   ],
+   "explanation": "Machu Picchu az Andokban épült, az inkák a köveket habarcs nélkül illesztették össze.",
+   "origin": "pe",
+   "source": "hu.wikipedia.org/wiki/Machu_Picchu"
+  },
+  {
+   "id": "q051",
+   "band": "14-16",
+   "question": "Melyik magyar születésű tudósról nevezték el azt az elvet, hogy a számítógép ugyanabban a memóriában tárolja a programot és az adatokat?",
+   "answer": "Neumann Jánosról",
+   "wrong": [
+    "Teller Edéről",
+    "Kármán Tódorról"
+   ],
+   "accept": [
+    "Neumann János",
+    "Neumann"
+   ],
+   "explanation": "A Neumann-elv miatt elég új programot betölteni, nem kell átépíteni a gépet.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Neumann-architektúra"
+  },
+  {
+   "id": "q052",
+   "band": "14-16",
+   "question": "Melyik napon kezdődött az 1956-os forradalom?",
+   "answer": "október huszonharmadikán",
+   "wrong": [
+    "március tizenötödikén",
+    "augusztus huszadikán"
+   ],
+   "accept": [
+    "október 23",
+    "október huszonhárom",
+    "október huszonharmadika",
+    "október 23-án"
+   ],
+   "explanation": "Egy budapesti egyetemista tüntetésből lett forradalom, ma nemzeti ünnep.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/1956-os_forradalom"
+  },
+  {
+   "id": "q053",
+   "band": "14-16",
+   "question": "Melyik évben írták alá a trianoni békeszerződést?",
+   "answer": "ezerkilencszázhúszban",
+   "wrong": [
+    "ezerkilencszáztizennégyben",
+    "ezerkilencszázharmincnyolcban"
+   ],
+   "accept": [
+    "1920-ban",
+    "1920",
+    "ezerkilencszázhúsz",
+    "húszban"
+   ],
+   "explanation": "Az 1920-as szerződés után több millió magyar élt az új határokon túl.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Trianoni_békeszerződés"
+  },
+  {
+   "id": "q054",
+   "band": "14-16",
+   "question": "Ki járta Kodály Zoltánnal a falvakat, hogy fonográffal népdalokat gyűjtsön?",
+   "answer": "Bartók Béla",
+   "wrong": [
+    "Erkel Ferenc",
+    "Lehár Ferenc"
+   ],
+   "accept": [
+    "Bartók"
+   ],
+   "explanation": "Bartók magyar, román, szlovák és más népek dalait is gyűjtötte, és beépítette a műveibe.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Bartók_Béla"
+  },
+  {
+   "id": "q055",
+   "band": "14-16",
+   "question": "Mi volt Puskás Tivadar 1893-ban elindított budapesti szolgáltatása?",
+   "answer": "a telefonhírmondó",
+   "wrong": [
+    "a mozi",
+    "a légiposta"
+   ],
+   "accept": [
+    "telefonhírmondó",
+    "telefon hírmondó"
+   ],
+   "explanation": "A telefonhírmondó vezetéken adott híreket és zenét, jóval a rádió előtt.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Telefonhírmondó"
+  },
+  {
+   "id": "q056",
+   "band": "14-16",
+   "question": "Melyik molekula kutatásáért kapott Nobel-díjat Karikó Katalin 2023-ban?",
+   "answer": "a hírvivő RNS",
+   "wrong": [
+    "az inzulin",
+    "a hemoglobin"
+   ],
+   "accept": [
+    "RNS",
+    "mRNS",
+    "hírvivő RNS",
+    "az RNS",
+    "az mRNS",
+    "mRNS-ért"
+   ],
+   "explanation": "A módosított hírvivő RNS tette lehetővé a gyorsan elkészített Covid-vakcinákat.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Karikó_Katalin"
+  },
+  {
+   "id": "q057",
+   "band": "14-16",
+   "question": "Körülbelül mennyi idő alatt ér a Nap fénye a Földre?",
+   "answer": "nyolc perc alatt",
+   "wrong": [
+    "egy másodperc alatt",
+    "egy nap alatt"
+   ],
+   "accept": [
+    "nyolc perc",
+    "nyolc"
+   ],
+   "explanation": "A Nap százötvenmillió kilométerre van, a fénynek ehhez bő nyolc perc kell.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Nap"
+  },
+  {
+   "id": "q058",
+   "band": "14-16",
+   "question": "Melyik szervünk termeli az inzulint?",
+   "answer": "a hasnyálmirigy",
+   "wrong": [
+    "a máj",
+    "a vese"
+   ],
+   "accept": [
+    "hasnyálmirigy"
+   ],
+   "explanation": "Az inzulin segít a sejteknek felvenni a cukrot a vérből. Cukorbetegségnél ez a folyamat sérül.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Inzulin"
+  },
+  {
+   "id": "q059",
+   "band": "14-16",
+   "question": "Melyik ország fővárosa Canberra?",
+   "answer": "Ausztráliáé",
+   "wrong": [
+    "Új-Zélandé",
+    "Kanadáé"
+   ],
+   "accept": [
+    "Ausztrália"
+   ],
+   "explanation": "Sokan Sydney-re tippelnének, de a főváros Canberra, amelyet erre a célra terveztek.",
+   "origin": "au",
+   "source": "hu.wikipedia.org/wiki/Canberra"
+  },
+  {
+   "id": "q060",
+   "band": "14-16",
+   "question": "Mit mér a GDP?",
+   "answer": "egy ország gazdasági termelését",
+   "wrong": [
+    "egy ország lakosságát",
+    "az emberek boldogságát"
+   ],
+   "accept": [
+    "gazdasági termelést",
+    "a termelést",
+    "termelést"
+   ],
+   "explanation": "A GDP az egy év alatt megtermelt áruk és szolgáltatások értéke, a jólétről keveset mond.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Bruttó_hazai_termék"
+  },
+  {
+   "id": "q061",
+   "band": "14-16",
+   "question": "Melyik fém vegyjele az Au?",
+   "answer": "az aranyé",
+   "wrong": [
+    "az ezüsté",
+    "az alumíniumé"
+   ],
+   "accept": [
+    "arany"
+   ],
+   "explanation": "Az Au a latin aurum szóból jön. Az ezüst jele Ag, az alumíniumé Al.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Arany"
+  },
+  {
+   "id": "q062",
+   "band": "14-16",
+   "question": "Mit jelent a deepfake?",
+   "answer": "géppel hamisított képet vagy hangot",
+   "wrong": [
+    "titkosított üzenetet",
+    "elveszett internetes oldalt"
+   ],
+   "accept": [
+    "hamis videót",
+    "hamisított videót",
+    "hamis képet",
+    "hamis kép",
+    "hamis videó"
+   ],
+   "explanation": "A mesterséges intelligencia élethű hamis videót vagy hangot készíthet, ezért mindig nézd meg a forrást.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Mesterséges_intelligencia"
+  },
+  {
+   "id": "q063",
+   "band": "14-16",
+   "question": "Ki írta Az ember tragédiáját?",
+   "answer": "Madách Imre",
+   "wrong": [
+    "Vörösmarty Mihály",
+    "Katona József"
+   ],
+   "accept": [
+    "Madách"
+   ],
+   "explanation": "Madách művében Ádám és Éva álmukban végigjárják a történelem korszakait.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Az_ember_tragédiája"
+  },
+  {
+   "id": "q064",
+   "band": "14-16",
+   "question": "Melyik gép alapelvét írta le Jedlik Ányos?",
+   "answer": "a dinamóét",
+   "wrong": [
+    "a gőzgépét",
+    "a nyomdagépét"
+   ],
+   "accept": [
+    "dinamó",
+    "a dinamó",
+    "a dinamót"
+   ],
+   "explanation": "A Szímőn született Jedlik Ányos Siemens előtt leírta az öngerjesztés elvét, de nem szabadalmaztatta.",
+   "origin": "felvidek",
+   "source": "hu.wikipedia.org/wiki/Jedlik_Ányos"
+  },
+  {
+   "id": "q065",
+   "band": "14-16",
+   "question": "Melyik nyelvcsaládba tartozik a magyar nyelv?",
+   "answer": "az uráliba",
+   "wrong": [
+    "az indoeurópaiba",
+    "a sémibe"
+   ],
+   "accept": [
+    "uráli",
+    "az uráli",
+    "finnugor",
+    "a finnugorba"
+   ],
+   "explanation": "A magyar rokona többek között a finn, az észt, a hanti és a manysi, ezek az uráli nyelvcsalád tagjai.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Uráli_nyelvcsalád"
+  },
+  {
+   "id": "q066",
+   "band": "14-16",
+   "question": "Melyik birodalom fővárosa volt a középkorban Konstantinápoly?",
+   "answer": "a Bizánci Birodalomé",
+   "wrong": [
+    "a Frank Birodalomé",
+    "a Mongol Birodalomé"
+   ],
+   "accept": [
+    "Bizánci Birodalom",
+    "Bizánc",
+    "bizánci",
+    "a bizánci",
+    "Keletrómai Birodalom",
+    "a Keletrómai Birodalomé",
+    "keletrómai",
+    "Kelet-római Birodalom"
+   ],
+   "explanation": "Konstantinápoly ma Isztambul, 1453-ban foglalták el az oszmánok.",
+   "origin": "tr",
+   "source": "hu.wikipedia.org/wiki/Konstantinápoly"
+  }
+ ]
+}

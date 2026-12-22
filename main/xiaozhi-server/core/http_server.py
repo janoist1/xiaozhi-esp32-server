@@ -13,6 +13,7 @@ from core.log_privacy import private_logs
 from core.ota import PREFIX as OTA_PREFIX, create_ota
 
 TAG = __name__
+PORTAL_ROUTES = web.AppKey("portal_routes", bool)
 OTA_ROUTES = web.AppKey("ota_routes", bool)
 SIGNED_FIRMWARE = web.AppKey("signed_firmware", bool)
 
@@ -64,6 +65,9 @@ class SimpleHttpServer:
 
     @web.middleware
     async def _robot_privacy(self, request, handler):
+        if request.app.get(PORTAL_ROUTES) and (request.path == "/portal" or request.path.startswith("/portal/")):
+            request[PRIVATE_ROBOT] = True
+            return await handler(request)
         if request.path == MINT_PATH or self.ota is not None and request.path.startswith(OTA_PREFIX + "/"):
             return await handler(request)
         boot_or_board = ((request.method == "POST" and request.path == "/xiaozhi/ota/")
@@ -98,6 +102,9 @@ class SimpleHttpServer:
                 app = web.Application(middlewares=[self._robot_privacy])
                 app[SIGNED_FIRMWARE] = mode(self.config) != "off"
                 board_routes.register(app, self.scopes)
+                if self.config.get("portal") and getattr(self.scopes, "portal", None):
+                    from core.portal import routes as portal_routes
+                    app[PORTAL_ROUTES] = portal_routes.register(app, self.config, self.scopes)
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
 

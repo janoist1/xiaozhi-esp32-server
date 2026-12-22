@@ -1,5 +1,6 @@
 """Publish a typed board batch on the robot's event loop."""
 from core import board
+from core.kids import boards as kids_boards
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
 
@@ -35,6 +36,11 @@ DESC = {
 
 @register_function("board_show", DESC, ToolType.SYSTEM_CTL)
 async def board_show(conn, /, ops=None, **extra):
+    if kids_boards.telling(conn):
+        status, told = kids_boards.story_call(conn, ops)
+        if told:  # Another model round would talk into the end of the tale.
+            return ActionResponse(Action.RECORD, status)
+        return ActionResponse(Action.REQLLM, status + ". Now tell the whole story. Do not call board_show again.")
     try:
         board.require(not extra, "arguments: require exactly ops")
         target = board.hub.board(conn.device_id)

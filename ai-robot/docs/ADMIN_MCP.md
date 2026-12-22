@@ -47,7 +47,9 @@ session with device MCP permission. Speaker `volume` (0–100) is separate from
 `get_settings` takes one device or group (household). Defaults are overridden
 first by group, then by robot. Pass JSON null to clear a key. Feature patches
 merge `humor` and `story_mode` individually. Clear `features` to reset both.
-`content_age` is 4–14, default 4. Only robots can override the YAML display
+`content_age` is 4–14, default 4. It limits jokes, and riddles only when no
+[children's age band](KIDS_MODES.md) applies. `humor` covers jokes and riddles,
+not the quiz. Only robots can override the YAML display
 name or pin a firmware version. Settings live in `admin-mcp/settings.json`.
 
 [Enable OTA](OTA_SERVER.md) for firmware operations. Changes to `updates_enabled`,

@@ -43,6 +43,10 @@ A robot reconnect starts a new session. Connected tabs receive a clear batch at 
 
 Supported operations are clear, text, markdown, math, shape, svg, diagram, image, quiz and highlight. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. The raster manifest is empty, so image requests currently fail validation.
 
+## Riddles and stories
+
+The server draws riddles itself and paces the scenes of a story with the playback. See [KIDS_MODES.md](KIDS_MODES.md). A `text` that starts with an emoji is shown as a large picture with a caption.
+
 ## Standalone demo
 
 From the repository root, with the server dependencies available, run

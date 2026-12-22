@@ -767,7 +767,8 @@
    "answer": "a seprű",
    "accept": [
     "söprű",
-    "cirokseprű"
+    "cirokseprű",
+    "partvis"
    ],
    "hints": [
     "A lapáttal szoktunk együtt dolgozni.",
@@ -1627,7 +1628,8 @@
     "reggeli",
     "hold"
    ],
-   "quality": 7
+   "quality": 7,
+   "origin": "hu"
   },
   {
    "id": "r0072",
@@ -1749,7 +1751,8 @@
     "reggeli",
     "fonás"
    ],
-   "quality": 7
+   "quality": 7,
+   "origin": "hu"
   },
   {
    "id": "r0077",
@@ -1843,7 +1846,8 @@
     "éjszaka",
     "szekér"
    ],
-   "quality": 8
+   "quality": 8,
+   "origin": "hu"
   },
   {
    "id": "r0081",
@@ -3242,7 +3246,8 @@
     "étel",
     "állat"
    ],
-   "quality": 7
+   "quality": 7,
+   "origin": "hu"
   },
   {
    "id": "r0140",
@@ -4527,7 +4532,9 @@
    "answer": "a vállfa",
    "accept": [
     "ruhaakasztó",
-    "ruhafogas"
+    "ruhafogas",
+    "akasztó",
+    "fogas"
    ],
    "hints": [
     "A szekrényben lógok.",
@@ -4958,7 +4965,7 @@
     "A tettes máskor éjszaka világít.",
     "A Hold árnyéka éppen a Földre vetül."
    ],
-   "explanation": "Napfogyatkozáskor a Hold a Föld és a Nap közé kerül.",
+   "explanation": "Napfogyatkozáskor a Hold a Föld és a Nap közé kerül. Csak különleges védőszemüveggel szabad nézni!",
    "category": "nature",
    "min_age": 10,
    "difficulty": 2,
@@ -5305,7 +5312,7 @@
    ],
    "hints": [
     "Mielőtt elmentem, sokáig mozogtam.",
-    "Az utódom már felnőttkorodban is ott lesz a szádban."
+    "Az utódom még felnőttkorodban is ott lesz a szádban."
    ],
    "explanation": "A tejfog helyére maradó fog nő.",
    "category": "body",
@@ -5355,7 +5362,8 @@
     "édesség",
     "karácsony"
    ],
-   "quality": 9
+   "quality": 9,
+   "origin": "hu"
   },
   {
    "id": "r0234",
@@ -5420,7 +5428,8 @@
     "sütemény",
     "parázs"
    ],
-   "quality": 7
+   "quality": 7,
+   "origin": "szekely"
   },
   {
    "id": "r0237",
@@ -5704,7 +5713,1165 @@
     "zene",
     "étel"
    ],
+   "quality": 7,
+   "origin": "hu"
+  },
+  {
+   "id": "r0251",
+   "question": "Minél több van belőlem, annál kevesebbet látsz. Mi vagyok?",
+   "answer": "a sötétség",
+   "accept": [
+    "sötét",
+    "köd"
+   ],
+   "hints": [
+    "Este érkezem, és egy kapcsolóval elkergethetsz.",
+    "A fény az ellentétem."
+   ],
+   "explanation": "Minél sötétebb van, annál kevesebbet látsz.",
+   "category": "nature",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "fény",
+    "este"
+   ],
    "quality": 7
+  },
+  {
+   "id": "r0252",
+   "question": "Egy cowboy pénteken lovagolt be a városba, három napig maradt, és pénteken lovagolt ki. Hogyan lehetséges?",
+   "answer": "Péntek a ló neve.",
+   "accept": [
+    "péntek a ló",
+    "a lovát hívják pénteknek",
+    "a ló",
+    "a lova neve péntek",
+    "Pénteknek hívják a lovát",
+    "Pénteknek hívják a lovat"
+   ],
+   "hints": [
+    "Nem a naptárban van a megoldás.",
+    "Gondolj arra, min ült a cowboy!"
+   ],
+   "explanation": "A lovát hívták Pénteknek, tehát Pénteken ült, amikor jött és amikor ment.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "ló",
+    "napok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0253",
+   "question": "A tengerből származom, de ha visszakerülök a vízbe, eltűnök. Az ételben főleg akkor veszel észre, ha hiányzom. Mi vagyok?",
+   "answer": "a só",
+   "accept": [
+    "tengeri só",
+    "konyhasó"
+   ],
+   "hints": [
+    "Fehér vagyok és szemcsés.",
+    "A bors mellett állok az asztalon."
+   ],
+   "explanation": "A só a tengervízből is kinyerhető, vízben pedig feloldódik.",
+   "category": "food",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "tenger",
+    "étel"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0254",
+   "question": "Soha nem teszek fel kérdést, mégis mindig felelnek nekem. Mi vagyok?",
+   "answer": "a telefon",
+   "accept": [
+    "csengő",
+    "kapucsengő",
+    "ajtócsengő",
+    "mobil",
+    "mobiltelefon"
+   ],
+   "hints": [
+    "Néha a legrosszabbkor szólalok meg.",
+    "Aki felel nekem, az gyakran így kezdi: halló!"
+   ],
+   "explanation": "A telefon csak csörög, mégis felveszik, és beleszólnak.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "beszélgetés",
+    "hang"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0255",
+   "question": "Mindig közeledik, de soha nem érkezik meg. Mi az?",
+   "answer": "a holnap",
+   "accept": [
+    "jövő"
+   ],
+   "hints": [
+    "Éjfélkor mindig nevet cserél.",
+    "A tegnap a másik irányban van."
+   ],
+   "explanation": "Mire a holnap megérkezne, már mának hívják.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "idő",
+    "napok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0256",
+   "question": "Van nyakam, de nincs fejem. Van szám, de nem beszélek. Mi vagyok?",
+   "answer": "az üveg",
+   "accept": [
+    "palack",
+    "borosüveg",
+    "flaska"
+   ],
+   "hints": [
+    "Átlátszó is lehetek.",
+    "Kupakkal vagy dugóval zárnak le."
+   ],
+   "explanation": "Az üvegnek nyaka és szája van, feje viszont nincs.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "ital",
+    "test"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0257",
+   "question": "Egy apa és a fia együtt harminchat éves. Az apa pontosan harminc évvel idősebb. Hány éves a fiú?",
+   "answer": "három",
+   "accept": [
+    "3",
+    "három éves",
+    "3 éves",
+    "hároméves"
+   ],
+   "hints": [
+    "A hat rossz válasz, mert akkor az apa harminchat lenne, és együtt negyvenkettő.",
+    "Vedd el a harmincat a harminchatból, és felezd meg a maradékot!"
+   ],
+   "explanation": "A fiú három, az apa harminchárom, együtt harminchat évesek.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "számok",
+    "család"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0258",
+   "question": "Egy ütő és egy labda együtt ezeregyszáz forint. Az ütő pontosan ezer forinttal drágább a labdánál. Mennyibe kerül a labda?",
+   "answer": "ötven forint",
+   "accept": [
+    "50",
+    "ötven",
+    "50 forint",
+    "ötven forintba"
+   ],
+   "hints": [
+    "A száz túl sok, mert akkor az ütő ezeregyszáz forint lenne.",
+    "Vedd el az ezret, és a maradékot oszd el kettővel!"
+   ],
+   "explanation": "A labda ötven, az ütő ezerötven forint, a különbség pontosan ezer.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "számok",
+    "sport"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0259",
+   "question": "Öt gépnek öt alkatrészhez öt percre van szüksége. Mennyi időre van szüksége száz gépnek száz alkatrészhez?",
+   "answer": "öt perc",
+   "accept": [
+    "5 perc",
+    "öt",
+    "5",
+    "öt percre",
+    "5 percre"
+   ],
+   "hints": [
+    "Számold ki, mennyi idő alatt készít egy gép egyetlen alkatrészt!",
+    "A gépek egyszerre dolgoznak."
+   ],
+   "explanation": "Egy gép egy alkatrészt öt perc alatt készít el, és mind a száz gép egyszerre dolgozik.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "gép",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0260",
+   "question": "Egy tavon a vízinövény minden nap megduplázza a területét. A negyvennyolcadik napon beborítja az egész tavat. Melyik napon borította be a tó felét?",
+   "answer": "a negyvenhetediken",
+   "accept": [
+    "47",
+    "negyvenhét",
+    "negyvenhetedik",
+    "negyvenhetedik napon"
+   ],
+   "hints": [
+    "Ne felezd meg a napok számát!",
+    "Gondolkodj visszafelé a teli tótól!"
+   ],
+   "explanation": "Ha naponta duplázódik, akkor egy nappal korábban, a negyvenhetediken volt félig tele.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "tó",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0261",
+   "question": "Sötét szobában vagy, egyetlen szál gyufával. Van ott egy gyertya, egy petróleumlámpa és egy kandalló. Mit gyújtasz meg először?",
+   "answer": "a gyufát",
+   "accept": [
+    "gyufa",
+    "gyufaszálat",
+    "gyufaszál"
+   ],
+   "hints": [
+    "Nem a lámpa és nem is a gyertya.",
+    "Már a kezedben van."
+   ],
+   "explanation": "Bármit gyújtanál meg, előbb a gyufának kell égnie.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "tűz",
+    "szoba"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0262",
+   "question": "Hány olyan hónap van egy évben, amelyikben van huszonnyolcadik nap?",
+   "answer": "mind a tizenkettő",
+   "accept": [
+    "tizenkettő",
+    "12",
+    "mind",
+    "mindegyik",
+    "mindegyikben",
+    "minden hónap",
+    "tizenkét hónap",
+    "az összes",
+    "minden hónapban",
+    "mindegyik hónapban",
+    "mind a tizenkettőben"
+   ],
+   "hints": [
+    "Nem csak a februárra kell gondolni.",
+    "A januárnak van huszonnyolcadik napja?"
+   ],
+   "explanation": "Minden hónapban van huszonnyolcadik nap, a legtöbb hónap még ennél is hosszabb.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "naptár",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0263",
+   "question": "Ha odaadod valakinek, neked kell megtartanod. Mi az?",
+   "answer": "az ígéret",
+   "accept": [
+    "ígéretet",
+    "a szavad",
+    "adott szó",
+    "becsületszó",
+    "szó",
+    "az ígéretem",
+    "az ígéreted"
+   ],
+   "hints": [
+    "Nem lehet megfogni.",
+    "Aki megszegi, abban nehezebb megbízni."
+   ],
+   "explanation": "Az ígéretet te adod, és neked kell megtartanod.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "bizalom",
+    "szavak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0264",
+   "question": "Nincs lábam, mégis rohanok. Nincs szárnyam, mégis repülök. Ha elmentem, soha többé nem hozhatsz vissza. Mi vagyok?",
+   "answer": "az idő",
+   "accept": [
+    "időt"
+   ],
+   "hints": [
+    "Mérni tudsz, megállítani nem.",
+    "Unalomban lassúnak érzel, játék közben gyorsnak."
+   ],
+   "explanation": "Az időre mondjuk, hogy rohan és repül, és ami elmúlt, nem jön vissza.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "óra",
+    "múlás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0265",
+   "question": "Öt vonalon lakom, és kulcs áll az elején, mégsem nyitok ki semmit. Aki el tud olvasni, annak megszólalok. Mi vagyok?",
+   "answer": "a kotta",
+   "accept": [
+    "hangjegy",
+    "hangjegyek",
+    "kottafüzet"
+   ],
+   "hints": [
+    "Zenészek állványán gyakran látsz.",
+    "A kulcsom lehet violinkulcs."
+   ],
+   "explanation": "A kottában öt vonalra írják a hangjegyeket, az elején pedig violinkulcs vagy basszuskulcs áll.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "zene",
+    "kulcs"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0266",
+   "question": "Ajtók nélkül is kinyitok sok mindent. Minél hosszabb vagyok, annál jobban védek, és ha elárulsz, semmit sem érek. Mi vagyok?",
+   "answer": "a jelszó",
+   "accept": [
+    "kód",
+    "titkos kód",
+    "jelszavad"
+   ],
+   "hints": [
+    "Csillagok vagy pöttyök takarnak el, amikor beírsz.",
+    "A neved és a születésnapod rossz választás belőlem."
+   ],
+   "explanation": "A jó jelszó hosszú, és nem árulod el másnak.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "számítógép",
+    "biztonság"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0267",
+   "question": "Két apa és két fiú horgászni megy. Mindegyikük fog egy halat, mégis csak három hal lesz a vödörben. Hányan horgásztak?",
+   "answer": "hárman",
+   "accept": [
+    "három",
+    "3",
+    "hárman voltak",
+    "nagyapa apa és fia"
+   ],
+   "hints": [
+    "Egyikük kétszer is szerepel a felsorolásban.",
+    "Gondolj egy nagyapára!"
+   ],
+   "explanation": "Nagyapa, apa és fiú horgászott. A középső egyszerre apa és fiú is.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "család",
+    "hal"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0268",
+   "question": "Egy villanymozdony százhússzal száguld észak felé, a szél pedig dél felé fúj. Merre száll a mozdony füstje?",
+   "answer": "sehova",
+   "accept": [
+    "semerre",
+    "nincs füstje",
+    "nincs füst",
+    "nem füstöl",
+    "a villanymozdonynak nincs füstje"
+   ],
+   "hints": [
+    "A sebesség és a szél csak elterelés.",
+    "Figyelj arra, mi hajtja a mozdonyt!"
+   ],
+   "explanation": "A villanymozdony árammal megy, ezért nincs füstje.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "vonat",
+    "szél"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0269",
+   "question": "Minél többet teszel meg belőlem, annál többet hagysz magad mögött. Mi vagyok?",
+   "answer": "a lépés",
+   "accept": [
+    "lépések",
+    "lépést",
+    "lábnyom",
+    "lábnyomok"
+   ],
+   "hints": [
+    "Egyetlen nap alatt több ezret is megtehetsz belőlem.",
+    "Homokban vagy hóban látszik a nyomom."
+   ],
+   "explanation": "Minél többet lépsz, annál több lépés és lábnyom marad mögötted.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "séta",
+    "nyom"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0270",
+   "question": "Egy csiga tízméteres kút alján ül. Nappal három métert mászik felfelé, éjjel kettőt visszacsúszik. Hányadik napon ér ki a kútból?",
+   "answer": "a nyolcadikon",
+   "accept": [
+    "8",
+    "nyolc",
+    "nyolcadik",
+    "nyolcadik napon",
+    "a nyolcadik napon"
+   ],
+   "hints": [
+    "A tíz rossz válasz.",
+    "Nézd meg, hol jár a hetedik éjszaka után!"
+   ],
+   "explanation": "Hét nap és éjszaka után hét méteren van, a nyolcadik napon pedig eléri a tízet, és már nem csúszik vissza.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "csiga",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0271",
+   "question": "Kint is van, bent is van, mégsem megy sehova. Átnézhetsz rajta az udvarra. Mi az?",
+   "answer": "az ablak",
+   "accept": [
+    "ablaküveg"
+   ],
+   "hints": [
+    "A közepe üvegből van.",
+    "Ha kinyitod, friss levegő jön be a szobába."
+   ],
+   "explanation": "Az ablak egyik fele az udvarra néz, a másik a szobába, ezért kint is van, bent is van.",
+   "category": "household",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "ház",
+    "szoba"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 9.; saját átfogalmazás"
+  },
+  {
+   "id": "r0272",
+   "question": "Kőre esik, nem törik el. Vízbe esik, eltűnik. Fehérbe öltözteti az egész udvart. Mi az?",
+   "answer": "a hó",
+   "accept": [
+    "hópehely",
+    "hópelyhek"
+   ],
+   "hints": [
+    "Télen hullik az égből.",
+    "Golyót gyúrhatsz belőle a kezeddel."
+   ],
+   "explanation": "A hó puha, ezért nem törik el a kövön, a vízben viszont azonnal elolvad.",
+   "category": "weather_seasons",
+   "min_age": 4,
+   "difficulty": 2,
+   "topics": [
+    "tél",
+    "víz"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 28.; saját átfogalmazás"
+  },
+  {
+   "id": "r0273",
+   "question": "Nagyapámnak nagy köntöse van, ezer folt ragyog rajta, mégsem varrta senki. Éjszaka kiteríti fölénk. Mi az?",
+   "answer": "a csillagos ég",
+   "accept": [
+    "éjszakai ég",
+    "égbolt",
+    "az ég",
+    "csillagos égbolt",
+    "csillagok",
+    "a csillagok",
+    "ég",
+    "éjszaka"
+   ],
+   "hints": [
+    "Nappal nem látod a foltjait.",
+    "A foltok között ott van a Göncölszekér is."
+   ],
+   "explanation": "A nagy köntös az éjszakai égbolt, a ragyogó foltok rajta a csillagok.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "éjszaka",
+    "csillag"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 17.; saját átfogalmazás"
+  },
+  {
+   "id": "r0274",
+   "question": "Sűrű erdő alatt két pillantó, a pillantók alatt szippantó, a szippantó alatt tátintó. Mit írtam le?",
+   "answer": "az arcot",
+   "accept": [
+    "az arc",
+    "arcod",
+    "arcom",
+    "fej",
+    "ember",
+    "az ember arca"
+   ],
+   "hints": [
+    "A sűrű erdő a haj.",
+    "Reggel a tükörben is látod."
+   ],
+   "explanation": "Az erdő a haj, a pillantó a szem, a szippantó az orr, a tátintó pedig a száj.",
+   "category": "body",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "haj",
+    "szem",
+    "száj"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 1.; saját átfogalmazás"
+  },
+  {
+   "id": "r0275",
+   "question": "Négy dobogó, két hegyező, egy suhogó, és vas csillog a talpán. Melyik állat ez?",
+   "answer": "a ló",
+   "accept": [
+    "paripa",
+    "csikó",
+    "kanca",
+    "mén"
+   ],
+   "hints": [
+    "A két hegyező a füle, a suhogó a farka.",
+    "A hangja nyihaha."
+   ],
+   "explanation": "A négy lába dobog, a két fülét hegyezi, a farkával suhint, és patkó van a patáján.",
+   "category": "animals",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "patkó",
+    "farok"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 27.; saját átfogalmazás"
+  },
+  {
+   "id": "r0276",
+   "question": "Erdőn nőtt fel, a faluban énekel. Négy húrja van, és ha vonóval simogatják, táncra perdülnek a lábak. Mi az?",
+   "answer": "a hegedű",
+   "accept": [
+    "hegedűt"
+   ],
+   "hints": [
+    "A zenész az álla alá teszi.",
+    "A prímás ezen játszik a zenekarban."
+   ],
+   "explanation": "A hegedű teste fából készül, a húrjait vonóval szólaltatják meg.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "zene",
+    "fa"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 7.; saját átfogalmazás"
+  },
+  {
+   "id": "r0277",
+   "question": "– Hová mész, te girbegurba? – Mit kérdezed, te tetőn lyukas? Ketten beszélgetnek a ház tetején. Kik ők?",
+   "answer": "a füst és a kémény",
+   "accept": [
+    "a kémény és a füst",
+    "füst kémény",
+    "kémény füst"
+   ],
+   "hints": [
+    "Az egyik helyben áll, a másik kanyarogva száll fölfelé.",
+    "Télen beszélgetnek a legtöbbet, amikor begyújtanak."
+   ],
+   "explanation": "A füst girbegurbán száll, a kéménynek pedig lyuk van a tetején.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "ház",
+    "tűz"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 12.; saját átfogalmazás"
+  },
+  {
+   "id": "r0278",
+   "question": "Csontkürttel kürtölnek, aranydeszkák hasadnak az ég alján, ébredezik a falu. Melyik napszak ez?",
+   "answer": "a hajnal",
+   "accept": [
+    "virradat",
+    "pirkadat",
+    "hajnalhasadás",
+    "kora reggel",
+    "reggel"
+   ],
+   "hints": [
+    "A csontkürt egy madár csőre.",
+    "Ilyenkor kel fel a nap."
+   ],
+   "explanation": "A csontkürt a kukorékoló kakas csőre, az aranydeszka pedig a felkelő nap első sugara.",
+   "category": "weather_seasons",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "kakas",
+    "nap"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 20.; saját átfogalmazás"
+  },
+  {
+   "id": "r0279",
+   "question": "Alighogy megszületik, máris csíp. Alighogy csípett, máris vége. A tábortűzből pattan ki. Mi az?",
+   "answer": "a szikra",
+   "accept": [
+    "tűzszikra",
+    "parázs",
+    "pernye"
+   ],
+   "hints": [
+    "Fényes pontként röppen fel a sötétben.",
+    "Egy is elég, hogy meggyulladjon a száraz fű."
+   ],
+   "explanation": "A tűzszikra forró, de olyan apró, hogy egy pillanat alatt kihűl.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "tűz"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 26.; saját átfogalmazás"
+  },
+  {
+   "id": "r0280",
+   "question": "Híd és csónak nélkül jut át a folyón, árnyékot sem vet rá, a túlparton mégis megértik. Mi az?",
+   "answer": "a szó",
+   "accept": [
+    "hang",
+    "kiáltás",
+    "beszéd",
+    "szavak",
+    "a hangom",
+    "a szavam"
+   ],
+   "hints": [
+    "A szádból indul el.",
+    "A túlparton a fülükkel fogják fel."
+   ],
+   "explanation": "A kiáltott szó átszáll a víz fölött, de teste nincs, ezért árnyéka sincs.",
+   "category": "wordplay",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "víz",
+    "beszéd"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 11.; saját átfogalmazás"
+  },
+  {
+   "id": "r0281",
+   "question": "Erdőn vágták, patakparton csattogott. Dédanyáink ezzel verték tisztára a ruhát. Mi az?",
+   "answer": "a sulyok",
+   "accept": [
+    "mosósulyok",
+    "mosófa"
+   ],
+   "hints": [
+    "Lapos, nyeles fa eszköz volt.",
+    "A neve olyan, mintha nagyon súlyos lenne."
+   ],
+   "explanation": "A sulyokkal a patakban ütögették ki a piszkot a vizes ruhából, amíg nem volt mosógép.",
+   "category": "household",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "mosás",
+    "régi tárgyak"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 6.; saját átfogalmazás"
+  },
+  {
+   "id": "r0282",
+   "question": "Ketten dolgoznak együtt a fonóban. Az egyik pörög és egyre hízik, a másik áll és egyre fogy. Mi ez a két eszköz?",
+   "answer": "az orsó és a guzsaly",
+   "accept": [
+    "a guzsaly és az orsó",
+    "orsó guzsaly",
+    "guzsaly orsó"
+   ],
+   "hints": [
+    "Kenderből vagy gyapjúból fonal lesz a kezük alatt.",
+    "A hízóra feltekeredik a fonal, a fogyó a szöszt tartja."
+   ],
+   "explanation": "A guzsalyon lévő kender fogy, a kész fonal pedig az orsóra tekeredik.",
+   "category": "household",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "fonás",
+    "régi tárgyak"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "Magyar népköltési gyűjtemény III. (1882), találós mesék 14.; saját átfogalmazás"
+  },
+  {
+   "id": "r0283",
+   "question": "Forró olajban sül, kerek és puha. Tejföl és reszelt sajt kerül a tetejére. A strandon is kapni. Mi az?",
+   "answer": "a lángos",
+   "accept": [
+    "sajtos lángos",
+    "tejfölös lángos",
+    "sajtos tejfölös lángos"
+   ],
+   "hints": [
+    "Kelt tésztából készül.",
+    "Fokhagymával is szeretik."
+   ],
+   "explanation": "A lángos kelt tésztából készül, és hazánkban a strandok kedvenc étele.",
+   "category": "food",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "strand",
+    "tészta"
+   ],
+   "quality": 8,
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Lángos"
+  },
+  {
+   "id": "r0284",
+   "question": "Decemberben kitisztítod a csizmádat, és kiteszed az ablakba. Reggelre dió és csoki van benne. Ki járt ott?",
+   "answer": "a Mikulás",
+   "accept": [
+    "Télapó",
+    "Szent Miklós",
+    "Miklós"
+   ],
+   "hints": [
+    "Piros a ruhája, fehér a szakálla.",
+    "Hatodikán ünnepeljük a névnapját."
+   ],
+   "explanation": "A Mikulás Szent Miklós püspökről kapta a nevét, aki titokban ajándékozott.",
+   "category": "people_jobs",
+   "min_age": 4,
+   "difficulty": 1,
+   "topics": [
+    "tél",
+    "ünnep"
+   ],
+   "quality": 8,
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Mikulás"
+  },
+  {
+   "id": "r0285",
+   "question": "Tyúk adta, kéz festette, viasz rajzolt rá mintát. Húsvéthétfőn a locsoló kapja. Mi az?",
+   "answer": "a hímes tojás",
+   "accept": [
+    "piros tojás",
+    "festett tojás",
+    "tojás",
+    "húsvéti tojás"
+   ],
+   "hints": [
+    "Tavaszi ünnepen készül.",
+    "Ha leejted, összetörik."
+   ],
+   "explanation": "A viasszal rajzolt minta helyén nem fogja meg a festék a tojást, így lesz rajta hím, vagyis díszítés.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 1,
+   "topics": [
+    "húsvét",
+    "ünnep"
+   ],
+   "quality": 8,
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Húsvéti tojás"
+  },
+  {
+   "id": "r0286",
+   "question": "Mohácson szőrös bundában és faragott faálarcban, kereplővel zajongva űzzük el a telet. Kik vagyunk?",
+   "answer": "a busók",
+   "accept": [
+    "busó",
+    "busójárók"
+   ],
+   "hints": [
+    "Farsang végén találkozhatsz velünk.",
+    "A nevünk így kezdődik: bu."
+   ],
+   "explanation": "A busójárás a mohácsi sokácok farsangi szokása, az UNESCO is a szellemi kulturális örökség részének tekinti.",
+   "category": "people_jobs",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "farsang",
+    "tél"
+   ],
+   "quality": 8,
+   "origin": "dunantul",
+   "source": "hu.wikipedia.org/wiki/Busójárás"
+  },
+  {
+   "id": "r0287",
+   "question": "Hat oldalam van és hat színem. Egyet csavarsz rajtam, és máris kész a fejtörés. Magyar ember talált ki. Mi vagyok?",
+   "answer": "a Rubik-kocka",
+   "accept": [
+    "Rubik kocka",
+    "bűvös kocka",
+    "kocka"
+   ],
+   "hints": [
+    "A feltalálóm vezetékneve is benne van a nevemben.",
+    "Akkor vagyok kész, ha minden oldalam egyszínű."
+   ],
+   "explanation": "Rubik Ernő 1974-ben készítette el a bűvös kockát, amely azóta az egész világot bejárta.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "játék",
+    "feltaláló"
+   ],
+   "quality": 8,
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Rubik-kocka"
+  },
+  {
+   "id": "r0288",
+   "question": "Magyar tengernek is hívnak, pedig nem vagyok sós. A déli partomon messzire besétálhatsz a vízbe. Melyik tó vagyok?",
+   "answer": "a Balaton",
+   "accept": [
+    "Balaton tó"
+   ],
+   "hints": [
+    "Én vagyok Magyarország legnagyobb tava.",
+    "Siófok és Tihany is a partomon fekszik."
+   ],
+   "explanation": "A Balaton Közép-Európa legnagyobb tava, a déli partja sekély és homokos.",
+   "category": "nature",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "tó",
+    "nyár"
+   ],
+   "quality": 8,
+   "origin": "dunantul",
+   "source": "hu.wikipedia.org/wiki/Balaton"
+  },
+  {
+   "id": "r0289",
+   "question": "Szőkének mondanak, pedig hajam sincs. Nyár elején néhány délután kérészek milliói táncolnak fölöttem. Melyik folyó vagyok?",
+   "answer": "a Tisza",
+   "accept": [
+    "Tisza folyó"
+   ],
+   "hints": [
+    "Szeged is a partomon fekszik.",
+    "A virágzásomat nem növények, hanem rovarok csinálják."
+   ],
+   "explanation": "A Tiszát az iszapos színe miatt hívják szőkének, a kérészek nászrepülését pedig tiszavirágzásnak.",
+   "category": "nature",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "folyó",
+    "rovar"
+   ],
+   "quality": 8,
+   "origin": "alfold",
+   "source": "hu.wikipedia.org/wiki/Tiszavirág"
+  },
+  {
+   "id": "r0290",
+   "question": "Kilenc lyuk van rajtam, mégsem foltoz be senki. A pusztán állok, és szekerek mentek át a hátamon. Mi vagyok?",
+   "answer": "a kilenclyukú híd",
+   "accept": [
+    "híd",
+    "hortobágyi híd",
+    "kőhíd"
+   ],
+   "hints": [
+    "A Hortobágyon keress!",
+    "A lyukaim boltívek, alattuk folyik a víz."
+   ],
+   "explanation": "A hortobágyi kőhíd kilenc boltíven áll, innen kapta a nevét.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "puszta",
+    "folyó"
+   ],
+   "quality": 8,
+   "origin": "alfold",
+   "source": "hu.wikipedia.org/wiki/Kilenclyukú híd"
+  },
+  {
+   "id": "r0291",
+   "question": "Fából faragott, virágmintás óriás őrzi az udvart. Szekér is átfér rajta, a tetején galambok laktak. Mi az?",
+   "answer": "a székelykapu",
+   "accept": [
+    "székely kapu",
+    "kapu",
+    "galambdúcos kapu"
+   ],
+   "hints": [
+    "Erdélyben sokat látsz belőle.",
+    "Nyitni és csukni lehet."
+   ],
+   "explanation": "A székelykapu gazdagon faragott, és sok régi kapu tetejére galambdúcot építettek.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "faragás",
+    "Erdély"
+   ],
+   "quality": 8,
+   "origin": "szekely",
+   "source": "hu.wikipedia.org/wiki/Székelykapu"
+  },
+  {
+   "id": "r0292",
+   "question": "Apró golyó gurul a hegyemen, és tintacsíkot húz maga után. Egy magyar újságíró tökéletesített. Mi vagyok?",
+   "answer": "a golyóstoll",
+   "accept": [
+    "toll"
+   ],
+   "hints": [
+    "A tolltartódban is ott lapulok.",
+    "Bíró László József volt a feltalálóm."
+   ],
+   "explanation": "Bíró László József olyan tollat akart, amelynek a tintája gyorsan szárad és nem maszatol.",
+   "category": "objects",
+   "min_age": 10,
+   "difficulty": 2,
+   "topics": [
+    "írás",
+    "feltaláló"
+   ],
+   "quality": 8,
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Golyóstoll"
+  },
+  {
+   "id": "r0293",
+   "question": "Dobozban alszunk, sötét fejjel. Irinyi János elérte, hogy ne robbanjunk, amikor felébresztenek. Mik vagyunk?",
+   "answer": "a gyufák",
+   "accept": [
+    "gyufa",
+    "gyufaszálak",
+    "gyufaszál"
+   ],
+   "hints": [
+    "Egyetlen dörzsölés elég, hogy lángra kapjunk.",
+    "A csendes változatunk 1836-ban született."
+   ],
+   "explanation": "Irinyi János 1836-ban találta fel a zajtalanul gyulladó gyufát.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "tűz",
+    "feltaláló"
+   ],
+   "quality": 8,
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Irinyi János"
+  },
+  {
+   "id": "r0294",
+   "question": "Egyetlen papírlapból születtem, olló nélkül, csak hajtogatással. Japánban ezer társammal együtt szerencsét hozok. Melyik madár vagyok?",
+   "answer": "a papírdaru",
+   "accept": [
+    "daru",
+    "daru madár",
+    "origami daru"
+   ],
+   "hints": [
+    "Hosszú a nyakam és a lábam, ha igazi vagyok.",
+    "A papírhajtogatás japán neve origami."
+   ],
+   "explanation": "Japánban úgy tartják, hogy aki ezer papírdarut hajtogat, annak teljesül egy kívánsága.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "papír",
+    "madár"
+   ],
+   "quality": 8,
+   "origin": "jp",
+   "source": "hu.wikipedia.org/wiki/Origami"
+  },
+  {
+   "id": "r0295",
+   "question": "A sivatagban állok, négy oldalam háromszög, a talpam négyzet. Régen egy fáraó sírja voltam. Mi vagyok?",
+   "answer": "a piramis",
+   "accept": [
+    "egyiptomi piramis",
+    "gúla"
+   ],
+   "hints": [
+    "Hatalmas kőtömbökből raktak össze.",
+    "Egyiptomban keress."
+   ],
+   "explanation": "Az egyiptomi piramisok fáraók síremlékei, a legnagyobb Gízában áll.",
+   "category": "objects",
+   "min_age": 7,
+   "difficulty": 2,
+   "topics": [
+    "sivatag",
+    "Egyiptom"
+   ],
+   "quality": 8,
+   "origin": "eg",
+   "source": "hu.wikipedia.org/wiki/Piramis"
+  },
+  {
+   "id": "r0296",
+   "question": "A görög mondában a Szfinx ezt kérdezte: Reggel négy lábon jár, délben kettőn, este hármon. Ki az?",
+   "answer": "az ember",
+   "accept": [
+    "ember",
+    "egy ember",
+    "mi emberek"
+   ],
+   "hints": [
+    "A reggel, a dél és az este egy egész élet részei.",
+    "A harmadik láb egy bot."
+   ],
+   "explanation": "A kisbaba négykézláb mászik, a felnőtt két lábon jár, az idős ember pedig botra támaszkodik.",
+   "category": "logic",
+   "min_age": 10,
+   "difficulty": 3,
+   "topics": [
+    "monda",
+    "élet"
+   ],
+   "quality": 8,
+   "origin": "gr",
+   "source": "hu.wikipedia.org/wiki/Szfinx"
+  },
+  {
+   "id": "r0297",
+   "question": "Hegyeken kígyózom több ezer kilométeren át. Sokan mondják, hogy a Holdról is látszom, pedig nem igaz. Mi vagyok?",
+   "answer": "a kínai nagy fal",
+   "accept": [
+    "nagy fal",
+    "kínai fal"
+   ],
+   "hints": [
+    "Támadók ellen építettek, évszázadokon át.",
+    "Ázsiában állok, őrtornyokkal."
+   ],
+   "explanation": "A fal nagyon hosszú, de keskeny, ezért a Holdról szabad szemmel nem látható.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "építmény",
+    "Kína"
+   ],
+   "quality": 8,
+   "origin": "cn",
+   "source": "hu.wikipedia.org/wiki/Kínai nagy fal"
   }
  ]
 }

@@ -17,6 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from core import households
+from core.learning import settings as learning_settings
 from core.log_privacy import private_logs
 from core.agent_policy import AgentPolicy, LOCAL_TOOLS
 
@@ -202,6 +203,11 @@ class ScopeRegistry:
         self.pinned = False
         self._blocked = False
         self.on_allowlist_reload = None
+        self.portal = None
+        if isinstance(config.get("portal"), dict) and config["portal"].get("enabled") is True:
+            from core.portal import Sessions, origin
+            if origin(config):
+                self.portal = Sessions(self)
         self._last_allowlist = None
         self._allowlist()
 
@@ -215,10 +221,15 @@ class ScopeRegistry:
                     self._bootstrap(data)
         if data is not self._last_allowlist and data != self._last_allowlist:
             self._last_allowlist = data
+            # Keep the observed snapshot even if a second edit restores the old assignment.
+            def resolve(device):
+                return self._resolve(data, device)
+
+            if self.portal:
+                self.portal.changes.append(resolve)
             notify = self.on_allowlist_reload
             if notify:
-                # Keep the observed snapshot even if a second edit restores the old assignment.
-                notify(lambda device: self._resolve(data, device))
+                notify(resolve)
         return data
 
     def _bootstrap(self, data):
@@ -413,8 +424,9 @@ def project_config(config, scope):
     if "get_departures" in scope.policy.grants:
         result["plugins"]["get_departures"] = {"tokens_file": str(scope.path("homestop.env"))}
     for section, keys in (("history", ("enabled", "archive_after_days", "max_days")),
-                          ("memories", ("enabled", "max_chars"))):
-        options = config.get(section) or {}
+                          ("memories", ("enabled", "max_chars")),
+                          ("learning", ("enabled", "idle_minutes"))):
+        options = learning_settings(config) if section == "learning" else config.get(section) or {}
         result.setdefault(section, {}).update({k: options[k] for k in keys if k in options})
     # Explicit projection for the stateless providers supported on the robot server.
     # Keep private prompts, recording paths and per-device overrides out of the projection.

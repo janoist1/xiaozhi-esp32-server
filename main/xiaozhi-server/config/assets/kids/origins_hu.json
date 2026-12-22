@@ -1,0 +1,122 @@
+{
+ "version": 1,
+ "groups": {
+  "hu": "Magyar",
+  "world": "Világ",
+  "general": "Nem kötődik kultúrához"
+ },
+ "origins": {
+  "general": [
+   "Általános",
+   "general"
+  ],
+  "hu": [
+   "Magyar, országos",
+   "hu"
+  ],
+  "dunantul": [
+   "Dunántúl",
+   "hu"
+  ],
+  "alfold": [
+   "Alföld",
+   "hu"
+  ],
+  "felfold": [
+   "Felföld, Palócföld",
+   "hu"
+  ],
+  "erdely": [
+   "Erdély",
+   "hu"
+  ],
+  "szekely": [
+   "Székelyföld",
+   "hu"
+  ],
+  "moldva": [
+   "Moldva, csángók",
+   "hu"
+  ],
+  "felvidek": [
+   "Felvidék, Csallóköz",
+   "hu"
+  ],
+  "karpatalja": [
+   "Kárpátalja",
+   "hu"
+  ],
+  "vajdasag": [
+   "Vajdaság, Délvidék",
+   "hu"
+  ],
+  "world": [
+   "Több földrész",
+   "world"
+  ],
+  "gr": [
+   "Görög",
+   "world"
+  ],
+  "de": [
+   "Német",
+   "world"
+  ],
+  "ru": [
+   "Orosz",
+   "world"
+  ],
+  "ua": [
+   "Ukrán",
+   "world"
+  ],
+  "fr": [
+   "Francia",
+   "world"
+  ],
+  "skandinav": [
+   "Skandináv",
+   "world"
+  ],
+  "tr": [
+   "Török",
+   "world"
+  ],
+  "arab": [
+   "Arab, perzsa",
+   "world"
+  ],
+  "mezopotamia": [
+   "Mezopotámia",
+   "world"
+  ],
+  "eg": [
+   "Egyiptom",
+   "world"
+  ],
+  "gh": [
+   "Nyugat-Afrika, Ghána",
+   "world"
+  ],
+  "cn": [
+   "Kínai",
+   "world"
+  ],
+  "jp": [
+   "Japán",
+   "world"
+  ],
+  "polinezia": [
+   "Polinézia",
+   "world"
+  ],
+  "au": [
+   "Ausztrália",
+   "world"
+  ],
+  "pe": [
+   "Peru, inkák",
+   "world"
+  ]
+ }
+}

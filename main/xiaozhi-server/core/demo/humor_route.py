@@ -6,7 +6,6 @@ from dataclasses import replace
 
 from core.utils import humor
 
-_HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?tippet)?")
 _POLITE_VERBS = re.compile(r"\b(?:mondasz|meselsz)\b")
 
 
@@ -46,18 +45,27 @@ class HumorRoute:
         # Only the very next utterance can answer a server-made offer.
         offer, self.pending = self.pending, None
         words = humor.request_words(text)
+        # Match the demo's extra polite forms through the same full-request check.
+        if _POLITE_VERBS.search(words):
+            request = humor.requested_tool(_POLITE_VERBS.sub("mondanal", words))
+            if request in humor.HUMOR_TOOLS:
+                return self._start(request)
         if offer:
-            if offer == "hint" and (reply := _HINT_REPLY.fullmatch(words)):
+            if self.game:
+                words = humor.offer_reply(words)
+            if offer == "hint" and (reply := humor.HINT_REPLY.fullmatch(words)):
                 words = reply[1]
             if words in humor.OFFER_NO:
+                if self.game:  # "Nem tudom" right after a refusal is not giving up.
+                    self.game = replace(self.game, no_reveal_turns=2)
                 return "🙂", "Rendben, tippelj tovább!" if self.game else "Rendben!"
-            if words in humor.OFFER_YES:
+            if words in humor.OFFER_YES or (offer == "hint" and humor.wants_hint(words)):
                 if offer in humor.HUMOR_TOOLS:
                     return self._start(offer)
                 text = "Segíts!"
 
         if self.game:
-            move = humor.route_riddle(self.game, text)
+            move = humor.route_riddle(self.game, text, numbers=False)
             self.game = move.game
             if move.action == "wrong":
                 retry = move.text
@@ -74,15 +82,13 @@ class HumorRoute:
             request = move.action
         else:
             request = humor.requested_tool(text, self.last)
-        # Match the demo's extra polite forms through the same full-request check.
-        if _POLITE_VERBS.search(words):
-            request = humor.requested_tool(_POLITE_VERBS.sub("mondanal", words))
         if request not in humor.HUMOR_TOOLS:
             self.last = None
             return None
         return self._start(request)
 
     def _start(self, request):
+        self.game = None  # A joke must not leave a riddle that later replies could expose.
         kind = "jokes" if request == "tell_joke" else "riddles"
         recent = self.recent[kind]
         item = humor.pick_recent(kind, 4, recent, self._fits)

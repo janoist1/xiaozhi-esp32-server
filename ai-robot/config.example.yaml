@@ -239,6 +239,11 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # board:
 #   public_base_url: https://robot.example.org
 
+# Family portal (docs/PORTAL.md). Requires a current robot assignment.
+# portal:
+#   enabled: true
+#   public_base_url: https://robot.example.org  # Optional if board.public_base_url is set
+
 # Server-side tools. Enable with `Intent: function_call` above. home_control (Home Assistant: lights, thermostat,
 # temperatures) is offered only to devices whose household has a home_assistant block in households.yaml, e.g.
 #   households:
@@ -267,6 +272,11 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   port: 8098
 #   allowed_hosts: ["ha-perczel"]  # Optional exact names, empty by default
 #   allowed_networks: ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10"]
+
+# Children's modes: age bands for stories, learning, riddles and quiz (see docs/KIDS_MODES.md).
+# kids:
+#   enabled: true               # false: no age rules, quiz, prepared tales or their pictures
+#   ask_age: true               # ask an unknown child once per connection
 
 # Robi admin panel and local history (see ADMIN_PANEL.md).
 # admin:
@@ -328,3 +338,9 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   cluster_min_turns: 5
 #   cluster_distance: 0.45
 #   cluster_samples: 10
+
+# Learning mode ("Tanuljunk!"). On by default. A lesson ends on request, after this much silence or when the robot
+# goes to sleep. Child profiles and practice notes: data/learning.json. See docs/LEARNING.md.
+learning:
+  enabled: true
+  idle_minutes: 10

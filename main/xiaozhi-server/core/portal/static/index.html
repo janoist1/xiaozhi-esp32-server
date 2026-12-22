@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Mikrobi · Családi oldal</title>
+<link rel="stylesheet" href="/portal/static/portal.css">
+<script defer src="/portal/static/portal.js"></script>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand"><span class="face" aria-hidden="true"></span>Mikrobi</div>
+  <span class="tag">Családi oldal</span>
+</header>
+<nav hidden role="tablist" aria-label="Családi oldal">
+<button role="tab" aria-selected="true" aria-controls="overview">Áttekintés</button>
+<button role="tab" aria-selected="false" aria-controls="history">Beszélgetések</button>
+<button role="tab" aria-selected="false" aria-controls="memory">Emlékek</button>
+<button role="tab" aria-selected="false" aria-controls="kids">Gyerekek</button>
+<button role="tab" aria-selected="false" aria-controls="usage">Fogyasztás</button>
+<button role="tab" aria-selected="false" aria-controls="board">Tábla</button>
+<button role="tab" aria-selected="false" aria-controls="settings">Beállítások</button>
+</nav>
+<main>
+<article class="card" id="welcome"><h2>Szervusz!</h2><p id="message">Egy pillanat…</p></article>
+<section id="overview" role="tabpanel" hidden>
+  <h1>Szervusz!</h1>
+  <p>Így telt a napotok Mikrobival. Mikrobi egy mesterséges intelligencia, és néha tévedhet.</p>
+  <div class="grid">
+    <div class="stack">
+      <article class="card hero">
+        <div><div class="status" id="state"></div><h2 id="robot"></h2><p id="seen"></p>
+        <button class="primary" data-go="board">Irány a tábla ↗</button></div>
+        <svg viewBox="0 0 160 160" aria-hidden="true">
+<ellipse cx="81" cy="142" rx="60" ry="8" fill="#146758" opacity=".16"/>
+<g transform="rotate(6 80 80)" stroke="#194942" stroke-width="3">
+<path d="M75 41V22" fill="none"/><circle cx="75" cy="18" r="8" fill="#ffbf64"/>
+<rect x="43" y="101" width="72" height="37" rx="17" fill="#78c9b0"/>
+<rect x="13" y="33" width="134" height="85" rx="32" fill="#fffdf3"/>
+<rect x="25" y="45" width="110" height="60" rx="24" fill="#143a36"/>
+<path d="M50 75q8-17 16 0M94 75q8-17 16 0" fill="none" stroke="#38e1ff" stroke-width="7" stroke-linecap="round"/>
+<path d="M71 88q9 8 18 0" fill="none" stroke="#fff" stroke-linecap="round"/>
+</g></svg>
+      </article>
+      <article class="card"><h2>Mai használat</h2>
+        <div class="summary" id="summary"></div><div id="counts"></div>
+        <p><small>Egy forduló egy megszólalás és Mikrobi válasza.</small></p>
+        <button class="plain" data-go="usage">Fogyasztás megtekintése →</button>
+      </article>
+    </div>
+    <div class="stack">
+      <article class="card lesson">
+        <div class="line"><div><strong>Próbáljátok ki!</strong><h2>Törtek a táblán</h2></div>
+        <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="47" cy="53" r="43" fill="#ffce6b" stroke="#ba692e" stroke-width="5"/><path d="M47 6V100M0 53H94" stroke="#fff1d2" stroke-width="5"/><path d="M55 45V3A42 42 0 0 1 97 45Z" fill="#ffb951" stroke="#a95725" stroke-width="4"/><g fill="#c44c30"><circle cx="28" cy="33" r="7"/><circle cx="29" cy="70" r="7"/><circle cx="66" cy="72" r="7"/><circle cx="72" cy="28" r="7"/></g></svg></div>
+        <p>Hány negyedből lesz egy fél pizza? Nézzétek meg együtt!</p>
+        <button class="button" data-go="board">Tábla megnyitása ↗</button>
+      </article>
+      <article class="card"><h2>Legutóbb erről volt szó</h2><div id="latest"></div>
+        <button class="plain" data-go="history">Beszélgetések megtekintése →</button>
+      </article>
+    </div>
+  </div>
+</section>
+<section id="history" role="tabpanel" hidden>
+  <h1>Beszélgetések</h1><p>Nyisd le a kérdést Mikrobi válaszához!</p>
+  <form id="filters" class="card">
+    <div class="two">
+      <label>Kivel beszélgetett?<input name="person" list="people" placeholder="Mindenki"></label>
+      <datalist id="people"></datalist>
+      <label>Melyik napon?<input name="date" type="date"></label>
+    </div>
+    <label>Keresés a beszélgetésekben<input type="search" name="q" placeholder="Például pizza"></label>
+    <div class="actions"><button class="primary">Keresés</button><button type="reset">Szűrők törlése</button></div>
+  </form>
+  <div id="days"></div>
+  <div class="line day" id="pages"></div>
+  <button class="danger" id="erase">Összes beszélgetés törlése</button>
+</section>
+<section id="memory" role="tabpanel" hidden>
+  <h1>Emlékek</h1><p>Ezeket a rövid jegyzeteket használhatja Mikrobi a következő beszélgetésnél.</p>
+  <div id="notes" class="two"></div>
+</section>
+<section id="kids" role="tabpanel" hidden>
+  <h1>Gyerekek</h1><p>Állítsd be, mit gyakoroljanak a gyerekek, és hogyan segítsen Mikrobi a házi feladatban.</p>
+  <div id="profiles" class="two"></div>
+  <h2 class="day">Legutóbbi gyakorlás</h2><article id="practice" class="card"></article>
+</section>
+<section id="usage" role="tabpanel" hidden>
+  <h1>Fogyasztás</h1><p>A beszédidő azt mutatja, mennyit beszéltetek Mikrobinak. Az MI-kérések száma azt mutatja, hányszor kért Mikrobi segítséget a mesterséges intelligenciától. A gondolatjel azt jelenti, hogy nincs adat.</p>
+  <article class="card"><h2>Ebben a hónapban</h2><div id="month" class="summary"></div></article>
+  <h2 class="day">Az elmúlt 14 nap</h2>
+  <article class="card" id="usageDays"></article>
+</section>
+<section id="board" role="tabpanel" hidden>
+  <h1>Tábla</h1><p>Nyisd meg a táblát egy tableten vagy számítógépen, és kérj Mikrobitól egy magyarázatot!</p>
+  <div id="boardCards" class="grid"></div>
+</section>
+<section id="settings" role="tabpanel" hidden>
+  <h1>Beállítások</h1><p>Itt láthatod, mit őriz meg Mikrobi.</p>
+  <div class="grid">
+    <div class="stack">
+      <article class="card"><h2>Adatok és hang</h2>
+        <p>A mentett beszélgetések és emlékek addig maradnak meg, amíg nem törlöd őket.
+        Ha egy beszélgetést törölsz, a belőle készült emléket külön törölheted.</p>
+        <p id="voice"></p>
+      </article>
+      <article class="card"><h2>Kivel beszélgettek?</h2>
+        <p>Mikrobi egy mesterséges intelligencia. Gépi hangon beszél, és tévedhet. A fontos válaszokat ellenőrizzétek együtt!</p>
+      </article>
+    </div>
+    <article class="card"><h2>Belépés</h2><p>Közös eszközön használat után jelentkezz ki!</p>
+      <button class="primary" id="logout">Kijelentkezés</button>
+      <button id="logoutAll">Kijelentkezés mindenhol</button>
+    </article>
+  </div>
+</section>
+</main>
+<footer><span><strong>Mikrobi egy mesterséges intelligencia.</strong> Néha tévedhet.</span></footer>
+<div id="notice" role="status"></div>
+</div>
+</body>
+</html>

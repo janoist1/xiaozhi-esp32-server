@@ -84,6 +84,14 @@ def flag(conn, sid, name):
 
 
 @observe
+def kids(conn, sid, info):
+    """The age and the prepared items a children's mode used. HistoryStore keeps known fields only."""
+    turn = _active(conn, sid)
+    if turn:
+        turn["kids"] = {**turn.get("kids", {}), **info}
+
+
+@observe
 def tool_start(conn, sid, data, arguments):
     turn = _active(conn, sid)
     if turn:

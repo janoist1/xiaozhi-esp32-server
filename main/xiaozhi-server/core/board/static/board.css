@@ -76,3 +76,5 @@ figcaption,.quiz p{color:var(--soft);margin-top:.65rem}
 .choices b{flex:none}
 .choice{flex-wrap:nowrap}
 @media(max-width:680px){.number{justify-self:center}.choice{align-items:center;text-align:center}}
+.picture .emoji{font-size:clamp(5rem,18vw,10rem);line-height:1.15}
+.picture figcaption{color:var(--ink);font-size:clamp(1.5rem,3.4vw,2.2rem);font-weight:800;line-height:1.25}

@@ -11,6 +11,7 @@ from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import barge_in  # ai-robot
 from core.utils import spoken_history  # ai-robot
 from core.utils import story_mode  # ai-robot
+from core.kids import boards as kids_boards  # ai-robot
 from core.utils import textUtils
 from core.utils.util import audio_to_conn_data
 from core.providers.tts.dto.dto import SentenceType
@@ -332,6 +333,8 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
     # A previous stop tone can occupy packet zero while the question is pending.
     if not is_tone and opus_packet and getattr(conn, "_pending_riddle", None):
         conn._finish_riddle_start(flow_control["sentence_id"], heard=True)
+    if not is_tone and opus_packet:
+        kids_boards.heard(conn, flow_control["sentence_id"])
 
 
 async def send_tts_message(conn: "ConnectionHandler", state, text=None):
@@ -382,6 +385,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
         turn_record.spoken(conn, conn.sentence_id, message.get("text"))
         barge_in.spoken(conn, message.get("text"))
         spoken_history.spoken(conn, message.get("text"))
+        kids_boards.sentence(conn, message.get("text"))
     elif state == "stop":
         turn_record.finish(conn, current_sentence_id)
     # 发送消息到客户端

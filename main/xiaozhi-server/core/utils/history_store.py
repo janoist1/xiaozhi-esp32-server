@@ -122,6 +122,10 @@ class HistoryStore:
                 row["audio"] = snapshot.row["audio"]
             elif isinstance(turn.get("audio"), str):
                 row["audio"] = turn["audio"]
+        if isinstance(turn.get("kids"), dict):
+            row["kids"] = {key: safe_text(value) if isinstance(value, str) else value for key, value in turn["kids"].items()
+                           if key in ("mode", "age", "grade", "band", "source", "guess", "subject", "child", "item", "move")
+                           and isinstance(value, (str, int, type(None)))}
         for key in ("device_id", "household", "user", "assistant"):
             row[key] = safe_text(turn.get(key, ""))
         row["tools"] = []
@@ -199,18 +203,29 @@ class HistoryStore:
         return results
 
     def delete_turn(self, day, turn_id):
+        if not self.delete_matching(day, lambda row: row["id"] == turn_id):
+            raise KeyError("turn")
+
+    def delete_matching(self, day, matches):
+        """Filter and rewrite under one lock, including mixed legacy days."""
         self.pending.join()
         with self.lock:
             path = self._path(day)
             rows = self._read_locked(day)
-            keep = [r for r in rows if r["id"] != turn_id]
-            if len(rows) == len(keep):
-                raise KeyError("turn")
+            keep, removed = [], set()
+            for row in rows:
+                if matches(row):
+                    removed.add(row["id"])
+                else:
+                    keep.append(row)
+            if not removed:
+                return False
             if self.voice_archive:
-                self.voice_archive.delete(day, turn_id)
+                for turn_id in removed:
+                    self.voice_archive.delete(day, turn_id)
             if not keep:
                 self._remove(day)
-                return
+                return True
             tmp = path.with_name(".rewrite" + path.suffix)
             if self.config.get("_scope_root"):
                 checked_path(tmp.parent, tmp.name)
@@ -222,6 +237,7 @@ class HistoryStore:
                 self.index.pop(day, None)
             finally:
                 tmp.unlink(missing_ok=True)
+            return True
 
     def _remove(self, day):
         for path in self._paths(day):

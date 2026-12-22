@@ -162,6 +162,15 @@ function quiz(op) {
     el("p", "", "Mondd ki a választ vagy a betűjelét!"));
 }
 
+// A text that starts with up to three emojis is a picture with a caption.
+function picture(text) {
+  const parts = text.match(/^((?:\p{Extended_Pictographic}[\p{Emoji_Modifier}\u200d\ufe0f\p{Extended_Pictographic}]*\s*){1,3})(.*)$/u);
+  if (!parts) return null;
+  const emoji = el("div", "emoji", parts[1].trim());
+  emoji.setAttribute("aria-hidden", "true");
+  return el("figure", "picture", emoji, el("figcaption", "", parts[2].trim()));
+}
+
 const items = new Map(), highlights = new Map();
 function render(ops) {
   for (const op of ops) {
@@ -181,7 +190,7 @@ function render(ops) {
     switch (op.op) {
       case "text":
         if (op.id === "title") title = op.text;
-        else copy.push(el("div", "number", op.text));
+        else copy.push(picture(op.text) || el("div", "number", op.text));
         break;
       case "markdown": {
         const p = el("p");

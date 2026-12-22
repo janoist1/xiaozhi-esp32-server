@@ -102,6 +102,10 @@ for (const [asset, count] of Object.entries(assets)) {
   assert.equal(parts.at(-1).className.trim(), "selected");
   assert.equal(parts[0].className.trim(), "muted");
 }
+render([{op:"clear"}, {op:"text", id:"scene", text:"🕷️👨‍🍳 Pók a konyhában"}, {op:"text", id:"n", text:"3 alma"}]);
+assert.equal(nodes.copy.children[0].children[0].textContent || nodes.copy.children[0].children[0].children[0], "🕷️👨‍🍳");
+assert.equal(nodes.copy.children[0].children[1].children[0], "Pók a konyhában");
+assert.equal(nodes.copy.children[1].className, "number");
 sockets[1].onclose({});
 timers[2].fn();
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);

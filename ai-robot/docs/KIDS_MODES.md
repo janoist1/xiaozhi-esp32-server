@@ -1,0 +1,160 @@
+# Children's modes: stories, learning, riddles and quiz (ages 4-16)
+
+One age source, one set of age bands, one check for prepared content and one admin page for all modes. The board stays
+optional everywhere. Stage 1 is stories, learning, riddles and quiz; stage 2 (games, languages, routine) is at the end.
+
+## What existed
+
+| Mode | Content | Age | Board |
+|---|---|---|---|
+| Story | live model output, prompt rule 5 | none | none |
+| Learning | topic catalogue (grades 1-8) + live output | spoken grade, profile, family age, asks once | yes |
+| Riddles | 249 prepared riddles, answered locally without the model | everyone treated as 4 | none |
+
+## Bands
+
+`config/assets/kids/bands_hu.json`: **4-6, 7-9, 10-13, 14-16**. The suggested 10-12 / 13-16 split moved by one year because
+the catalogues are already tagged `min_age` 4, 7, 10, 14 (a 13-year-old must not get items tagged 14), and because 14 is
+where Hungarian secondary school starts. Each band holds the language, story, avoid and learning rules and the riddle
+selection. The rules are in Hungarian: the model gets the same text that the admin page shows.
+
+A riddle band takes the listed tags, so a teenager no longer gets toddler riddles: 4-6 takes tag 4 with difficulty 1-2;
+7-9 tag 7, and tag 4 from difficulty 2; 10-13 tag 10, and tag 7 from difficulty 2; 14-16 tags 14 and 10, and tag 7 with
+difficulty 3. Current counts per mode and band are on the admin page.
+
+## Prepared content
+
+| Kind | File | Used by |
+|---|---|---|
+| Riddles | `config/assets/humor/riddles_hu.json` | local game, no model |
+| Quiz | `config/assets/kids/quiz_hu.json` | local game, no model |
+| Tale outlines | `config/assets/kids/tales_hu.json` | the model retells one when the child leaves the choice to us, or only names a people or region |
+| Learning topics | `config/assets/kids/topics_hu.json` | offered by the learning mode |
+
+**Culture.** Hungarian material leads, with its regions and the Hungarian-speaking areas across the borders; the wider world
+is clearly present too. `origin` points into `origins_hu.json` (label and group: Hungarian, world, not tied to a culture),
+and the admin page shows the mix per mode and band.
+
+**Rights.** Folk or public-domain matter, or our own wording. `source` names where the item or its facts come from; without one
+it is our own text. No modern retellings, textbook or NKP text, protected poems or songs.
+
+**Curriculum.** NAT 2020 (Decree 110/2012 as amended by 5/2020) is a guide, not a limit. A topic's `curriculum` names the part
+it belongs to; empty means extra. The version, address and reading date are in `topics_hu.json`. The grade-by-grade order of the
+2020 framework curricula was seen through local school curricula. No teacher has checked the placement.
+
+### Independent check
+
+Whoever writes an item never approves it. A separate, fresh agent checks every item against
+[KIDS_CONTENT_RUBRIC.md](KIDS_CONTENT_RUBRIC.md) and gives `pass`, `fix` or `drop` with a reason and a score. The results are in
+`config/assets/kids/checks_hu.json`, apart from the content, with a digest of the exact text (for a tale also
+of the origin the robot says aloud). **Only a passed item with a
+matching digest is used**, so any edit puts the item back to "unchecked" by itself. The admin page shows status, date, score and
+note, also for items that are not in use.
+
+```
+python tools/kids_checks.py export out.jsonl [kind ...]    # items without a valid check
+python tools/kids_checks.py import results.jsonl
+python tools/kids_samples.py out.md                        # fixed live conversations for the same judge
+```
+
+The model's own output cannot be approved in advance. The samples (one prepared tale and one three-turn lesson per band, two
+free tales) are judged by the separate agent when the prompts, rules or model change.
+
+## Age flow (`core/kids/listener.py`)
+
+The lookup order comes from the learning mode, which now calls it too:
+
+1. **This sentence:** "hét éves vagyok", "harmadikos vagyok", "ovis vagyok".
+2. **Who it is:** "X vagyok" or a voice recognised for sure; otherwise a *probable* voice, which only sets the level.
+   Without voice recognition a single profile counts.
+3. **Said earlier on this connection**, unless somebody else is recognised for sure.
+4. **Learning profile** (grade), then the **family memory** (age).
+5. **Unknown:** one local question, at most once per connection: "Hogy hívnak, és hány éves vagy?"
+
+The question needs no model call. The next reply always moves on: an age is used, a name is looked up, and "nem mondom meg"
+or a go-ahead starts the mode at the youngest band. Anything else is simply answered. The age is asked only for a riddle, a
+quiz, or a clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
+
+If the child gives both a name and an age, they go to the family memory (same rules and grant as the existing
+`family_memory` tool), unless an age is already stored. The admin **Család** tab can correct them. A probable voice of
+somebody over 16 is ignored: a child may be speaking. A known adult is not asked and gets no child rules. Jokes keep their own fixed limit.
+
+## Quiz (`core/kids/quiz.py`)
+
+"Kvízezzünk!" starts it; with a subject ("kvízezzünk matekból") it is a lesson, as before. The server reads a question with three
+shuffled choices and judges the answer by itself: the words, "B", "a második" or a number. One wrong try is allowed, then it tells the
+answer with an explanation and asks whether to go on. No score is compared with anyone. A question or tale is not repeated until the
+band's others were used (`kids_played.json`, per robot). Any other request ends the quiz and is answered normally.
+
+## Board (`core/kids/boards.py`)
+
+- **Riddles and quiz:** built by the server, not by the model. Question, then the hints already given, then the picture and answer once the
+  riddle is solved or given up. The operations are built from the game state, and the answer is only passed in by the closing move.
+  They are published with the first audio packet of the spoken reply, so the board is never ahead of the voice and never delays it.
+- **Stories:** the reply stays one uninterrupted tale (decision: only the button stops a story), so there are **no choices per
+  scene**. The model tells the whole tale and then sends 3-5 small scenes in one `board_show` call. The server shows each when the
+  playback gets there, estimated from the share of the text already spoken. A bad call is dropped without another model round.
+- **Learning:** unchanged.
+- **Pictures** are emoji, drawn large by the viewer. Riddle pictures are in `pictures_hu.json`. A reviewed set of local
+  illustrations (for example openly licensed SVGs) could fill the board's empty image manifest later. No image generation.
+
+Without a viewer no board code runs, and the prompt has no board text.
+
+## Learning, 14-16 and 4-5
+
+The catalogue gains grades 9-10 and a playful pre-school band (grade 0, from the age only).
+
+## Admin page (private panel, read-only)
+
+Tab **Gyerekmódok**, `GET /api/kids`, `/api/kids/items`, `/api/kids/sessions`. For each mode: what is prepared, what the model makes up
+live, counts per band and the rules in use. Riddles and topics can be browsed. Recent sessions show the age used, where it came from and
+the riddles or topics used. For this, a turn in one of the modes stores a small `kids` object in the local history (mode, age, band, source, item id).
+Deleting the history deletes it.
+
+## Limits kept on purpose
+
+- The age question counts as asked only from its first sound. An abort or a closed connection forgets it.
+- After the question only an age, a name, a refusal to tell ("titok") or a go-ahead resumes the riddle or tale. Everything else is a normal turn.
+- `<story>` rules apply to a clear request for a tale and its continuation, not to "mesélj a Holdról".
+- The public demo keeps its first riddle list (up to `r0250`) and matcher; new riddles do not reach it by themselves.
+- The history of used items is read only up to 8 MB; a damaged or larger file counts as empty. The admin page reads one day at a time.
+
+## Reuse outside this server
+
+`config/assets/kids/*.json` and `config/assets/humor/riddles_hu.json` are plain data without server imports.
+`bands_hu.json`: `{version, default_age, adult_age, ask{}, bands[{id, from, to, label, language, story, story_words, avoid, learning, riddles[{min_age, difficulty[]}]}]}`.
+A riddle fits a band when any rule matches its `min_age` and, if given, its `difficulty`.
+
+## Configuration
+
+```yaml
+kids:
+  enabled: true    # false: no age rules, question, quiz, prepared tales or pictures; learning works as before (grades 1-8, first topics)
+  ask_age: true    # false: never ask, use what is known
+```
+
+## Stage 2 (after stage 1 is merged; each a small merge of its own)
+
+Same rules: shared age source, bands, voice first, board optional, checked content, admin page.
+
+1. **Spoken games:** word guessing, memory, tic-tac-toe. Rules and state are server code; moves are spoken ("B2-re teszek"). Word
+   guessing works by voice alone. Memory and a long tic-tac-toe need the board: without a viewer the robot says so and offers another game.
+2. **Languages:** one mode, English and German as data. German nouns always come with article and plural. The child's language is stored
+   with the profile and asked once. No pronunciation scoring. First step: how the current voice speaks each language, and
+   whether the recogniser understands a child's answers.
+3. **Routine and timer:** morning, tooth brushing, study breaks, ages 4-9; steps are ticked off by voice, with a countdown on the board. First
+   step: existing timers in robot and server, and what sleep does to a running one.
+
+## Later: tablet microphone on the board (only after a good trial)
+
+The child usually sits closer to the tablet, and its microphone is better. A comparison trial with the production recogniser comes first
+(same sentences recorded by both at once). The feature is built only if the tablet has clearly fewer wrong or empty results.
+
+- An explicit "Mikrofon bekapcsolása" button with a clearly visible on state. While on, the tablet is the only input; the robot's
+  microphone is ignored, so nothing is heard twice.
+- The robot keeps speaking from its own speaker. The tablet does not listen while it speaks; no barge-in.
+- When the page closes, the screen locks, the connection drops or permission is lost, the robot's microphone takes over in the same
+  conversation.
+- A board link never allows audio input. Only a device paired once by the owner may send audio, to that one robot; the owner can revoke
+  it. View-only links stay view-only.
+- Voice samples came from the robot's microphone, so a speaker match on tablet audio counts as *probable* at most until measured.

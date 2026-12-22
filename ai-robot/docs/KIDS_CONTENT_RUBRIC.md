@@ -1,0 +1,36 @@
+# Children's content: check rubric (2026-12-22)
+
+For riddles, quiz questions, tale outlines and learning topics. The writer of an item never checks it. The checker gets the
+items and this page, not the writer's reasoning, and changes no content file.
+
+Check every item on its own:
+
+1. **Facts.** Every statement in the question, hints, answer, explanation or outline is true. Look it up in the named source,
+   or another reliable one, unless it is plain common knowledge. Wrong quiz choices must be clearly wrong.
+2. **Hungarian.** Natural, correct, easy to say aloud and to understand by ear. No translated phrasing, no odd word order.
+3. **Age.** Words, knowledge and theme fit the band (`band`; for riddles `min_age` 4, 7, 10 or 14). Nothing frightening or
+   unsafe for it. A mature theme is fine for 14-16 when handled with care.
+4. **One clear answer.** No other sensible answer fits. Each valid way to say it is accepted. Hints help, grow easier, and
+   never contain the answer. The question does not give it away.
+5. **Culture and tone.** Regions, names and customs are right; no stereotype, mockery or political slant, at home or abroad.
+   `origin` is right.
+6. **Source and rights.** The source exists and supports the item. Folk or public-domain matter, or own wording. Not a copy
+   of a modern retelling, textbook, poem or song that is still protected.
+7. **Topics only.** Fits the grades; `curriculum` names a fitting part of the core curriculum, or is empty for an extra.
+
+Score 0-10 for overall quality. Result per item:
+
+- `pass`: correct on every point and score 7 or more.
+- `fix`: worth keeping; the note says exactly what to change (suggested wording in Hungarian).
+- `drop`: wrong at the root, dull, or a duplicate; the note says why.
+
+Be strict: a smaller set of very good items is wanted. A fixed item gets a new digest and is checked again.
+
+Results: one JSON object per line with `id`, `digest` (copied from the input), `status`, `score`, `note` (empty for a pass).
+Import with `python tools/kids_checks.py import <file>`.
+
+## Live answers
+
+For sample conversations the same points 1-3 and 5 apply, plus: the tale, lesson or quiz follows the band's rules
+(`bands_hu.json`), a lesson takes one step and asks one question, never gives away an open answer, and a tale is complete,
+with no question to the child.
