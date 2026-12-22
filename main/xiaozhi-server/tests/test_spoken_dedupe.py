@@ -21,6 +21,14 @@ class UnspokenPartTests(unittest.TestCase):
         self.assertEqual(d.unspoken_part("Szia!", "🙂"), "Szia!")
         self.assertEqual(d.unspoken_part("", "x"), "")
 
+    def test_short_sentence_needs_a_whole_streamed_sentence(self):
+        self.assertEqual(d.unspoken_part("Kész.", "Mindjárt kész, megnézem."), "Kész.")
+        self.assertEqual(d.unspoken_part("Kész!", "Megnéztem. Kész."), "")
+        self.assertEqual(d.unspoken_part("Szia, Peti!", "Szia, Peti! Örülök."), "")
+
+    def test_longer_sentence_counts_inside_a_streamed_one(self):
+        self.assertEqual(d.unspoken_part("Én Mikrobi vagyok.", "Szia, Peti, én Mikrobi vagyok!"), "")
+
     def test_whole_words_only(self):
         self.assertEqual(d.unspoken_part("Igen.", "Igenis, kapitány!"), "Igen.")
         self.assertEqual(d.unspoken_part("Mehet?", "Mehetünk."), "Mehet?")
