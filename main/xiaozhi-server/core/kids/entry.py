@@ -44,11 +44,18 @@ def choice(kind=None, language=None, topic=None, minutes=None):
     """The checked arguments of the tool; ValueError tells the model what is wrong."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
-    if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 0 < minutes <= 24 * 60):
-        raise ValueError("minutes must be a positive number")
-    if language and language not in LANGUAGES:
+    seconds = 0  # An argument that does not belong to the kind must not cost another model call.
+    if kind == TIMER and minutes not in (None, "", 0):
+        try:
+            seconds = 0 if isinstance(minutes, bool) else round(float(minutes) * 60)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        if not 0 < seconds <= 24 * 60 * 60:
+            raise ValueError("minutes must be a positive number")
+    code = LANGUAGES.get(language) if isinstance(language, str) else None
+    if kind == languages.KIND and not code and language not in (None, "", "none"):
         raise ValueError(f"language must be one of {', '.join(LANGUAGES)}")
-    return Choice(kind, LANGUAGES.get(language, ""), " ".join(str(topic or "").split())[:80], round((minutes or 0) * 60))
+    return Choice(kind, code or "", " ".join(str(topic or "").split())[:80], seconds)
 
 
 def plan(conn, wanted, text, speaker):
@@ -95,7 +102,8 @@ def as_lesson(conn, wanted, text, speaker):
 def lesson_request(wanted, text):
     """The sentence that opens the learning mode: the child's own words and what the model understood."""
     topic = wanted.topic or {"en": "angol", "de": "német"}.get(wanted.language, "")
-    return f"{text.rstrip(' .!?')}. Tanuljunk{': ' + topic if topic else ''}!"
+    text = text.rstrip(" .!?")
+    return f"{text + '. ' if text else ''}Tanuljunk{': ' + topic if topic else ''}!"
 
 
 def begin_tale(conn, tale, sid):
