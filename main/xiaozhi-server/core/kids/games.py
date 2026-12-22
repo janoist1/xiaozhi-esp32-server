@@ -292,6 +292,7 @@ class Memory(Live):
     tries: int = 0
     seen: frozenset = frozenset()  # cards that were open in an earlier try
     streak: int = 0  # pairs in a row
+    offered: int | None = field(default=None, compare=False)  # the card in "Nézzük meg mondjuk a hármast?", until the next turn
 
     kind = MEMORY
 
@@ -355,10 +356,16 @@ def _card_or_picture(game, text):
     return found
 
 
+_AGREES = frozenset("igen jo azt az oke ok persze rendben legyen nezzuk mehet johet".split())
+
+
 def _open_cards(game, text):
     read = lambda said: tuple(cards_said(said, len(game.cards)) or ()) or None  # noqa: E731
     waiting = game.shown if len(game.shown) == 1 else ()
-    say = game.lines.say
+    say, offered = game.lines.say, game.offered
+    if offered is not None and "?" not in text and (words := set(fold(text).split())) and words <= _AGREES:
+        text = str(offered + 1)
+    game = replace(game, offered=None)
     if (counts := quiz.left_of(text)) != text:
         if read(quiz.TAKES_BACK.split(text.lower())[0]) is None and not read(counts):
             return None
@@ -367,10 +374,12 @@ def _open_cards(game, text):
         text = counts
     numbers = read(text)
     if not numbers and (numbers := _card_or_picture(game, text)) and None in numbers:
-        free = [i for i in range(len(game.cards)) if i not in game.found and i not in waiting]
-        unseen = [i for i in free if i not in game.seen] or free
-        slots = _examples(replace(game, found=frozenset(range(len(game.cards))) - {random.choice(unseen)}))
-        return humor.RiddleMove("game_unclear", say("memory.picture", **slots), replace(game, unclear=0))
+        left = [i for i in range(len(game.cards)) if i not in game.found and i not in waiting]
+        down = [i for i in left if i not in game.shown] or left
+        card = random.choice([i for i in down if i not in game.seen] or down)
+        this = _CARDS[card + 1] + "t"
+        line = say("memory.picture", one=_COUNTED[card + 1] if card else _CARDS[1], this=this)  # A bare "egy" sounds cut off.
+        return humor.RiddleMove("game_unclear", line, replace(game, unclear=0, offered=card if this in line else None))
     numbers = numbers or _beside(text, read, lambda part: any(card_numbers(word, len(game.cards)) for word in part.split()))
     if not numbers:
         return None

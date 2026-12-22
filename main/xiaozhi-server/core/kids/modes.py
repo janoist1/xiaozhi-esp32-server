@@ -148,7 +148,7 @@ def enter(conn, services, move, mode, listener, text):
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
     if mode != "story":
-        listener, note = _wished(conn, _leveled(conn, listener), text)
+        listener, note = _wished(conn, _leveled(conn, listener), text, asks=mode != "game" or languages.is_request(move.game.wanted))
         if mode == "game":
             move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
         return Plan(move, listener, note=note)
@@ -162,14 +162,16 @@ def _leveled(conn, listener):
     return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
 
 
-def _wished(conn, listener, text):
-    """(listener, what to say) after "Nehezebbet!". An age in the same sentence already chooses."""
+def _wished(conn, listener, text, asks):
+    """(listener, what to say) after "Nehezebbet!". An age in the same sentence already chooses. asks: the mode is made of questions."""
     step = 0 if listener.adult or who.find_age(text) else level.wanted(text)
     if not step:
         return listener, ""
     harder = replace(listener, level=listener.level + step)
     if harder.band == listener.band:
         return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom")
+    if asks:
+        return harder, lines.of(conn).say("level.up.asks" if step > 0 else "level.down.asks")
     return harder, lines.of(conn).say("level.up" if step > 0 else "level.down")
 
 

@@ -15,6 +15,6 @@ steps:
   - say: "{answer}!"
     expect: {mode: quiz, item: quiz_right, model_calls: 0}
   - say: Igen, jöhet!
-    expect: {mode: quiz, item: quiz, model_calls: 0, reply_not: nehezebb lesz|valami nehezebb}
+    expect: {mode: quiz, item: quiz, model_calls: 0, reply_not: nehezebbeket kérdezek|valami nehezebb}
   - say: Valami könnyebbet!
     expect: {mode: quiz, item: quiz, model_calls: 0, reply: könnyebb}

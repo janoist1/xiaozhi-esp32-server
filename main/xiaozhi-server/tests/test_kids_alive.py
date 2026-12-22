@@ -982,13 +982,13 @@ def test_a_wish_for_harder_lasts_and_is_said_once(talk):  # noqa: F811
     start(real, say, "Hét éves vagyok. Kérek egy kvízt!")
     assert real.active_riddle.item["band"] == "7-9"
     say("Nehezebbet!")
-    assert not real.llm.response_with_functions.called and any(real.said[0].startswith(line) for line in lines.catalog()["level.up"])
+    assert not real.llm.response_with_functions.called and any(real.said[0].startswith(line) for line in lines.catalog()["level.up.asks"])
     play(real)
     assert real.active_riddle.item["band"] == "10-13"
     say(real.active_riddle.item["answer"])
     say("Igen, jöhet!")
     play(real)
-    assert real.active_riddle.item["band"] == "10-13" and not any(line in real.said[0] for line in lines.catalog()["level.up"])
+    assert real.active_riddle.item["band"] == "10-13" and not any(line in real.said[0] for line in lines.catalog()["level.up.asks"])
     say("Valami könnyebbet!")
     play(real)
     assert real.active_riddle.item["band"] == "7-9"
@@ -1077,3 +1077,42 @@ def test_a_short_or_unusual_quiz_topic_is_refused_too(talk, text, topic):  # noq
     real.kids_asked = True
     say(text, [("start_mode", dict(kind="quiz", topic=topic))], "Olyan kvízem nincs. Jó lesz vegyes?")
     assert real.active_riddle is None and "quizzes have no topics" in results(real)
+
+
+@pytest.mark.parametrize("shown, seen, down", [((0,), {0}, {3, 4, 5}), ((3, 4), {0, 3, 4}, {0, 5}), ((), set(), {0, 3, 4, 5})])
+def test_a_yes_turns_over_the_suggested_card(shown, seen, down):
+    game = games.Memory(cards=("🐸", "🌷", "🌷", "🍎", "🐸", "🍎"), shown=shown, seen=frozenset(seen), found=frozenset({1, 2}))
+    offers = 0
+    for seed in range(40):
+        random.seed(seed)
+        move = humor.current_move(player(game), "A kulcsot!")
+        assert move.action == "game_unclear" and "hogy egy!" not in move.text, move.text
+        card = move.game.offered
+        if card is None:
+            assert "például azt, hogy" in move.text
+            assert humor.current_move(player(move.game), "Igen!").action in ("game_wait", "game_talk")
+            continue
+        offers += 1
+        assert card in down and games._CARDS[card + 1] + "t" in move.text
+        for yes in ("Igen!", "Jó!", "Azt!", "Jó, azt!"):
+            after = humor.current_move(player(move.game), yes)
+            assert after.action != "game_unclear" and card in after.game.seen | after.game.found | set(after.game.shown) and after.game.offered is None, yes
+        assert humor.current_move(player(move.game), "Nem!").action in ("game_wait", "game_talk")
+        later = humor.current_move(player(move.game), "Hány éves vagy?").game
+        assert humor.current_move(player(later), "Igen!").action == "game_talk"  # It answers something else now.
+    assert offers
+
+
+def test_only_questions_are_asked_harder():
+    asks = "kérdezek"
+    assert all(asks not in line for key in ("level.up", "level.down", "level.top", "level.bottom") for line in lines.catalog()[key])
+
+
+def test_a_harder_memory_game_says_so_without_questions(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Hét éves vagyok. Játsszunk memóriát!")
+    assert len(real.active_riddle.cards) == 8
+    say("Nehezebbet!")
+    play(real)
+    assert len(real.active_riddle.cards) == 12 and real.said[0].startswith("Jó, jöjjön valami nehezebb!")

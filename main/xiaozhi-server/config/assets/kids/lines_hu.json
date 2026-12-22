@@ -512,16 +512,22 @@
   ],
   "memory.picture": [
    "Azt még nem tudjuk, hol van. Mondj egy számot, például azt, hogy {one}!",
-   "Ahhoz egy szám kell nekem. Megnézzük mondjuk {this}?",
-   "Keressük meg együtt! Melyik számot fordítsam fel, talán {this}?"
+   "Ahhoz mondj egy számot! Nézzük meg mondjuk {this}?",
+   "Keressük meg együtt! Melyik kártyát fordítsam fel? Mondjuk {this}?"
   ],
   "level.up": [
+   "Jó, jöjjön valami nehezebb!"
+  ],
+  "level.up.asks": [
    "Jó, jöjjön valami nehezebb!",
-   "Rendben, mostantól nehezebb lesz!"
+   "Rendben, mostantól nehezebbeket kérdezek!"
   ],
   "level.down": [
+   "Jó, jöjjön valami könnyebb!"
+  ],
+  "level.down.asks": [
    "Jó, jöjjön valami könnyebb!",
-   "Rendben, mostantól könnyebb lesz!"
+   "Rendben, mostantól könnyebbeket kérdezek!"
   ],
   "level.top": [
    "Ennél nehezebbet nem tudok, de jön egy másik!"
