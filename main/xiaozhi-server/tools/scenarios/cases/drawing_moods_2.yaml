@@ -1,0 +1,12 @@
+about: A wish for a drawing with a feeling shows that feeling (look at the pictures with --shots)
+owner: board-visuals
+board: true
+each:
+  expect: {tools: board_show, drawings: 1}
+  shot: true
+  say:
+    - "Rajzolj egy szomorú nyuszit az esőben!"
+    - "Rajzolj egy dühös sárkányt a vár előtt!"
+    - "Rajzolj egy síró kislányt!"
+    - "Rajzolj egy alvó rókát az erdőben!"
+    - "Rajzolj egy vidám robotot meg egy szomorú robotot egymás mellé!"
