@@ -1757,7 +1757,7 @@ class ConnectionHandler:
             if "board_show" in advertised_tools:
                 telling = kids_boards.telling(self)
                 board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else
-                                       board.INSTRUCTION + board.drawing_note(board.hub.board(self.device_id)))
+                                       board.INSTRUCTION + board.drawing_note(self.device_id, getattr(self, "scope", None)))
             else:
                 messages = board.without_board_calls(messages)
             lesson.with_lesson(self, messages, "board_show" in advertised_tools)

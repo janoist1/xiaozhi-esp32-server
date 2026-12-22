@@ -100,8 +100,12 @@ def test_through_the_tool(tool, voiced):  # noqa: F811
     assert "invalid" in asyncio.run(plugin.board_show(conn, ops=notes + notes)).result
 
 
-def test_the_model_knows_the_drawing_it_may_add_to():
-    b = fresh()
-    assert board.drawing_note(b) == ""
+def test_the_model_knows_the_drawing_it_may_add_to(monkeypatch):
+    monkeypatch.setattr(board, "hub", board.Hub())
+    assert board.drawing_note("a") == "" and not board.hub.boards  # Asking creates no board.
+    b = board.hub.boards["a"] = fresh()
+    assert board.drawing_note("a") == ""
     show(b, 1, draw("cat", "🐱 50 60 50", alt="Cica"))
-    assert "🐱 50 60 50" in board.drawing_note(b) and json.dumps("cat") in board.drawing_note(b)
+    assert "🐱 50 60 50" in board.drawing_note("a") and json.dumps("cat") in board.drawing_note("a")
+    b.binding = ("another", "home", "")
+    assert board.drawing_note("a") == ""

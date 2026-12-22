@@ -290,8 +290,11 @@ INSTRUCTION = (
 )
 
 
-def drawing_note(target):
-    """What the board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+def drawing_note(device, scope=None):
+    """What the robot's own open board shows now, so that "rajzolj mellé egy fát" can be added to it."""
+    target = hub.boards.get(normalize(device))
+    if not target or not hub.connected(device, scope):
+        return ""
     drawings = [dict(id=op["id"], back=op["back"], parts=op["parts"], alt=op["alt"]) for op in target.scene.items.values() if op["op"] == "draw"]
     if not drawings:
         return ""
