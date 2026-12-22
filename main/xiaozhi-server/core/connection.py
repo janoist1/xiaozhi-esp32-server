@@ -2439,7 +2439,12 @@ class ConnectionHandler:
                 Action.ERROR,
             ]:
                 text = voiceid.output(self, result.response or result.result)
-                if streamed_text and text in streamed_text:
+                # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
+                if streamed_text:
+                    from core.utils.spoken_dedupe import unspoken_part
+
+                    text = unspoken_part(text, streamed_text)
+                if not text:
                     self.logger.bind(tag=TAG).debug(
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
                     )
@@ -2450,7 +2455,8 @@ class ConnectionHandler:
                     self.tts.store_tts_text(current_sentence_id, text)
                 if self._turn_cancelled(current_sentence_id):
                     return
-                self.dialogue.put(Message(role="assistant", content=text))
+                if text:  # the streamed part is already in the dialogue
+                    self.dialogue.put(Message(role="assistant", content=text))
             elif result.action == Action.REQLLM:
                 need_llm_tools.append((result, tool_call_data))
             elif result.action == Action.RECORD:
