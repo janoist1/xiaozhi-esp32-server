@@ -1,0 +1,17 @@
+about: A name in front of a loose request is used, and nothing is asked
+owner: product
+board: true
+seed:
+  family: [{name: Zsófi, age: 8}]
+steps:
+  - say: Zsófi vagyok, egy amővelt kérek!
+    expect: {mode: game, item: tictactoe, age: 8, reply_not: hány éves, board: {grid: 1}}
+  - say: B2
+    expect: {mode: game, model_calls: 0, reply: Te jössz}
+  - say: Kilépek.
+    expect: {mode: game, model_calls: 0}
+  - say: Melyik a legnagyobb bolygó?
+    expect: {mode: none, reply: Jupiter, tools_not: start_mode}
+  - say: Az angolt!
+    confirm: Igen, azt!
+    expect: {mode: language, item: en}

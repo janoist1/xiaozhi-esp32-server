@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz, routines as kids_routines  # ai-robot
+from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz, routines as kids_routines  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -297,6 +297,7 @@ class ConnectionHandler:
         self.lesson = None
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
+        self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
         # tts相关变量
@@ -1439,15 +1440,21 @@ class ConnectionHandler:
     def _turn_cancelled(self, current_sentence_id):
         return self.client_abort or current_sentence_id != self.sentence_id
 
+    def opening_heard(self, sid):
+        """False while only a filler or the model's preamble was sent, but not yet the mode it started."""
+        opening = getattr(self, "_mode_opening", None)
+        return not opening or opening[0] != sid or spoken_history.began(self, *opening)
+
     def _finish_riddle_start(self, sid, *, heard):
         with self._turn_lock:
-            if sid != self.sentence_id:
+            if sid != self.sentence_id or heard and not self.opening_heard(sid):
                 return
             activate, self._pending_riddle = self._pending_riddle, None
             if heard and activate:
                 activate()
 
-    def _reply_humor(self, move, sid, query, speaker, plan=None):
+    def _reply_humor(self, move, sid, query, speaker, plan=None, *, inside=False):
+        """inside: the model started the mode, so the turn is open already and its owner closes it."""
         joke = move.action == "tell_joke"
         plan = plan or kids_modes.Plan(move)
         # The model tells the story afterwards, so it must see what was asked for.
@@ -1456,7 +1463,8 @@ class ConnectionHandler:
         if not in_dialogue:
             # Keep riddles out of model prompts, including the memory digest.
             turn_record.flag(self, sid, "riddle")
-        turn_timing.begin_reply(self, sid)
+        if not inside:
+            turn_timing.begin_reply(self, sid)
         text, commit = move.text, None
         if move.action in humor.HUMOR_TOOLS:
             if not allowed(self, "server_plugin", move.action):
@@ -1484,6 +1492,7 @@ class ConnectionHandler:
                 return True
             self.story_active = False
             kids_modes.settle(self, plan)
+            self._mode_opening = (sid, text) if inside else None
             if ops:
                 self._pending_board = (sid, ops)  # Shown with the first audio packet.
             speech = kids_languages.speech(move.game)
@@ -1493,11 +1502,13 @@ class ConnectionHandler:
                 # Arm before publishing to TTS. A caption alone cannot start a game.
                 self.active_riddle = self.last_humor = None
                 self._pending_riddle = commit.activate
-            self.tts.tts_text_queue.put(TTSMessageDTO(
-                sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
+            if not inside:
+                self.tts.tts_text_queue.put(TTSMessageDTO(
+                    sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
             self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sid)
-            self.tts.tts_text_queue.put(TTSMessageDTO(
-                sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+            if not inside:
+                self.tts.tts_text_queue.put(TTSMessageDTO(
+                    sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
             if commit and joke:
                 commit.activate()
                 self._humor_starter = True
@@ -1506,23 +1517,71 @@ class ConnectionHandler:
                     self._pending_riddle = plan.routine.apply
                     self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
             elif not commit:
-                self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
+                offer = replace(move.game, last_move=time.monotonic()) if move.game else None
+                self.active_riddle = None if inside else offer
+                if inside and offer:  # The offer may still wait behind a filler.
+                    self._pending_riddle = lambda: setattr(self, "active_riddle", offer)
                 if plan.question:  # An unheard question must not claim the next turn.
                     self._pending_riddle = lambda: kids_modes.arm(self, plan.question)
                 self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith(("quiz", "game")) else None
             if in_dialogue:
-                self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
+                if not inside:
+                    self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
                 self.dialogue.put(Message(role="assistant", content=text))
                 self._playback_only_sid = None
                 spoken_history.after_put(self, sid)
 
         # The device history lock and disk I/O must never delay abort, wake or close.
-        if commit:
-            commit.remember()
-        if not joke:
-            kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
-            kids_modes.finish(self, plan)
+        try:
+            if commit:
+                commit.remember()
+            if not joke:
+                kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
+                kids_modes.finish(self, plan)
+        except Exception as exc:  # The reply is on its way already.
+            self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
+
+    def _prepare_mode(self, wanted, sid, speaker):
+        """(plan, what the model is told) for a start_mode call. A plan to speak ends the turn without the model;
+        without one the model goes on: it teaches, tells the tale, or says that the mode is not available."""
+        message = next((m for m in reversed(self.dialogue.dialogue) if m.role == "user"), None)
+        text = humor._transcript(message.content) if message else ""
+        try:
+            if kids_entry.as_lesson(self, wanted, text, speaker):
+                if (open_lesson := getattr(self, "lesson", None)) and not open_lesson.ending:  # chat() has counted this turn already.
+                    return None, f"Learning mode is on already.{kids_entry.about(wanted.topic)} Go on with the <lesson> rules."
+                with self._turn_lock:
+                    if self._turn_cancelled(sid):
+                        return None, kids_entry.UNAVAILABLE
+                    self.story_active = False  # A tale would keep the lesson away.
+                for said in (text, ""):  # "Ne mesét, inkább tanulni!" would refuse the lesson; the model has understood it.
+                    turn = lesson.on_user_turn(self, kids_entry.lesson_request(wanted, said), speaker, sid)
+                    if turn and turn.current:
+                        break
+                else:
+                    return None, "No learning mode now. Teach it yourself in small steps, with one question at a time."
+                with self._turn_lock:
+                    if not lesson.commit(self, turn, sid, message):
+                        return None, kids_entry.UNAVAILABLE
+                lesson.save_notes(self, turn)
+                lesson.record(self, sid)
+                return None, "Learning mode is on. Follow the <lesson> rules and begin now."
+            plan = kids_entry.plan(self, wanted, text, speaker)
+            if plan and plan.move.action == "ordinary":  # A tale, told by the model.
+                with self._turn_lock:
+                    if self._turn_cancelled(sid):
+                        return None, kids_entry.UNAVAILABLE
+                    kids_entry.begin_tale(self, plan, sid)
+                try:
+                    kids_modes.finish(self, plan)
+                except Exception as exc:  # The tale is on all the same.
+                    self.logger.bind(tag=TAG).warning(f"Tale not recorded ({type(exc).__name__})")
+                return None, kids_entry.tell(plan, wanted.topic)
+            return plan, kids_entry.STARTED if plan else kids_entry.UNAVAILABLE
+        except Exception as exc:
+            self.logger.bind(tag=TAG).warning(f"start_mode failed ({type(exc).__name__})")
+            return None, kids_entry.UNAVAILABLE
 
     def chat(self, query, depth=0, speaker=None, current_sentence_id=None):
         # speaker: 本轮声纹身份快照，随工具调用下传
@@ -1564,7 +1623,7 @@ class ConnectionHandler:
                 story_mode.on_user_turn(self, query)  # ai-robot: slower story with listened pauses
                 if plan.story:  # The tale asked for before the question about the age.
                     self.story_active = True
-                if move.action == "ordinary":
+                if move.action == "ordinary" and not kids_entry.model_decides(self, query):
                     lesson_turn = lesson.on_user_turn(self, query, speaker, current_sentence_id)
 
         # 为最顶层时新建会话ID和发送FIRST请求
@@ -2443,10 +2502,18 @@ class ConnectionHandler:
     ):
         need_llm_tools = []
         record_tools = []
+        mode, entered = None, False
 
         for result, tool_call_data in tool_results:
             if self._turn_cancelled(current_sentence_id):
                 return
+            if result.action == Action.ENTER:  # ai-robot: only the first one counts
+                told = "Only one mode at a time."
+                if not entered:
+                    entered = True
+                    mode, told = self._prepare_mode(result.response, current_sentence_id, speaker)
+                need_llm_tools.append((ActionResponse(Action.REQLLM, told), tool_call_data))  # Only recorded if a mode speaks.
+                continue
             if result.action in [
                 Action.RESPONSE,
                 Action.NOTFOUND,
@@ -2478,6 +2545,8 @@ class ConnectionHandler:
             else:
                 pass
 
+        if mode:  # The prepared mode has the last word in this turn.
+            record_tools, need_llm_tools = need_llm_tools + record_tools, []
         # Action.RECORD：写入完整工具调用链（assistant(tool_calls) → tool(result) → assistant(response)）
         # 模型从历史中学到工具调用模式，不额外调用LLM
         if self._turn_cancelled(current_sentence_id):
@@ -2523,8 +2592,14 @@ class ConnectionHandler:
                 resp = voiceid.output(self, result.response or result.result)
                 if resp:
                     response_parts.append(resp)
-            if response_parts:
+            if response_parts and not mode:  # Its notes are no example of how to talk.
                 self.dialogue.put(Message(role="assistant", content="，".join(response_parts)))
+        if mode:
+            try:
+                self._reply_humor(mode.move, current_sentence_id, "", speaker, mode, inside=True)
+            except Exception as exc:  # Nothing was said yet, and the turn still needs its end.
+                self.logger.bind(tag=TAG).warning(f"Mode not started ({type(exc).__name__})")
+                self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=kids_entry.FAILED, sentence_id=current_sentence_id)
 
         if need_llm_tools:
             if self._turn_cancelled(current_sentence_id):

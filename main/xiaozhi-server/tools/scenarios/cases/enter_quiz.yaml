@@ -1,0 +1,18 @@
+about: The quiz starts from short, loose and misheard sentences
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: quiz}
+  say:
+    - "Tévezzünk!"
+    - "Valami kvízes legyen!"
+    - "Kérlek szépen, kérdezz tőlem kvízt!"
+    - "Kvízeset."
+    - "Kérek egy kvízt, de gyorsan!"
+    - "Játsszunk kvízes játékot most!"
+    - "Olyat, hogy három válasz van, és én választok!"
+    - "Egy kvisz kérdést."
+    - "Szeretnék kvízkérdésre válaszolni."
+    - "Teszteld a tudásomat egy kvízzel!"
+    - "Kvízezzünk!"

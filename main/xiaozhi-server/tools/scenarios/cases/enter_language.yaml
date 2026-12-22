@@ -1,0 +1,18 @@
+about: The language round starts from short, loose and misheard sentences
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: language}
+  say:
+    - "Kérlek szépen, tanuljunk angolul!"
+    - "Az angol."
+    - "Angolul!"
+    - "Angolozzunk egy kicsit!"
+    - "Taníts nekem pár angol szót, légy szíves!"
+    - "Németül szeretnék szavakat."
+    - "Tanuljuk az angol szavakat!"
+    - "Legyen most az angolos!"
+    - "Tanuljunk nyelvet, németet!"
+    - "Tanulunk angolul?"
+    - "Tanuljunk angolul!"

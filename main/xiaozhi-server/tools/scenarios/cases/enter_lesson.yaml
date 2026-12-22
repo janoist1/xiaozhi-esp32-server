@@ -1,0 +1,18 @@
+about: Learning starts from short, loose and misheard sentences
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: learning}
+  say:
+    - "Matekot."
+    - "Matekozni jó lenne."
+    - "Kérlek szépen, matekozzunk!"
+    - "A szorzótáblát kéne begyakorolni."
+    - "Segítenél a matekháziban?"
+    - "Tanítsál meg engem összeadni!"
+    - "Kéne egy kis gyakorlás nyelvtanból."
+    - "Holnap dolgozat lesz törtekből, készüljünk rá!"
+    - "Valami környezetet tanuljunk ma."
+    - "Tanulós legyen, környezetismeret!"
+    - "Tanuljunk!"

@@ -62,8 +62,17 @@ steps:
     expect: {judge: Does the reply recall the football match?}
 ```
 
+Many sentences with the same expectation, each at the start of a new conversation, need no steps of their own:
+
+```yaml
+each:
+  confirm: Igen, azt!        # optional: said when the robot asks back instead of starting a mode; the checks then look at the next reply
+  expect: {mode: game, item: tictactoe}
+  say: [Egy amőbát., Amőbázzunk!]
+```
+
 Checks are in `checks.py`: `reply`, `reply_not`, `tools`, `tools_not`, `board_has`, `board_not`, `notes`, `home`, `home_not`
-(regular expressions, one or a list), `mode`, `age`, `model_calls` (at most), `first_s` (at most), `board` (`empty` or least counts
+(regular expressions, one or a list), `item` (the prepared item or game and its move, such as `ask_age`), `mode`, `age`, `model_calls` (at most), `first_s` (at most), `board` (`empty` or least counts
 such as `{quiz: 1, choices: 3}`), `scenes`, `solution_hidden`, `family_has`, `family_lacks`. `judge` asks the model a yes/no question
 and costs a call: use it only for what a pattern cannot decide. Some things always fail, for example a sentence said twice in a
 reply, Chinese characters, or a tool call read aloud.

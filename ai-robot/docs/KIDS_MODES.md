@@ -81,6 +81,25 @@ If the child gives both a name and an age and the family already knows that name
 the existing `family_memory` tool). Somebody new who only plays is kept for the conversation, not stored. The admin **Család** tab can correct them. A probable voice of
 somebody over 16 is ignored: a child may be speaking. A known adult is not asked and gets no child rules. Jokes keep their own fixed limit.
 
+## Starting a mode (`core/kids/entry.py`)
+
+Two ways lead to the same mode:
+
+1. **Plain requests** ("Játsszunk amőbát!") are recognised by the server, without the model (`modes.route`). Do not grow its word lists for new wordings.
+2. **Everything else** reaches the model ("Egy amőbát.", "amővel", "Az angol"), which has one tool, `start_mode`: kind, and language, topic or minutes if
+   the child said them. `connection._handle_function_result` starts the mode in the same turn through `modes.enter`,
+   the code of the first way, so age question, board and rules are the same. Costs one model call at the start and none after that.
+
+- The model only names the mode. Questions, answers and moves never enter its history; it only sees that the mode has started.
+- Tales and lessons are told by the model: the tool turns the mode on, and a second model call follows with the `<story>` or `<lesson>` rules.
+- A likely but uncertain wish: the model asks one short question ("Kvízezni szeretnél?"). A yes starts the mode, anything else is ordinary talk.
+- "Kérlek szépen, tanuljunk angolul!" used to open the learning mode, because that also listens for "tanuljunk". A sentence that names English or
+  German and is not about school work is now left to the model (`languages.undecided`).
+- One mode per turn. If other tools were called with it, their results are only recorded; the mode has the last word.
+- No `start_mode` for the public demo, with `kids.enabled: false`, or without function calling.
+
+Scenarios: `enter_*` (at least ten wordings per mode), `no_mode_*` (ordinary sentences) and `entry_*` (longer conversations).
+
 ## Quiz (`core/kids/quiz.py`)
 
 "Kvízezzünk!" starts it; with a subject ("kvízezzünk matekból") it is a lesson, as before. The server reads a question with three

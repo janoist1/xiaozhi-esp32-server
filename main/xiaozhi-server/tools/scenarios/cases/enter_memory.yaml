@@ -1,0 +1,18 @@
+about: Memory starts from short, loose and misheard sentences
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: game, item: memory}
+  say:
+    - "Memória."
+    - "Egy memóriát."
+    - "Memóriázzunk!"
+    - "Kérlek szépen, memóriajátékozzunk egyet!"
+    - "Játsszunk olyat, hogy párokat kell keresni!"
+    - "Szeretnék kártyákat forgatni a táblán."
+    - "Kérek egy memorját."
+    - "Játsszunk memórijával!"
+    - "A párkeresőset akarom!"
+    - "Fordítsunk fel kártyákat, hogy megtaláljuk a párokat!"
+    - "Memóriát kérek."

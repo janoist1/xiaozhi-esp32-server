@@ -1,0 +1,8 @@
+about: A school topic in loose words opens the learning mode with the child's level
+owner: product
+steps:
+  - say: Harmadikos vagyok, holnap dolgozat lesz a szorzótáblából, készüljünk rá!
+    confirm: Igen, kérlek!
+    expect: {mode: learning, age: 9, reply_not: hányadikos}
+  - say: Huszonegy
+    expect: {mode: learning}

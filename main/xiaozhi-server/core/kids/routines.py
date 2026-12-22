@@ -230,7 +230,7 @@ def _wind(conn, timer):
     return apply
 
 
-def _set_timer(conn, timer):
+def set_timer(conn, timer):
     if not timer.seconds:
         return Step("Hány perces legyen? Mondd így: állíts be ötperces időzítőt!", note="timer_ask")
     if timer.seconds > LONGEST:
@@ -280,7 +280,7 @@ def route(conn, text, listener, *, busy=False):
     if not getattr(conn, "device_id", None):
         return None
     if timer := timer_requested(text):
-        return _set_timer(conn, timer)
+        return set_timer(conn, timer)
     if kind := requested(text):
         if step := start(conn, kind, listener()):
             return step

@@ -1,0 +1,9 @@
+about: After a doubtful wish the robot asks once; a no goes on as ordinary talk
+owner: product
+steps:
+  - say: Tévezzünk!
+    expect: {mode: none, reply: '[Kk]víz.*\?'}
+  - say: Nem, inkább mondd meg, mit eszik a süni!
+    expect: {mode: none, tools_not: start_mode, reply_not: [hány éves, 'kvíz.*\?']}
+  - say: És télen mit csinál?
+    expect: {mode: none, tools_not: start_mode, reply_not: 'kvíz.*\?'}

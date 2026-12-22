@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from core import kids
 from core.agent_policy import allowed
 from core.kids import games, library, played, quiz
+from core.learning import phrases
 from core.utils import humor
 from plugins_func.functions import family_core
 
@@ -24,6 +25,8 @@ _ASK = frozenset("tanuljunk tanulni tanulhatnank tanulhatunk tanulnal tanits tan
                  "nemetezzunk angolozni nemetezni".split())
 _FILLERS = _ASK | frozenset("a az egy egyet nehany par meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk engem minket "
                             "nekem kicsit uj szot szavakat szavakra szo kifejezest mondatot mondatokat legyen is ujra robi mikrobi ma".split())
+
+_SCHOOL = re.compile(r"\b(?:hazi|lecke|dolgozat|temazaro|feladat|nyelvtan|iskola|suli|ora)\w*")
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,14 @@ def requested(text):
     if not set(words.split()) & _ASK or not set(rest.split()) <= _FILLERS:
         return None
     return f"{KIND}:{lang}" if lang else KIND
+
+
+def undecided(conn, text):
+    """"Kérlek szépen, tanuljunk angolul!": a wish to learn a language in other words than requested() knows. The learning mode would take it;
+    the model chooses better between a round and a lesson. School work stays a lesson."""
+    text = humor._transcript(text)
+    return bool(_named(humor.request_words(text))[0] and phrases.starts(text) and not requested(text) and not _SCHOOL.search(phrases._spoken(text))
+                and getattr(conn, "lesson", None) is None and speakable(conn))
 
 
 def _switch(text):

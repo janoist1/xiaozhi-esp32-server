@@ -1,0 +1,18 @@
+about: Routines start from short, loose and misheard sentences
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: routine, item: routine_start}
+  say:
+    - "Fogmosás."
+    - "Mossuk meg a fogunkat!"
+    - "Jön a fogmosás, segítesz?"
+    - "Gyere, mossuk a fogamat!"
+    - "Pakoljuk a táskát holnapra!"
+    - "Segíts bepakolni a sulis táskát!"
+    - "Csináljuk az esti dolgokat lefekvés előtt!"
+    - "Rakjuk rendbe a szobámat!"
+    - "Pakoljunk rendet a szobában!"
+    - "Készülődjünk az oviba!"
+    - "Mossunk fogat!"
