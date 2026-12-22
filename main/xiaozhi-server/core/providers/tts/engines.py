@@ -271,6 +271,8 @@ class AzureEngine(Engine):
         if style.get("foreign") and foreign_speech.multilingual(voice):
             # Side by side, not nested: SSML allows no <lang> inside <prosody>.
             body = "".join(f"<lang xml:lang='{lang}'>{toned(chunk)}</lang>" for lang, chunk in foreign_speech.split(text, style["foreign"], self.lang))
+            if int(style.get("pause_ms") or 0) > 0:
+                body += f"<break time='{int(style['pause_ms'])}ms'/>"
             return (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{self.lang}'>"
                     f"<voice name='{voice}'>{body}</voice></speak>")
         body = toned(text)

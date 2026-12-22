@@ -34,6 +34,7 @@ _SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answ
 _lock = threading.Lock()
 _MAX_DEVICES = 128
 _MAX_HISTORY_BYTES = 8_000_000
+_MAX_LISTS = 20
 _MAX_KEY = 128
 _LAST_FIRST_RIDDLE = 250  # The public demo and robots without the children's modes keep the first catalogue.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
@@ -634,7 +635,8 @@ def _history(path):
         if not isinstance(data, dict) or len(data) > _MAX_DEVICES or any(len(key) > _MAX_KEY for key in data):
             raise ValueError("Invalid history")
         for lists in data.values():
-            if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale", "word", "language"}:
+            # Lists of a newer server are kept, so that a rollback does not empty the file.
+            if not isinstance(lists, dict) or len(lists) > _MAX_LISTS or not all(_text(k) and len(k) <= _MAX_KEY for k in lists):
                 raise ValueError("Invalid history keys")
             for ids in lists.values():
                 if not isinstance(ids, list) or len(ids) > 150 or not all(_text(i) and len(i) <= _MAX_KEY for i in ids):

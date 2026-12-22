@@ -133,7 +133,8 @@ def save(conn, services, wanted, listener):
     try:
         member = _member(services, listener)
         if (member or listener.profile) and (member or {}).get(family_core.LANGUAGE) != lang:  # Not a stranger who only plays.
-            services.family.set_language(listener.household, listener.name, lang)
+            if not services.family.set_language(listener.household, listener.name, lang):
+                log.warning("Language not saved: the family store refused the entry")
     except Exception as exc:
         log.warning("Language not saved (%s)", type(exc).__name__)
 

@@ -180,6 +180,33 @@ def test_marks_belong_to_one_turn_and_to_the_cache_key():
     assert key({}) != key({"foreign": ("en-US", ("dog",))}) != key({"foreign": ("de-DE", ("dog",))})
 
 
+def test_only_a_multilingual_voice_changes_the_request():
+    """Another voice keeps its plain request and its cache key; a story pause survives next to foreign words."""
+    multi = _import("core.providers.tts.multi")
+    for voice, marked in ((ANDREW, True), ("hu-HU-NoemiNeural", False)):
+        tts, seen = multi.TTSProvider.__new__(multi.TTSProvider), []
+        tts.conn = SimpleNamespace(foreign_speech=("s1", "en-US", ("dog",)), sentence_id="s1", client_abort=False)
+        tts.current_sentence_id, tts._down_until, tts.cache = "s1", {}, PhraseCache({"enabled": False})
+        engine = engines.AzureEngine("azure", {"api_key": "k"})
+        engine.stream = lambda text, v, style, rate: seen.append(style) or iter([b"xx"])
+        tts.engines = {"azure": engine}
+        with patch.object(tts, "chain", return_value=[("azure", voice)]), patch.object(tts, "style", return_value={}), \
+                patch.object(tts, "device_id", return_value="d"), patch.object(tts, "_record"), patch.object(tts, "_log"):
+            list(tts._post("dog, azaz kutya", 24000).iter_content())
+            assert tts.speaks_foreign() is marked
+        assert seen == [{"foreign": ("en-US", ("dog",))} if marked else {}]
+    ssml = engines.AzureEngine("azure", {"api_key": "k"}).ssml_text("dog", ANDREW, {"foreign": ("en-US", ("dog",)), "pause_ms": 900})
+    assert "</lang><break time='900ms'/></voice>" in ssml
+
+
+def test_history_of_a_newer_server_is_kept(tmp_path):
+    path = tmp_path / "kids_played.json"
+    path.write_text(json.dumps({"d": {"quiz": ["q001"], "something_new": ["x1"]}}))
+    humor._history.cache_clear()
+    humor._remember(path, "d", "quiz", "q002", 150)
+    assert json.loads(path.read_text())["d"] == {"quiz": ["q001", "q002"], "something_new": ["x1"]}
+
+
 def test_old_azure_provider_marks_too():
     tts = azure.TTSProvider.__new__(azure.TTSProvider)
     tts.voice, tts.voice_lang, tts.xml_lang, tts.rate, tts.pitch = ANDREW, "en-US", "hu-HU", 0, 0

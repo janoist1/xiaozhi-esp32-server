@@ -148,6 +148,8 @@ class TTSProvider(TTSProviderBase):
         if foreign and self.speaks_foreign():
             # Side by side, not nested: SSML allows no <lang> inside <prosody>.
             body = "".join(f"<lang xml:lang='{lang}'>{toned(chunk)}</lang>" for lang, chunk in foreign_speech.split(text, foreign, self.xml_lang))
+            if pause_ms > 0:
+                body += f"<break time='{pause_ms}ms'/>"
             return (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{self.xml_lang}'>"
                     f"<voice name='{self.voice}'>{body}</voice></speak>")
         body = toned(text)

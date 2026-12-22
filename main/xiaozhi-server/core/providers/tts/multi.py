@@ -227,7 +227,11 @@ class TTSProvider(_azure.TTSProvider):
         """Whether the selected voice can say a word in another language."""
         name, voice = self.chain()[0]
         engine = self.engines[name]
-        return engine.kind == "azure" and foreign_speech.multilingual(voice or engine.default_voice())
+        return self._speaks_foreign(engine, voice or engine.default_voice())
+
+    @staticmethod
+    def _speaks_foreign(engine, voice):
+        return engine.kind == "azure" and foreign_speech.multilingual(voice)
 
     def style(self, sentence_end):
         story = story_mode.tts_params(getattr(self, "conn", None))
@@ -241,9 +245,8 @@ class TTSProvider(_azure.TTSProvider):
         cancelled = (lambda: self._cancelled(sentence_id)) if getattr(self, "conn", None) is not None else (
             lambda: False)
         device = self.device_id()
-        style = self.style(sentence_end)
-        if foreign := foreign_speech.of_turn(getattr(self, "conn", None), sentence_id, text):
-            style = {**style, "foreign": foreign}
+        base_style = self.style(sentence_end)
+        foreign = foreign_speech.of_turn(getattr(self, "conn", None), sentence_id, text)
         chain = self.chain()
         errors = []
         now = time.monotonic()
@@ -254,6 +257,8 @@ class TTSProvider(_azure.TTSProvider):
                 errors.append(f"{name}: cooling down")
                 continue
             voice = voice or engine.default_voice()
+            marked = foreign and self._speaks_foreign(engine, voice)  # Others read the plain text, under its usual cache key.
+            style = {**base_style, "foreign": foreign} if marked else base_style
             spoken = hu_normalize.normalize(text) if engine.normalize else text
             fallback = index > 0
             key = self.cache.key(name, voice, style, sample_rate, spoken) if self.cache.wants(spoken) else None
