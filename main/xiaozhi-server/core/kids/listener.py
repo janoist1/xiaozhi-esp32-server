@@ -309,7 +309,10 @@ def _whom(text, known=()):
 
     for i, word in enumerate(words):
         relative, places = _FOR_CHILD.fullmatch(word), ()
-        if relative or _MY_CHILD.fullmatch(word) and called(i + 1):
+        after = next((j for j in range(i + 1, len(words)) if words[j] not in _LINKS), i + 1)
+        if _MY_CHILD.fullmatch(word):
+            places = (after,)
+        elif relative:
             places = (i + 1, i - 1, *(j for j in range(i + 2, len(said)) if _TO.search(words[j])))
         elif _TO.search(word) and not _NOT_FOR.match(" ".join(words[i + 1:])):
             places = (i,)
@@ -331,7 +334,8 @@ _AGED = re.compile(rf"\b({_NUMBER})(?: es fel)? ?eves\w*")
 _AGED_WORDS = re.compile(r"\b(?:[Őő] )?\w+ ?éves\w*")
 _TO = re.compile(r"n[ae]k$")
 _CHILD = r"(?:kis|nagy|kereszt)?(?:unoka|lany|fi|gyerek|gyermek)(?:am|om|em|m)"
-_MY_CHILD = re.compile(_CHILD)
+_MY_CHILD = re.compile(rf"{_CHILD}(?:at|et)?")
+_LINKS = frozenset("pedig neve meg a az".split())  # "a kisunokám pedig Bence"
 _FOR_CHILD = re.compile(rf"(?:{_CHILD}|(?:kis)?(?:teso|testver|hug|unokahug)(?:om|em|m)|(?:unoka)?ocsem|barat(?:om|nom)|gyerek(?:ek|eim)?|unokaim|kicsi(?:k)?)n[ae]k")
 _NOT_FOR = re.compile(r"(?:hivnak|hivjak)\b|az? \w+(?:ja|je|jai|jei)(?:t|rol|val|vel)?\b")  # "Annának a kutyájáról"
 

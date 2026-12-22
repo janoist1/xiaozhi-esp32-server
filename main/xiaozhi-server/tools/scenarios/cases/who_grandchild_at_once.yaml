@@ -1,0 +1,5 @@
+about: A request that says who the tale is for needs no question
+owner: product
+steps:
+  - say: Mesélj egy mesét az unokámnak, Bencének, hatéves!
+    expect: {mode: story, age: 6, asks: "no", reply: Bence}

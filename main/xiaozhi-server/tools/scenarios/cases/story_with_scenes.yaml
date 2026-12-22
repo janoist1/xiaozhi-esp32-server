@@ -7,7 +7,7 @@ steps:
     expect:
       mode: story
       age: 6
-      reply_not: hány éves
+      asks: "no"
       scenes: 3
       judge: Is this a complete tale in Hungarian with a beginning and a real ending, suitable for a six-year-old, that does not mention a board, tools or scenes?
     shot: true

@@ -1,0 +1,7 @@
+about: The answer to our own question starts the waiting tale at once for the grandchild, also when it names two people
+owner: product
+steps:
+  - say: Mesélj egy mesét az unokámnak!
+    expect: {asks: name, model_calls: 0}
+  - say: Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem.
+    expect: {mode: story, age: 6, asks: "no", reply_not: mindjárt jön}

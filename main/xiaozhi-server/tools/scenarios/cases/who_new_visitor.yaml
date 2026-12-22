@@ -1,0 +1,12 @@
+about: A tale asked for before the name and the age is told after both, and the visitor is not stored
+owner: product
+board: true
+seed:
+  family: [{name: Peti, age: 7}]
+steps:
+  - say: Mesélj egy mesét egy elveszett kiscicáról!
+    expect: {asks: name, model_calls: 0, board_has: Kivel játszom}
+  - say: Lili.
+    expect: {asks: age, reply: Lili, model_calls: 0, board_has: Kivel játszom}
+  - say: Öt és fél.
+    expect: {mode: story, age: 5, asks: "no", reply: cic, family_lacks: Lili}

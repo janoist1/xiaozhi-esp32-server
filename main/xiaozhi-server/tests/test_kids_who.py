@@ -185,6 +185,15 @@ def test_a_request_for_the_grandchild(conn):
     assert ask(conn, "Ő hat éves.").listener.age == 6
 
 
+@pytest.mark.parametrize("reply", ["Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem.",
+                                   "Ilona vagyok, az unokám neve Bence, hat éves.", "Az unokámat Bencének hívják, hatéves."])
+def test_an_answer_with_two_people_starts_the_tale_for_the_child(conn, reply):
+    ask(conn, "Mesélj egy mesét az unokámnak a sárkányról!")
+    conn.story_active = False
+    plan = ask(conn, reply)
+    assert plan.story and "sárkányról" in plan.request and (plan.listener.name, plan.listener.age) == ("Bence", 6) and not plan.listener.adult
+
+
 def test_the_adult_is_not_the_child(conn):
     family(conn, Ilona=70)
     ask(conn, "Ilona vagyok!")

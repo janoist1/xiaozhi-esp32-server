@@ -53,7 +53,7 @@ def facts(turns):
     openings = [" ".join(norm(one[0]).split()[:2]) if one else "" for one in said]
     modes = [((t.row.get("kids") or {}).get("mode") or "") for _, t in turns]
     first = next((i + 1 for i, m in enumerate(modes) if m), None)
-    asked = sum(bool(re.search(r"hogy hívnak|hány éves|mi a neved", t.reply, re.I)) for _, t in turns)
+    asked = sum(checks.asked_who(t.reply) != "no" for _, t in turns)
     return dict(turns=len(turns), first_mode_turn=first, repeated_sentences=sum(n - 1 for n in counts.values() if n > 1),
                 repeated_back_to_back=len(back), same_opening_twice_in_a_row=sum(a == b != "" for a, b in zip(openings, openings[1:])),
                 asked_who=asked, words_per_reply=round(sum(len(" ".join(s).split()) for s in said) / max(1, len(said))),

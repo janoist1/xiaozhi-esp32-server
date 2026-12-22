@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass, field
 
 from core import kids
-from core.kids import library
+from core.kids import library, lines
 
 
 @dataclass
@@ -57,6 +57,23 @@ def reply(seen, patterns):
 
 def reply_not(seen, patterns):
     return _absent(patterns, seen.turn.reply, "reply")
+
+
+_WHO = {"name": ("who.name.play", "who.name.story"), "again": ("who.name.again",), "confirm": ("who.confirm",), "age": ("who.age",)}
+
+
+def asked_who(reply):
+    """The prepared question about the person in this reply: name, again, confirm, age, or "no"."""
+    for step, keys in _WHO.items():
+        for line in (line for key in keys for line in lines.catalog()[key]):
+            if re.search(r"\w+".join(map(re.escape, line.split("{name}"))), reply):
+                return step
+    return "free" if re.search(r"hogy hívnak|hány éves|mi a neved", reply, re.I) else "no"
+
+
+def asks(seen, wanted):
+    found = asked_who(seen.turn.reply)
+    return [] if found == str(wanted) else [f"asked about the person: {found}, expected {wanted}"]
 
 
 def words(seen, most):
@@ -179,7 +196,7 @@ def home_not(seen, patterns):
     return _absent(patterns, " ".join(f"{name}:{data.get('entity_id')}" for name, data in seen.home), "smart home calls")
 
 
-CHECKS = {f.__name__: f for f in (reply, reply_not, words, new_opening, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
+CHECKS = {f.__name__: f for f in (reply, reply_not, asks, words, new_opening, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
                                   solution_hidden, family_has, family_lacks, notes, home, home_not)}
 
 
