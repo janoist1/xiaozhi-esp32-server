@@ -325,7 +325,7 @@ FLAG = asked("Milyen sorrendben állnak a magyar zászló színei?", "piros, feh
     (FAST, "Nem a ló, hanem a gepárd!", "a gepárd"), (FAST, "A gepárd, nem a ló!", "a gepárd"), (FAST, "Az első? Nem, várj, a második!", "a ló"),
     (PEAK, "Jaj, nem a Badacsony? Akkor a Kékes! A Kékes lesz, ugye?", "a Kékes"), (KING, "Ez könnyű! Szent István! Ugye ő volt az első király?", "Szent István"),
     (PLANT, "Ez nehéz! Hmm... homokra és sóra? Nem, várj, fényre, vízre és levegőre!", "fényre, vízre és levegőre"), (PLANT, "Csak várj, homokra!", "homokra és sóra"),
-    (FLAG, "Piros, fehér, zöld? Nem, várj, zöld, fehér, piros!", None), (TOWER, "London vagy Párizs?", None), (TOWER, "London, Párizs", None), (TOWER, "A Párizs vagy a London? Nem, várj!", None), (FAST, "A ló nem a gepárd", None),
+    (FLAG, "Piros, fehér, zöld? Nem, várj, zöld, fehér, piros!", None), (PEAK, "Hmm, a Gellért-hegy? Jaj,", None), (PEAK, "A Badacsony vagy", None), (TOWER, "London vagy Párizs?", None), (TOWER, "London, Párizs", None), (TOWER, "A Párizs vagy a London? Nem, várj!", None), (FAST, "A ló nem a gepárd", None),
     (FAST, "Nem a ló.", None), (FAST, "Nem a ló, nem is a gepárd.", None), (TOWER, "London? Nem, várj, Párizs vagy Róma?", None), (FAST, "A gepárd! Nem, nem a gepárd!", None),
     (TOWER, "Londonban lakik a nénikém. Nem, várj, Párizsban voltunk nyáron.", None), (FAST, "Várj, mi az a gepárd?", None), (KING, "A király!", None)])
 def test_the_last_option_after_a_correction_counts(game, text, chosen):
@@ -591,6 +591,14 @@ def test_the_quiz_goes_on_after_small_talk_but_not_after_a_no(talk):  # noqa: F8
     assert real.active_riddle is None and real.said == []
 
 
+def test_a_wish_for_something_else_gets_the_menu(talk):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Mondj egy találós kérdést!")
+    say("Nem kell ötlet, unom. Mást akarok! Mit tudsz még?", [("start_mode", dict(kind="menu"))])
+    play(real)
+    assert "legyen?" in real.said[0] and isinstance(real.active_riddle, games.Offer)
+
+
 def test_a_finished_board_game_goes_on_through_the_model(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
@@ -665,7 +673,9 @@ def test_a_passed_on_move_must_be_in_the_sentence(kind, passed, said, right):
 @pytest.mark.parametrize("answer, sentence, right", [
     ("eper", "Az egér, tudom!", False), ("világítótorony", "Jaj, villám, na!", False), ("szél", "Szerintem ez jó, na!", False), ("szem", "Szerintem ez unalmas.", False),
     ("hal", "Nem hallod?", False), ("hal", "Mondtam már, hogy halak!", True), ("katica", "Jaj, katika, na!", True), ("a dagály", "Hát adagáj, mondtam!", True),
-    ("mi", "Mi ez?", False), ("kutya", "Nem tudom, mi az a kérdés, kutyám is van.", False), ("kutya", "Nem tudom, talán a kutyák!", True)])
+    ("mi", "Mi ez?", False), ("mi", "Mi?", False), ("mi", "Nem tudom, mi!", False), ("mi", "Mondd már meg, hogy mi!", False),
+    ("mi", "Mi! Mondtam már, hogy mi! Nem hallod, vagy tényleg béna vagy?", True), ("mi", "Várj, az nem a mi? Ré, mi! Mert visszakérdeztél, hogy mi!", True),
+    ("mi", "Mi! M-I! Most már tényleg unom, miért kell ezt ezerszer mondani?", True), ("kutya", "Nem tudom, mi az a kérdés, kutyám is van.", False), ("kutya", "Nem tudom, talán a kutyák!", True)])
 def test_only_a_really_similar_word_supports_an_answer(answer, sentence, right):
     assert passed_on.supported(replace(riddle(), item=dict(SNAIL, answer=answer, accept=[answer])), answer, sentence) is right
 

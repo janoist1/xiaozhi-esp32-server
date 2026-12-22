@@ -37,6 +37,7 @@ _ENDINGS = frozenset("t at et ot ra re rol tol ba be ban ben bol nak nek on en a
 _ASIDES = frozenset("konnyu egyszeru nehez megvan tudom ezt igen hu hihi jee hmm hm".split())  # Beside an answer these change nothing.
 # "A tüdőd? Nem, várj, a szíved!": what comes after one of these replaces what was said before.
 _CORRECTS = re.compile(r"\b(varj|varjal|inkabb|megis|hanem|jaj|vagy nem)\b")
+_UNFINISHED = re.compile(r" (?:varj|varjal|inkabb|megis|hanem|jaj|vagy nem)$")  # "A Gellért-hegy? Jaj," was cut off before the correction.
 _BARE_NO = re.compile(r"(?:(?:de|ja|vagy|o|nem) )*nem(?: (?:jo|az|is))?")
 _SMALL = frozenset("csak is mert hogy nem ne se sem".split())  # In an option these do not name it.
 _NOT = frozenset("nem ne se sem".split())
@@ -153,6 +154,8 @@ def choice(game, text):
     """The index of the chosen option, None when it is not clear."""
     if (last := decided(game, text)) is not None:
         return last
+    if _UNFINISHED.search(fold(text)):
+        return None
     said = _choice(game, text)
     if nth := _NTH.fullmatch(text.strip()):
         place = _choice(game, f"a {('első', 'második', 'harmadik')[int(nth[3]) - 1]}")

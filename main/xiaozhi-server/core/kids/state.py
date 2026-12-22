@@ -20,6 +20,7 @@ _RULES = (
     "{hard}"
     "- Tired of it, or it is too hard: ask once, for example \"{leave}\" Only if your last reply asked that, do not ask again: help, or stop if they want to. "
     "A bare \"igen\" to such a question means stop, a bare \"nem\" means that the game goes on: then ask for the next move.\n"
+    "- They want something else, or ask what else there is: call start_mode with that kind, or with kind \"menu\".\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
     "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
 )
@@ -103,9 +104,10 @@ _KINDS = {games.TICTACTOE: "tic_tac_toe", games.MEMORY: "memory", games.WORD: "w
 
 def _offer(game):
     kind = "quiz" if isinstance(game, quiz.Quiz) else _KINDS[game.kind]
-    return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one. If the user's words hold a yes or a wish to "
-            f"go on, call start_mode with kind \"{kind}\" at once and say nothing yourself: only the server can ask the next question. Never announce or "
-            "promise one. Anything else: answer it briefly, then ask whether to go on, unless they are tired of it.\n</game>")
+    return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one.\n"
+            "- They ask something or begin to tell something, also beside a yes: answer that first, briefly, or let them finish, then ask whether to go on.\n"
+            f"- Otherwise, a yes or a wish to go on: call start_mode with kind \"{kind}\" at once and say nothing yourself. Only the server can ask the next "
+            "question: never announce or promise one.\n- Tired of it, or something else wanted: do that, or offer something else.\n</game>")
 
 
 def _describe(game):
