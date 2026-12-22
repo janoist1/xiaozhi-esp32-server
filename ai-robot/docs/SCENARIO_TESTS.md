@@ -92,3 +92,25 @@ tools/scenarios/speech.sh --wavs folder    # real recordings: name.wav with the 
 One run is 43 s of sound: 0.2% of the free tier's 5 hours a month, 0.012 USD on the paid tier. The free tier allows one stream at a
 time, so the robot may not hear during the run. A clear synthetic voice is the easy case: it finds sentences the recogniser gets
 wrong even then. Children and the robot's microphone need real recordings.
+
+## Traps
+
+- First ask whether the scenario is at fault. Seen so far: a quiz request without an age (the robot rightly asks for it first), a judge
+  that did not know what the robot can do, and a repeated sentence in a tale, which is style there and a fault elsewhere.
+- Transcripts and history have no punctuation: the server strips it. Do not judge punctuation by them.
+- The judge is a model, too. Ask one narrow question and leave room ("up to eight sentences", not "about five").
+- `MIKROBI_SERVER` tests the other checkout as it is, uncommitted changes included. The report prints its path.
+- This repository is public. Keep names of private repositories, people and addresses out of scenarios and docs.
+
+## Open points (2026-12-22)
+
+Last full run on `ai-robot` 7a825c51: 10 of 12 passed. Both failures are the robot's, and both pass on `feat/kids-modes` 65b1bb39:
+`quiz_with_name` and `routine_during_quiz`.
+
+- The pictures of a tale failed in 2 of 6 plays since the settings match the live robot, so one pass of `story_with_scenes` proves nothing.
+  Once the model wrote broken JSON in the `board_show` call and the gateway dropped it. Once 620 characters went to the voice as one segment
+  and the board stayed on the first picture. Not fixed.
+- `drift.py` has not been run on the live configuration. The settings here come from notes and a list of the live tools.
+- The Claude CLI on this Mac (2.1.310) is older than the live gateway's (2.1.352).
+- `speech.sh` has never been sent to Azure: it needs the owner's OK. Only then is it known whether it works against the real service.
+- On the Pi `tests/test_scenarios.py` is skipped, because `time_machine` is not installed there.
