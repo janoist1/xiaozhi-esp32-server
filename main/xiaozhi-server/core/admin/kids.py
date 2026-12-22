@@ -23,7 +23,8 @@ NO_RULES = "életkori szabály nélkül"
 _MOVES = {"correct": "eltalálta", "reveal": "feladta, megfejtés elhangzott", "quiz_right": "eltalálta", "quiz_reveal": "nem találta el, megoldás elhangzott"}
 _GAME_MOVES = {"game_won": "a gyerek nyert", "game_lost": "a robot nyert", "game_draw": "döntetlen", "game_reveal": "nem találta ki"}
 _ROUND_MOVES = {"game_right": "jó válasz", "game_missed": "nem tudta, elhangzott a megoldás"}
-KINDS = {"riddle": "riddle", "quiz": "quiz", "story": "tale", "learning": "topic", "game": "word", "language": "language"}  # mode -> prepared content
+_ROUTINE_MOVES = {"routine_start": "elkezdte", "routine_done": "végigcsinálta", "routine_stop": "abbahagyta", "timer": "időzítő", "timer_stop": "időzítő leállítva"}
+KINDS = {"riddle": "riddle", "quiz": "quiz", "story": "tale", "learning": "topic", "game": "word", "language": "language", "routine": "routine"}  # mode -> prepared content
 STATUSES = {library.PASS: "ellenőrizve, használja", library.FIX: "javításra vár, nem használja", library.DROP: "elvetve, nem használja",
             library.UNCHECKED: "ellenőrzésre vár, nem használja"}
 
@@ -34,6 +35,8 @@ def _content(mode, band):
     if mode == "learning":
         grades = {grade_for_age(age) for age in range(band["from"], band["to"] + 1)}
         return [r for r in rows if grades & set(range(r["grades"][0], r["grades"][1] + 1))]
+    if mode == "routine" and band["from"] > 9:
+        return [r for r in rows if r["band"] == "7-9"]  # Older ones who ask get these.
     return [r for r in rows if (kids.fits(band, r) if mode == "riddle" else r["band"] == band["id"])]
 
 
@@ -80,7 +83,7 @@ def summary(services):
         enabled=_on(options.get("enabled", True)), ask=_on(options.get("ask_age", True)), questions=data["ask"], children=known,
         modes=dict(story=_on((config.get("story_mode") or {}).get("enabled", True)),
                    learning=_on(learning_settings(config).get("enabled", True)), riddle=True, quiz=_on(options.get("enabled", True)),
-                   game=_on(options.get("enabled", True)), language=_on(options.get("enabled", True))),
+                   game=_on(options.get("enabled", True)), language=_on(options.get("enabled", True)), routine=_on(options.get("enabled", True))),
         bands=[dict({k: band[k] for k in ("id", "label", "language", "story", "avoid", "learning")},
                     content={mode: dict(active=len(_active(_content(mode, band))), mix=_mix(_content(mode, band))) for mode in KINDS})
                for band in data["bands"]],
@@ -108,6 +111,8 @@ def items(services, query):
             row.update({k: r[k] for k in ("category", "word", "accept", "clues")})
         elif mode == "language":
             row.update(text=r["topic"], category=r["kind"], language=library.languages()[r["lang"]]["name"], words=r["words"])
+        elif mode == "routine":
+            row.update(title=r["name"], start=r["start"], end=r["end"], steps=[s["say"] + (f' ({s["seconds"]} mp)' if "seconds" in s else "") for s in r["steps"]])
         elif mode == "story":
             row.update({k: r[k] for k in ("title", "kind", "seed")})
         else:
@@ -123,7 +128,7 @@ def sessions(services, query):
     days = int(query.get("days", 7))
     if not 1 <= days <= MAX_DAYS:
         raise ValueError("Invalid range")
-    known = {r["id"]: r for kind in ("riddle", "quiz", "tale", "word", "language") for r in library.listed(kind)}
+    known = {r["id"]: r for kind in ("riddle", "quiz", "tale", "word", "language", "routine") for r in library.listed(kind)}
     found = {}
     for back in range(days):  # Newest first, one day in memory at a time, until there are enough.
         day = (date.today() - timedelta(days=back)).isoformat()
@@ -159,7 +164,12 @@ def _session(row, known, found):
     if used.get("move") == "ask_age" and "Megkérdezte a nevet és az életkort" not in entry["items"]:
         entry["items"].insert(0, "Megkérdezte a nevet és az életkort")
     item = known.get(used.get("item"))
-    if item and "title" in item:
+    if used["mode"] == "routine":
+        text = _ROUTINE_MOVES.get(used.get("move"))
+        if not text:
+            return
+        text = f'{item["name"]}: {text}' if item else text.capitalize()
+    elif item and "title" in item:
         text = f'{item["id"]}: „{item["title"]}” vázlata alapján, élőben elmesélve'
     elif used["mode"] == "language":
         if not item or used.get("move") not in ("game", *_ROUND_MOVES):

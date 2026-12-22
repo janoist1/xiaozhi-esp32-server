@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz  # ai-robot
+from core.kids import boards as kids_boards, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz, routines as kids_routines  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -1501,6 +1501,10 @@ class ConnectionHandler:
             if commit and joke:
                 commit.activate()
                 self._humor_starter = True
+            elif plan.routine:  # An open riddle or game stays open.
+                if plan.routine.apply:
+                    self._pending_riddle = plan.routine.apply
+                    self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
             elif not commit:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
                 if plan.question:  # An unheard question must not claim the next turn.
@@ -2587,6 +2591,7 @@ class ConnectionHandler:
             self._humor_closed = True
             self._pending_riddle = self._pending_board = self.kids_question = None
             self.active_riddle = self.last_humor = None
+        kids_routines.leaving(self)
         lesson.finish(self)
         consent.end(self)
         voiceid.disconnect(self)

@@ -694,7 +694,7 @@ async function story(view) {
 }
 
 // What the children's modes draw from. Read-only.
-const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz", game: "Játékok", language: "Nyelvek"};
+const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés", quiz: "Kvíz", game: "Játékok", language: "Nyelvek", routine: "Napi rutin és időzítő"};
 async function kidsPage(view) {
   const [data, sessions] = await Promise.all([api("kids"), api("kids/sessions")]);
   const line = (label, text) => el("p", "", el("strong", "", label + " "), text);
@@ -746,6 +746,8 @@ async function kidsPage(view) {
   view.append(mode("language", "Angol és német: három szó vagy mondat egy körben, utána kérdések. A német főnevek névelővel és többes számmal hangzanak el. A gyerek magyarul vagy sorszámmal válaszol, a kiejtését nem értékeli.",
     "Semmi. A kérdést és az értékelést a szerver adja. Csak olyan robothanggal indul el, amelyik idegen nyelven is jól beszél.",
     [checked("language"), table("language"), browse("language")]));
+  view.append(mode("routine", "Reggeli és esti készülődés, fogmosás, rendrakás, táskapakolás lépésenként. A nagyobbak is a 7-9 évesekét kapják. Időzítőt bárki kérhet: három percig a robot szól, hosszabb időt nyitott tábla mér, legfeljebb egy órát.",
+    "Semmi. A lépéseket és az időt a szerver kezeli. A szerver újraindítása törli a futó időzítőt.", [checked("routine"), table("routine"), browse("routine")]));
 
   function browse(key) {
     const list = el("div", "stack"), search = input("search", "", {placeholder: "Keresés"});
@@ -757,6 +759,7 @@ async function kidsPage(view) {
       list.replaceChildren(small(hits.length + " találat"), ...hits.map(r => {
         const box = el("details", "", el("summary", "", (r.active ? "" : "⏸ ") + (r.title || r.question || r.word || (r.subject || r.language) + ": " + r.text)));
         if (key === "story") box.append(line("Műfaj:", r.kind), line("Vázlat:", r.seed));
+        else if (key === "routine") box.append(line("Kezdés:", r.start), ...r.steps.map((s, i) => line(i + 1 + ".", s)), line("Befejezés:", r.end));
         else if (key === "learning") box.append(line("Szint:", r.level), line("Tanterv:", r.curriculum || "tanterven felüli"));
         else if (key === "language") box.append(line("Fajta:", r.category), ...r.words.map(w =>
           line(w.say + (w.plural ? " (" + w.plural + ")" : "") + ":", [w.means, ...w.accept].join(", "))));

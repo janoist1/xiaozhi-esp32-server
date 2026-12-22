@@ -14,6 +14,7 @@ from core.handle.abortHandle import handleAbortMessage
 from core.handle.intentHandler import handle_user_intent
 from core.utils.output_counter import check_device_output_limit
 from core.handle.sendAudioHandle import send_stt_message, SentenceType
+from core.kids import routines  # ai-robot
 from core.utils import follow_up  # ai-robot
 from core.utils import barge_in  # ai-robot
 
@@ -51,6 +52,7 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     # 设备长时间空闲检测，用于say goodbye
     await no_voice_close_connect(conn, have_voice)
     await follow_up.check(conn, have_voice)  # ai-robot: one question after a few silent seconds
+    await routines.check(conn, have_voice)  # ai-robot: timers and timed steps
     # 接收音频
     if not consent.stale(conn, turn):
         await conn.asr.receive_audio(conn, pcm_frame, have_voice)

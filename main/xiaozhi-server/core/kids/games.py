@@ -470,7 +470,7 @@ def route(game, transcript, *, rng=random):
 
 
 REQUESTS = ("kvízezzünk", "kérek egy kvízt", "kvízkérdést", "találós kérdést", "szókitalálót", "játsszunk amőbát", "játsszunk memóriát",
-            "tanuljunk angolul", "tanuljunk németül")
+            "tanuljunk angolul", "tanuljunk németül", "mossunk fogat", "állíts be időzítőt")
 
 
 def phrase_hints(game):
