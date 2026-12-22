@@ -99,6 +99,13 @@ def test_covers_do_not_show_an_answer():
     for item, cover in covers:
         answers = set(re.findall(r"\w+", " ".join([item["answer"], *item["accept"]]).lower()))
         assert not answers & set(SHOWN[cover].split()), (item["id"], cover)
+        # The page can be inspected: name and alt text depend on the category only, and the solution's picture is not there yet.
+        riddle = cover.startswith("riddle-")
+        ops = boards.riddle_ops(item, len(item["hints"])) if riddle else boards.quiz_ops(item, [item["answer"], *item["wrong"]])
+        assert [op for op in ops if op["op"] in ("image", "draw", "svg")] == [
+            {"op": "image", "id": "cover", "asset": cover, "alt": "Rejtély" if riddle else "Kvíz"}]
+        assert not answers & set(re.findall(r"[^\W_]+", cover)), (item["id"], cover)
+        assert not any(op.get("id") in ("answer", "why") for op in ops)
 
 
 def test_a_picture_waits_for_the_voice(monkeypatch):
