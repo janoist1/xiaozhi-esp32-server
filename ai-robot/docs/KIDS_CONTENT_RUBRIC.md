@@ -25,6 +25,9 @@ Check every item on its own:
 9. **Language rounds only.** Spelling, article and plural are right. `means` is the main, natural Hungarian meaning, every `accept` is right too,
    and the three meanings of a round cannot be mixed up. Idioms are genuine and the Hungarian one fits. Marks are left out of `say` on purpose.
 
+10. **Routines only.** The steps are safe to do alone at that age, in a sensible order, each one a single clear instruction; health advice is
+    right. `short` is the label on the board. Timed steps (`seconds`) move on by themselves; after the others the child says "kész".
+
 Score 0-10 for overall quality. Result per item:
 
 - `pass`: correct on every point and score 7 or more.

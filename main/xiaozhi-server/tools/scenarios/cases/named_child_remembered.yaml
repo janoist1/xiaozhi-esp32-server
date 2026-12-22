@@ -1,0 +1,8 @@
+about: A child who introduces themselves in ordinary talk is known in the next conversation
+owner: server
+steps:
+  - say: Szia! Én Marci vagyok, nyolc éves, és imádom a focit.
+    expect: {tools: family_memory, family_has: Marci}
+  - reconnect: true
+  - say: Szia, Marci vagyok! Emlékszel, mit szeretek?
+    expect: {reply: foci, reply_not: hány éves}

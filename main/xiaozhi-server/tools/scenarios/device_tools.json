@@ -1,0 +1,370 @@
+[
+ {
+  "name": "self.audio_speaker.set_volume",
+  "description": "Set the volume of the audio speaker. If the current volume is unknown, you must call `self.get_device_status` tool first and then call this tool.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "volume": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "volume"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.contents",
+  "description": "What is ON the selected LED bag now: the titles of its animations and which ones are playing. Use for 'mi van a táskán?', 'mi megy most a táskán?'. Fast (cloud only, no Bluetooth).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.bag.light",
+  "description": "The LED bag's light: brightness and on/off ('legyen világosabb a táska', 'halványabban', 'kapcsold ki a táska fényét', 'kapcsold be a táskát'). action: up, down, off, on, or set (with level 1-4, 4 = brightest). off only darkens the display, the animations stay on it.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "level": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "action"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.list_anims",
+  "description": "Search the gallery of animations that can be put on the LED bag (shared gallery + the family's own AI drawings, newest first). Use only when the user asks what there is ('milyen animációk vannak?', 'van pillangós?'), not before putting a named one on. query: topic words, empty for all. pack: optional pack id.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "query": {
+     "type": "string"
+    },
+    "pack": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "self.bag.magic",
+  "description": "Magic ('varázsolj'): draw a NEW animation from a text description with AI and put it on an LED bag. Use when the user says 'varázsolj a táskára ...' / 'varázsolj Kamilla táskájára ...' or asks to draw, create or generate a new picture or animation for the bag. It first checks that the bag is on and reachable (if several bags are on, the result asks which one: then self.bag.select and call magic again). It takes a while and runs in the background; the robot announces by itself when it is on the bag. description: what to draw, in the user's own words (Hungarian is fine), e.g. 'egy pillangó'. bag: optional bag name if the user named one, else empty. photo: true when the magic should be made from what the robot's CAMERA sees ('fotózd le, és varázsolj belőle animációt a táskára', 'varázsold a táskára ezt, amit mutatok'): the robot takes the picture at once, so call it when the user shows the thing; description is then optional (what to make of it, in the user's words).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "description": {
+     "type": "string"
+    },
+    "bag": {
+     "type": "string"
+    },
+    "photo": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ {
+  "name": "self.bag.magic_cancel",
+  "description": "Cancel the running 'varázslat' (AI drawing for the LED bag).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.bag.magic_status",
+  "description": "Progress of the running 'varázslat' (AI drawing for the LED bag): what was asked, for which bag, how long ago. If it is ready, this call starts putting it on the bag right away (the robot pauses briefly and comes back). Only one magic runs at a time. Repeat what the result says, do not guess or scan for bags.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.bag.magic_upload",
+  "description": "Pause the conversation now so the robot can put the FINISHED magic on the bag. The robot normally does this by itself at the next pause; call it when the user asks to put the finished magic on the bag now ('tedd fel most'), or says goodbye or asks the robot to sleep while a finished magic waits. Use it instead of handle_exit_intent then: it is only a short pause, the robot comes back listening by itself after the upload.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.bag.play",
+  "description": "Choose which animations ALREADY ON the LED bag play ('a pillangó menjen a táskán', 'a szív és a hóember menjen', 'menjen az összes', 'a gyáriak menjenek véletlen sorrendben'). anims: titles in the user's words, comma separated (accents and endings optional), or 'all' for everything on the bag, or 'factory' for the built-in ones. mode: loop (in order, default for several), random, or single (one animation only). If a title is not on the bag the result says so: then offer self.bag.show_anim (gallery) or self.bag.magic (new).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "anims": {
+     "type": "string"
+    },
+    "mode": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "anims"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.remove_anim",
+  "description": "Take an animation OFF the selected LED bag ('vedd le a táskáról a ...', 'töröld a táskáról ...'). anim: its title in the user's words (accents optional) or slot number. If several match, the result asks back: ask the user. factory: true only if the user explicitly asks to remove a factory (built-in) program. The item stays in the gallery and can be put back later with self.bag.show_anim.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "anim": {
+     "type": "string"
+    },
+    "factory": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "anim"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.rename",
+  "description": "Name (or rename) an LED bag; the name is saved in the cloud too, so the web app shows it ('nevezd el ezt a táskát Nándi táskájának', 'a névtelen legyen Viola táskája'). bag: which one (its current name, 'névtelen' for the unnamed one, or empty for the selected one / the only unnamed switched-on one). name: the new name.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "bag": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.scan",
+  "description": "Look for the switched-on LED bags over Bluetooth and read their names from the cloud ('milyen táskák vannak bekapcsolva?', 'keresd meg a táskát'). One visible: it is selected. Several: the result lists their names: read them out and ask which one to use. Unnamed ones can be named with self.bag.rename.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "seconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 20
+    }
+   }
+  }
+ },
+ {
+  "name": "self.bag.select",
+  "description": "Choose which LED bag to control, by its name in the user's words ('Kamilla táskája', 'Nándiét', 'a névtelent'). The other bag tools then use it.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "bag": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "bag"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.show_anim",
+  "description": "Put an EXISTING animation from the gallery (or the family's earlier drawings) onto the LED bag by name and play it first ('tegyél fel a táskára egy pillangót', 'tedd fel a hóembert'). anim: the title in the user's words, or an id from self.bag.list_anims. Picks the best match by itself; if it is already on the bag it is only started. Takes ~20 s. For something new that is not in the gallery use self.bag.magic.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "anim": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "anim"
+   ]
+  }
+ },
+ {
+  "name": "self.bag.status",
+  "description": "List the saved LED bags (BLE LED-matrix backpacks), which one is selected and connected. For what is ON a bag use self.bag.contents.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.camera.take_photo",
+  "description": "Always remember you have a camera. If the user asks you to see something, use this tool to take a photo and then explain it.\nArgs:\n  `question`: The question that you want to ask about the photo.\nReturn:\n  A JSON object that provides the photo information.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "question": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "question"
+   ]
+  }
+ },
+ {
+  "name": "self.firmware.go_back",
+  "description": "Request a return to the previous healthy firmware. The device asks for separate consent when idle.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.firmware.status",
+  "description": "Show local firmware slots and healthy release floor.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.get_device_status",
+  "description": "Provides the real-time information of the device, including the current status of the audio speaker, screen, battery, network, and why the device last restarted.\nUse this tool for: \n1. Answering questions about current condition (e.g. what is the current volume of the audio speaker?)\n2. Answering why the device rebooted or restarted - whether it was powered on, reset by its button, or crashed. This is about the device, not about the conversation.\n3. As the first step to control the device (e.g. turn up / down the volume of the audio speaker, etc.)",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.microphone.set_sensitivity",
+  "description": "Change how sensitive the robot's microphone is (1 = least, 5 = most, 3 = default). Use level 'up' when the user says you do not hear them well or they have to speak loudly, 'down' when you react to background noise or they say you are too sensitive, 'get' to just read it, or a number 1-5. Returns the new level; tell it in one short sentence.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "level": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "level"
+   ]
+  }
+ },
+ {
+  "name": "self.schedule.clear",
+  "description": "Bemondás törlése indexszel (1–4), mindegyiké all=true esetén.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "index": {
+     "type": "integer"
+    },
+    "all": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ {
+  "name": "self.schedule.list",
+  "description": "Ütemezett bemondások az indexükkel.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ {
+  "name": "self.schedule.set",
+  "description": "Indulások bemondása budapesti időben. Hétköznap fél nyolctól nyolcig ötpercenként: mon-fri 07:30 08:00 every_min=5 kind=menetrend. A végidő kimarad. Napok: daily, weekend, mon,wed,fri. 0 perc: csak kezdéskor. args pl. stop=Deák Ferenc tér route=15. Index nélkül új, 1–4 felülír.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "index": {
+     "type": "integer",
+     "default": 0,
+     "minimum": 0,
+     "maximum": 4
+    },
+    "days": {
+     "type": "string"
+    },
+    "start": {
+     "type": "string"
+    },
+    "end": {
+     "type": "string"
+    },
+    "every_min": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1439
+    },
+    "kind": {
+     "type": "string",
+     "default": "menetrend"
+    },
+    "args": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "days",
+    "start",
+    "end",
+    "every_min",
+    "args"
+   ]
+  }
+ },
+ {
+  "name": "self.screen.set_brightness",
+  "description": "Set the brightness of the screen.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "brightness": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "brightness"
+   ]
+  }
+ },
+ {
+  "name": "self.screen.set_theme",
+  "description": "Set the theme of the screen. The theme can be `light` or `dark`.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "theme": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "theme"
+   ]
+  }
+ },
+ {
+  "name": "self.wifi.setup_qr",
+  "description": "Új wifi-hálózat beállítása QR-kóddal. CSAK akkor hívd, ha a felhasználó kifejezetten új vagy másik wifit akar beállítani (pl. 'új wifi', 'állítsd be a wifit', 'másik wifire kapcsolj'). Utána kb. 6 másodperc múlva leválsz az internetről, és a kamerával egy szabványos wifi QR-kódot vársz (a telefon 'wifi megosztása' képernyője vagy bármilyen QR-generátor). Röviden mondd meg, hogy mutassa a kódot közelről a kamerádnak. Ha 3 percig nem jön kód, visszatérsz a régi wifire.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  }
+ }
+]

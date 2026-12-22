@@ -173,8 +173,22 @@ Same rules: shared age source, bands, voice first, board optional, checked conte
 
 1. **Spoken games:** done, see above.
 2. **Languages:** done, see above.
-3. **Routine and timer:** morning, tooth brushing, study breaks, ages 4-9; steps are ticked off by voice, with a countdown on the board. First
-   step: existing timers in robot and server, and what sleep does to a running one.
+3. **Routine and timer:** done, see below.
+
+### Routine and timer
+
+Found first: neither robot nor server had a timer. The firmware's `self.schedule.*` only announces departures, by the minute. After 120 s of silence
+the conversation closes, and the server cannot wake a sleeping robot. Hence:
+
+- State belongs to the robot (`core/kids/routines.py`), not to the connection, so falling asleep loses nothing for 30 minutes. It is in memory
+  only: a server restart ends it.
+- **Up to 3 minutes** the conversation is kept open and the robot says when time is up (each full minute too). **3 to 60 minutes** need an open
+  board: it counts down and rings by itself, also while the robot sleeps. Without a board the robot says that it cannot, instead of failing silently.
+- The robot speaks unasked only from the microphone stream (`follow_up.speak`), so only while it listens, never into a sentence or an open turn.
+- Routines (`routines_hu.json`, checked like all content): morning, teeth, evening, tidying, school bag. "Kész" ticks a step off; tooth-brushing steps
+  of 30 s move on alone. "Mossunk fogat" inside the morning returns to it. No age question; an unknown age gets the version for 4-6.
+- The board's `countdown` uses the server's clock (the `Date` header). Browsers allow sound only after a touch, hence the bell button.
+- To ring on the robot itself after 3 minutes, the firmware needs a one-shot timer that survives sleep.
 
 ## Later: tablet microphone on the board (only after a good trial)
 

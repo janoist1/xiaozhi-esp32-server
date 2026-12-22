@@ -1,0 +1,61 @@
+# data/.config.yaml of the isolated server. Behaviour as on the live robot on 2026-12-22, see drift.py.
+# The names in braces are filled in by sandbox.py. No secrets: everything is local.
+server:
+  ip: 127.0.0.1
+  port: {ws_port}
+  http_port: {http_port}
+  websocket: ws://127.0.0.1:{ws_port}/xiaozhi/v1/
+  vision_explain: http://127.0.0.1:{http_port}/mcp/vision/explain
+  auth:
+    households_file: data/households.yaml
+
+# As in ai-robot/config.example.yaml. The robot's rules and personality are in prompts/agent-prompt.txt.
+prompt: Always answer in Hungarian.
+prompt_template: prompts/agent-prompt.txt
+system_error_response: "Bocsi, most egy kicsit elakadtam, próbáljuk újra kicsit később."
+end_prompt: {{enable: false}}
+enable_greeting: false
+enable_wakeup_words_response_cache: false
+wakeup_words: [Mikrobi, mikrobi]
+delete_audio: true
+
+selected_module: {{VAD: SileroVAD, ASR: AzureASR, LLM: Gateway, VLLM: Gateway, TTS: MultiTTS, Memory: nomem, Intent: function_call}}
+VAD:
+  SileroVAD: {{type: silero}}
+ASR:
+  AzureASR: {{type: azure, output_dir: tmp/}}
+LLM:
+  Gateway: &gateway
+    type: openai
+    base_url: {gateway}
+    model_name: claude
+    api_key: {name}
+    max_tokens: 400
+    timeout: {{connect: 3, read: 60, write: 5, pool: 2}}
+    max_retries: 0
+VLLM:
+  Gateway: *gateway
+TTS:
+  MultiTTS:  # The voice decides which tools and language rules are in the prompt. No sound effect: the sound is silence here.
+    type: multi
+    language: Hungarian
+    output_dir: tmp/
+    default: azure
+    engines:
+      azure: {{type: azure, api_key: none, rate: 8, pitch: 22, voices: {{en-US-AndrewMultilingualNeural: Andrew}}}}
+Intent:
+  function_call:
+    type: function_call
+    functions: [get_departures, home_control, family_memory, voice_profile]
+plugins:
+  get_departures: {{tokens_file: data/homestop.env, base_url: {home}}}
+  home_control: {{tokens_file: data/home_assistant.env}}
+  family_memory: {{file: data/family.json}}
+
+# A 60 ms sound packet is sent every {packet_ms} ms, so playback-paced behaviour stays real, only faster.
+tts_audio_send_delay: {packet_ms}
+thinking_filler: true
+story_mode: {{enabled: true, pause_ms: 1000}}
+voiceprint_local: {{enabled: true, model_url: ""}}  # Its tool and prompt parts are there. Without a model nobody is recognised.
+board: {{public_base_url: "https://board.test"}}
+log: {{log_level: DEBUG}}

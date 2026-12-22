@@ -1,0 +1,41 @@
+"""The scenario files are valid and the checks notice what they should. No server and no model."""
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("time_machine")
+from tools.scenarios import checks, drift
+from tools.scenarios.scenario import CASES, load
+
+
+@pytest.mark.parametrize("path", sorted(CASES.glob("*.yaml")), ids=lambda p: p.stem)
+def test_case_loads(path):
+    assert load(path)["steps"]
+
+
+def seen(sentences=(), mode=None, board=()):
+    row = {"kids": {"mode": mode}} if mode else {}
+    turn = SimpleNamespace(reply=" ".join(sentences), sentences=list(sentences), row=row, frames=[(0, list(board))], device_calls=[])
+    return checks.Seen(turn=turn, board=list(board), calls=1, family=[{"name": "Zsófi"}], notes=[], home=[])
+
+
+def test_expectations():
+    quiz = {"op": "quiz", "question": "Mi ez?", "choices": ["a", "b", "c"]}
+    now = seen(["Szia, Zsófi!"], "quiz", [quiz])
+    good = {"reply": "zsófi", "mode": "quiz", "model_calls": 1, "board": {"quiz": 1, "choices": 3}, "family_has": "Zsófi"}
+    bad = {"reply": "peti", "mode": "story", "model_calls": 0, "board": "empty", "family_lacks": "Zsófi"}
+    assert checks.run(good, now) == []
+    assert len(checks.run(bad, now)) == len(bad)
+
+
+def test_repeated_sentence_is_a_fault_except_in_a_tale():
+    twice = ["Én Mikrobi vagyok.", "Én Mikrobi vagyok."]
+    assert checks.always(seen(twice))
+    assert not checks.always(seen(twice, "story"))
+
+
+def test_drift_names_settings_but_no_values_or_credentials():
+    live = {"story_mode": {"pause_ms": 700}, "selected_module": {"TTS": "A"}, "TTS": {"A": {"api_key": "s3cret", "rate": 1}, "B": {"rate": 2}},
+            "ASR": {"x": 1}, "extra": {"password": "s3cret", "size": 5}}
+    ours = {"story_mode": {"pause_ms": 1000}, "selected_module": {"TTS": "A"}, "TTS": {"A": {"rate": 1}}}
+    assert list(drift.differences(live, ours)) == ["only live  extra.size", "differs    story_mode.pause_ms"]

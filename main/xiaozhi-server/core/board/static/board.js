@@ -185,6 +185,66 @@ function grid(op) {
   return box;
 }
 
+// The server's clock counts: a tablet can be minutes off.
+let skew = 0, skewKnown = false, ticking, sound, wakeLock;
+function askServerClock() {
+  if (skewKnown) return;
+  skewKnown = true;
+  const asked = Date.now();
+  fetch("/board/static/board.js", {method:"HEAD", cache:"no-store"}).then(r => {
+    const server = Date.parse(r.headers.get("Date"));
+    // The header has whole seconds only.
+    if (server && Math.abs(server + 500 - (asked + Date.now()) / 2) > 1500) skew = server + 500 - (asked + Date.now()) / 2;
+  }).catch(() => { skewKnown = false; });
+}
+function chime() {
+  if (sound?.state !== "running") return;
+  [0, .35, .7].forEach((at, i) => {
+    const tone = sound.createOscillator(), gain = sound.createGain(), start = sound.currentTime + at;
+    tone.frequency.value = [660, 784, 988][i];
+    gain.gain.setValueAtTime(.25, start);
+    gain.gain.exponentialRampToValueAtTime(.001, start + .6);
+    tone.connect(gain).connect(sound.destination);
+    tone.start(start);
+    tone.stop(start + .6);
+  });
+}
+function letSleep() {
+  wakeLock?.then(lock => lock?.release()).catch(() => {});
+  wakeLock = undefined;
+}
+const rung = new Set();
+function countdown(op) {
+  askServerClock();
+  const box = el("div", "countdown"), time = el("div", "clock"), bar = el("progress"), ring = el("button", "ring", "🔔 Koppints ide, hogy a végén szóljak!");
+  bar.max = op.total;
+  bar.setAttribute("aria-label", "Hátralévő idő");
+  time.setAttribute("role", "timer");
+  ring.onclick = () => {  // Browsers allow sound only after a touch.
+    sound ??= new AudioContext();
+    sound.resume().then(draw);
+  };
+  function draw() {
+    const left = Math.min(op.total, Math.max(0, Math.ceil((op.ends - Date.now() - skew) / 1000)));
+    time.textContent = left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "Letelt!";
+    bar.value = left;
+    box.className = left ? "countdown" : "countdown over";
+    ring.hidden = !left || op.total < 60 || sound?.state === "running";
+    if (left) return;
+    clearInterval(ticking);
+    letSleep();
+    // An old picture loaded again later stays silent.
+    if (!rung.has(op.ends) && Date.now() + skew - op.ends < 5000) chime();
+    rung.add(op.ends);
+  }
+  wakeLock ??= navigator.wakeLock?.request("screen").catch(() => null);
+  clearInterval(ticking);
+  ticking = setInterval(draw, 250);
+  box.append(time, bar, ring);
+  draw();
+  return box;
+}
+
 function quiz(op) {
   const choices = el("div", "choices");
   op.choices.forEach((text, i) => choices.append(el("div", "choice", el("b", "", "ABC"[i]), el("span", "", text))));
@@ -218,6 +278,7 @@ function render(ops) {
       items.set(op.id, op);
     }
   }
+  clearInterval(ticking);
   const figures = [], copy = [], quizzes = [], alts = [];
   let shapes, title, caption;
   for (const op of items.values()) {
@@ -249,9 +310,11 @@ function render(ops) {
       case "svg": figures.push(asset(op, highlights.get(op.id))); break;
       case "diagram": figures.push(diagram(op)); break;
       case "grid": figures.push(grid(op)); break;
+      case "countdown": figures.push(countdown(op)); break;
       case "quiz": quizzes.push(quiz(op)); break;
     }
   }
+  if (![...items.values()].some(op => op.op === "countdown")) letSleep();
   if (shapes) shapes.setAttribute("aria-label", alts.join(" "));
   // A picture and a quiz share the upper area. Without either the quiz takes the whole sheet.
   const quizOnly = quizzes.length && !figures.length && !copy.length;

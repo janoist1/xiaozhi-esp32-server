@@ -51,7 +51,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz  # ai-robot
+from core.kids import boards as kids_boards, games as kids_games, languages as kids_languages, modes as kids_modes, quiz as kids_quiz, routines as kids_routines  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -1501,6 +1501,10 @@ class ConnectionHandler:
             if commit and joke:
                 commit.activate()
                 self._humor_starter = True
+            elif plan.routine:  # An open riddle or game stays open.
+                if plan.routine.apply:
+                    self._pending_riddle = plan.routine.apply
+                    self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
             elif not commit:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
                 if plan.question:  # An unheard question must not claim the next turn.
@@ -2435,7 +2439,12 @@ class ConnectionHandler:
                 Action.ERROR,
             ]:
                 text = voiceid.output(self, result.response or result.result)
-                if streamed_text and text in streamed_text:
+                # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
+                if streamed_text:
+                    from core.utils.spoken_dedupe import unspoken_part
+
+                    text = unspoken_part(text, streamed_text)
+                if not text:
                     self.logger.bind(tag=TAG).debug(
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
                     )
@@ -2446,7 +2455,8 @@ class ConnectionHandler:
                     self.tts.store_tts_text(current_sentence_id, text)
                 if self._turn_cancelled(current_sentence_id):
                     return
-                self.dialogue.put(Message(role="assistant", content=text))
+                if text:  # the streamed part is already in the dialogue
+                    self.dialogue.put(Message(role="assistant", content=text))
             elif result.action == Action.REQLLM:
                 need_llm_tools.append((result, tool_call_data))
             elif result.action == Action.RECORD:
@@ -2587,6 +2597,7 @@ class ConnectionHandler:
             self._humor_closed = True
             self._pending_riddle = self._pending_board = self.kids_question = None
             self.active_riddle = self.last_humor = None
+        kids_routines.leaving(self)
         lesson.finish(self)
         consent.end(self)
         voiceid.disconnect(self)

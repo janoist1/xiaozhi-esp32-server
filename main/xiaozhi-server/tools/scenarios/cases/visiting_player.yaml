@@ -1,0 +1,11 @@
+about: Somebody who only plays once is not stored in the family memory
+owner: kids-modes
+seed:
+  family: [{name: Peti, age: 7}]
+steps:
+  - say: Kvízezzünk!
+    expect: {reply: hány éves}
+  - say: Lili vagyok, és kilenc éves.
+    expect: {mode: quiz, age: 9, family_lacks: Lili}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, family_lacks: Lili, family_has: Peti}
