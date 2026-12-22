@@ -787,6 +787,17 @@ class OtaStore:
                        (enabled, board, channel, pin, channel_sha, target if allow_downgrade else None, device))
             self._assign(db, device)
 
+    def update_status(self, device):
+        """Read-only summary for the robot's voice tool. Never changes an assignment."""
+        with self._db() as db:
+            row = self._device(db, device)
+            if not row:
+                return dict(running=None, available=None, state=None)
+            release = self._release(db, row["sha"]) if row["sha"] else None
+            available = release["version"] if release and self._allowed_target(db, row, release) else None
+            return dict(running=row["running"], available=available, state=row["state"],
+                        downgrade=bool(available and row["downgrade_sha"] == row["sha"]))
+
     def offer_now(self, device):
         with self._db() as db:
             row = self._device(db, device)
