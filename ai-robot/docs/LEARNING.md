@@ -17,9 +17,9 @@ sleep. Outside a lesson the prompt, the tools and the reply path are unchanged.
   lesson, 0 of 16 answers were taken for a command or a stop, but 8 of 16 off-topic remarks inside a lesson still got the block.
 - **Who:** the child is the one who says "X vagyok", or the voice that is recognised for sure, or the only profile when
   voice recognition is off. A probable voice only sets the level. Grade: spoken, then profile, then the age in the family
-  memory, then the robot asks once. Another child takes over by saying who they are, or by asking for a lesson in a voice
+  memory, then the robot asks once. Stories and riddles use the same lookup: [KIDS_MODES.md](KIDS_MODES.md). Another child takes over by saying who they are, or by asking for a lesson in a voice
   recognised for sure. Other remarks from a different known voice are answered but stay out of the notes.
-- **Profiles** (edited in the family portal, branch `feat/portal`; without it nothing edits them): grade 1-8, favourite subjects, learning mode on/off, homework help
+- **Profiles** (edited in the family portal, branch `feat/portal`; without it nothing edits them): grade 1-10 (younger children by age), favourite subjects, learning mode on/off, homework help
   (`answers`, `explain`, `hints`).
 - **Notes:** when a lesson with at least two logged child turns ends, one background call with the memory digest's provider
   notes up to three topics as `new`, `practice` or `good`. The next lesson sees the last six of that child. Story turns are
