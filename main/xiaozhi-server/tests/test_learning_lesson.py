@@ -42,6 +42,7 @@ def say(conn, text, speaker=None, reply="Jó."):
 
 
 @pytest.mark.parametrize("text", [
+    "Tanítsál meg engem összeadni!", "Megtanítasz számolni?", "Tanítanál nekem matekot?",
     "Tanuljunk!", "Robi, tanuljunk matekot!", "Szeretnék angolt tanulni.", "Gyakoroljuk a szorzótáblát!", "Kvízezzünk!",
     "Csinálj egy kvízt az állatokról!", "Kérdezz ki történelemből!", "Segíts a matek háziban!", "Segíts a leckében!",
     "Taníts meg számolni!", "Segíts a matekban, nem értem!", "Nem tudom a verset, kérdezz ki!", "Kikérdezel?",
