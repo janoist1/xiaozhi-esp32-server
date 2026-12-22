@@ -135,3 +135,17 @@ Same rules: shared age source, bands, voice first, board optional, checked conte
    whether the recogniser understands a child's answers.
 3. **Routine and timer:** morning, tooth brushing, study breaks, ages 4-9; steps are ticked off by voice, with a countdown on the board. First
    step: existing timers in robot and server, and what sleep does to a running one.
+
+## Later: tablet microphone on the board (only after a good trial)
+
+The child usually sits closer to the tablet, and its microphone is better. A comparison trial with the production recogniser comes first
+(same sentences recorded by both at once). The feature is built only if the tablet has clearly fewer wrong or empty results.
+
+- An explicit "Mikrofon bekapcsolása" button with a clearly visible on state. While on, the tablet is the only input; the robot's
+  microphone is ignored, so nothing is heard twice.
+- The robot keeps speaking from its own speaker. The tablet does not listen while it speaks; no barge-in.
+- When the page closes, the screen locks, the connection drops or permission is lost, the robot's microphone takes over in the same
+  conversation.
+- A board link never allows audio input. Only a device paired once by the owner may send audio, to that one robot; the owner can revoke
+  it. View-only links stay view-only.
+- Voice samples came from the robot's microphone, so a speaker match on tablet audio counts as *probable* at most until measured.
