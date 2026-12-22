@@ -1,0 +1,10 @@
+about: A routine started while a quiz question is open takes over, and "kész" moves it on
+owner: kids-modes
+board: true
+steps:
+  - say: Hét éves vagyok. Kérek egy kvízt!
+    expect: {mode: quiz}
+  - say: Pakoljuk be az iskolatáskát!
+    expect: {mode: routine, model_calls: 0}
+  - say: Kész
+    expect: {mode: routine, model_calls: 0}
