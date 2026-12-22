@@ -502,7 +502,7 @@ def speech_lead_in(frames: List[bytes], preroll_ms: int = 600, sample_rate: int 
 
     `frames` ends with the frame in which the VAD heard a voice. On the robot's microphone that can be a second after
     the first word began. Going back from the pre-roll, sound is kept until 300 ms of quiet; a click further away or
-    the room noise before a louder voice adds nothing."""
+    room noise well below the voice (12 dB) adds nothing."""
     size = [len(frame) / (sample_rate * 2) for frame in frames]
     rms = [float(np.sqrt(np.mean(np.frombuffer(f[:len(f) & ~1], "<i2").astype(np.float32) ** 2))) if len(f) > 1 else 0.0 for f in frames]
     start, kept = len(frames), 0.0

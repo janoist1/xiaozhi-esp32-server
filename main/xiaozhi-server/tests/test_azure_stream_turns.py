@@ -43,7 +43,7 @@ def load_stream():
         "core.providers.asr.phrases": phrases,
         "core.providers.asr.turn_end": turn_end,
         "core.utils": SimpleNamespace(phrase_learning=None),
-        "core.utils.util": SimpleNamespace(speech_lead_in=lambda frames, preroll_ms: frames),
+        "core.utils.util": SimpleNamespace(speech_lead_in=lambda frames, preroll_ms: frames, tail_bytes=lambda frames, preroll_ms: frames),
         "numpy": SimpleNamespace(),
         "azure": None,
     }

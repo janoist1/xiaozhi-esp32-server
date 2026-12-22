@@ -29,7 +29,7 @@ from core.providers.asr.phrases import (
     DEFAULT_PHRASE_LIMIT, build_phrases, extract_context_phrases, extract_prompt_phrases,
     extract_tool_phrases, extract_tool_results,
 )
-from core.utils.util import speech_lead_in
+from core.utils.util import speech_lead_in, tail_bytes
 from core.providers.asr.turn_end import (
     ADAPTIVE_MAX_MS, DEFAULT_NAMES, DEFAULTS, MIN_SHORT_MS, adapt_short_ms, pause_p75, turn_end_wait,
 )
@@ -379,7 +379,7 @@ class ASRProvider(ASRProviderBase):
         now = time.monotonic()
         turn = self._turn
         if turn is None and audio_have_voice and conn.client_listen_mode != "manual":
-            conn.asr_audio = speech_lead_in(conn.asr_audio, ASRProviderBase.preroll_ms)
+            conn.asr_audio = speech_lead_in(tail_bytes(conn.asr_audio, self.preroll_ms), ASRProviderBase.preroll_ms)
             lead_in = sum(map(len, conn.asr_audio)) // 32
             if lead_in > ASRProviderBase.preroll_ms:
                 logger.info(f"voice detected late, lead-in {lead_in} ms")
