@@ -104,6 +104,8 @@ wrong even then. Children and the robot's microphone need real recordings.
 
 ## Traps
 
+- At most five steps with `shot` in one scenario: a board allows ten resumes a minute and each step uses two. After that the viewer is
+  refused, and the model answers as if there were no board.
 - First ask whether the scenario is at fault. Seen so far: a quiz request without an age (the robot rightly asks for it first), a judge
   that did not know what the robot can do, and a repeated sentence in a tale, which is style there and a fault elsewhere.
 - Transcripts and history have no punctuation: the server strips it. Do not judge punctuation by them.

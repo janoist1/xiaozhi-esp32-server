@@ -335,3 +335,21 @@ def test_report_queue_and_persisted_history_contain_only_metadata(tmp_path):
     item, = json.loads(line)["tools"]
     assert item["arguments"] == {"ops":3, "types":["clear", "text"]}
     assert item["result"] == "invalid"
+
+
+def test_the_tool_says_which_picture_shows_no_feeling(tool):
+    plugin, _ = tool
+
+    async def check():
+        b = board.hub.board("a")
+        b.subscribe()
+
+        def draw(turn, *parts):
+            conn = SimpleNamespace(device_id="a", sentence_id=str(turn), turn_count=turn)
+            return plugin.board_show(conn, ops=[{"op": "draw", "id": "pic", "back": "meadow", "parts": list(parts), "alt": "Szomorú állatok"}])
+        result = await draw(1, "🦁 30 60 50 sad", "🐱 70 60 50 Szomorú,")
+        assert "queued" in result.result and "🦁 cannot show a feeling" in result.result and "🐱" not in result.result
+        assert b.scene.items["pic"]["parts"] == ["🦁 30 60 50 sad", "🐱 70 60 50 sad"]
+        assert "feeling" not in (await draw(2, "🐱 70 60 50 sad", "🦁 30 60 50")).result
+        assert "🤖 50 60 50 sad" in (await draw(3, "🐱 70 60")).result  # The refusal shows the right form.
+    asyncio.run(check())

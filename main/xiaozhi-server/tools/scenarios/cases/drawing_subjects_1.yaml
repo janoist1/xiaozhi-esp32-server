@@ -1,0 +1,12 @@
+about: Things children often ask for are drawn as what they are (look at the pictures with --shots)
+owner: board-visuals
+board: true
+each:
+  expect: {tools: board_show, drawings: 1}
+  shot: true
+  say:
+    - "Rajzolj egy felhőkarcolót!"
+    - "Rajzolj egy hercegnőt a kastély előtt!"
+    - "Rajzolj egy tűzoltóautót!"
+    - "Rajzolj egy dinoszauruszt!"
+    - "Rajzolj egy unikornist szivárvánnyal!"
