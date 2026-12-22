@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from core import board, kids
 from core.kids import games
 from core.agent_policy import allowed
+from core.board import faces
 from core.board.validation import PART
 from core.utils import story_mode
 from core.utils.stop_phrases import fold
@@ -167,7 +168,7 @@ def _scene(mark):
     """One marker as a board operation, or None: "forest | 🐻 35 70 45 | Maci az erdőben". A bad field costs only itself."""
     back, *parts = (" ".join(field.split()) for field in mark.split("|"))
     alt = parts.pop() if parts else back
-    drawn = [part for part in parts if PART.fullmatch(part)]
+    drawn = [part for part in map(faces.tidy, parts) if PART.fullmatch(part)]
     emojis = " ".join(part.split()[0] for part in drawn[:3])
     for op in ({"op": "draw", "id": "scene", "back": back, "parts": drawn, "alt": alt},
                {"op": "text", "id": "scene", "text": f"{emojis} {alt}".strip()[:160]}):

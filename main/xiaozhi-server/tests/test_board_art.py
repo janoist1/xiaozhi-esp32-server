@@ -45,15 +45,50 @@ def test_picture_set():
 def test_moods():
     page = (STATIC / "board.js").read_text()
     characters = re.findall(r'"(\w+)"', re.search(r"const characters = new Set\((.*?)\);", page, re.S)[1])
-    known = dict(re.findall(r'\["(\w+)", "(\w+)"\]', re.search(r"const moods = new Map\((.*?)\);", page, re.S)[1]))
-    assert set(characters) == faces.FACES.keys() and set(known.values()) == set(faces.MOODS)
+    children = re.findall(r'"(\w+)"', re.search(r"const children = new Set\((.*?)\);", page, re.S)[1])
+    assert {*characters, *children} == faces.FACES.keys()
     assert all(mood in board.DRAWING for mood in faces.MOODS)
     own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', page))
-    named = re.search(r"'(\W+) look neutral", "'" + board.DRAWING.split("75-95. ")[1])[1]
+    named = re.search(r"'(\W+) smile a little", "'" + board.DRAWING.split("75-95. ")[1])[1]
     assert {own[emoji] for emoji in named} == faces.FACES.keys()  # What the model is told is what the page can do.
+    assert {own[emoji] for emoji in faces.CHARACTERS} == faces.FACES.keys() and {own[emoji] for emoji in faces.CHILDREN} == set(children)
+    assert set(faces.WORDS.values()) == set(faces.MOODS) and all(faces.fold(word) == word for word in faces.WORDS)
+    for name in children:  # The four colours are all there, and every tone is a picture of its own.
+        assert len({MOODS[f"part-{name}-{tone}-sad"] for tone in faces.SKIN}) == 3
     for name in faces.FACES:
         pictures = {ART["part-" + name].read_text(encoding="utf-8"), *(MOODS[f"part-{name}-{mood}"] for mood in faces.MOODS)}
         assert len(pictures) == 6 and all(text.count('id="face"') == 1 for text in pictures)
+
+
+@pytest.mark.parametrize("written, tidy", [
+    ("🤖 50 60 50", "🤖 50 60 50"), ("🤖 50 60 50 sad", "🤖 50 60 50 sad"), ("🤖 50 60 50 Álmos", "🤖 50 60 50 sleepy"), ("🤖 50 60 50 ÁLMOS", "🤖 50 60 50 sleepy"),
+    ("🤖 50 60 50 sad,", "🤖 50 60 50 sad"), ("🤖 50 60 50 sad.", "🤖 50 60 50 sad"), ("🤖 50 60 50 very-sad", "🤖 50 60 50 sad"),
+    ("🤖 sad 50 60 50", "🤖 50 60 50 sad"), ("🤖 50 60 50, sad flip", "🤖 50 60 50 flip sad"), ("🤖  50 60 50 (sad)", "🤖 50 60 50 sad"),
+    ("🤖 50 60 50 spin a b c d e", "🤖 50 60 50"), ("🤖 50 60 50 😢", "🤖 50 60 50"), ("🤖 50 60 50 <b>", "🤖 50 60 50"), ("🤖 50 60 50 flip constructor", "🤖 50 60 50 flip"),
+    ("sad 🤖 50 60 50", "🤖 50 60 50 sad"), ("😾 50 60 50", "🐱 50 60 50 angry"), ("👧🏽 50 60 50 síró", "👧🏽 50 60 50 sad"),
+    # Left alone, for the validation to refuse.
+    ("A🤖 50 60 50 sad", None), ("🤖 50 60", None), ("🤖 50 60 50 5", None), ("🤖 -5 60 50", None), ("🤖 5.5 60 50", None), ("🤖 50 60 50 sad1", None),
+    ("🤖 ٥ 60 50", None), ("robot 50 60 50 sad", None), ("🍯 sok", None), ("", None), ("🤖 50 60 50 " + "sad " * 40, None), (7, None), (None, None)])
+def test_a_badly_written_mood_costs_nothing(written, tidy):
+    assert faces.tidy(written) == (tidy or written)
+    ops = faces.tidied([dict(DRAW, parts=[written])])
+    if tidy:
+        Scene().apply(ops)
+    else:
+        with pytest.raises(Invalid):
+            Scene().apply(ops)
+
+
+def test_unexpected_operations_are_left_to_the_validation():
+    for ops in (None, "x", [1], [{"op": "draw"}], [{"op": "draw", "parts": "🤖"}], [{"op": ["draw"]}]):
+        assert faces.tidied(ops) == ops
+
+
+def test_pictures_that_show_no_feeling():
+    def named(*parts):
+        return faces.faceless([{"op": "clear"}, dict(DRAW, parts=list(parts))])
+    assert named("🦁 50 60 50 sad", "🦁 20 60 50 sad", "🐢 50 60 50 flip happy", "🤖 50 60 50 sad", "🍎 9 9 9", "🐶 9 9 9 flip") == ["🦁", "🐢"]
+    assert named("👧🏽 50 60 50 sad", "☃️ 50 60 50 sad", "👸🏿 5 5 5 angry") == []
 
 
 def test_only_reviewed_pictures_are_served():
@@ -75,10 +110,9 @@ def test_only_reviewed_pictures_are_served():
 def test_draw_operation():
     assert Scene().apply([DRAW]).items["pic"] == DRAW
     Scene().apply([dict(DRAW, parts=["👨‍👩‍👧 0 100 120", "❤️ 5 5 3", "⬆️ 50 50 10", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 1 1 9"][:3])])
-    for words in ("sad", "flip sad", "sad flip", "Angry", "spin", "szomorú", "very sad flip"):  # An unknown word costs nothing.
-        Scene().apply([dict(DRAW, parts=["🤖 50 60 50 " + words, "🍎 50 60 50 " + words])])
+    Scene().apply([dict(DRAW, parts=["🤖 50 60 50 sad", "🤖 50 60 50 flip sad", "🍎 50 60 50 sad"])])
     bad = [[], "☀️ 1 1 9", ["☀️ 1 1 9"] * 17, [1], ["sun 1 1 9"], ["<b> 1 1 9"], ["☀️ 1 1"], ["☀️ 101 1 9"], ["☀️ 1 1 2"], ["☀️ 1 1 121"],
-           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 a b c d"], ["☀️ 1 1 9 <b>"], ["☀️ 1 1 9 sad1"], ["☀️ 1 1 9  sad"], ["☀️ 1 1 9 sad 5"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
+           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 spin"], ["☀️ 1 1 9 <b>"], ["☀️ 1 1 9 sad1"], ["☀️ 1 1 9  sad"], ["☀️ 1 1 9 sad 5"], ["☀️ 1 1 9 sad flip"], ["☀️ 1 1 9 Sad"], ["🤖 sad 1 1 9"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
     for change in [*({"parts": parts} for parts in bad), {"back": "moonbase"}, {"back": "../x"}, {"back": ["sky"]}, {"alt": ""}, {"url": "x"}]:
         with pytest.raises(Invalid):
             Scene().apply([{**DRAW, **change}])
@@ -154,7 +188,8 @@ def test_a_picture_waits_for_the_voice(monkeypatch):
 
 @pytest.mark.parametrize("mark, scene", [
     ("forest | 🐻 35 70 45 | 🍯 60 80 20 flip | Maci az erdőben", dict(op="draw", back="forest", parts=["🐻 35 70 45", "🍯 60 80 20 flip"], alt="Maci az erdőben")),
-    ("forest | 🐻 35 70 45 sad flip | Szomorú maci", dict(op="draw", back="forest", parts=["🐻 35 70 45 sad flip"], alt="Szomorú maci")),
+    ("forest | 🐻 35 70 45 sad flip | Szomorú maci", dict(op="draw", back="forest", parts=["🐻 35 70 45 flip sad"], alt="Szomorú maci")),
+    ("forest | 🐻 35 70 45 sad, | 🐰 Álmos 60 70 40 | Szomorú maci", dict(op="draw", back="forest", parts=["🐻 35 70 45 sad", "🐰 60 70 40 sleepy"], alt="Szomorú maci")),
     ("forest|🐻 35 70 45|🍯 sok|Maci", dict(op="draw", back="forest", parts=["🐻 35 70 45"], alt="Maci")),
     ("nowhere | 🐻 35 70 45 | Maci", dict(op="text", text="🐻 Maci")), ("🐻🌲 Maci", dict(op="text", text="🐻🌲 Maci")),
     ("forest | Maci", dict(op="text", text="Maci")), ("forest | <script> | <b>", None), ("", None), (" | ", None)])

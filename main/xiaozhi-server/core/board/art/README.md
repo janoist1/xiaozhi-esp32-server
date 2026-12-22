@@ -33,7 +33,8 @@ The pictures sit on a very light or on a dark green page, so the background must
 
 **Moods.** A character has its eyes, brows, cheeks and mouth in one `<g id="face">` without inner groups; nose, muzzle and whiskers stay outside. The plain
 picture smiles a little. `../faces.py` replaces the group by a happy, sad, surprised, angry or sleepy face: a new character needs one line there with
-the places of eyes and mouth, its name in `characters` and its emoji in `board.js`, and its emoji in `DRAWING`. The robot, the child and the teddy are cut from
+the places of eyes and mouth, its emoji in `CHARACTERS`, its name in `characters` and its emoji in `board.js`, and its emoji in `DRAWING`. The skin of a child uses only
+the four colours of one tone in `SKIN`, because the server swaps them for other tones. The robot, the child and the teddy are cut from
 pictures, so change the group there, too. Vehicles face left, like their emojis.
 
 **Never:** letters, digits, question marks, flags, logos, known characters, weapons in use, anything frightening.

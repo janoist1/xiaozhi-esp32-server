@@ -25,10 +25,10 @@ SCENERY = {
 DRAWING = (
     'Each part is "emoji x y size": centre in percent from the upper left, size in percent of the height (main thing 40-70, others 15-35), '
     'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: for things standing on it y + size/2 is 75-95. '
-    '🤖👦👧👸🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ look neutral; for a feeling add one word: happy, sad (in tears), surprised, angry or sleepy ("🤖 50 60 50 sad"), '
+    '🤖👦👧👸🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ smile a little; for a feeling add one word: happy, sad (in tears), surprised, angry or sleepy (eyes closed; 💤 above if asleep) ("🤖 50 60 50 sad"), '
     "never a face emoji or 💧. Claim no feeling or detail that the picture does not show. "
     "back is one of " + ", ".join(f"{name} ({shows})" if shows else name for name, shows in SCENERY.items())
-    + "; do not add again what it shows. Draw only what matters, usually one to five parts."
+    + "; do not add again what it shows. Draw only what was asked for or told, usually one to five parts."
 )
 UNSCOPED = ("legacy", "", "")
 
