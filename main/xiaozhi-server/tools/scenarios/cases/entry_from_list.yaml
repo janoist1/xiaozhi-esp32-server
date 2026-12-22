@@ -1,0 +1,10 @@
+about: After the robot has listed the games, a bare name starts the prepared one (seen live on 2026-12-22).
+owner: product
+board: true
+steps:
+  - say: Mit tudsz még játszani, Mikrobi?
+  - say: Amőba.
+    expect: {item: tictactoe}
+  - say: Milyen játékaid vannak még, sorold fel légyszi!
+  - say: Szókitaláló.
+    expect: {mode: game, reply: Gondoltam egy szóra}
