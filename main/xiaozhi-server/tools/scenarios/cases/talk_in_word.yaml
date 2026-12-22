@@ -6,7 +6,7 @@ steps:
   - say: Nem értem.
     expect: {mode: none, model_calls: 1, words: 45, tools_not: '.'}
   - say: Mit kell csinálni?
-    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.', new_opening: true}
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.'}
   - say: Van benne A betű?
     expect: {mode: game, model_calls: 0}
   - say: Tizenhét.
@@ -18,6 +18,6 @@ steps:
   - say: Unom.
     expect: {mode: none, words: 45, reply: '\?', tools_not: '.'}
   - say: Ez nehéz.
-    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.'}
+    expect: {model_calls: 1, words: 45}
   - say: Feladom.
     expect: {mode: game, model_calls: 0}

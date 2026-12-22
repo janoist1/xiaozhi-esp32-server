@@ -62,7 +62,7 @@ def test_every_kind_starts_something(conn):  # noqa: F811
     conn.tts, conn.kids_asked = NS(speaks_foreign=lambda: True), True
     actions = {}
     for kind in entry.KINDS:
-        if kind in (entry.LESSON, entry.STOP):
+        if kind in (entry.LESSON, entry.MOVE, entry.STOP):
             continue
         with patch.object(boards, "connected", return_value=True):
             actions[kind] = enter(conn, "Azt!", kind=kind, minutes=2 if kind == "timer" else None).move.action
@@ -158,7 +158,7 @@ def test_a_sound_before_the_mode_does_not_open_it(talk):
 
 
 @pytest.mark.parametrize("asked", [False, True])
-@pytest.mark.parametrize("kind", [k for k in entry.KINDS if k not in (entry.TALE, entry.LESSON, entry.MENU, entry.STOP)])
+@pytest.mark.parametrize("kind", [k for k in entry.KINDS if k not in (entry.TALE, entry.LESSON, entry.MENU, entry.MOVE, entry.STOP)])
 def test_every_mode_opens_with_its_own_words(talk, kind, asked):
     real, b, say = talk
     real.kids_asked = asked

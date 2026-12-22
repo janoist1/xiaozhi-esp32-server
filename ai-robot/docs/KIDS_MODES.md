@@ -95,7 +95,7 @@ Two ways lead to the same mode:
 - A likely but uncertain wish: the model asks one short question ("Kvízezni szeretnél?"). A yes starts the mode, anything else is ordinary talk.
 - "Kérlek szépen, tanuljunk angolul!" used to open the learning mode, because that also listens for "tanuljunk". A sentence that names English or
   German and is not about school work is now left to the model (`languages.undecided`).
-- Kind `stop` ends an open riddle, quiz or game.
+- Kinds `move` and `stop` belong to an open riddle, quiz or game (see Sounding alive).
 - One mode per turn. If other tools were called with it, their results are only recorded; the mode has the last word.
 - No `start_mode` for the public demo, with `kids.enabled: false`, or without function calling.
 
@@ -132,12 +132,13 @@ robot offers another round.
 - **Talk about an open game** ("nem értem", "unom", "képzeld..."): a route returns `talk=True`, `humor.current_move` turns it into `game_talk`,
   and the model answers in an ordinary turn while the game stays open. That turn alone gets a `<game>` block (`core/kids/state.py`) with what the
   child knows: never the answer, a hidden card, the word, or which choice is right. Moves still cost no model call.
-  Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
+  A move among other words ("Jó, akkor B2! Az a legjobb.") comes back from the model as `start_mode` kind `move` with the move alone; the server judges
+  it like any other, and the model does not learn the result. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
   or another mode replaces the open game. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
 - **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
   few words after two drawings in a row. Not for tales.
 
-Scenarios: `talk_in_*`, `drawings_in_a_row`.
+Scenarios: `talk_in_*`, `chatty_moves`, `drawings_in_a_row`.
 
 ## Languages (`core/kids/languages.py`)
 

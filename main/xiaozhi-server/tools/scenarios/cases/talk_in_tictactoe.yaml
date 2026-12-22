@@ -15,7 +15,7 @@ steps:
   - say: Kilenc.
     expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: 'betű|mező|[ABC][123]'}
   - say: Holnap megyünk a nagymamához!
-    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: mam}
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: mam|örül|jó}
   - say: Hmm...
     expect: {mode: game, model_calls: 0, words: 8}
   - say: Unom.

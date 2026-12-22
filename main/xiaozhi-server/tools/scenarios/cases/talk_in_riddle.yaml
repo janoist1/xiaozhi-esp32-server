@@ -17,7 +17,7 @@ steps:
   - say: Unom.
     expect: {mode: none, words: 45, reply: '\?', tools_not: '.', solution_hidden: true}
   - say: Ez nehéz.
-    expect: {mode: none, words: 45, tools_not: '.', solution_hidden: true}
+    expect: {model_calls: 1, words: 45, solution_hidden: true}
   - say: Kérek egy tippet!
     expect: {mode: riddle, model_calls: 0, solution_hidden: true}
   - say: Öö, a dagály?

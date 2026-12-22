@@ -1518,8 +1518,9 @@ class ConnectionHandler:
                     self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
             elif not commit:
                 offer = replace(move.game, last_move=time.monotonic()) if move.game else None
-                self.active_riddle = None if inside else offer
-                if inside and offer:  # The offer may still wait behind a filler.
+                goes_on = not inside or type(offer) is type(kids_state.open_game(self))  # A move the model passed on.
+                self.active_riddle = offer if goes_on else None
+                if offer and not goes_on:  # The offer may still wait behind a filler.
                     self._pending_riddle = lambda: setattr(self, "active_riddle", offer)
                 if plan.question:  # An unheard question must not claim the next turn.
                     self._pending_riddle = lambda: kids_modes.arm(self, plan.question)

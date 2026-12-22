@@ -17,7 +17,7 @@ from core.kids import games, languages, library, lines, quiz, state
 from core.utils import humor, variety
 from tests.test_llm_guard import load_patch
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
-from tests.test_kids_entry import play, talk  # noqa: F401 (fixture)
+from tests.test_kids_entry import play, shown, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
 
@@ -279,6 +279,7 @@ def test_the_state_says_what_the_child_knows():
     assert "4 to 6" in block and "4 to 6" not in told(tictactoe())
     assert '"_ A _ A"' in told(word(TEEN, letters=frozenset("a"))) and "Lapos" not in told(word())
     assert '["nyolc", "négy"]' in told(question(gone=0))
+    assert all(("kérek egy tippet" in told(OPEN[kind]())) == (kind in ("riddle", "word")) for kind in OPEN)
     game = language()
     assert "azaz" not in told(game) and game.asked.item["question"] in told(game)
     for closed in (None, memory(over=True), question(solved=True), games.Offer(), replace(memory(), last_move=0)):
@@ -338,6 +339,34 @@ def test_the_model_ends_the_game_with_the_servers_words(talk, ask):  # noqa: F81
     assert real.llm.response_with_functions.call_count == 1
     play(real)
     assert real.active_riddle is None and not real._pending_riddle
+
+
+def test_the_model_passes_on_a_move_among_other_words(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    assert start(real, say, "Játsszunk amőbát!")
+    say("Jó, akkor B2! Középre megyek, az a legjobb.", [("start_mode", dict(kind="move", topic="B2"))])
+    game = real.active_riddle  # At once, as for a move without the model: an abort must not lose the game.
+    assert game.cells[4] == "X" and "teszek" in real.said[0] and real.llm.response_with_functions.call_count == 1
+    play(real)
+    assert real.active_riddle is game and '"X"' in shown(b)
+    say("Hát, talán a sarok mellé?", [("start_mode", dict(kind="move", topic="valahová"))], "Melyik mezőre?")
+    assert real.active_riddle is game and real.said == [] and "does not understand" in json.dumps([m.content for m in real.dialogue.dialogue if m.role == "tool"])
+
+
+def test_a_passed_on_answer_is_judged_and_its_result_kept_from_the_model(talk):  # noqa: F811
+    real, b, say = talk
+    game = start(real, say, "Kvízezzünk!")
+    say("Jaj, mondtam már ezerszer!", [("start_mode", dict(kind="move", topic=game.item["answer"]))])
+    assert real.active_riddle.solved and game.item["explanation"] in real.said[0]
+    kept = json.dumps([vars(m) for m in real.dialogue.dialogue], ensure_ascii=False, default=str)
+    assert game.item["explanation"] not in kept and real.said[0] not in kept
+
+
+def test_a_move_without_a_game_is_no_move(talk):  # noqa: F811
+    real, b, say = talk
+    say("Akkor B2!", [("start_mode", dict(kind="move", topic="B2"))], "Mit szeretnél?")
+    assert real.active_riddle is None and real.said == []
 
 
 def test_stop_without_a_game_is_just_answered(talk):  # noqa: F811
