@@ -1,0 +1,12 @@
+about: A footballer kicks the ball, shark and tulip are our own drawings (look at the pictures with --shots)
+owner: board-visuals
+board: true
+each:
+  expect: {tools: board_show, drawings: 1}
+  shot: true
+  say:
+    - "Rajzolj egy focizó gyereket!"
+    - "Rajzolj egy kislányt, aki elrúgja a labdát!"
+    - "Rajzolj egy cápát a tengerben!"
+    - "Rajzolj egy piros tulipánt!"
+    - "Rajzolj egy pillangót egy tulipánon!"

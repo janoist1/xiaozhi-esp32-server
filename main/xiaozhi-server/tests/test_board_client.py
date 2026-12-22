@@ -121,13 +121,19 @@ assert.equal(scene.children[1].children[0].attrs.href, "/board/static/art/part-s
 assert.equal(scene.children[2].children[0].children[0], "🐢");
 assert.equal(nodes.title.textContent, "Kutya");
 for (const [emoji, words, name, mirrored] of [["🤖", "", "robot"], ["🤖", " sad", "robot-sad"], ["🤖", " flip sad", "robot-sad", true], ["🤖", " flip", "robot", true],
-    ["👧", " sad", "girl-sad"], ["👧🏻", " sad", "girl-light-sad"], ["👦🏽", "", "child-medium"], ["👸🏿", " flip angry", "princess-dark-angry", true]]) {
+    ["👧", " sad", "girl-sad"], ["👧🏻", " sad", "girl-light-sad"], ["👦🏽", "", "child-medium"], ["👸🏿", " flip angry", "princess-dark-angry", true],
+    ["🐻", " sleepy bed", "bear-sleepy-bed"], ["👦🏽", " flip happy kick", "child-medium-happy-kick", true], ["🐱", " kick", "cat"], ["🛏️", " bed", "bed"]]) {
   render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:[emoji + " 50 50 50" + words, "🍎 9 9 9 sad", "🐢 9 9 9 sad", "👍🏽 9 9 9"], alt:"Robot"}]);
   const [, character, apple, ...others] = nodes.drawing.querySelectorAll(".scene")[0].children;
   assert.equal(character.children[0].attrs.href, "/board/static/art/part-" + name + ".svg");
   assert.equal(character.attrs.transform, "translate(400 300)" + (mirrored ? " scale(-1 1)" : ""));
   assert.equal(apple.children[0].attrs.href, "/board/static/art/part-apple.svg");  // An apple has no moods.
   assert.deepEqual(others.map(n => n.children[0].children[0]), ["🐢", "👍🏽"]);
+}
+for (const [back, parts, picture] of [["meadow", ["🌧️ 50 20 30"], "meadow-rain"], ["meadow", ["🐱 50 20 30", "⛈ 50 20 30", "☀️ 80 20 20"], "meadow-rain"],
+    ["meadow", ["🌧️ 50 20 30", "🌈 50 50 50"], "meadow"], ["meadow", ["🐱 50 20 30"], "meadow"], ["meadow", ["🌧️ 50 20 30", "🌈 50 50 50", "☀️ 9 9 9"], "meadow-sunless"], ["room", ["☀️ 9 9 9"], "room"], ["forest", ["🌧️ 50 20 30"], "forest"]]) {
+  render([{op:"clear"}, {op:"draw", id:"p", back, parts, alt:"Kép"}]);
+  assert.equal(nodes.drawing.querySelectorAll(".scene")[0].children[0].attrs.href, "/board/static/art/story-" + picture + ".svg");
 }
 const question = {op:"quiz", id:"q", question:"Mi?", choices:["a", "b", "c"]};
 render([{op:"clear"}, question]);

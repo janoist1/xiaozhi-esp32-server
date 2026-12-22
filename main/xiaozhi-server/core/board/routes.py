@@ -15,12 +15,13 @@ if sys.version_info >= (3, 11):
 else:
     from async_timeout import timeout
 
-from . import UINT32, faces, hub
+from . import UINT32, faces, hub, poses
 from .links import links
 from .validation import ART, unique_object
 
 STATIC = Path(__file__).parent / "static"
 MOODS = faces.moods(ART)
+MADE = MOODS | poses.pictures(ART, MOODS)  # every picture drawn from art/ at start
 SCOPES = web.AppKey("board_scopes", object)
 PER_BOARD = 3
 GLOBAL_LIMIT = 32
@@ -242,11 +243,11 @@ async def asset(request):
 async def art(request):
     name = request.match_info["name"]
     path = ART.get(name)
-    if path is None and name not in MOODS:
+    if path is None and name not in MADE:
         return web.Response(status=404, headers=headers(request))
     # The same public pictures for everyone. A changed picture reaches an open tablet within the hour.
     about = {**headers(request), "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600"}
-    return web.FileResponse(path, headers=about) if path else web.Response(body=MOODS[name].encode(), headers=about)
+    return web.FileResponse(path, headers=about) if path else web.Response(body=MADE[name].encode(), headers=about)
 
 
 async def watch_assignments(app):
