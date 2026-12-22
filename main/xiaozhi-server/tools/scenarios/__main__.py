@@ -13,6 +13,7 @@ from datetime import datetime
 
 from . import HERE, ROOT
 from .fakes import MODEL, Gateway, Services
+from .people import PEOPLE, Session, report as people_report
 from .scenario import CASES, Player, load
 from .shots import Photographer
 
@@ -20,6 +21,7 @@ from .shots import Photographer
 def arguments():
     parser = argparse.ArgumentParser(prog="run.sh", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("names", nargs="*", help="scenario names (default: all)")
+    parser.add_argument("--people", action="store_true", help="play sessions with simulated users (names: people.yaml, default all) and judge them")
     parser.add_argument("--list", action="store_true", help="list the scenarios and stop")
     parser.add_argument("--say", action="append", metavar="TEXT", help="say this in a fresh household (repeatable)")
     parser.add_argument("--board", action="store_true", help="with --say: a board is open")
@@ -72,7 +74,10 @@ async def main():
         for path in sorted(CASES.glob("*.yaml")):
             print(f"{path.stem:24} {load(path).get('about', '')}")
         return 0
-    cases = chosen(args)
+    cases = [] if args.people else chosen(args)
+    people = [name for name in args.names or PEOPLE] if args.people else []
+    if unknown := [name for name in people if name not in PEOPLE]:
+        raise SystemExit(f"No such person: {', '.join(unknown)}. There are: {', '.join(PEOPLE)}")
     folder = HERE.parents[1] / "tmp" / "scenarios" / datetime.now().strftime("%Y%m%d-%H%M%S")
     folder.mkdir(parents=True)
     gateway = Gateway(args.model, parallel=args.jobs)
@@ -87,6 +92,10 @@ async def main():
                 shutil.rmtree(folder / case["name"] / "sandbox")  # Kept after a failure, with the server's log and data.
             return result
 
+    async def visit(name):
+        async with slots:
+            return await Session(name, folder, services, speed=args.speed or 30).play()
+
     async def rounds(case):
         first = await play(case)
         if not first.calls:
@@ -100,6 +109,7 @@ async def main():
         if photographer:
             await photographer.start()
         results = [r for some in await asyncio.gather(*(rounds(case) for case in cases)) for r in some]
+        sessions = await asyncio.gather(*(visit(name if n == 1 else f"{name}.{n}") for name in people for n in range(1, args.repeat + 1)))
         about = gateway.about()
     finally:
         await gateway.stop()
@@ -107,6 +117,9 @@ async def main():
             await services.stop()
         if photographer:
             await photographer.stop()
+    if args.people:
+        print(people_report(sessions, folder) + f"\n\n{time.monotonic() - started:.0f} s. Server: {ROOT}\nTranscripts: {folder}\n{about}")
+        return 0
     if args.say:
         print((folder / "say" / "transcript.md").read_text(encoding="utf-8"))
     report(results, time.monotonic() - started, folder, args.repeat > 1, not args.say)
