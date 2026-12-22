@@ -1,4 +1,5 @@
-# data/.config.yaml of the isolated server. The names in braces are filled in by sandbox.py. No secrets: everything is local.
+# data/.config.yaml of the isolated server. Behaviour as on the live robot on 2026-12-22, see drift.py.
+# The names in braces are filled in by sandbox.py. No secrets: everything is local.
 server:
   ip: 127.0.0.1
   port: {ws_port}
@@ -18,7 +19,7 @@ enable_wakeup_words_response_cache: false
 wakeup_words: [Mikrobi, mikrobi]
 delete_audio: true
 
-selected_module: {{VAD: SileroVAD, ASR: AzureASR, LLM: Gateway, VLLM: Gateway, TTS: AzureTTS, Memory: nomem, Intent: function_call}}
+selected_module: {{VAD: SileroVAD, ASR: AzureASR, LLM: Gateway, VLLM: Gateway, TTS: MultiTTS, Memory: nomem, Intent: function_call}}
 VAD:
   SileroVAD: {{type: silero}}
 ASR:
@@ -35,11 +36,17 @@ LLM:
 VLLM:
   Gateway: *gateway
 TTS:
-  AzureTTS: {{type: azure, api_key: none, voice: hu-HU-NoemiNeural, language: Hungarian, output_dir: tmp/}}
+  MultiTTS:  # The voice decides which tools and language rules are in the prompt. No sound effect: the sound is silence here.
+    type: multi
+    language: Hungarian
+    output_dir: tmp/
+    default: azure
+    engines:
+      azure: {{type: azure, api_key: none, rate: 8, pitch: 22, voices: {{en-US-AndrewMultilingualNeural: Andrew}}}}
 Intent:
   function_call:
     type: function_call
-    functions: [get_departures, home_control, family_memory]
+    functions: [get_departures, home_control, family_memory, voice_profile]
 plugins:
   get_departures: {{tokens_file: data/homestop.env, base_url: {home}}}
   home_control: {{tokens_file: data/home_assistant.env}}
@@ -47,5 +54,8 @@ plugins:
 
 # A 60 ms sound packet is sent every {packet_ms} ms, so playback-paced behaviour stays real, only faster.
 tts_audio_send_delay: {packet_ms}
+thinking_filler: true
+story_mode: {{enabled: true, pause_ms: 1000}}
+voiceprint_local: {{enabled: true, model_url: ""}}  # Its tool and prompt parts are there. Without a model nobody is recognised.
 board: {{public_base_url: "https://board.test"}}
 log: {{log_level: DEBUG}}

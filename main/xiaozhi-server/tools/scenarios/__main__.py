@@ -23,7 +23,7 @@ def arguments():
     parser.add_argument("--list", action="store_true", help="list the scenarios and stop")
     parser.add_argument("--say", action="append", metavar="TEXT", help="say this in a fresh household (repeatable)")
     parser.add_argument("--board", action="store_true", help="with --say: a board is open")
-    parser.add_argument("--repeat", type=int, default=1, help="play each scenario this many times")
+    parser.add_argument("--repeat", type=int, default=1, help="play the scenarios that use the model this many times")
     parser.add_argument("--jobs", type=int, default=6, help="scenarios at the same time (default 6)")
     parser.add_argument("--speed", type=int, help="playback speed, 1 is the real robot (default: the scenario's own, else 10)")
     parser.add_argument("--shots", action="store_true", help="save board pictures at the steps marked with shot")
@@ -39,13 +39,11 @@ def chosen(args):
     unknown = [name for name in args.names if name not in files]
     if unknown:
         raise SystemExit(f"No such scenario: {', '.join(unknown)}. There are: {', '.join(files)}")
-    cases = [load(files[name]) for name in dict.fromkeys(args.names or files)]
-    if args.repeat > 1:
-        cases = [dict(case, name=f"{case['name']}.{n}") for case in cases for n in range(1, args.repeat + 1)]
-    return cases
+    return [load(files[name]) for name in dict.fromkeys(args.names or files)]
 
 
-def report(results, took, folder):
+def report(results, took, folder, repeated):
+    results = sorted(results, key=lambda r: r.name)
     for r in results:
         first = [f"{t.first_s:.1f}{'*' * t.filler}" for t, _, _ in r.turns if t.first_s is not None]
         print(f"{r.status:5} {r.name:24} {r.took_s:5.0f} s  {len(r.turns)} steps  {r.calls} model calls  "
@@ -59,6 +57,10 @@ def report(results, took, folder):
               f"{len(turns)} exchanges, {spent / len(turns):.1f} s each ({took / len(turns):.1f} s with the parallel runs and start-up); "
               f"the robot would have talked {sum(t.speech_s for t in turns) / len(turns):.0f} s in each.")
         print("* a filler such as \"Hmm, gondolkodom\": the model needed longer. Times are from this Mac, not from the robot.")
+    if repeated:
+        for name in dict.fromkeys(r.name.split(".")[0] for r in results):
+            same = [r for r in results if r.name.split(".")[0] == name]
+            print(f"{sum(r.status == 'PASS' for r in same)}/{len(same)}  {name}" + ("" if any(r.calls for r in same) else "  (no model calls)"))
     print(f"Server: {ROOT}\nTranscripts: {folder}")
 
 
@@ -83,13 +85,20 @@ async def main():
                 shutil.rmtree(folder / case["name"] / "sandbox")  # Kept after a failure, with the server's log and data.
             return result
 
+    async def rounds(case):
+        first = await play(case)
+        if not first.calls:
+            return [first]  # Without the model a repeat would only show the same.
+        return [first, *await asyncio.gather(*(play(dict(case, name=f"{case['name']}.{n}")) for n in range(2, args.repeat + 1)))]
+
     started = time.monotonic()
     try:
         await gateway.start(folder)
         await services.start()
         if photographer:
             await photographer.start()
-        results = await asyncio.gather(*(play(case) for case in cases))
+        results = [r for some in await asyncio.gather(*(rounds(case) for case in cases)) for r in some]
+        about = gateway.about()
     finally:
         await gateway.stop()
         if services.runner:
@@ -98,7 +107,8 @@ async def main():
             await photographer.stop()
     if args.say:
         print((folder / "say" / "transcript.md").read_text(encoding="utf-8"))
-    report(results, time.monotonic() - started, folder)
+    report(results, time.monotonic() - started, folder, args.repeat > 1)
+    print(about)
     for path in photographer.taken if photographer else ():
         print(path)
     return 0 if all(r.status == "PASS" for r in results) else 1

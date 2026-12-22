@@ -96,20 +96,10 @@ def fake_asr():
 
 
 class Silence:
-    """Stands for the streamed HTTP response of the synthesis service."""
-    status_code = 200
+    """What the synthesis service would send, without the voice."""
 
-    def __init__(self, text, rate):
-        self.size = int(len(text) * MS_PER_CHAR / 1000 * rate) * 2
-        self.content = bytes(self.size)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        pass
-
-    close = __exit__
+    def __init__(self, text, rate, speed=1, pause_ms=0):
+        self.size = int((len(text) * MS_PER_CHAR / speed + pause_ms) / 1000 * rate) * 2
 
     def iter_content(self, chunk_size):
         for start in range(0, self.size, chunk_size):
@@ -124,9 +114,12 @@ def module(name, content):
 def replace_services():
     module("core.providers.vad.silero", fake_vad())
     module("core.providers.asr.azure", fake_asr())
-    from core.providers.tts import azure
+    from core.providers.tts import engines
 
-    azure.TTSProvider._post = lambda self, text, rate, sentence_end=False: Silence(text, rate)
+    def synth(self, text, voice, style, rate):
+        return Silence(text, rate, self.speed(style), int(style.get("pause_ms") or 0)).iter_content(4096), rate
+
+    engines.AzureEngine._synth = synth
 
 
 def listen_locally():

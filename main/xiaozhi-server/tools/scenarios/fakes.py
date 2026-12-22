@@ -1,7 +1,9 @@
 """Local stand-ins the isolated servers talk to: the model gateway, Home Assistant and the departures service."""
 import asyncio
+import hashlib
 import importlib
 import os
+import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -11,8 +13,11 @@ from aiohttp import web
 
 MODEL = "claude-sonnet-5-5"  # The robot's model. Results with another one say little about the robot.
 # The Pi's own gateway code turns a request into the prompt, so the model sees exactly what it gets from the robot.
-# It lives in another, private repository: a link on this Mac says where.
+# It is in another, private repository; this is a copy of the add-on's folder.
 GATEWAY = Path(os.environ.get("MIKROBI_GATEWAY_DIR") or Path.home() / ".config/mikrobi/ai_gateway")
+
+# What the live gateway ran on 2026-12-22. A difference is only a warning: the replies may differ from the robot's.
+LIVE_SOURCE, LIVE_CLI = "844baf1c0c4a", "2.1.352"
 
 
 class Gateway:
@@ -25,7 +30,7 @@ class Gateway:
 
     async def start(self, folder):
         if not (GATEWAY / "gateway").is_dir():
-            raise SystemExit(f"The gateway's source is missing: {GATEWAY}\nLink the add-on's folder there or set MIKROBI_GATEWAY_DIR.")
+            raise SystemExit(f"The gateway's source is missing: {GATEWAY}\nCopy the add-on's folder there or set MIKROBI_GATEWAY_DIR.")
         sys.path.append(str(GATEWAY))
         provider = importlib.import_module("gateway.providers.claude")
 
@@ -36,9 +41,17 @@ class Gateway:
                 env = {key: os.environ[key] for key in ("HOME", "USER", "PATH") if key in os.environ}
                 return {**env, "LANG": "C.UTF-8", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
-        self.claude = LoggedInClaude({"claude_oauth_token": "signed-in", "claude_model": self.model, "claude_pool": 2,
-                                      "claude_effort": "low"}, str(folder))
+        self.claude = LoggedInClaude({"claude_oauth_token": "signed-in", "claude_model": self.model, "claude_pool": 2}, str(folder))
         await self.claude.start()
+
+    def about(self):
+        """The model, effort (not set on the live gateway either, so its default counts) and versions, for the report."""
+        cli = subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.split(" ")[0].strip()
+        source = hashlib.sha256((GATEWAY / "gateway/providers/claude.py").read_bytes()).hexdigest()[:12]
+        lines = [f"Model: {self.model}, effort {self.claude.effort}. Claude CLI {cli} here, {LIVE_CLI} on the live gateway."]
+        if source != LIVE_SOURCE:
+            lines.append(f"WARNING: the gateway source in {GATEWAY} ({source}) is not the live one ({LIVE_SOURCE}).")
+        return "\n".join(lines)
 
     async def stop(self):
         if self.claude:

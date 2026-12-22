@@ -2,20 +2,23 @@
 
 `main/xiaozhi-server/tools/scenarios/` plays written conversations against a real, isolated server on the Mac and checks the
 replies, tool calls, the board, the family memory and the timing. An exchange takes about 3 s of waiting instead of the 30–60 s
-of a spoken one, and scenarios run side by side: 11 scenarios with 26 exchanges take about 50 s and 17 model calls.
+of a spoken one, and scenarios run side by side: 11 scenarios with 26 exchanges take about a minute and 17 model calls.
 
 ```bash
 cd main/xiaozhi-server
 tools/scenarios/run.sh                                   # everything, prints PASS / FAIL with times and model calls
 tools/scenarios/run.sh quiz_question story_with_scenes   # some of them (--list shows all)
 tools/scenarios/run.sh --say "Mit tudsz?" --say "Rajzolj egy házat!" --shots   # an improvised conversation, no checks
-tools/scenarios/run.sh --repeat 5 remembers_yesterday    # model replies vary: look for the rare failure
+tools/scenarios/run.sh --repeat 3 remembers_yesterday    # three plays, prints 3/3 (scenarios without model calls play once)
 MIKROBI_SERVER=~/path/to/other/checkout/main/xiaozhi-server tools/scenarios/run.sh drawing_request   # test another branch
 ```
 
 Needs: `uv`, Homebrew's `opus`, Chrome (only for `--shots`), a signed-in `claude` CLI and the source of the Pi's AI gateway add-on
-(private repository): link its folder to `~/.config/mikrobi/ai_gateway` or set `MIKROBI_GATEWAY_DIR`. Every run writes a transcript, the model's prompts and the pictures to
+(private repository): copy its folder to `~/.config/mikrobi/ai_gateway` or set `MIKROBI_GATEWAY_DIR`. Every run writes a transcript, the model's prompts and the pictures to
 `tmp/scenarios/<time>/` (not in git). A failed scenario also keeps its `sandbox/` with the server's log and data.
+
+One pass of a scenario that uses the model proves little. To decide whether a change made something better or worse, play the
+affected ones with `--repeat 3` before and after it, and compare the counts.
 
 ## What is real and what is pretended
 
@@ -25,6 +28,18 @@ history, sentence splitting; the Pi gateway's own prompt code; the robot's model
 Pretended (`isolated_server.py`, `fakes.py`, `robot.py`): speech recognition (the text arrives with the sound), the voice (silence
 of realistic length, played 10× faster), the clock, Home Assistant, the departures service and the robot's own tools. The server
 listens on 127.0.0.1 and cannot connect anywhere else. Its data folder is new and empty: no live data, robot or key is involved.
+
+## Staying like the live robot
+
+`server_config.yaml` has the live robot's behaviour settings and tools of 2026-12-22. After a change on the robot, list what differs.
+This prints setting names only, never values, and skips credentials:
+
+```bash
+<command that prints the live .config.yaml> | uv run --no-project --with pyyaml python tools/scenarios/drift.py
+```
+
+The report names the model, the effort and the Claude CLI version here and on the live gateway, and warns when the gateway source is
+not the live one. After a gateway update, refresh the copy and `LIVE_SOURCE`, `LIVE_CLI` in `fakes.py`.
 
 ## Writing a scenario
 

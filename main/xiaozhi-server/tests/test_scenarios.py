@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("time_machine")
-from tools.scenarios import checks
+from tools.scenarios import checks, drift
 from tools.scenarios.scenario import CASES, load
 
 
@@ -32,3 +32,10 @@ def test_repeated_sentence_is_a_fault_except_in_a_tale():
     twice = ["Én Mikrobi vagyok.", "Én Mikrobi vagyok."]
     assert checks.always(seen(twice))
     assert not checks.always(seen(twice, "story"))
+
+
+def test_drift_names_settings_but_no_values_or_credentials():
+    live = {"story_mode": {"pause_ms": 700}, "selected_module": {"TTS": "A"}, "TTS": {"A": {"api_key": "s3cret", "rate": 1}, "B": {"rate": 2}},
+            "ASR": {"x": 1}, "extra": {"password": "s3cret", "size": 5}}
+    ours = {"story_mode": {"pause_ms": 1000}, "selected_module": {"TTS": "A"}, "TTS": {"A": {"rate": 1}}}
+    assert list(drift.differences(live, ours)) == ["only live  extra.size", "differs    story_mode.pause_ms"]
