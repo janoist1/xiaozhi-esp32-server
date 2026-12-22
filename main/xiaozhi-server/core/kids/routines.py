@@ -257,8 +257,17 @@ def start(conn, kind, listener):
     # "Mossunk fogat!" at the tooth step of the morning: go on with the morning afterwards.
     inside = desk and desk.item and desk.item["kind"] != kind and desk.item["steps"][desk.index]["short"] == item["name"]
     after = (desk.item, desk.index) if inside else None
+    begin = _go(conn, item, 0, after)
+
+    def apply():
+        """Under the turn lock. The child has turned to something else: "kész" must not go to an open game or lesson."""
+        from core.learning import lesson  # It builds on the children's modes.
+
+        begin()
+        conn.active_riddle = conn.last_humor = None
+        lesson.leave(conn)
     hint = "" if item["steps"][0].get("seconds") else " Ha megvan, mondd: kész!"
-    return Step(f"{item['start']} {item['steps'][0]['say']}{hint}", _go(conn, item, 0, after), _drawing(conn, item, 0), item["id"], "routine_start")
+    return Step(f"{item['start']} {item['steps'][0]['say']}{hint}", apply, _drawing(conn, item, 0), item["id"], "routine_start")
 
 
 def _drawing(conn, item, index):

@@ -94,23 +94,26 @@ def route(conn, query, speaker, move):
                     return Plan(_start(conn, services, pending.request, listener), listener)
                 if pending.mode == "quiz":
                     return Plan(humor.RiddleMove("quiz"), listener)
-                outline, remember = pick_tale(conn, listener, who.without_age(pending.request) or pending.request)
+                outline, remember = pick_tale(conn, listener, who.request_only(pending.request) or pending.request)
                 return Plan(move, listener, story=True, tale=True, request=pending.request, outline=outline, remember=remember)
         playing = getattr(conn, "active_riddle", None)
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_unclear"):
             open_game = playing and not playing.expired
-            if step := routines.route(conn, text, lambda: who.resolve(conn, services, text, speaker), busy=bool(open_game or getattr(conn, "lesson", None))):
+            busy = bool(open_game or getattr(conn, "lesson", None))
+            step = next(filter(None, (routines.route(conn, said, lambda: who.resolve(conn, services, text, speaker), busy=busy)
+                                      for said in (text, who.request_only(text)) if said)), None)
+            if step:
                 return Plan(humor.RiddleMove("routine", step.text), overheard=plan.overheard, routine=step)
         if move.action in ("ordinary", "wrong", "unclear") and not getattr(conn, "lesson", None) and library.active("quiz") and (
-                quiz.requested(text) or quiz.requested(who.without_age(text))):
+                quiz.requested(text) or quiz.requested(who.request_only(text))):
             move = humor.RiddleMove("quiz")
         elif move.action == "ordinary" and not (playing and not playing.expired):
-            if humor.requested_tool(who.without_age(text)) == "get_riddle":
+            if humor.requested_tool(who.request_only(text)) == "get_riddle":
                 move = humor.RiddleMove("get_riddle")
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear"):
-            if kind := games.requested(text) or games.requested(who.without_age(text)):
+            if kind := games.requested(text) or games.requested(who.request_only(text)):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
-            elif (kind := languages.requested(text) or languages.requested(who.without_age(text))) and not getattr(conn, "lesson", None) \
+            elif (kind := languages.requested(text) or languages.requested(who.request_only(text))) and not getattr(conn, "lesson", None) \
                     and languages.speakable(conn):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
             elif games.menu_requested(text) and not getattr(conn, "lesson", None):
@@ -131,7 +134,7 @@ def route(conn, query, speaker, move):
         if mode == "game":
             return Plan(_start(conn, services, move.game.wanted, listener, move.game.robot_first), listener)
         tale = wants_tale(text) if story else getattr(conn, "kids_tale", False)  # "Folytasd!"
-        outline, remember = pick_tale(conn, listener, who.without_age(text) or text) if story and tale else (None, None)
+        outline, remember = pick_tale(conn, listener, who.request_only(text) or text) if story and tale else (None, None)
         return Plan(move, listener, tale=tale, outline=outline, remember=remember)
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)

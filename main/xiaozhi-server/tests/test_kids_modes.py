@@ -783,6 +783,21 @@ def test_ordinals_as_the_recogniser_writes_them(options, text, index):
     assert quiz.choice(asked, text) == index
 
 
+@pytest.mark.parametrize("lead", ["Zsófi vagyok.", "Szia! Én Zsófi vagyok.", "Szia Robi, a nevem Kovács Zsófi.", "Zsófinak hívnak.", "Zsófi vagyok, nyolc éves."])
+def test_a_request_after_an_introduction(conn, lead):
+    for request, action in (("Kérek egy kvíz kérdést.", "quiz"), ("Mondj egy találós kérdést!", "get_riddle"), ("Játsszunk amőbát!", "game"),
+                            ("Tanuljunk angolul!", "game"), ("Állíts be két perces időzítőt!", "routine")):
+        conn.kids_asked, conn.kids_question = True, None
+        with patch.object(modes.languages, "speakable", return_value=True):
+            assert ask(conn, f"{lead} {request}").move.action == action
+    assert ask(conn, f"{lead} Hogy vagy?").move.action == "ordinary"
+
+
+def test_only_an_introduction_is_dropped():
+    assert who.request_only("Nem vagyok álmos. Kérek egy kvízt!") == who.request_only("Kérek egy kvízt!") == ""
+    assert who.request_only("Zsófi vagyok. Miért kék az ég?") == "Miért kék az ég"
+
+
 def test_recogniser_expects_requests_and_open_choices_but_no_riddle_answer():
     from core.kids import games
 

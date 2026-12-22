@@ -438,6 +438,16 @@ def finish(conn):
     """The connection closes. Safe to call repeatedly and from the event loop: the notes are written by a worker."""
     with getattr(conn, "_turn_lock", None) or nullcontext():
         lesson, conn.lesson = getattr(conn, "lesson", None), None
+    return _close(conn, lesson)
+
+
+def leave(conn):
+    """The child has turned to something else. The caller holds the turn lock, which cannot be taken twice."""
+    lesson, conn.lesson = getattr(conn, "lesson", None), None
+    return _close(conn, lesson)
+
+
+def _close(conn, lesson):
     if not lesson or lesson.ending:  # The notes of an ended lesson are already on their way.
         return None
     try:
