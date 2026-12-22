@@ -73,7 +73,7 @@ _ASIDE = re.compile(
     r"|\b(?:mi|milyen|mondd|mondanad|tudod) (?:\w+ ){0,4}idojaras(?:t|jelentest?)?\b"
     r"|\b(?:lesz|varhato) (?:\w+ )?(?:eso|ho|vihar)\b|\b(?:esni fog|fog esni|esik az eso)\b"
     r"|\bhany fok (?:van|lesz) (?:\w+ )?(?:kint|odakint|bent|ma|holnap|szobaban)\b"
-    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|elnel|es)\b|\btalalos kerdes\w*"
+    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|elnel)\b|\b(?:mond|mesel|mutas|tud)\w* (?:\w+ ){0,2}vicces\w*|\btalalos kerdes\w*"
 )
 # The words to translate are not a request: "Fordítsd angolra: tanuljunk együtt!"
 _TRANSLATE = re.compile(r"\b(?:le)?fordit(?:s|sd|sad|od|ani|ana|anad|anal|hatod|hatnad)\b"

@@ -212,6 +212,31 @@ def test_a_request_for_the_grandchild(conn):
     assert ask(conn, "Ő hat éves.").listener.age == 6
 
 
+@pytest.mark.parametrize("name, reply, age", [
+    ("Bence", "Jaj, köszönöm szépen, hogy megkérdezi! Bence hat éves, kedves kis robot.", 6), ("Panni", "Kilenc! Én kilenc vagyok! Zsombi öt, de ő is akar!", 9),
+    ("Eszter", "Tizennégy. De ne kezelj úgy, mint egy ovist, jó?", 14), ("Lili", "Hét. És neked van kutyád?", 7), ("Lili", "Lili hét éves, a tesója meg öt éves.", 7)])
+def test_an_age_among_other_words_starts_the_mode(conn, name, reply, age):
+    ask(conn, RIDDLE)
+    ask(conn, f"{name} vagyok.")
+    plan = ask(conn, reply)
+    assert plan.move.action == "get_riddle" and (plan.listener.name, plan.listener.age) == (name, age)
+
+
+@pytest.mark.parametrize("reply", ["A tesóm hat éves.", "Az öt perc letelt már? Mennyi idő van?", "Zsombi öt éves.", "Hat óra van?", "Mesélj a hatéves királyfiról!"])
+def test_an_age_of_somebody_else_does_not_count(conn, reply):
+    ask(conn, RIDDLE)
+    ask(conn, "Lili vagyok.")
+    ask(conn, reply)
+    assert not conn.kids_person.told
+
+
+@pytest.mark.parametrize("reply", ["Én Dani vagyok! Te tényleg Robi vagy? Vicces név.", "Dani vagyok! Szép a hangod."])
+def test_a_name_among_other_words_is_an_answer(conn, reply):
+    ask(conn, "Játsszunk szókitalálót!")
+    plan = ask(conn, reply)
+    assert is_line(plan.move.text, "who.age", name="Dani") and plan.question.mode == "game"
+
+
 @pytest.mark.parametrize("reply", ["Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem.",
                                    "Ilona vagyok, az unokám neve Bence, hat éves.", "Az unokámat Bencének hívják, hatéves."])
 def test_an_answer_with_two_people_starts_the_tale_for_the_child(conn, reply):

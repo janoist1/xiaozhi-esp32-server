@@ -249,6 +249,19 @@ def answered_age(text, name=""):
     return None
 
 
+def _their_age(text, name):
+    """The age in the reply, sentence by sentence: "Jaj, köszönöm! Bence hat éves, kedves robot." Not that of somebody else who is named."""
+    own = fold(name).split()
+    for sentence in re.split(r"[.!?]+", text):
+        words = _words(sentence)
+        if own and (m := re.search(rf"\b{re.escape(own[-1])} (?:(?:mar|most|is|meg|csak|pont) )*{_AGED.pattern}", words)) and number(m[1]):
+            return number(m[1])
+        named = [word for word in re.findall(_WORD, sentence) if fold(word) not in own and first_names.is_name(word) and _can_be_name(word)]
+        if (not named or "vagyok" in words.split() or not own) and (age := answered_age(sentence, name)) is not None:
+            return age
+    return None
+
+
 def bare_number(text):
     """"Hét." after "Hányadikos vagy?" is a grade, like "7"."""
     value = number(_words(text))
@@ -500,14 +513,14 @@ def answer(conn, services, text, speaker, asked):
     if no and fold(name) == fold(asked.maybe):  # "Nem Anna vagyok, hanem Hanna."
         name = clearly = m[1] if (m := _RATHER.search(text)) else ""
     unsure = words == "hat" and "hát" in said.lower() and asked.step != AGE  # "Hát..." is six only as an answer about the age.
-    age = None if unsure else answered_age(said, name)
+    age = None if unsure else _their_age(said, name or (getattr(conn, "kids_person", None) or Person()).name)
     refused = _DECLINE.fullmatch(words) or not no and words in ("nem", "nem koszonom")
     if no and not name and age is None and not refused:
         return None if _wants_else(words) else Reply(resolve(conn, services), AGAIN)
     if asked.step == CONFIRM and not no and (fold(name) == fold(asked.maybe) or not name and set(words.split()) <= _YES):
         name = clearly = asked.maybe
     silent = unsure or not humor.without_hesitation(text)
-    if age is None and not refused and _wants_else(words) and not (name and _name_only(text, name)):
+    if age is None and not refused and _wants_else(words, met=bool(clearly)) and not (name and _name_only(text, name)):
         return None
     if age is None and re.fullmatch(_NAME, said.strip(" .,!?")) and not (first_names.is_name(name) or any(first_names.match(name, known))):
         name = clearly = ""  # "Pizza." and "Tényleg." have the shape of a name too.
@@ -538,11 +551,12 @@ def _no_name(words):
                 or (humor._COMMAND_WORDS | humor._SMALL_TALK).intersection(words.split()))
 
 
-def _wants_else(words):
+def _wants_else(words, met=False):
+    """met: they have just introduced themselves, so a question to the robot beside it does not hold up what they asked for."""
     from core.utils import humor
 
     said = words.split()
-    return bool(_REFUSES.search(words) or humor._FEELING.search(words) or (len(said) > 1 and humor._QUESTION.intersection(said))
+    return bool(_REFUSES.search(words) or humor._FEELING.search(words) or (not met and len(said) > 1 and humor._QUESTION.intersection(said))
                 or any(_ASKS_ACTION.fullmatch(word) for word in said[:2] if word not in _GO_AHEAD))
 
 

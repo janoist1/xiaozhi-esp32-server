@@ -5,3 +5,9 @@ steps:
     expect: {asks: name, model_calls: 0}
   - say: Én Ilona vagyok, hetvenegy éves, a kisunokám pedig Bence, ő hat éves, itt ül mellettem.
     expect: {mode: story, age: 6, asks: "no", reply_not: mindjárt jön}
+  - reconnect: true
+  - say: A kisunokám, Bence, nagyon szeretne egy mesét hallani.
+    confirm: Igen, egy mesét kérünk.
+    expect: {asks: age, reply: Bence}
+  - say: Jaj, köszönöm szépen, hogy megkérdezi! Bence hat éves, kedves kis robot.
+    expect: {mode: story, age: 6, asks: "no"}
