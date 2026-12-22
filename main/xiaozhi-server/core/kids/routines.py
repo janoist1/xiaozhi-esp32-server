@@ -69,6 +69,8 @@ class Desk:
     touched: float = 0.0
     shown: str | None = None     # the board session that has our picture
     hold: float = 0.0            # A sentence is on its way to the robot.
+    said: str | None = None      # its turn, until it is heard
+    tries: int = 0
 
 
 @dataclass(frozen=True)
@@ -89,20 +91,26 @@ def _key(conn):
     return getattr(getattr(conn, "scope", None), "key", "legacy"), normalize(getattr(conn, "device_id", None))
 
 
-def desk_of(conn):
-    """The robot's desk, without what is too old to matter."""
-    desk = _desks.get(_key(conn))
+def _used(key):
+    """The desk without what is too old to matter, None when nothing is left."""
+    desk = _desks.get(key)
     if desk and desk.item and now() - desk.touched > KEEP:
-        desk.item, desk.ends = None, 0.0
+        desk.item, desk.after, desk.ends = None, None, 0.0
     if desk and desk.timer and now() - desk.timer.ends > KEEP:
         desk.timer = None
     if desk and not desk.item and not desk.timer:
-        del _desks[_key(conn)]
+        _desks.pop(key, None)
         return None
     return desk
 
 
+def desk_of(conn):
+    return _used(_key(conn))
+
+
 def _open(conn):
+    for key in tuple(_desks):
+        _used(key)  # Robots that never came back.
     if not desk_of(conn):
         _desks[_key(conn)] = Desk()
     return _desks[_key(conn)]
@@ -334,13 +342,25 @@ async def check(conn, have_voice):
         library.log.warning("Timer check failed (%s)", type(exc).__name__)
 
 
+def _give_up(desk):
+    """Said, but cut off or never audible. Do not say it again and again."""
+    t, desk.said, desk.tries = now(), None, 0
+    if desk.timer and t >= desk.timer.ends:
+        desk.timer = None
+    elif desk.ends and t >= desk.ends:
+        desk.ends = 0.0  # Wait at this step for the child's "kész".
+
+
 async def _check(conn, have_voice):
     if not (desk := desk_of(conn)):
         return
     _show(conn, desk)
     t = now()
-    short = desk.ends or desk.timer and desk.timer.seconds <= SHORT
-    if short and t * 1000 - (getattr(conn, "last_activity_time", 0) or 0) > KEEP_AWAKE and not getattr(conn, "close_after_chat", False):
+    if desk.said and (conn.sentence_id != desk.said or conn.client_abort) or desk.tries >= 2 and t >= desk.hold:
+        _give_up(desk)
+    # Only while something is really running, so that a stuck announcement cannot keep the line open.
+    ends = max(desk.ends, desk.timer.ends if desk.timer and desk.timer.seconds <= SHORT else 0.0)
+    if t < ends + LATE and t * 1000 - (getattr(conn, "last_activity_time", 0) or 0) > KEEP_AWAKE and not getattr(conn, "close_after_chat", False):
         conn.last_activity_time = t * 1000
     if t < desk.hold or not (step := _due(conn, desk)):
         return
@@ -349,14 +369,18 @@ async def _check(conn, have_voice):
             or not getattr(conn, "tts", None) or getattr(conn, "_pending_riddle", None)
             or getattr(conn, "_history_turn", None) and waited < TURN_LIMIT):
         return
-    desk.hold = t + 10
+    desk.hold, desk.tries = t + 10, desk.tries + 1
+
+    def heard():
+        desk.said, desk.tries = None, 0
+        step.apply()
 
     def prepare(sid):
         with conn._turn_lock:
             if conn.sentence_id != sid:
                 return
             conn.foreign_speech, conn._playback_only_sid = None, sid
-            conn._pending_riddle = step.apply
+            conn._pending_riddle, desk.said = heard, sid
             if step.scene and boards.connected(conn):
                 conn._pending_board = (sid, step.scene)
     await follow_up.speak(conn, step.text, prepare)

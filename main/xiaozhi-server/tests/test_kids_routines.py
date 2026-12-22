@@ -38,9 +38,9 @@ def say(conn, text):  # noqa: F811
     return plan.move.text if plan.routine else None
 
 
-def listen(conn, **state):  # noqa: F811
-    """One silent microphone frame. What the robot says by itself, if anything."""
-    vars(conn).update(dict(dict(tts=Mock(), sentence_id="", client_is_speaking=False, _history_turn=None, _pending_riddle=None, last_activity_time=0,
+def listen(conn, heard=True, **state):  # noqa: F811
+    """One silent microphone frame. What the robot says by itself, if anything. heard=False: no sound of it got out."""
+    vars(conn).update(dict(dict(tts=Mock(), sentence_id=getattr(conn, "sentence_id", ""), client_abort=False, client_is_speaking=False, _history_turn=None, _pending_riddle=None, last_activity_time=0,
                                 _turn_lock=Mock(__enter__=Mock(), __exit__=Mock())), **state))
     said = []
 
@@ -49,7 +49,8 @@ def listen(conn, **state):  # noqa: F811
         conn.sentence_id = "x"
         prepare("x")
         conn._pending_riddle, apply = None, conn._pending_riddle
-        apply()
+        if heard:
+            apply()
     with patch.object(follow_up, "speak", speak):
         asyncio.run(routines.check(conn, False))
     return said[0] if said else None
@@ -139,6 +140,43 @@ def test_short_timer_keeps_the_robot_awake_and_speaks(conn, clock):  # noqa: F81
     assert listen(conn) == "Közben letelt az egy perc."
     say(conn, "Állíts be egyperces időzítőt!")
     assert "leállítottam" in say(conn, "Állítsd le az időzítőt!") and routines.desk_of(conn) is None
+
+
+@pytest.mark.parametrize("cut", [dict(client_abort=True), dict(sentence_id="the child's next turn")])
+def test_a_cut_off_announcement_is_not_repeated(conn, clock, cut):  # noqa: F811
+    say(conn, "Állíts be egyperces időzítőt!")
+    clock.t += 60
+    assert listen(conn, heard=False) == "Letelt az egy perc!"
+    assert listen(conn, **cut) is None and routines.desk_of(conn) is None
+    say(conn, "Mossunk fogat!"), say(conn, "Kész")
+    clock.t += 30
+    assert listen(conn, heard=False)
+    clock.t += 11
+    assert listen(conn, **cut) is None and routines.desk_of(conn).index == 1 and routines.desk_of(conn).ends == 0
+
+
+def test_a_silent_voice_cannot_keep_the_robot_awake(conn, clock):  # noqa: F811
+    say(conn, "Állíts be egyperces időzítőt!")
+    clock.t += 60
+    said = []
+    for _ in range(60):
+        said.append(listen(conn, heard=False))
+        assert conn.last_activity_time == 0 or clock.t < 1_000_000 + 60 + routines.LATE
+        clock.t += 5
+    assert sum(map(bool, said)) == 2 and routines.desk_of(conn) is None
+
+
+def test_stuck_speaking_state_does_not_keep_the_line_open(conn, clock):  # noqa: F811
+    say(conn, "Állíts be egyperces időzítőt!")
+    clock.t += 60 + routines.LATE
+    assert listen(conn, client_is_speaking=True) is None and conn.last_activity_time == 0
+
+
+def test_forgotten_robots_are_dropped(conn, clock):  # noqa: F811
+    say(conn, "Mossunk fogat!")
+    clock.t += routines.KEEP + 1
+    say(NS(**dict(vars(conn), device_id="b")), "Mossunk fogat!")
+    assert len(routines._desks) == 1
 
 
 def test_long_timer_needs_a_board(conn, clock):  # noqa: F811

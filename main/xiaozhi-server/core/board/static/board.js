@@ -185,6 +185,10 @@ function chime() {
     tone.stop(start + .6);
   });
 }
+function letSleep() {
+  wakeLock?.then(lock => lock?.release()).catch(() => {});
+  wakeLock = undefined;
+}
 const rung = new Set();
 function countdown(op) {
   askServerClock();
@@ -204,13 +208,13 @@ function countdown(op) {
     ring.hidden = !left || op.total < 60 || sound?.state === "running";
     if (left) return;
     clearInterval(ticking);
-    wakeLock?.then(lock => lock?.release()).catch(() => {});
-    wakeLock = undefined;
+    letSleep();
     // An old picture loaded again later stays silent.
     if (!rung.has(op.ends) && Date.now() + skew - op.ends < 5000) chime();
     rung.add(op.ends);
   }
   wakeLock ??= navigator.wakeLock?.request("screen").catch(() => null);
+  clearInterval(ticking);
   ticking = setInterval(draw, 250);
   box.append(time, bar, ring);
   draw();
@@ -278,6 +282,7 @@ function render(ops) {
       case "quiz": quizzes.push(quiz(op)); break;
     }
   }
+  if (![...items.values()].some(op => op.op === "countdown")) letSleep();
   if (shapes) shapes.setAttribute("aria-label", alts.join(" "));
   byId("title").textContent = title || (items.size ? "Tanuljunk együtt!" : "Várjuk Mikrobit…");
   byId("drawing").replaceChildren(...figures);

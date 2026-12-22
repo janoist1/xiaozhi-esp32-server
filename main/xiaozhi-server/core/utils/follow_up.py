@@ -65,8 +65,8 @@ def _remember_in_dialogue(conn, text):
         conn.dialogue.put(Message(role="assistant", content=text))
 
 
-async def speak(conn, text, prepare=None):
-    """Say a sentence nobody asked for right now. The robot must be listening. prepare(sid) runs before the text reaches the voice."""
+async def speak(conn, text, prepare=None, after=None):
+    """Say a sentence nobody asked for right now. The robot must be listening. prepare(sid) runs before the text reaches the voice, after() behind it."""
     from core.handle.sendAudioHandle import send_tts_message
     from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
 
@@ -81,6 +81,8 @@ async def speak(conn, text, prepare=None):
         conn.tts.tts_text_queue.put(TTSMessageDTO(sid, SentenceType.FIRST, ContentType.ACTION))
         conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=text)
         conn.tts.tts_text_queue.put(TTSMessageDTO(sid, SentenceType.LAST, ContentType.ACTION))
+        if after:
+            after()
         return True
     except Exception as exc:
         conn.logger.bind(tag=__name__).warning(f"ai-robot: unasked sentence skipped ({type(exc).__name__})")
@@ -89,6 +91,5 @@ async def speak(conn, text, prepare=None):
 
 async def check(conn, have_voice):
     text = due(conn, have_voice)
-    if text and getattr(conn, "tts", None) and await speak(conn, text):
-        _remember_in_dialogue(conn, text)
+    if text and getattr(conn, "tts", None) and await speak(conn, text, after=lambda: _remember_in_dialogue(conn, text)):
         conn.logger.bind(tag=__name__).info("ai-robot: follow-up question spoken")

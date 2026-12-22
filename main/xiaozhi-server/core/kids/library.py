@@ -88,7 +88,8 @@ def validate(kind, data):
                                or not all(isinstance(c, str) and c and item["word"] not in c.lower().split() for c in item["clues"])):
             raise ValueError(f"Invalid word {item['id']}")
         if kind == "routine" and not (2 <= len(item["steps"]) <= 8 and all(
-                0 < len(s["say"]) <= 160 and 0 < len(s["short"]) <= 40 and 0 <= s.get("seconds", 0) <= 180 for s in item["steps"])):
+                0 < len(s["say"]) <= 160 and 0 < len(s["short"]) <= 40 and 0 <= s.get("seconds", 0) <= 180 for s in item["steps"])
+                and sum(s.get("seconds", 0) for s in item["steps"]) <= 300):  # They keep the conversation open.
             raise ValueError(f"Invalid steps {item['id']}")
         if kind == "language":
             _validate_round(item, data["languages"])
