@@ -30,7 +30,7 @@ _OPENERS = tuple(tuple(words.split()) for words in (
     "we must", "we should", "we need to", "need to", "let me", "calling", "the user", "the previous", "my previous", "my last", "that emoji", "this emoji"))
 _INSIDE = re.compile(
     r"\b(?:allowed|invalid|whitelisted|wrong) emojis?\b|\bemojis? (?:is|are) not allowed\b|\bemoji (?:white)?list\b|\bemojis? from the list\b"
-    r"|\bthe user (?:asks|asked|wants|wanted|said|says|is asking|is talking)\b|\btool calls?\b|\b[a-z]+_[a-z_]+\b|\bsystem prompt\b|\bself-correction\b"
+    r"|\bthe user (?:asks|asked|wants|wanted|said|says|is asking|is talking)\b|\btool calls?\b|\b[a-z]{3,}_[a-z]{3,}|\bsystem prompt\b|\bself-correction\b"
     r"|\bprevious (?:draft|reply|response)\b|\b(?:reply|respond|answer)(?: \w+){0,3} in hungarian\b", re.I)
 
 
@@ -62,7 +62,8 @@ class SelfTalk:
         self.dropped = 0  # Characters. Above 0 the reply had a leak.
         self._thinking = False
         self._start = True  # At the beginning of a sentence.
-        self._leaking = False  # The sentence before was dropped.
+        self._leaking = False  # The sentence before was self-talk.
+        self._heard = ""  # What was said before the last leak. Only this may come again.
 
     def push(self, text):
         self.held += text or ""
@@ -82,9 +83,13 @@ class SelfTalk:
         self.dropped += n
         self.held = self.held[n:]
 
+    def _leak(self, n):
+        self._heard = self.said
+        self._drop(n)
+
     def _repeated(self, sentence):
         new = _norm(sentence)
-        for old in map(_norm, _END.split(self.said)):
+        for old in map(_norm, _END.split(self._heard)):
             if new and (new == old or len(new.split()) >= MIN_WORDS and SequenceMatcher(None, new, old).ratio() >= .8):
                 return True
         return False
@@ -109,8 +114,7 @@ class SelfTalk:
             tag, end = _TAG.search(self.held), _END.search(self.held)
             if tag and tag.start() == 0:
                 self._thinking = not tag[1]
-                self._leaking = True
-                self._drop(tag.end())
+                self._leak(tag.end())
                 continue
             stop = min([m for m in (tag and tag.start(), end and end.end()) if m is not None], default=None)
             whole = stop is not None or last
@@ -123,7 +127,7 @@ class SelfTalk:
                         break
             sentence = self.held[:stop]
             if self._start:
-                if self.dropped and self.said:
+                if self._heard:
                     if not whole:
                         break
                     if self._repeated(sentence):
@@ -138,7 +142,7 @@ class SelfTalk:
                     break
                 if opening and (self._leaking or _INSIDE.search(sentence)):
                     self._leaking = True
-                    self._drop(stop)
+                    self._leak(stop)
                     continue
                 self._leaking = False
             keep(stop)

@@ -47,7 +47,7 @@ def test_self_talk_alone_loses_the_whole_reply(text, size):
     "Let's draw an emoji! Rajzoljunk egy emojit!", "I can't find the tool! Mondd utánam: I can't find the tool!", "Let me use the red tool, please.",
     "I will send you an emoji.", "I have to write my first draft.", "I must write my reply tomorrow.", '"I must use the tool," said Bob the Builder.',
     "Szia! Let me use the tool box! Jó. Let me try! I will help you! Mondd utánam: I will help you! Jó.", "Let me write in Hungarian!",
-    "The previous answer was good.", "I need to answer the question.", "Calling all children!", "That emoji is funny.",
+    "I need to fill in the missing letter: c_t. Mi hiányzik?", "I have to br_sh my teeth.", "The previous answer was good.", "I need to answer the question.", "Calling all children!", "That emoji is funny.",
     "My last name is Smith. I can only see a cat.", "Az i betű: I. Aztán L. Let me", "", "...", "\n\nSzia!",
 ])
 def test_other_text_is_untouched(text):
@@ -80,6 +80,12 @@ def test_random_pieces_give_the_same_text():
 def test_after_a_leak_english_is_said_again():
     said, _ = run("Wait, I must use only allowed emojis. Let me rephrase. Szia! Let me try! Azt jelenti: hadd próbáljam!", (5,))
     assert said == "Szia! Let me try! Azt jelenti: hadd próbáljam!"
+
+
+@pytest.mark.parametrize("text", ["Kopp, kopp! Ki az? Kopp, kopp! Én vagyok.", "Let me try! Azt jelenti: hadd próbáljam!",
+                                  "Boci, boci tarka! Se füle, se farka! Boci, boci tarka!"])
+def test_a_reply_behind_its_thoughts_is_whole(text):
+    assert run("<think>The user wants a song.</think>" + text, (6,))[0] == text
 
 
 def test_a_new_sentence_after_the_leak_is_said():
