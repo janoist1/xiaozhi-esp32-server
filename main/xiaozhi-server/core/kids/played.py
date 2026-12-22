@@ -12,8 +12,7 @@ def draw(conn, kind, pool, *, rng=random):
     if not pool:
         return None, None
     try:
-        device, path = humor._identity(conn)
-        path = path and path.with_name("kids_played.json")
+        device, path = humor._identity(conn, "kids_played.json")
     except (OSError, ValueError, RuntimeError):
         device, path = "", None
     with _lock:  # Without a device history (demo) at least this connection remembers.

@@ -45,6 +45,8 @@ def ask(conn, text, speaker=None):
     if plan.story:
         conn.story_active = True
     modes.settle(conn, plan)
+    if plan.question:  # Its first sound was played.
+        modes.arm(conn, plan.question)
     modes.finish(conn, plan)
     return plan
 
@@ -182,7 +184,7 @@ def test_unknown_child_is_asked_once_and_then_known(conn):
     assert ask(later, "Mondj egy találós kérdést!", heard("Bence")).listener.age == 8
 
 
-@pytest.mark.parametrize("reply", ["Nem mondom meg.", "Titok!", "Nem tudom", "Anna vagyok", "Blabla"])
+@pytest.mark.parametrize("reply", ["Nem mondom meg.", "Nem tudom, hány éves vagyok.", "Titok!", "Nem tudom", "Anna vagyok", "Kezdjük!", "Jó, mondd már!", "Mindegy", "Bence."])
 def test_no_answer_never_blocks(conn, reply):
     ask(conn, "Mondj egy találós kérdést!")
     plan = ask(conn, reply)
@@ -191,7 +193,8 @@ def test_no_answer_never_blocks(conn, reply):
     assert conn.services.family.members(HOME) == []
 
 
-@pytest.mark.parametrize("reply", ["Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
+@pytest.mark.parametrize("reply", ["Stop", "Stop.", "Csend!", "Elég.", "Jó reggelt!", "Jó reggelt.", "Köszönöm szépen!", "Köszi.", "Segíts!", "Később.",
+                                   "Blabla", "Nem.", "Hány óra van?", "Kapcsold fel a lámpát!", "Mondj inkább egy viccet!", "Tanuljunk matekot!", "Szia",
                                    "Ne mesélj!", "Hagyjuk!", "Mégsem kérem.", "Nem akarok játszani.", "Fáj a hasam.", "Hívd fel anyát!",
                                    "Játsszunk barkochbát!", "Mondj egy mondókát!", "Várj, előbb kimegyek a mosdóba.",
                                    "Tegnap voltunk az állatkertben, és láttunk egy zsiráfot"])
@@ -379,6 +382,10 @@ def test_scenes_follow_the_playback(live):
     scenes = [{"op": "text", "id": f"scene{i}", "text": f"🐻 Jelenet {i}"} for i in (1, 2, 3)]
     status, told = boards.story_call(real, [*scenes, {"op": "quiz"}])
     assert told and status.startswith("queued")
+    boards.heard(real, "older")
+    assert not b.scene.items  # Nothing of this tale was played yet.
+    boards.heard(real, "tale")
+    assert "Jelenet 1" in shown(b)
     seen = []
     with patch.object(boards, "publish", lambda conn, ops: seen.append(ops[-1]["text"])):
         real.storyboard.shown = 0
@@ -518,8 +525,10 @@ def test_quiz_through_the_chat(live, viewer, checked):
     checked("quiz", [LEGS])
     said = []
     real.tts.tts_one_sentence = lambda *a, content_detail=None, **k: said.append(content_detail)
-    for text in ("Kvízezzünk!", "Öt."):
-        real.chat(text)
+    real.chat("Kvízezzünk!")
+    assert real.kids_question is None  # Armed by the first sound of the question.
+    play(real)
+    real.chat("Öt.")
     assert "hány éves" in said[0] and said[1].startswith(LEGS["question"])
     assert real.active_riddle is None and LEGS["question"] not in shown(b)  # Nothing before the voice.
     play(real)
@@ -532,6 +541,100 @@ def test_quiz_through_the_chat(live, viewer, checked):
     real.chat("Nem kérek többet")
     assert real.active_riddle is None and "köszönöm" in said[3]
     real.llm.response_with_functions.assert_not_called()
+
+
+def test_unheard_or_aborted_question_claims_nothing(live):
+    real, _ = live
+    real.kids_asked = False
+    real.chat("Mondj egy találós kérdést!")
+    pending = real._pending_riddle
+    real.client_abort = True
+    assert pending and real._pending_riddle is None and real.kids_question is None and not real.kids_asked
+    real.client_abort = False
+    real.sentence_id = "next"
+    real.chat("Mondj egy találós kérdést!")
+    play(real)
+    assert real.kids_question and real.kids_asked
+    real.client_abort = True
+    assert real.kids_question is None
+
+
+def test_late_packet_keeps_the_newer_picture(live):
+    real, b = live
+    b.subscribe()
+    real.sentence_id = "new"
+    real._pending_board = ("new", boards.quiz_ops(LEGS, ("négy", "nyolc", "hat")))
+    boards.heard(real, "old")
+    assert real._pending_board and not b.scene.items
+    boards.heard(real, "new")
+    assert real._pending_board is None and LEGS["question"] in shown(b)
+
+
+@pytest.mark.parametrize("text", ["Mesélj a Holdról!", "Mesélj magadról!", "Mesélj, mi volt ma az óvodában!"])
+def test_only_a_tale_gets_the_rules(conn, text):
+    conn.services.family.remember(HOME, "Anna", age=8, source="introduced")
+    for speaker in (heard("Anna"), None):
+        plan = ask(conn, text, speaker)
+        modes.begin_story(conn, plan, "x")
+        assert conn.kids_story is None and not conn.kids_tale
+
+
+@pytest.mark.parametrize("text, action", [
+    ("Mondd meg, hány óra van!", "ordinary"), ("Nem tudom, kérlek kapcsold fel a lámpát!", "ordinary"), ("Nem tudom, mesélj inkább!", "ordinary"),
+    ("Mondd meg a választ!", "quiz_reveal"), ("Nem tudom, mondd meg!", "quiz_reveal"), ("Hát, fogalmam sincs.", "quiz_reveal"),
+    ("Passz!", "quiz_reveal"), ("Mi a helyes válasz?", "quiz_reveal"), ("Áruld el, kérlek!", "quiz_reveal")])
+def test_giving_up_is_a_whole_phrase(text, action):
+    assert quiz.route(game(), text).action == action
+
+
+def test_export_takes_text_and_digest_from_one_reading(tmp_path, monkeypatch):
+    from tools import kids_checks
+
+    everything, real = library.everything("quiz"), library._load
+    edited = json.loads(json.dumps(real("quiz_hu.json")))
+    edited["items"][0]["question"] += " Más."
+    monkeypatch.setattr(library, "_load", lambda name: edited if name == "quiz_hu.json" else real(name))
+    monkeypatch.setattr(library, "everything", lambda kind: [dict(i, check=dict(i["check"], status=library.UNCHECKED)) for i in everything])
+    kids_checks.export(tmp_path / "out", ["quiz"])
+    row = json.loads((tmp_path / "out").read_text(encoding="utf-8").splitlines()[0])
+    assert row["question"] == everything[0]["question"] and row["digest"] != library.digest(edited["items"][0])
+
+
+def test_spoken_origin_belongs_to_the_checked_text(monkeypatch):
+    tale = library._load("tales_hu.json")["items"][0]
+    before = library.digest(tale)
+    monkeypatch.setattr(library, "origins", lambda: {tale["origin"]: dict(label="Máshonnan", group="hu")})
+    assert library.digest(tale) != before
+
+
+def test_modes_off_keep_the_first_learning_mode(conn):
+    from core.learning import base, lesson
+    conn.config = {"kids": {"enabled": False}, "voiceprint_local": {"enabled": True}}
+    conn.services.family.remember(HOME, "Anna", age=5, source="introduced")
+    current = say(conn, "Tanuljunk matekot!", heard("Anna"))
+    assert current.base and current.grade is None
+    text = lesson.instruction(current)
+    assert "Ask once which grade" in text and "Style for this age" not in text and base.TIPS["answer"] in text
+    assert say(conn, "Nyolc éves vagyok!").grade is None
+    conn.lesson = None
+    say(conn, "Tanuljunk matekot!")
+    assert say(conn, "Harmadik.").grade == 3
+    assert len(base.topics("magyar", 3)) < len([t for t in SUBJECTS["magyar"]["topics"][(3, 4)]])
+
+
+def test_demo_keeps_its_riddles():
+    ids = {humor.pick_recent("riddles", 4, [], lambda item: True)["id"] for _ in range(400)}
+    assert max(ids) <= "r0250"
+    item = next(r for r in library.everything("riddle") if r["id"] == "r0259")
+    assert humor.route_riddle(humor.Riddle(item, humor.time.monotonic()), "Száz perc", numbers=False).action != "correct"
+
+
+@pytest.mark.parametrize("content", ["[" * 100, json.dumps({"x" * 500: {}}), json.dumps({"a": {"quiz": ["q" * 500]}}), " " * 8_000_001])
+def test_bad_history_file_is_ignored(tmp_path, content):
+    path = tmp_path / "kids_played.json"
+    path.write_text(content)
+    humor._history.cache_clear()
+    assert humor._history(path) == {}
 
 
 def test_quiz_with_a_subject_is_a_lesson(conn, checked):
@@ -618,6 +721,11 @@ def test_admin_sessions(services, conn):
     rows = {s["mode"]: s for s in admin.sessions(services, {})}
     assert rows["riddle"]["ages"][0]["age"] == 11 and "nem biztos" in rows["riddle"]["ages"][0]["source"]
     assert rows["riddle"]["items"][0].startswith("r0251: Minél") and "eltalálta" in rows["riddle"]["items"][1]
+    many = [dict(id=str(i), session_id=str(i // 200), ts=f"{i:06}", household="", user=f"Mesélj {i}!", kids=dict(mode="story", source="said", age=5))
+            for i in range(20000)]
+    with patch.object(services, "turns", lambda query: many) as _:
+        bounded = admin.sessions(services, {"days": "30"})
+    assert len(bounded) == admin.MAX_SESSIONS and all(len(s["items"]) <= admin.MAX_ENTRIES for s in bounded)
     assert "vázlata alapján" in rows["story"]["items"][0] and "Mesélj a Holdról!" in rows["story"]["items"][1]
     assert "legkisebb" in rows["story"]["ages"][0]["source"] and admin.NO_RULES in rows["story"]["ages"][1]["source"]
     assert rows["story"]["ages"][1]["band"] == "" and rows["quiz"]["items"][0].startswith("q001: ")

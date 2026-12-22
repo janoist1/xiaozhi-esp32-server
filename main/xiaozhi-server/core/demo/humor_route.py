@@ -65,7 +65,7 @@ class HumorRoute:
                 text = "Segíts!"
 
         if self.game:
-            move = humor.route_riddle(self.game, text)
+            move = humor.route_riddle(self.game, text, numbers=False)
             self.game = move.game
             if move.action == "wrong":
                 retry = move.text

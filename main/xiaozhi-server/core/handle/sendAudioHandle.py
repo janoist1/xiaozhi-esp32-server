@@ -333,7 +333,7 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
     # A previous stop tone can occupy packet zero while the question is pending.
     if not is_tone and opus_packet and getattr(conn, "_pending_riddle", None):
         conn._finish_riddle_start(flow_control["sentence_id"], heard=True)
-    if not is_tone and opus_packet and getattr(conn, "_pending_board", None):
+    if not is_tone and opus_packet:
         kids_boards.heard(conn, flow_control["sentence_id"])
 
 

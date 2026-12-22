@@ -23,7 +23,10 @@ _FILLERS = frozenset("a az egy ez azt szerintem talan biztos biztosan na jo legy
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
 _LETTER = re.compile(r"(?:(?:szerintem|a valasz|valaszom|legyen|hat|na|jo|az|a|tippem|talan) )*"
                      r"(b|be|c|ce|elsot?|masodik(?:at)?|harmadik(?:at)?|a(?= betus?\b))(?: (?:betu|betus|valasz|szerintem|lesz|az))*|(a)")  # "Szerintem a…" is unfinished.
-_GIVE_UP = re.compile(r"(?:(?:hat|ezt|sajnos) )*(?:nem tudom|fogalmam sincs|passz|feladom|mi a (?:helyes )?valasz|mondd meg|aruld el)(?: .*)?")
+_GIVE_UP = re.compile(r"(?:(?:(?:hat|ezt|sajnos|de|akkor|inkabb|na|jo|en|te|kerlek|legyszi|robi|mikrobi) )*(?:nem tudom|fogalmam sincs|passz|feladom"
+                      r"|mi (?:volt )?a (?:helyes )?(?:valasz|megfejtes|megoldas)|(?:mondd meg|aruld el)(?: (?:nekem|te))?"
+                      r"(?: (?:a |az )?(?:helyes )?(?:valaszt|megfejtest|megoldast)| mi az| mi a (?:helyes )?valasz)?)"
+                      r"(?: (?:sajnos|kerlek|legyszi|robi|mikrobi|sem))*(?: |$))+")
 _ENDINGS = frozenset("t at et ot ra re rol tol ba be ban ben bol nak nek on en an nal nel val vel e".split())
 _NEXT = "Jöhet a következő?"
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
@@ -175,12 +178,14 @@ def route(game, transcript):
     picked = choice(game, text)
     if picked is None and (not words or words in humor._COMMANDS or is_exit_phrase(words)):
         return move("ordinary")
+    if picked is None and not _GIVE_UP.fullmatch(plain) and humor._leaves_game(dict(game.item, hints=[]), text):
+        return move("ordinary")
     if picked is None and (unsure := re.match(r"(?:hat |ezt )*(?:nem tudom|fogalmam sincs)(?: de)? (.+)", plain)):
         picked = choice(game, unsure[1])  # "Nem tudom, talán a kacsa" is a guess.
     if picked is None and _GIVE_UP.fullmatch(plain):
         return move("quiz_reveal", _solution(game, "Semmi baj! A helyes válasz:"), replace(game, solved=True))
     if picked is None:
-        if game.unclear or humor._leaves_game(dict(game.item, hints=[]), text):
+        if game.unclear:
             return move("ordinary")
         return move("quiz_unclear", f"Ezt nem értettem. {_listed([o for i, o in enumerate(game.options) if i != game.gone])}",
                     replace(game, unclear=True))

@@ -16,9 +16,10 @@ PATH = kids.ASSETS / "checks_hu.json"
 
 
 def export(out, kinds):
-    rows = [dict({k: v for k, v in item.items() if k not in ("check", "quality")}, kind=kind, digest=library.digest(raw))
-            for kind in kinds or library.KINDS
-            for item, raw in zip(library.everything(kind), library._load(library.KINDS[kind])["items"])
+    # Text and digest come from one reading of the file: a later edit cannot get this approval.
+    rows = [dict({k: v for k, v in item.items() if k not in ("check", "quality")}, kind=kind, digest=item["check"]["digest"],
+                 **(dict(spoken_origin=library.spoken_origin(item)) if kind == "tale" else {}))
+            for kind in kinds or library.KINDS for item in library.everything(kind)
             if item["check"]["status"] == library.UNCHECKED]
     Path(out).write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     print(len(rows), "items")

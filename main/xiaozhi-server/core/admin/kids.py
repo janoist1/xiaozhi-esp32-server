@@ -8,6 +8,7 @@ from core.learning.catalog import SUBJECTS, grade_for_age
 
 MAX_DAYS = 30
 MAX_SESSIONS = 30
+MAX_ENTRIES = 50  # items and ages shown of one session
 SOURCES = {
     who.SAID: "a beszélő most mondta",
     who.EARLIER: "a beszélő korábban mondta ebben a beszélgetésben",
@@ -115,12 +116,16 @@ def sessions(services, query):
     if not 1 <= days <= MAX_DAYS:
         raise ValueError("Invalid range")
     known = {r["id"]: r for kind in ("riddle", "quiz", "tale") for r in library.listed(kind)}
-    start, found = (date.today() - timedelta(days=days - 1)).isoformat(), {}
-    for row in services.turns({"from": start, "to": date.today().isoformat()}):  # newest first within each day
-        try:
-            _session(row, known, found)
-        except (TypeError, KeyError, AttributeError):
-            continue  # One damaged row must not hide the others.
+    found = {}
+    for back in range(days):  # Newest first, one day in memory at a time, until there are enough.
+        day = (date.today() - timedelta(days=back)).isoformat()
+        for row in services.turns({"from": day, "to": day}):
+            try:
+                _session(row, known, found)
+            except (TypeError, KeyError, AttributeError):
+                continue  # One damaged row must not hide the others.
+        if len(found) >= MAX_SESSIONS:
+            break
     return sorted(found.values(), key=lambda e: e["ts"], reverse=True)[:MAX_SESSIONS]
 
 
@@ -129,6 +134,8 @@ def _session(row, known, found):
     if not isinstance(used, dict) or used.get("mode") not in kids.MODES:
         return
     key = (row.get("session_id") or row["id"], used["mode"])
+    if key not in found and len(found) >= MAX_SESSIONS:
+        return
     entry = found.setdefault(key, dict(mode=used["mode"], ts=row["ts"], household=row["household"], ages=[], items=[]))
     entry["ts"] = min(entry["ts"], row["ts"])
     if used.get("source") and used.get("move") != "ask_age":
@@ -139,7 +146,7 @@ def _session(row, known, found):
         age = dict(age=used.get("age"), band=used.get("band") or "", child=used.get("child") or "",
                    source=source + (" (a hangja alapján valószínű, de nem biztos)" if used.get("guess") else "")
                           + ("" if used.get("band") or used["mode"] != "story" else ", " + NO_RULES))
-        if age not in entry["ages"]:
+        if age not in entry["ages"] and len(entry["ages"]) < MAX_ENTRIES:
             entry["ages"].insert(0, age)
     if used.get("move") == "ask_age" and "Megkérdezte a nevet és az életkort" not in entry["items"]:
         entry["items"].insert(0, "Megkérdezte a nevet és az életkort")
@@ -156,5 +163,5 @@ def _session(row, known, found):
         text = "Élőben kitalált mese erre: " + row["user"][:120]
     else:
         return
-    if text not in entry["items"]:
+    if text not in entry["items"] and len(entry["items"]) < MAX_ENTRIES:
         entry["items"].insert(0, text)

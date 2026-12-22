@@ -46,7 +46,8 @@ it belongs to; empty means extra. The version, address and reading date are in `
 
 Whoever writes an item never approves it. A separate, fresh agent checks every item against
 [KIDS_CONTENT_RUBRIC.md](KIDS_CONTENT_RUBRIC.md) and gives `pass`, `fix` or `drop` with a reason and a score. The results are in
-`config/assets/kids/checks_hu.json`, apart from the content, with a digest of the exact text. **Only a passed item with a
+`config/assets/kids/checks_hu.json`, apart from the content, with a digest of the exact text (for a tale also
+of the origin the robot says aloud). **Only a passed item with a
 matching digest is used**, so any edit puts the item back to "unchecked" by itself. The admin page shows status, date, score and
 note, also for items that are not in use.
 
@@ -71,7 +72,7 @@ The lookup order comes from the learning mode, which now calls it too:
 5. **Unknown:** one local question, at most once per connection: "Hogy hívnak, és hány éves vagy?"
 
 The question needs no model call. The next reply always moves on: an age is used, a name is looked up, and "nem mondom meg"
-or an unclear short reply starts the mode at the youngest band. A different request is simply answered. The age is asked only for a riddle, a
+or a go-ahead starts the mode at the youngest band. Anything else is simply answered. The age is asked only for a riddle, a
 quiz, or a clear request for a tale; "mesélj a Holdról" never triggers it. Learning keeps its own question about the grade, asked by the model.
 
 If the child gives both a name and an age, they go to the family memory (same rules and grant as the existing
@@ -110,6 +111,14 @@ live, counts per band and the rules in use. Riddles and topics can be browsed. R
 the riddles or topics used. For this, a turn in one of the modes stores a small `kids` object in the local history (mode, age, band, source, item id).
 Deleting the history deletes it.
 
+## Limits kept on purpose
+
+- The age question counts as asked only from its first sound. An abort or a closed connection forgets it.
+- After the question only an age, a name, a refusal to tell ("titok") or a go-ahead resumes the riddle or tale. Everything else is a normal turn.
+- `<story>` rules apply to a clear request for a tale and its continuation, not to "mesélj a Holdról".
+- The public demo keeps its first riddle list (up to `r0250`) and matcher; new riddles do not reach it by themselves.
+- The history of used items is read only up to 8 MB; a damaged or larger file counts as empty. The admin page reads one day at a time.
+
 ## Reuse outside this server
 
 `config/assets/kids/*.json` and `config/assets/humor/riddles_hu.json` are plain data without server imports.
@@ -120,7 +129,7 @@ A riddle fits a band when any rule matches its `min_age` and, if given, its `dif
 
 ```yaml
 kids:
-  enabled: true    # false: no age rules, question, quiz or prepared tales, no story or riddle pictures
+  enabled: true    # false: no age rules, question, quiz, prepared tales or pictures; learning works as before (grades 1-8, first topics)
   ask_age: true    # false: never ask, use what is known
 ```
 

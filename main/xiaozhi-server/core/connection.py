@@ -188,7 +188,7 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
-                self._pending_riddle = self._pending_board = None
+                self._pending_riddle = self._pending_board = self.kids_question = None
                 if self._humor_starter:
                     # Azure sends the caption first. Only packets sent for this turn count as heard.
                     flow = getattr(self, "audio_flow_control", {})
@@ -1497,6 +1497,8 @@ class ConnectionHandler:
                 self._humor_starter = True
             elif not commit:
                 self.active_riddle = replace(move.game, last_move=time.monotonic()) if move.game else None
+                if plan.question:  # An unheard question must not claim the next turn.
+                    self._pending_riddle = lambda: kids_modes.arm(self, plan.question)
                 self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith("quiz") else None
             if in_dialogue:
                 self.dialogue.put(Message(role="user", content=voiceid.user_message(self, query, speaker)))
@@ -2577,7 +2579,7 @@ class ConnectionHandler:
         """资源清理方法"""
         with self._turn_lock:
             self._humor_closed = True
-            self._pending_riddle = None
+            self._pending_riddle = self._pending_board = self.kids_question = None
             self.active_riddle = self.last_humor = None
         lesson.finish(self)
         consent.end(self)

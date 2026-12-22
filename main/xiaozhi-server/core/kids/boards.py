@@ -76,13 +76,18 @@ def riddle_step(previous, move, item=None):
 
 
 def heard(conn, sid):
-    """The first audio packet of the reply was sent: show what belongs to it."""
-    pending, conn._pending_board = conn._pending_board, None
-    if not pending:
-        return  # A new turn took over in the meantime.
-    owner, ops = pending
-    if owner == sid == conn.sentence_id:
-        publish(conn, ops)
+    """An audio packet of a reply was sent: show what waited for its first one. A late packet of an older reply changes nothing."""
+    if getattr(conn, "voiced_sid", None) != sid:
+        conn.voiced_sid = sid
+        show_scene(conn)
+    if not getattr(conn, "_pending_board", None):
+        return
+    with conn._turn_lock:
+        pending = conn._pending_board
+        if not pending or not pending[0] == sid == conn.sentence_id:
+            return
+        conn._pending_board = None
+    publish(conn, pending[1])
 
 
 @dataclass
@@ -133,6 +138,8 @@ def show_scene(conn, before=None):
     if story.sid != conn.sentence_id or conn.client_abort:
         conn.storyboard = None
         return
+    if getattr(conn, "voiced_sid", None) != story.sid:
+        return  # Nothing was heard of this tale yet.
     if before is None:
         sid, before = getattr(conn, "story_heard", (None, 0))
         before = before if sid == conn.sentence_id else 0

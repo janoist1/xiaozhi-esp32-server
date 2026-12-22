@@ -121,9 +121,12 @@ def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
     if plan.listener:
         who.remember(conn, plan.listener)
-    conn.kids_question = plan.question
-    if plan.question:
-        conn.kids_asked = True
+    conn.kids_question = None
+
+
+def arm(conn, question):
+    """The child has started to hear the question. Runs under the turn lock."""
+    conn.kids_question, conn.kids_asked = question, True
 
 
 def finish(conn, plan):
@@ -140,7 +143,7 @@ def begin_story(conn, plan, sid):
     if not getattr(conn, "story_active", False) or not plan.listener:
         return
     conn.kids_tale = plan.tale
-    rules = not plan.listener.adult and (plan.listener.known or plan.tale)
+    rules = not plan.listener.adult and plan.tale  # "Mesélj a Holdról!" stays an ordinary story turn
     who.note(conn, sid, "story", plan.listener, rules=rules, item=plan.outline["id"] if plan.outline else "")
     if rules:
         conn.kids_story = plan
@@ -170,7 +173,7 @@ def instruction(plan):
              "These rules set the length and tone of a tale. Everything else about stories stays as described above."]
     if plan.outline:
         tale = plan.outline
-        lines.append(f"Tell this traditional tale ({library.origins()[tale['origin']]['label']}, {tale['kind']}): „{tale['title']}”. {tale['seed']} "
+        lines.append(f"Tell this traditional tale ({library.spoken_origin(tale)}, {tale['kind']}): „{tale['title']}”. {tale['seed']} "
                      "This is only an outline: keep its names, places and events, and fill it with scenes and dialogue in your own words. "
                      "Say in half a sentence where it comes from.")
     if plan.request:

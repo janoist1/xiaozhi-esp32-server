@@ -33,6 +33,9 @@ CATEGORIES = {
 _SEARCH_FIELDS = {"jokes": ("setup", "punchline"), "riddles": ("question", "answer")}
 _lock = threading.Lock()
 _MAX_DEVICES = 128
+_MAX_HISTORY_BYTES = 8_000_000
+_MAX_KEY = 128
+_LAST_DEMO_RIDDLE = 250  # The public demo keeps its first catalogue; newer riddles are for robots.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
 _QUOTES = re.compile("[\"'„“”‚‘’«»‹›]")
 _INFINITIVE = r"(?:mondani|meselni|feladni|feltenni)"
@@ -477,7 +480,7 @@ def _ask_again(game, unclear, unsure):
     return RiddleMove("unclear", "Ezt nem értettem. Tippelj újra, vagy mondd, hogy feladom!", game)
 
 
-def route_riddle(game, transcript):
+def route_riddle(game, transcript, *, numbers=True):
     """Decide one move from a live game and the listener's words. No I/O or state changes."""
     if game is None:
         return RiddleMove("ordinary")
@@ -535,7 +538,7 @@ def route_riddle(game, transcript):
             return RiddleMove("no_hints", "Több tippem nincs. Feladod?", replace(game, asked_give_up=True))
         return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
 
-    number = _number_guess(item, words)
+    number = _number_guess(item, words) if numbers else None
     if number or _answers(item, text):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{praise[variant % len(praise)]} {item["explanation"]}')
@@ -586,7 +589,7 @@ def retire(conn):
         conn.kids_question = conn._pending_board = None
 
 
-def _identity(conn):
+def _identity(conn, name="humor.json"):
     from core import households
 
     scope = getattr(conn, "scope", None)
@@ -595,7 +598,7 @@ def _identity(conn):
     device = households.normalize(device)
     if not device or device.startswith("demo:") or (scope and scope.policy.demo):
         return device, None
-    path = scope.path("humor.json") if scope else Path("data/humor.json").absolute()
+    path = scope.path(name) if scope else Path("data", name).absolute()
     return device, path
 
 
@@ -604,14 +607,18 @@ def _history(path):
     if path is None:
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or len(data) > _MAX_DEVICES:
+        with path.open("rb") as file:
+            raw = file.read(_MAX_HISTORY_BYTES + 1)
+        if len(raw) > _MAX_HISTORY_BYTES:
+            raise ValueError("History too large")
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict) or len(data) > _MAX_DEVICES or any(len(key) > _MAX_KEY for key in data):
             raise ValueError("Invalid history")
         for lists in data.values():
             if not isinstance(lists, dict) or not lists.keys() <= {*CATEGORIES, "quiz", "tale"}:
                 raise ValueError("Invalid history keys")
             for ids in lists.values():
-                if not isinstance(ids, list) or len(ids) > 150 or not all(map(_text, ids)):
+                if not isinstance(ids, list) or len(ids) > 150 or not all(_text(i) and len(i) <= _MAX_KEY for i in ids):
                     raise ValueError("Invalid history IDs")
         return data
     except FileNotFoundError:
@@ -672,7 +679,7 @@ def _round(path, device, kind):
 def pick_recent(kind, age, recent, fits, *, rng=random):
     """Choose from a session's oldest-first history without a device or file-backed history."""
     pool, _ = _pool(_catalog(kind), None, min(age, 4) if type(age) is int else age, None, None)
-    pool = [item for item in pool if fits(item)]
+    pool = [item for item in pool if (kind != "riddles" or int(item["id"][1:]) <= _LAST_DEMO_RIDDLE) and fits(item)]
     return _Round().draw(pool, recent, rng) if pool else None
 
 

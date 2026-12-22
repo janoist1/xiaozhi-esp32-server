@@ -21,6 +21,8 @@ _REQUIRED = {"quiz": ("id", "band", "question", "answer", "explanation", "origin
 def digest(item):
     """Everything the child can hear, and where it comes from. Tuning fields such as quality do not count."""
     content = {k: v for k, v in item.items() if not k.startswith("_") and k not in ("quality", "check")}
+    if "seed" in item:
+        content["spoken_origin"] = spoken_origin(item)
     return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -33,6 +35,11 @@ def origins():
     data = _load("origins_hu.json")
     return {key: dict(id=key, label=label, group=group, group_label=data["groups"][group])
             for key, (label, group) in data["origins"].items()}
+
+
+def spoken_origin(tale):
+    """Where the robot says the tale is from. Part of what is checked."""
+    return origins()[tale["origin"]]["label"]
 
 
 def curriculum():

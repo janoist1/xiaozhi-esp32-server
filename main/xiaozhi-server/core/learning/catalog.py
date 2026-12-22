@@ -23,6 +23,12 @@ def _subjects():
 
 
 SUBJECTS = _subjects()
+# Topics added together with the children's modes; without those modes the first list stays in use.
+_ADDED = frozenset(("mondókák és kiszámolók", "népmesék a magyar tájakról", "nemzeti parkok: Hortobágy, Aggtelek, Balaton-felvidék",
+                    "népszokások: busójárás, locsolkodás, betlehemezés", "gyerekek élete régen és más országokban",
+                    "híres várak: Eger, Munkács, Déva", "magyar feltalálók és tudósok", "magyarok a szomszédos országokban",
+                    "Neumann János és az első számítógépek"))
+FIRST_TOPICS = {key: {b: tuple(t for t in topics if t not in _ADDED) for b, topics in item["topics"].items()} for key, item in SUBJECTS.items()}
 
 # Folded word stems. Longer names first where one contains the other.
 _SUBJECT_STEMS = (

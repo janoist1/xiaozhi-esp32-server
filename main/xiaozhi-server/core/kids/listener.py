@@ -52,9 +52,14 @@ _GO_AHEAD = frozenset("kezdjuk kezdd mesel meselj mondd mondjad johet".split())
 _ASKS_ACTION = re.compile(r"\w{2,}(?:j|zz|ssz|ss|ts|[bdgklmnrsvz]d|unk|juk)")
 _ADULT = re.compile(r"\b(?:apa|apu|apja|anya|anyu|anyja|edes\w+|nagy(?:mama|papa|anya|apa|szulo)\w*|nagy(?:anyja|apja)|mama|papa"
                     r"|ferj\w*|feleseg\w*|szulo\w*|hazigazda|tulajdonos\w*|gazda\w*)\b")
-_DECLINE = re.compile(r"\b(?:nem (?:mondom|tudom|akarom|szeretnem|arulom)|titok|mindegy|hagyjuk|semmi|minek|miert|nem|kezdjuk|kezdd|na|johet)\b")
+_FILL = r"(?:(?:na|hat|jo|az|ez|de|csak|mar|akkor|inkabb|kerlek|legyszi|robi|mikrobi) )*"
+_DECLINE = re.compile(rf"{_FILL}(?:nem (?:mondom|tudom|akarom|szeretnem|arulom)(?: (?:meg|el|megmondani|elmondani|elarulni|(?:hogy )?hany eves vagyok))?"
+                      r"|titok|mindegy)(?: (?:robi|mikrobi|kerlek))?")
+_START = re.compile(rf"{_FILL}(?:kezdjuk(?: el)?|kezdd(?: el)?|mondd(?: el| mar)?|mondjad|mesel(?:j|d)(?: mar)?|johet|mehet|igen|jo|oke|ok|rendben|persze)"
+                    r"(?: (?:johet|mehet|kezdjuk|kezdd|mondd|mondjad|meselj|el|mar|akkor|kerlek|robi|mikrobi))*")
 _MAX_ANSWER_WORDS = 10
-_SHORT_WORDS = 3
+_NOT_A_REPLY = frozenset("stop allj csend halk hallgass eleg vege megallj pihenj aludj kesobb holnap most segits segitseg rendben helyes szuper "
+                         "ugyes klassz jo reggelt napot estet ejszakat viszlat kosz bocsika varj".split())
 ASK_SECONDS = 90
 
 # Where the age came from. The admin page translates these.
@@ -299,16 +304,23 @@ def answer(conn, services, text, speaker):
     name = answered_name(text) if len(_words(text).split()) <= _MAX_ANSWER_WORDS else ""
     age = answered_age(text, name)
     words = _words(text)
-    if age is None and _wants_else(words) and not (name and _name_only(text, name)):
+    if age is None and not _DECLINE.fullmatch(words) and _wants_else(words) and not (name and _name_only(text, name)):
         return None
     listener = resolve(conn, services, text, speaker, name=name, clear=not name or _said_clearly(text, name))
     if age is not None and listener.source != SAID:
         listener = replace(listener, age=age, grade=None, source=SAID)
-    short = len(words.split()) <= _SHORT_WORDS and "?" not in text
-    if listener.source == SAID or short or (name and _name_only(text, name)) or (
-            _DECLINE.match(words) and len(words.split()) <= 6):
+    # Only an age, a name, a refusal to tell or a go-ahead resumes. Anything else is an ordinary turn.
+    if listener.source == SAID or (name and _name_only(text, name) and not _no_name(words)) or _DECLINE.fullmatch(words) or _START.fullmatch(words):
         return listener
     return None
+
+
+def _no_name(words):
+    """"Stop." and "Elég." look like a bare name. Said alone, a known command or courtesy is none."""
+    from core.utils import humor, stop_phrases
+
+    return bool(is_exit_phrase(words) or words in humor._COMMANDS or stop_phrases.fold(words) in _NOT_A_REPLY
+                or (humor._COMMAND_WORDS | humor._SMALL_TALK).intersection(words.split()))
 
 
 def _wants_else(words):
