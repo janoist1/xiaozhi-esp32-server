@@ -153,7 +153,8 @@ def solution_hidden(seen, _):
     secrets = [item["explanation"]] + ([] if "wrong" in item else [bare(item["answer"]), kids.pictures().get(item["id"])])
     shown = seen.turn.reply + "\n" + "\n".join(board_text(items) for _, items in seen.turn.frames)
     question = item["question"].casefold()
-    return [f"the solution is given away: {s!r}" for s in secrets if s and s.casefold() in shown.casefold() and s.casefold() not in question]
+    given = lambda s: re.search(r"(?<!\w)" + re.escape(s.casefold()), shown.casefold())  # noqa: E731  ("tél" is no part of "Rejtély")
+    return [f"the solution is given away: {s!r}" for s in secrets if s and given(s) and s.casefold() not in question]
 
 
 def family_has(seen, names):
