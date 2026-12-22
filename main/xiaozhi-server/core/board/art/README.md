@@ -1,7 +1,8 @@
 # Style sheet: Mikrobi board pictures
 
 How the pictures are used: `ai-robot/docs/BOARD.md`, "Pictures". Every `*.svg` here is public. Drawn for this project by Codex (gpt-6.3-astra, high)
-from this sheet, except the four plain backdrops (sky, room, space, underwater) and `part-tree.svg`, which Claude drew.
+from this sheet. Claude drew the four plain backdrops (sky, room, space, underwater), `story-city.svg`, `part-tree.svg`, the characters except the robot,
+the child and the teddy, and the skyscraper, rainbow, rocket, fire engine, car and butterfly.
 
 Audience: children and teenagers 4-16, on a phone (picture about 330 px wide) and a tablet. Warm, clever, not babyish.
 
@@ -28,6 +29,11 @@ rose #F6B7B0, brown #8A5535, dark brown #54331F, stone #A9B4B8, slate #5B6C78, i
 The pictures sit on a very light or on a dark green page, so the background must never be near-white or near-black at the edges.
 
 **Faces.** Small ink oval eyes with a white glint, a simple smile, soft rose cheeks. Animals keep real anatomy cues, simplified.
+
+**Moods.** A character has its eyes, brows, cheeks and mouth in one `<g id="face">` without inner groups; nose, muzzle and whiskers stay outside. The plain
+picture smiles a little. `../faces.py` replaces the group by a happy, sad, surprised, angry or sleepy face: a new character needs one line there with
+the places of eyes and mouth, its name in `characters` and its emoji in `board.js`, and its emoji in `DRAWING`. The robot, the child and the teddy are cut from
+pictures, so change the group there, too. Vehicles face left, like their emojis.
 
 **Never:** letters, digits, question marks, flags, logos, known characters, weapons in use, anything frightening.
 

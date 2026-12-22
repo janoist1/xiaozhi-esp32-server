@@ -5,7 +5,8 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from core import board, kids
-from core.board.routes import STATIC
+from core.board import faces
+from core.board.routes import MOODS, STATIC
 from core.board.validation import ART, ASSETS, BACKS, Invalid, Scene
 from core.kids import boards, library
 from tools.board_parts import PARTS
@@ -18,9 +19,9 @@ ATTRIBUTES = set("""viewBox id d cx cy r rx ry x y x1 y1 x2 y2 fx fy width heigh
 DRAW = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["☀️ 80 15 25", "🐕 30 70 25 flip"], "alt": "Kutya a réten"}
 
 
-@pytest.mark.parametrize("name", ART)
+@pytest.mark.parametrize("name", [*ART, *MOODS])
 def test_pictures_are_plain_shapes(name):
-    text = ART[name].read_text(encoding="utf-8")
+    text = MOODS.get(name) or ART[name].read_text(encoding="utf-8")
     assert "<!" not in text and "<?" not in text and len(text) <= 16384
     root = ET.fromstring(text)
     assert root.tag == SVG + "svg" and (name.startswith("part-") or root.get("viewBox") == "0 0 800 600")
@@ -35,9 +36,24 @@ def test_pictures_are_plain_shapes(name):
 def test_picture_set():
     for mode in ("learn", "quiz", "riddle"):
         assert sum(name.startswith(mode + "-") for name in ART) == 10
-    assert len(BACKS) == 14  # Ten illustrations and four plain backdrops.
-    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z]+)"', re.search(r"const ownParts = {(.*?)};", (STATIC / "board.js").read_text(), re.S)[1]))
-    assert set(own.values()) == {*PARTS, "tree"} == {name[5:] for name in ART if name.startswith("part-")}
+    assert len(BACKS) == 15  # Eleven illustrations and four plain backdrops.
+    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', re.search(r"const ownParts = {(.*?)};", (STATIC / "board.js").read_text(), re.S)[1]))
+    parts = {name[5:] for name in ART if name.startswith("part-")}
+    assert parts <= set(own.values()) <= parts | {name[5:] for name in MOODS} and PARTS.keys() <= parts
+
+
+def test_moods():
+    page = (STATIC / "board.js").read_text()
+    characters = re.findall(r'"(\w+)"', re.search(r"const characters = new Set\((.*?)\);", page, re.S)[1])
+    known = dict(re.findall(r'\["(\w+)", "(\w+)"\]', re.search(r"const moods = new Map\((.*?)\);", page, re.S)[1]))
+    assert set(characters) == faces.FACES.keys() and set(known.values()) == set(faces.MOODS)
+    assert all(mood in board.DRAWING for mood in faces.MOODS)
+    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', page))
+    named = re.search(r"'(\W+) show a feeling", "'" + board.DRAWING.split("75-95. ")[1])[1]
+    assert {own[emoji] for emoji in named} == faces.FACES.keys()  # What the model is told is what the page can do.
+    for name in faces.FACES:
+        pictures = {ART["part-" + name].read_text(encoding="utf-8"), *(MOODS[f"part-{name}-{mood}"] for mood in faces.MOODS)}
+        assert len(pictures) == 6 and all(text.count('id="face"') == 1 for text in pictures)
 
 
 def test_only_reviewed_pictures_are_served():
@@ -50,14 +66,19 @@ def test_only_reviewed_pictures_are_served():
         return asyncio.run(routes.art(request))
     found = get("part-sun")
     assert found.status == 200 and found.headers["Content-Type"] == "image/svg+xml" and "default-src 'none'" in found.headers["Content-Security-Policy"]
+    sad = get("part-robot-sad")
+    assert sad.status == 200 and sad.body == MOODS["part-robot-sad"].encode() and sad.headers["Content-Type"] == "image/svg+xml"
+    assert get("part-sun-sad").status == get("part-robot-bored").status == 404
     assert [get(name).status for name in ("README", "../validation", "part-nothing", "")] == [404] * 4
 
 
 def test_draw_operation():
     assert Scene().apply([DRAW]).items["pic"] == DRAW
     Scene().apply([dict(DRAW, parts=["👨‍👩‍👧 0 100 120", "❤️ 5 5 3", "⬆️ 50 50 10", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 1 1 9"][:3])])
+    for words in ("sad", "flip sad", "sad flip", "Angry", "spin", "szomorú", "very sad flip"):  # An unknown word costs nothing.
+        Scene().apply([dict(DRAW, parts=["🤖 50 60 50 " + words, "🍎 50 60 50 " + words])])
     bad = [[], "☀️ 1 1 9", ["☀️ 1 1 9"] * 17, [1], ["sun 1 1 9"], ["<b> 1 1 9"], ["☀️ 1 1"], ["☀️ 101 1 9"], ["☀️ 1 1 2"], ["☀️ 1 1 121"],
-           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 spin"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
+           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 a b c d"], ["☀️ 1 1 9 <b>"], ["☀️ 1 1 9 sad1"], ["☀️ 1 1 9  sad"], ["☀️ 1 1 9 sad 5"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
     for change in [*({"parts": parts} for parts in bad), {"back": "moonbase"}, {"back": "../x"}, {"back": ["sky"]}, {"alt": ""}, {"url": "x"}]:
         with pytest.raises(Invalid):
             Scene().apply([{**DRAW, **change}])
@@ -133,6 +154,7 @@ def test_a_picture_waits_for_the_voice(monkeypatch):
 
 @pytest.mark.parametrize("mark, scene", [
     ("forest | 🐻 35 70 45 | 🍯 60 80 20 flip | Maci az erdőben", dict(op="draw", back="forest", parts=["🐻 35 70 45", "🍯 60 80 20 flip"], alt="Maci az erdőben")),
+    ("forest | 🐻 35 70 45 sad flip | Szomorú maci", dict(op="draw", back="forest", parts=["🐻 35 70 45 sad flip"], alt="Szomorú maci")),
     ("forest|🐻 35 70 45|🍯 sok|Maci", dict(op="draw", back="forest", parts=["🐻 35 70 45"], alt="Maci")),
     ("nowhere | 🐻 35 70 45 | Maci", dict(op="text", text="🐻 Maci")), ("🐻🌲 Maci", dict(op="text", text="🐻🌲 Maci")),
     ("forest | Maci", dict(op="text", text="Maci")), ("forest | <script> | <b>", None), ("", None), (" | ", None)])

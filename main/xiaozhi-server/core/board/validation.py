@@ -25,9 +25,10 @@ FIELDS = {
     "countdown": "id ends total",
     "highlight": "target part",
 }
-# "emoji x y size", optionally mirrored. Only symbol blocks: no letters or digits can pass as a picture.
+# "emoji x y size", then up to three words in any order: "flip" mirrors, a mood changes the face (faces.py). The page ignores a word that it
+# does not know or that does not fit, so no drawing fails on it. The picture itself is only symbol blocks: no letters or digits can pass as one.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
-                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: flip)?", re.A)
+                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: [a-záéíóöőúüű]{1,16}){0,3}", re.A | re.I)
 UNSAFE = re.compile(
     r"[\x00-\x1f\x7f-\x9f]|<\s*[/!?a-z]|://|//\S|\b(?:www\.|(?:data|javascript|mailto|file|https?|ftp):)"
     r"|\[[^\]]*\]\(", re.I

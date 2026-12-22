@@ -76,16 +76,27 @@ const ownParts = {
   "🕯": "candle", "🧭": "compass", "🌍": "earth", "⚙": "gear", "❤": "heart", "💻": "laptop",
   "🔍": "magnifier", "🔬": "microscope", "🎨": "palette", "🤖": "robot", "📜": "scroll", "🛡": "shield",
   "🌱": "seedling", "🧸": "teddy", "🔭": "telescope", "🏛": "temple", "🧳": "suitcase", "🎁": "gift",
-  "👦": "child", "🧒": "child",
+  "👦": "child", "🧒": "child", "👧": "girl", "👸": "princess", "🐱": "cat", "🐈": "cat", "🐶": "dog", "🐕": "dog",
+  "🦊": "fox", "🐻": "bear", "🐰": "rabbit", "🐇": "rabbit", "🐲": "dragon", "🐉": "dragon", "🦖": "dinosaur",
+  "🦄": "unicorn", "⛄": "snowman", "☃": "snowman", "🏢": "skyscraper", "🏙": "skyscraper", "🌈": "rainbow", "🚀": "rocket",
+  "🚒": "fireengine", "🚗": "car", "🦋": "butterfly",
+  "😸": "cat-happy", "😿": "cat-sad", "🙀": "cat-surprised", "😾": "cat-angry",
 };
+// The server draws these faces (faces.py). A word that is no mood, or a part without moods, leaves the plain picture.
+const moods = new Map([["happy", "happy"], ["sad", "sad"], ["surprised", "surprised"], ["angry", "angry"], ["sleepy", "sleepy"],
+  ["crying", "sad"], ["scared", "surprised"], ["mad", "angry"], ["tired", "sleepy"], ["sleeping", "sleepy"], ["asleep", "sleepy"]]);
+const characters = new Set(["robot", "child", "girl", "princess", "teddy", "bear", "cat", "dog", "fox", "rabbit", "dragon", "dinosaur",
+  "unicorn", "snowman"]);
 const partOf = emoji => ownParts[emoji.replaceAll("\ufe0f", "")];
 
-// A backdrop with parts on it. Each part is "emoji x y size [flip]", in percent, x and y at its centre.
+// A backdrop with parts on it. Each part is "emoji x y size [flip] [mood]", in percent, x and y at its centre.
 function draw({back, parts, alt}) {
   const scene = drawing("0 0 800 600", alt, "scene");
   scene.append(svg("image", {href: artwork("story-" + back), width: 800, height: 600}));
   for (const part of parts) {
-    const [emoji, x, y, percent, flip] = part.split(" "), size = percent * 6, own = partOf(emoji);
+    const [emoji, x, y, percent, ...rest] = part.split(" "), size = percent * 6, plain = partOf(emoji);
+    const words = rest.map(word => word.toLowerCase()), flip = words.includes("flip"), mood = moods.get(words.find(word => moods.has(word)));
+    const own = mood && characters.has(plain) ? plain + "-" + mood : plain;
     const node = own ? svg("image", {href: artwork("part-" + own), x: -size/2, y: -size/2, width: size, height: size}) :
       svg("text", {"font-size": size * .86, "text-anchor": "middle", dy: ".35em"}, emoji);
     scene.append(svg("g", {transform: "translate(" + x*8 + " " + y*6 + ")" + (flip ? " scale(-1 1)" : "")}, node));

@@ -105,3 +105,9 @@ def test_the_model_knows_the_drawing_it_may_add_to():
     assert board.drawing_note(b) == ""
     show(b, 1, draw("cat", "🐱 50 60 50", alt="Cica"))
     assert "🐱 50 60 50" in board.drawing_note(b) and json.dumps("cat") in board.drawing_note(b)
+
+
+def test_a_new_mood_is_the_same_drawing():
+    b = fresh()
+    show(b, 1, {"op": "text", "id": "title", "text": "Robot"}, draw("robot", "🤖 50 60 50 sad"))
+    assert show(b, 2, draw("robot", "🤖 50 60 50 flip happy")) == ["robot", "title"]

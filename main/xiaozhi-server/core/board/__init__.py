@@ -16,14 +16,16 @@ UINT32 = 2**32 - 1
 PICTURES = ASSETS["image"]
 # Backdrop -> what it already shows, so that the model does not draw it twice.
 SCENERY = {
-    "sky": "clouds", "meadow": "sun, clouds, tree, path", "forest": "", "yard": "cottage, well, fence", "town": "houses, clock tower",
+    "sky": "clouds", "meadow": "sun, clouds, tree, path", "forest": "", "yard": "cottage, well, fence", "town": "houses, clock tower", "city": "skyline, pavement, road",
     "castle": "sun, castle, road", "hall": "throne", "mountain": "peaks, cave", "sea": "sun, beach, sailboat", "underwater": "",
     "night": "moon, stars, hills", "winter": "snow, pines", "room": "window, rug", "space": "stars",
 }
 # One wording for the tool description and the story rule. Short coordinates keep a picture near a hundred tokens.
 DRAWING = (
     'Each part is "emoji x y size": centre in percent from the upper left, size in percent of the height (main thing 40-70, others 15-35), '
-    'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: things standing on it have their centre at y 55-75. '
+    'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: for things standing on it y + size/2 is 75-95. '
+    '🤖👦👧👸🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ show a feeling with one more word: happy, sad, surprised, angry or sleepy ("🤖 50 60 50 sad"); '
+    "never add a face emoji for it. Claim no feeling or detail that the picture does not show. "
     "back is one of " + ", ".join(f"{name} ({shows})" if shows else name for name, shows in SCENERY.items())
     + "; do not add again what it shows. Draw only what matters, usually one to five parts."
 )
