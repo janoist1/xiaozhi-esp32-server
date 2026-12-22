@@ -276,7 +276,8 @@ def test_a_parent_answers(conn, reply):
 
 
 @pytest.mark.parametrize("text, told, name, age", [
-    ("Már mondtam, hogy Lili!", dict(who="Lili"), "Lili", None), ("Hét, de a húgom négy.", dict(age=7), "", 7), ("A tesóm öt, én hét.", dict(age=7), "", 7),
+    ("Már mondtam, hogy Lili!", dict(who="Lili"), "Lili", None), ("Hét, de a húgom négy.", dict(age=7), "", 7), ("Hét, de a húgom négy.", dict(), "", 7), ("A tesóm öt, én hét.", dict(), "", 7),
+    ("A tesóm öt, én hét.", dict(age=7), "", 7),
     ("Tegnap volt a szülinapom, hét lettem.", dict(age=7), "", 7), ("Nem hat, hanem hét.", dict(age=7), "", 7), ("Peti és öt.", dict(who="Peti", age=5), "Peti", 5),
     ("Jaj, köszönöm szépen, hogy megkérdezi! Bence hat éves, kedves kis robot.", dict(who="Bence", age=6), "Bence", 6),
     ("Tizennégy. De ne kezelj úgy, mint egy ovist, jó?", dict(age=14), "", 14), ("Az unokám Bencének hívják, hatéves.", dict(who="Bence", age=6), "Bence", 6)])

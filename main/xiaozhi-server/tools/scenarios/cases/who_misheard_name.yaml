@@ -1,4 +1,4 @@
-about: A slip in a known name costs no question, and another real name that sounds like it is confirmed once
+about: A name that only sounds like a known one is confirmed once, and after a no it is somebody new
 owner: product
 seed:
   family: [{name: Bence, age: 9}, {name: Anna, age: 12}]
@@ -6,6 +6,8 @@ steps:
   - say: Kvízezzünk!
     expect: {asks: name, model_calls: 0}
   - say: Bense vagyok.
+    expect: {asks: confirm, reply: Bence, model_calls: 0}
+  - say: Persze, hogy én vagyok!
     expect: {mode: quiz, age: 9, asks: "no", model_calls: 0, reply: Bence}
   - say: Hanna vagyok, mondj egy találós kérdést!
     expect: {asks: confirm, reply: Anna, model_calls: 0}

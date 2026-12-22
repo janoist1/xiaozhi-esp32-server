@@ -2,6 +2,7 @@
 model, which names the mode with the start_mode tool. The server then starts the same mode in the same turn, so nobody has to know an
 exact sentence and the model never has to act a game out from its head."""
 import logging
+import re
 from dataclasses import dataclass, field
 
 from core import kids
@@ -104,8 +105,12 @@ def plan(conn, wanted, text, speaker):
 
 def _reply(conn, services, asked, wanted, text):
     """The answer to our question as the model has understood it. Only a name and an age that stand in the child's own sentence count."""
-    name = passed_on.name(wanted.who, text)
-    return who.reply(conn, who.settled_as(conn, services, asked, name, (passed_on.age(wanted.age, text), None)), asked, named=bool(name))
+    name, age = passed_on.name(wanted.who, text), passed_on.age(wanted.age, text)
+    if age is None:  # The model often leaves it out: "Hat, de a húgom négy."
+        parts = filter(None, map(who.understood, re.split(r"[.,!;]+", text)))
+        ages = {said.age for said in parts if said.age and fold(said.name) in ("", fold(name))}
+        age = ages.pop() if len(ages) == 1 else None
+    return who.reply(conn, who.settled_as(conn, services, asked, name, (age, None)), asked, named=bool(name))
 
 
 def _waiting_kind(asked):
@@ -128,8 +133,9 @@ def waiting(conn):
         f"{modes._quoted(asked.request)}).{known}",
         "If the sentence holds something that matters more (pain, fear, a cry for help, a question, another wish), see to that first in your own words, "
         "do not call start_mode and do not repeat your question; what they wanted keeps waiting. If they no longer want it, accept that.",
-        f"Otherwise, if it says or corrects who is there or how old they are, or that you should begin, call start_mode at once with kind {kind}, who and age. "
-        "who and age belong to the child who will listen or play, never to somebody who is only mentioned. Never ask for a name or an age yourself.",
+        f"Otherwise, if it says or corrects who is there or how old they are, or that you should begin, call start_mode at once with kind {kind}, and with "
+        "every name (who) and number of years (age) that this very sentence gives. A number word that answers your question is the age, also at the start: "
+        "\"Öt, a bátyám tíz\" is age 5. who and age belong to the child who will listen or play, never to somebody who is only mentioned. Never ask for a name or an age yourself.",
         "</waiting>"))
 
 
