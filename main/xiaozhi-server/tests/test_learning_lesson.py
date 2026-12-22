@@ -42,7 +42,7 @@ def say(conn, text, speaker=None, reply="Jó."):
 
 
 @pytest.mark.parametrize("text", [
-    "Tanítsál meg engem összeadni!", "Megtanítasz számolni?", "Tanítasz engem olvasni?", "Te megtanítasz szorozni?", "Tanítanál nekem matekot?",
+    "Tanítsál meg engem összeadni!", "Megtanítasz számolni?", "Tanítasz engem olvasni?", "Megtaníthatnál számolni!", "Tanítsatok meg számolni!", "Szeretném, hogy taníts számolni!", "Te megtanítasz szorozni?", "Tanítanál nekem matekot?",
     "Tanuljunk!", "Robi, tanuljunk matekot!", "Szeretnék angolt tanulni.", "Gyakoroljuk a szorzótáblát!", "Kvízezzünk!",
     "Csinálj egy kvízt az állatokról!", "Kérdezz ki történelemből!", "Segíts a matek háziban!", "Segíts a leckében!",
     "Taníts meg számolni!", "Segíts a matekban, nem értem!", "Nem tudom a verset, kérdezz ki!", "Kikérdezel?",
@@ -54,7 +54,7 @@ def test_starts(text):
 
 
 @pytest.mark.parametrize("text", [
-    "Kit tanítasz számolni?", "Te tanítasz olvasni?", "Kit tanítasz meg számolni?", "Kiket tanítanál olvasni?", "Matekot is tanítasz?",
+    "Kit tanítasz számolni?", "Mikor tanítasz meg számolni?", "Sosem tanítasz számolni.", "Azt mondta anya, hogy te tanítasz számolni.", "Te tanítasz matekot is?", "Te tanítasz olvasni?", "Kit tanítasz meg számolni?", "Kiket tanítanál olvasni?", "Matekot is tanítasz?",
     "Mesélj egy mesét!", "Ne tanuljunk!", "Nem akarok tanulni.", "Ma az iskolában tanultunk a vulkánokról.",
     "Holnap tanulni fogunk az iskolában.", "Holnap az iskolában gyakorolnánk.", "Tanulnánk?", "Segíts, természetesen!", "Mikor jön a hetes busz?", "Mennyi kettő meg kettő?",
     "Fordítsd angolra: „Tanuljunk együtt!”", "Fordítsd angolra, tanuljunk együtt!", "Mit jelent az, hogy „kérdezz ki”?",
