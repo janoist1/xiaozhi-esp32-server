@@ -37,10 +37,9 @@ DESC = {
 @register_function("board_show", DESC, ToolType.SYSTEM_CTL)
 async def board_show(conn, /, ops=None, **extra):
     if kids_boards.telling(conn):
-        status, told = kids_boards.story_call(conn, ops)
-        if told:  # Another model round would talk into the end of the tale.
-            return ActionResponse(Action.RECORD, status)
-        return ActionResponse(Action.REQLLM, status + ". Now tell the whole story. Do not call board_show again.")
+        if kids_boards.tale_told(conn):  # Another model round would talk into the end of the tale.
+            return ActionResponse(Action.RECORD, "not needed")
+        return ActionResponse(Action.REQLLM, "not needed. Tell the whole story now, with the picture markers in its text.")
     try:
         board.require(not extra, "arguments: require exactly ops")
         target = board.hub.board(conn.device_id)

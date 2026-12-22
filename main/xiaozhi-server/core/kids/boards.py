@@ -1,7 +1,7 @@
 """Optional board pictures for riddles and stories. Everything is tied to playback: never before the voice, never in its way."""
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core import board, kids
 from core.kids import games
@@ -9,15 +9,15 @@ from core.agent_policy import allowed
 from core.utils import story_mode
 
 log = logging.getLogger(__name__)
-_SCENE = re.compile(r"scene[1-9]")
 MAX_SCENES = 6
+MAX_MARK = 200       # characters; a longer "marker" is the tale itself after a stray bracket
 MIN_TALE = 300       # characters; less is only an opening line
-TYPICAL_TALE = 1800  # when the model sends the scenes before the tale
 STORY_INSTRUCTION = (
-    "A picture board is connected. Tell the whole story first, exactly as without a board, and never mention the board. "
-    "Then, as the very last thing in the same response, call board_show exactly once with 3 to 5 ops in story order: "
-    '{"op":"text","id":"scene1","text":"🐻🌲 Maci az erdőben"}, then scene2 and so on. Each text is one to three emojis and a caption '
-    "of at most five Hungarian words, without quotation marks. No other ops. The server shows each scene when the story gets there. Say nothing after the call."
+    "A picture board is connected. Tell the whole story exactly as without a board, and never mention the board. "
+    "Put 3 to 5 picture markers into the text, evenly from beginning to end: the first right after the first sentence, "
+    "every other one on a line of its own, before the part of the story it shows. A marker is one to three emojis and a caption "
+    "of at most five Hungarian words in double square brackets: [[🐻🌲 Maci az erdőben]]. The listener does not hear the markers. "
+    "Use no other brackets, and do not call board_show."
 )
 
 
@@ -96,9 +96,72 @@ def heard(conn, sid):
 @dataclass
 class Storyboard:
     sid: str
-    scenes: list
-    length: int     # characters of the whole tale
+    scenes: list = field(default_factory=list)  # (letters of the tale before it, board operation)
+    letters: int = 0
     shown: int = 0
+
+
+def _letters(text):
+    """What the text and its spoken sentences have in common: the voice gets them without punctuation and emojis."""
+    return sum(map(str.isalnum, text))
+
+
+def _scene(mark):
+    """One marker as a board operation, or None."""
+    op = {"op": "text", "id": "scene", "text": " ".join(mark.split())[:160]}
+    try:
+        board.Scene().apply([op])
+        return op if op["text"] else None
+    except board.Invalid:
+        return None
+
+
+class Marks:
+    """Takes the picture markers out of a streamed tale. The model may close them badly: a tale never loses its text."""
+
+    def __init__(self, conn, sid):
+        story = getattr(conn, "storyboard", None)
+        if not story or story.sid != sid:
+            story = conn.storyboard = Storyboard(sid)
+        self.conn, self.story, self.mark = conn, story, None
+
+    def push(self, text):
+        """The part of the text that is spoken. A space stands for a marker."""
+        said = []
+        for ch in text or "":
+            if self.mark is None:
+                if ch == "[":
+                    self.mark = ""
+                elif ch != "]":
+                    said.append(ch)
+                    self.story.letters += ch.isalnum()
+            elif ch in "]\n":
+                self._add(self.mark)
+                self.mark = None
+                said.append(" ")
+            elif ch != "[":
+                self.mark += ch
+                if len(self.mark) > MAX_MARK:
+                    said.append(self.mark)
+                    self.story.letters += _letters(self.mark)
+                    self.mark = None
+        return "".join(said)
+
+    def _add(self, mark):
+        op, scenes = _scene(mark), self.story.scenes
+        if op and len(scenes) < MAX_SCENES:
+            scenes.append((self.story.letters if scenes else 0, op))
+            loop = getattr(self.conn, "loop", None)
+            if loop and loop.is_running():
+                loop.call_soon_threadsafe(show_scene, self.conn)  # The voice may be there already.
+
+
+def marks(conn, sid):
+    return Marks(conn, sid) if telling(conn) else None
+
+
+def without_marks(text):
+    return re.sub(r"\[[^]\n]*(?:[]\n]+|$)", " ", text)
 
 
 def tale_told(conn):
@@ -111,30 +174,17 @@ def telling(conn):
     return story_mode.active(conn) and getattr(conn, "kids_tale", False)
 
 
-def story_call(conn, ops):
-    """board_show during a tale. Returns (status, told): only an untold tale needs another model round."""
-    told = tale_told(conn)
-    scenes = [op for op in ops if isinstance(op, dict) and op.get("op") == "text" and isinstance(op.get("text"), str)
-              and isinstance(op.get("id"), str) and _SCENE.fullmatch(op["id"])] if isinstance(ops, list) else []
-    texts = [scene["text"].strip()[:160] for scene in scenes[:MAX_SCENES] if scene["text"].strip()]
-    if not texts:
-        return "invalid: no scenes", told
-    conn.storyboard = Storyboard(conn.sentence_id, texts, len(conn.board_spoken_text[1]) if told else TYPICAL_TALE)
-    show_scene(conn)
-    return "queued: scenes", told
-
-
 def sentence(conn, text):
-    """A sentence of the reply starts playing. Counts even before the scenes arrive."""
+    """A sentence of the reply starts playing."""
     if not story_mode.active(conn) or not text:
         return
-    sid, before = getattr(conn, "story_heard", (None, 0))
-    before = before if sid == conn.sentence_id else 0
-    conn.story_heard = (conn.sentence_id, before + len(text))
-    show_scene(conn, before)
+    sid, before, last = getattr(conn, "story_heard", None) or (None, 0, 0)
+    conn.story_heard = (conn.sentence_id, before + last if sid == conn.sentence_id else 0, _letters(text))
+    show_scene(conn)
 
 
-def show_scene(conn, before=None):
+def show_scene(conn):
+    """On the robot's event loop. A scene is due with the sentence behind its marker."""
     story = getattr(conn, "storyboard", None)
     if not story:
         return
@@ -143,11 +193,9 @@ def show_scene(conn, before=None):
         return
     if getattr(conn, "voiced_sid", None) != story.sid:
         return  # Nothing was heard of this tale yet.
-    if before is None:
-        sid, before = getattr(conn, "story_heard", (None, 0))
-        before = before if sid == conn.sentence_id else 0
-    due = min(len(story.scenes), 1 + int(before / story.length * len(story.scenes)))
+    sid, before, now = getattr(conn, "story_heard", None) or (None, 0, 0)
+    heard = before + now // 2 if sid == story.sid else 0  # Half a sentence of tolerance: a filler or a corrected word shifts the count.
+    due = sum(letters <= heard for letters, _ in story.scenes)
     if due > story.shown:
         story.shown = due
-        publish(conn, [{"op": "clear"}, {"op": "text", "id": "title", "text": "Mese"},
-                       {"op": "text", "id": "scene", "text": story.scenes[due - 1]}])
+        publish(conn, [{"op": "clear"}, {"op": "text", "id": "title", "text": "Mese"}, story.scenes[due - 1][1]])

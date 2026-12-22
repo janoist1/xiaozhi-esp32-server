@@ -2057,6 +2057,7 @@ class ConnectionHandler:
     def _board_response(self, llm_responses, advertised_tools, response_message, queue_llm_error,
                         depth, speaker, current_sentence_id):
         """Scan framed calls only for requests that advertised board_show."""
+        marks = kids_boards.marks(self, current_sentence_id)
         tool_calls_list = []
         tool_call_flag = False
         content_arguments = ""
@@ -2074,6 +2075,8 @@ class ConnectionHandler:
         def speak(content):
             if tags and content:
                 content = tags.push(content)
+            if marks and content:
+                content = marks.push(content)
             emotion(content)
             if self._turn_cancelled(current_sentence_id):
                 return False
@@ -2127,6 +2130,8 @@ class ConnectionHandler:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
                                     tc["_da_sent"] = safe_end
+                                    if marks:
+                                        new_part = marks.push(new_part)
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
                                             sentence_id=current_sentence_id,
@@ -2218,6 +2223,8 @@ class ConnectionHandler:
                             remaining = da_response[sent_len:]
                             if remaining:
                                 remaining = self._clean_response_garbage(remaining)
+                                if marks:
+                                    remaining = marks.push(remaining)
                                 if remaining:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
@@ -2233,6 +2240,8 @@ class ConnectionHandler:
                             if self._turn_cancelled(current_sentence_id):
                                 return True
                             da_response = self._clean_response_garbage(da_response)
+                            if marks:
+                                da_response = kids_boards.without_marks(da_response)
                             if any(c.isalnum() for c in da_response):
                                 self.board_spoken_sid = current_sentence_id
                                 self.board_spoken_text = (current_sentence_id, da_response)

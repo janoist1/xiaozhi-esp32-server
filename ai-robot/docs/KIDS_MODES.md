@@ -126,8 +126,10 @@ három?" work like the quiz, without a model call. From 10 years the middle ques
   riddle is solved or given up. The operations are built from the game state, and the answer is only passed in by the closing move.
   They are published with the first audio packet of the spoken reply, so the board is never ahead of the voice and never delays it.
 - **Stories:** the reply stays one uninterrupted tale (decision: only the button stops a story), so there are **no choices per
-  scene**. The model tells the whole tale and then sends 3-5 small scenes in one `board_show` call. The server shows each when the
-  playback gets there, estimated from the share of the text already spoken. A bad call is dropped without another model round.
+  scene**. The model writes 3-5 short markers into the tale itself, `[[🐻🌲 Maci az erdőben]]`. The server takes them out of the stream
+  before speech, subtitles and history (`boards.Marks`) and shows a scene with the sentence that follows its marker; the first one with
+  the first sound. No JSON, no tool call: long `board_show` calls broke in about one tale of five. A badly closed marker costs at most
+  its picture, never the text of the tale.
 - **Learning:** unchanged.
 - **Pictures** are emoji, drawn large by the viewer. Riddle pictures are in `pictures_hu.json`. A reviewed set of local
   illustrations (for example openly licensed SVGs) could fill the board's empty image manifest later. No image generation.

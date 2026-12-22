@@ -1,5 +1,6 @@
 """Age flow, age bands and the optional board of the children's modes. No provider, robot or network."""
 import asyncio
+import re
 import json
 from datetime import date
 from types import SimpleNamespace as NS
@@ -392,28 +393,58 @@ def test_story_prompt_without_a_viewer_has_no_board(live):
     assert chat == "dynamic\n" + board.INSTRUCTION
 
 
-def test_scenes_follow_the_playback(live):
+TALE = ("Egyszer volt egy maci. [[🐻🌲 Maci az erdőben]]\nElindult mézért az erdőbe.\n\n[[🐝 A méhek]]\nA méhek zúgtak a fán. „Kértek?” – kérdezte.\n\n"
+        "[[🍯 Közös uzsonna]]\nEgyütt ettek. Itt a vége, fuss el véle.")
+
+
+@pytest.mark.parametrize("size", [1, 7, 1000])
+@pytest.mark.parametrize("direct", [False, True])
+def test_a_tale_marks_its_pictures_in_the_text(live, size, direct):
+    """The model does not write JSON for them, and nobody hears a marker, however the stream is cut."""
     real, b = live
-    b.subscribe()
-    real.sentence_id, real.story_active, real.kids_tale, real.turn_count = "tale", True, True, 3
-    real.board_spoken_text = ("tale", "x" * 900)
-    scenes = [{"op": "text", "id": f"scene{i}", "text": f"🐻 Jelenet {i}"} for i in (1, 2, 3)]
-    status, told = boards.story_call(real, [*scenes, {"op": "quiz"}])
-    assert told and status.startswith("queued")
-    boards.heard(real, "older")
-    assert not b.scene.items  # Nothing of this tale was played yet.
-    boards.heard(real, "tale")
-    assert "Jelenet 1" in shown(b)
-    seen = []
-    with patch.object(boards, "publish", lambda conn, ops: seen.append(ops[-1]["text"])):
-        real.storyboard.shown = 0
-        for _ in range(9):
-            boards.sentence(real, "y" * 100)
-    assert seen == ["🐻 Jelenet 1", "🐻 Jelenet 2", "🐻 Jelenet 3"]
-    assert "Jelenet 1" in shown(b)
-    real.sentence_id = "next"
-    boards.show_scene(real)
-    assert real.storyboard is None
+    real.kids_asked = True
+    full = json.dumps({"response": TALE}, ensure_ascii=False) if direct else TALE
+    parts = [full[i:i + size] for i in range(0, len(full), size)]
+    if direct:
+        parts = [(None, [NS(index=0, id="1", function=NS(name="" if n else "direct_answer", arguments=part))])
+                 for n, part in enumerate(parts)]
+    else:
+        parts = [(part, None) for part in parts]
+    async def check():
+        real.loop = asyncio.get_running_loop()
+        b.subscribe()
+        real.llm.response_with_functions.side_effect = lambda *a, **k: iter(parts)
+        real.tts.tts_text_queue.queue.clear()
+        await asyncio.to_thread(real.chat, "Mesélj egy mesét!")
+        said, seen = "".join(getattr(m, "content_detail", None) or "" for m in list(real.tts.tts_text_queue.queue)), []
+        assert not re.search(r"[\[\]🐻🐝🍯]|Maci az erdőben|uzsonna", said) and "".join(said.split()).endswith("fusselvéle.")  # direct_answer loses some spaces, with or without markers.
+        kept = [c.args[0].content for c in real.dialogue.put.call_args_list if c.args[0].role == "assistant"]
+        assert len(kept) == 1 and "véle" in kept[0] and not re.search(r"[\[\]🐻]|Maci az erdőben", kept[0])
+        assert "erdőben" not in shown(b)  # Nothing was heard yet.
+        with patch.object(boards, "publish", lambda conn, ops: seen.append((sentence, ops[-1]["text"]))):
+            for n, sentence in enumerate(re.split(r"(?<=[.]) ?\s*", said)):
+                boards.sentence(real, sentence)
+                if n == 0:
+                    assert not seen
+                    boards.heard(real, real.sentence_id)
+        assert [(s.split()[0][:1], "".join(text.split())) for s, text in seen] == [("E", "🐻🌲Maciazerdőben"), ("A", "🐝Améhek"), ("E", "🍯Közösuzsonna")]
+        real.sentence_id = "next"
+        boards.show_scene(real)
+        assert real.storyboard is None
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("text, heard, scenes", [
+    ("Volt. [🐻 Maci] Ment.", "Volt.   Ment.", 1), ("Volt. [[🐻 Maci\nMent.", "Volt.  Ment.", 1), ("Volt. [[]] Ment.", "Volt.   Ment.", 0),
+    ("Volt. [[🐻 Maci", "Volt. ", 0), ("Volt. [[" + "Ment tovább az úton. " * 20, "Volt. " + "Ment tovább az úton. " * 20, 0), ("[[🐻 Maci]]" * 9, " " * 9, 6)])
+def test_untidy_markers_never_cost_the_tale(live, text, heard, scenes):
+    real, _ = live
+    real.sentence_id, real.story_active, real.kids_tale = "tale", True, True
+    marks = boards.marks(real, "tale")
+    assert "".join(map(marks.push, text)) == heard and len(real.storyboard.scenes) == scenes
+    real.kids_tale = False
+    assert boards.marks(real, "tale") is None  # Other replies may hold brackets.
 
 
 @pytest.mark.parametrize("spoken, action", [("x" * 900, "RECORD"), ("Jó, mesélek!", "REQLLM")])
@@ -424,7 +455,7 @@ def test_a_told_tale_gets_no_second_model_round(tool, live, spoken, action):  # 
     real.sentence_id, real.story_active, real.kids_tale = "tale", True, True
     real.board_spoken_text = ("tale", spoken)
     result = asyncio.run(show.board_show(real, ops=[{"op": "text", "id": "scene1", "text": "🐻 Maci"}]))
-    assert result.action == show.Action[action]
+    assert result.action == show.Action[action] and not b.scene.items
     broken = {"name": "board_show", "id": "1", "arguments": "{}", "board_error": "bad"}
     result = asyncio.run(real.func_handler.handle_llm_function_call(real, broken, advertised_tools={"board_show"}))
     assert result.action == show.Action[action]
