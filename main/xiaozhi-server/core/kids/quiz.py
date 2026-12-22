@@ -24,6 +24,8 @@ _FILLERS = frozenset("a az egy ez azt szerintem talan biztos biztosan na jo legy
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
 _LETTER = re.compile(r"(?:(?:szerintem|a valasz|valaszom|legyen|hat|na|jo|az|a|tippem|talan) )*"
                      r"(b|be|c|ce|elsot?|masodik(?:at)?|harmadik(?:at)?|a(?= betus?\b))(?: (?:betu|betus|valasz|szerintem|lesz|az))*|(a)")  # "Szerintem a…" is unfinished.
+# The recogniser writes "a második" as "A 2." The dot also ends "Kettő.", so with number options it can mean either.
+_NTH = re.compile(r"((?:(?:szerintem|legyen|hát|na|jó|talán|tippem|válaszom)[ ,]+)*)(az? )?([123])(?:\.|-?(?:es|as)\b)?(?: (?:válasz|lesz|szerintem|az))*[.!]?", re.I)
 _GIVE_UP = re.compile(r"(?:(?:(?:hat|ezt|sajnos|de|akkor|inkabb|na|jo|en|te|kerlek|legyszi|robi|mikrobi) )*(?:nem tudom|fogalmam sincs|passz|feladom"
                       r"|mi (?:volt )?a (?:helyes )?(?:valasz|megfejtes|megoldas)|(?:mondd meg|aruld el)(?: (?:nekem|te))?"
                       r"(?: (?:a |az )?(?:helyes )?(?:valaszt|megfejtest|megoldast)| mi az| mi a (?:helyes )?valasz)?)"
@@ -111,6 +113,18 @@ def _names(phrase, common=frozenset()):
 
 
 def choice(game, text):
+    """The index of the chosen option, None when it is not clear."""
+    said = _choice(game, text)
+    if nth := _NTH.fullmatch(text.strip()):
+        place = _choice(game, f"a {('első', 'második', 'harmadik')[int(nth[3]) - 1]}")
+        if said is None:
+            return place
+        if nth[2] and said != place:
+            return None
+    return said
+
+
+def _choice(game, text):
     """The index of the chosen option, None when it is not clear. Only an answer counts, not a sentence that mentions an option."""
     words = fold(text)
     if re.search(r"\b(?:nem|se|sem)\b", words):

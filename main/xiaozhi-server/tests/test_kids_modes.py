@@ -773,6 +773,16 @@ def test_no_riddle_accepts_another_riddles_answer_by_sound():
                 assert humor._guess_words(other["answer"]) in {humor._guess_words(v) for v in mine}, (item["id"], other["id"])
 
 
+@pytest.mark.parametrize("options, text, index", [
+    (("Duna", "Tisza", "Dráva"), "A 2.", 1), (("Duna", "Tisza", "Dráva"), "Az 1.", 0), (("Duna", "Tisza", "Dráva"), "3.", 2),
+    (("Duna", "Tisza", "Dráva"), "Szerintem a 2-es.", 1), (("Duna", "Tisza", "Dráva"), "A 2. válasz.", 1), (("hat", "nyolc", "négy"), "A 3.", 2),
+    (("Duna", "Tisza", "Dráva"), "Nem a 2.", None), (("Duna", "Tisza", "Dráva"), "2 perc múlva.", None), (("Duna", "Tisza", "Dráva"), "A 4.", None),
+    (("3", "1", "2"), "2.", 2), (("3", "1", "2"), "A 2.", None), (("1", "2", "3"), "A 2.", 1)])
+def test_ordinals_as_the_recogniser_writes_them(options, text, index):
+    asked = quiz.Quiz(dict(LEGS, question="Melyik?", answer=options[0], accept=[]), options, humor.time.monotonic())
+    assert quiz.choice(asked, text) == index
+
+
 def test_recogniser_expects_requests_and_open_choices_but_no_riddle_answer():
     from core.kids import games
 
