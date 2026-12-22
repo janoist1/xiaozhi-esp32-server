@@ -1,0 +1,12 @@
+about: Asleep in a bed means lying in it; rain means no sun, unless both are asked for (look at the pictures with --shots)
+owner: board-visuals
+board: true
+each:
+  expect: {tools: board_show, drawings: 1}
+  shot: true
+  say:
+    - "Rajzolj egy álmos macit az ágyban!"
+    - "Rajzolj egy alvó cicát az ágyában!"
+    - "Rajzolj egy szomorú nyuszit az esőben!"
+    - "Rajzolj egy házat, amikor esik az eső!"
+    - "Rajzolj olyat, hogy esik az eső és közben süt a nap!"
