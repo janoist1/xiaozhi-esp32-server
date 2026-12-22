@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from weakref import WeakValueDictionary
 
+from core import kids
 from core.agent_policy import HUMOR_TOOLS
 from core.providers.asr import turn_end
 from core.utils import story_mode
@@ -555,6 +556,7 @@ def retire(conn):
         conn._humor_cancelled = True
         conn._pending_riddle = None
         conn.active_riddle = conn.last_humor = None
+        conn.kids_question = conn._pending_board = None
 
 
 def _identity(conn):
@@ -653,17 +655,21 @@ class PickCommit:
 
     activate: Callable
     remember: Callable
+    item: dict | None = field(default=None, repr=False)
 
     def __call__(self):
         self.activate()
         self.remember()
 
 
-def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, speaker=None, rng=random):
+def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, speaker=None, band=None, rng=random):
+    """band (core.kids) replaces the fixed age limit for riddles. Jokes keep it."""
     trusted = listener_age(conn, speaker)
     if age is None or (type(age) is int and age > trusted):
         age = trusted
     items = _catalog(kind)
+    if band and kind == "riddles":
+        items, age = [i for i in items if kids.fits(band, i)], band["to"]
     pool, relaxed = _pool(items, category, age, topic, difficulty)
     if not pool:
         return None, False, None
@@ -683,11 +689,11 @@ def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, sp
             lap.record(pool, item["id"])
             _remember(path, device, kind, item["id"], min(150, len(items) * 3 // 5))
 
-    commit = PickCommit(activate, remember)
     with _lock:
         recent = _history(path).get(device, {}).get(kind, [])
         lap = _round(path, device, kind)
         item = lap.draw(pool, recent, rng)
+        commit = PickCommit(activate, remember, item)
         lap.pending[item["id"]] = commit
     return item, relaxed, commit
 

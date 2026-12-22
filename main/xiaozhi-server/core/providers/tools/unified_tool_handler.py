@@ -5,6 +5,7 @@ from core.agent_policy import allowed, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
 from core import board
+from core.kids import boards as kids_boards
 from plugins_func.loadplugins import auto_import_modules
 
 from .base import ToolType
@@ -190,6 +191,8 @@ class UnifiedToolHandler:
                         function_name, board.arguments(arguments), speaker=speaker
                     )
                 except board.Invalid as exc:
+                    if kids_boards.tale_told(self.conn):
+                        return ActionResponse(Action.RECORD, "invalid: scenes skipped")
                     return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
                 finally:
                     board.call_id.reset(marker)

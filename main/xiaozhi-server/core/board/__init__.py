@@ -246,11 +246,11 @@ INSTRUCTION = (
 )
 
 
-def with_instruction(messages):
+def with_instruction(messages, text=INSTRUCTION):
     """Only modify the dynamic tail of the request, never cached history."""
     for message in reversed(messages):
         if message.get("role") == "system" and isinstance(message.get("content"), str):
-            message["content"] += "\n" + INSTRUCTION
+            message["content"] += "\n" + text
             break
 
 

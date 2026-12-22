@@ -13,7 +13,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
   ["Tábla", boards], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -691,6 +691,71 @@ async function story(view) {
       return change("story", "PUT", body);
     }, "primary"), ...(changed ? [button("Vissza az alapra", () => change("story", "DELETE", {}))] : [])));
   view.append(card1);
+}
+
+// What the children's modes draw from. Read-only.
+const kidsModes = {story: "Mese", learning: "Tanulás", riddle: "Találós kérdés"};
+async function kidsPage(view) {
+  const [data, sessions] = await Promise.all([api("kids"), api("kids/sessions")]);
+  const line = (label, text) => el("p", "", el("strong", "", label + " "), text);
+  const mode = (key, prepared, live, controls) => {
+    const box = card(title(kidsModes[key]));
+    if (!data.modes[key]) box.append(row(badge("Kikapcsolva", true)));
+    box.append(row(badge("Előre elkészített")), el("p", "", prepared), row(badge("Élőben kitalált", true)), el("p", "", live), ...controls);
+    return box;
+  };
+  const counts = key => data.bands.map(b => b.id + " év: " + b[key]).join(" · ");
+
+  view.append(card(title("Hány évesnek beszél?"),
+    small("Mikrobi ebben a sorrendben keresi: amit a gyerek épp mond, amit korábban mondott a beszélgetésben, a tanulói profil évfolyama, végül a családi emlékezet."),
+    small("A biztosan felismert hang azonosítja a gyereket. A csak valószínű hang legfeljebb a szintet állítja be."),
+    small(!data.enabled ? "Az életkor szerinti működés ki van kapcsolva a szerver beállításaiban."
+      : data.ask ? "Ha nem tudja, beszélgetésenként egyszer megkérdezi: „" + data.questions.riddle + "” Válasz nélkül a legkisebbeknek való tartalommal folytatja."
+        : "Ha nem tudja, nem kérdez rá, hanem a legkisebbeknek való tartalmat használja."),
+    ...(data.children.length ? data.children.map(c => row(el("strong", "", c.name), badge(c.age + " év"), small(c.band + " éves sáv, " + c.source)))
+      : [small("Még egy gyerek életkorát sem ismeri. A Család fülön megadható.")])));
+
+  view.append(mode("story", "Nincs kész mesegyűjtemény. Korosztályonként rövid szabályok vannak a nyelvről, a hosszról, a témákról és arról, mi nem való bele.",
+    "Maga a mese, minden alkalommal. Ha nyitva van a tábla, a jelenetek képeit is a modell választja.", []));
+  view.append(mode("learning", data.totals.topics + " téma hat tantárgyból. " + counts("topics") + ". Ide tartozik a tanulói profil és a korábbi órák jegyzete is.",
+    "A magyarázat, a példák, a kérdések és a kvízek. Ezeket tanár nem ellenőrizte.", [browse("learning")]));
+  view.append(mode("riddle", data.totals.riddles + " kész találós kérdés, tippekkel és megfejtéssel. " + counts("riddles") + ". Egy kérdés több sávban is szerepelhet.",
+    "Semmi. A kérdést, a tippet és az értékelést a szerver adja, a modell nem vesz részt benne.", [browse("riddle")]));
+
+  function browse(key) {
+    const list = el("div", "stack"), search = input("search", "", {placeholder: "Keresés"});
+    const band = select(data.bands.map(b => [b.id, b.id + " év (" + b.label + ")"]));
+    let rows = [];
+    const draw = () => {
+      const needle = search.value.toLocaleLowerCase("hu");
+      const hits = rows.filter(r => JSON.stringify(Object.values(r)).toLocaleLowerCase("hu").includes(needle));
+      list.replaceChildren(small(hits.length + " találat"), ...hits.map(r => key === "learning"
+        ? row(badge(r.subject), el("span", "", r.text), small(r.level))
+        : el("details", "", el("summary", "", r.question), line("Megfejtés:", (r.picture + " " + r.answer).trim()),
+          line("Elfogadja még:", r.accept.join(", ") || "–"), line("Tippek:", r.hints.join(" / ")), line("Magyarázat:", r.explanation),
+          small(r.id + ", nehézség: " + r.difficulty + "/3"))));
+    };
+    const load = async () => {
+      const wanted = band.value;
+      const loaded = await api("kids/items?" + new URLSearchParams({mode: key, band: wanted}));
+      if (wanted === band.value) { rows = loaded; draw(); }
+    };
+    band.onchange = () => load().catch(showError);
+    search.oninput = draw;
+    return el("details", "", el("summary", "", "Böngészés"), row(field("Korosztály", band), field("Keresés", search)), button("Mutasd", load), list);
+  }
+
+  const rules = card(title("Szabályok korosztályonként"), small("Szó szerint ezt kapja a modell a meséhez és a tanuláshoz."));
+  for (const b of data.bands) rules.append(el("details", "", el("summary", "", b.id + " év: " + b.label), line("Nyelv:", b.language),
+    line("Mese:", b.story), line("Kerülendő:", b.avoid), line("Tanulás:", b.learning)));
+  view.append(rules);
+
+  const recent = card(title("Az elmúlt hét alkalmai"));
+  if (!sessions.length) recent.append(small("Még nem volt ilyen alkalom, vagy ki van kapcsolva az előzmények mentése."));
+  for (const s of sessions) recent.append(el("details", "", el("summary", "", when(s.ts) + ", " + kidsModes[s.mode]),
+    ...s.ages.map(a => line("Életkor:", (a.child ? a.child + ", " : "") + (a.age == null ? "" : a.age + " év, ") + (a.band ? a.band + " éves sáv, " : "") + a.source)),
+    ...s.items.map(text => el("p", "", text))));
+  view.append(recent);
 }
 
 // Per-device voice (TTS router, type: multi): engine + voice, preview, usage/cost per engine.

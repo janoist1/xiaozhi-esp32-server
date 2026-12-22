@@ -21,8 +21,8 @@ def tell_joke(conn, category=None, age=None, topic=None, *, _speaker=None):
     return CatalogReply(f'{intro}{item["setup"]}{pause}{item["punchline"]}', commit)
 
 
-def get_riddle(conn, category=None, age=None, topic=None, difficulty=None, *, _speaker=None):
-    item, relaxed, commit = pick(conn, "riddles", category, age, topic, difficulty, speaker=_speaker)
+def get_riddle(conn, category=None, age=None, topic=None, difficulty=None, *, _speaker=None, _band=None):
+    item, relaxed, commit = pick(conn, "riddles", category, age, topic, difficulty, speaker=_speaker, band=_band)
     if not item:
         return CatalogReply("Most nem találtam neked való találós kérdést.")
     intro = "Erről most nincs találós kérdésem, mondok egy másikat. " if relaxed else ""

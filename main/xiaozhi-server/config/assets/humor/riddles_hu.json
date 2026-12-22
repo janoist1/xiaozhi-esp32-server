@@ -5705,6 +5705,481 @@
     "étel"
    ],
    "quality": 7
+  },
+  {
+   "id": "r0251",
+   "question": "Minél több van belőlem, annál kevesebbet látsz. Mi vagyok?",
+   "answer": "a sötétség",
+   "accept": [
+    "sötét",
+    "köd"
+   ],
+   "hints": [
+    "Este érkezem, és egy kapcsolóval elkergethetsz.",
+    "A fény az ellentétem."
+   ],
+   "explanation": "Minél sötétebb van, annál kevesebbet látsz.",
+   "category": "nature",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "fény",
+    "este"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0252",
+   "question": "Egy cowboy pénteken lovagolt be a városba, három napig maradt, és pénteken lovagolt ki. Hogyan lehetséges?",
+   "answer": "Péntek a ló neve.",
+   "accept": [
+    "péntek a ló",
+    "a lovát hívják pénteknek",
+    "a ló",
+    "a lova neve péntek"
+   ],
+   "hints": [
+    "Nem a naptárban van a megoldás.",
+    "Gondolj arra, min ült a cowboy!"
+   ],
+   "explanation": "A lovát hívták Pénteknek, tehát Pénteken ült, amikor jött és amikor ment.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "ló",
+    "napok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0253",
+   "question": "A tengerből származom, de ha visszakerülök a vízbe, eltűnök. Az ételben főleg akkor veszel észre, ha hiányzom. Mi vagyok?",
+   "answer": "a só",
+   "accept": [
+    "tengeri só",
+    "konyhasó"
+   ],
+   "hints": [
+    "Fehér vagyok és szemcsés.",
+    "A bors mellett állok az asztalon."
+   ],
+   "explanation": "A só a tengervízből is kinyerhető, vízben pedig feloldódik.",
+   "category": "food",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "tenger",
+    "étel"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0254",
+   "question": "Soha nem teszek fel kérdést, mégis mindig felelnek nekem. Mi vagyok?",
+   "answer": "a telefon",
+   "accept": [
+    "csengő",
+    "kapucsengő",
+    "ajtócsengő",
+    "mobil",
+    "mobiltelefon"
+   ],
+   "hints": [
+    "Néha a legrosszabbkor szólalok meg.",
+    "Aki felel nekem, az gyakran így kezdi: halló!"
+   ],
+   "explanation": "A telefon csak csörög, mégis felveszik, és beleszólnak.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "beszélgetés",
+    "hang"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0255",
+   "question": "Mindig közeledik, de soha nem érkezik meg. Mi az?",
+   "answer": "a holnap",
+   "accept": [
+    "jövő"
+   ],
+   "hints": [
+    "Éjfélkor mindig nevet cserél.",
+    "A tegnap a másik irányban van."
+   ],
+   "explanation": "Mire a holnap megérkezne, már mának hívják.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "idő",
+    "napok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0256",
+   "question": "Van nyakam, de nincs fejem. Van szám, de nem beszélek. Mi vagyok?",
+   "answer": "az üveg",
+   "accept": [
+    "palack",
+    "borosüveg",
+    "flaska"
+   ],
+   "hints": [
+    "Átlátszó is lehetek.",
+    "Kupakkal vagy dugóval zárnak le."
+   ],
+   "explanation": "Az üvegnek nyaka és szája van, feje viszont nincs.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "ital",
+    "test"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0257",
+   "question": "Egy apa és a fia együtt harminchat éves. Az apa pontosan harminc évvel idősebb. Hány éves a fiú?",
+   "answer": "három",
+   "accept": [
+    "3",
+    "három éves",
+    "3 éves",
+    "hároméves"
+   ],
+   "hints": [
+    "A hat rossz válasz, mert akkor az apa harminchat lenne, és együtt negyvenkettő.",
+    "Vedd el a harmincat a harminchatból, és felezd meg a maradékot!"
+   ],
+   "explanation": "A fiú három, az apa harminchárom, együtt harminchat évesek.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "számok",
+    "család"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0258",
+   "question": "Egy ütő és egy labda együtt ezeregyszáz forint. Az ütő pontosan ezer forinttal drágább a labdánál. Mennyibe kerül a labda?",
+   "answer": "ötven forint",
+   "accept": [
+    "50",
+    "ötven",
+    "50 forint",
+    "ötven forintba"
+   ],
+   "hints": [
+    "A száz túl sok, mert akkor az ütő ezeregyszáz forint lenne.",
+    "Vedd el az ezret, és a maradékot oszd el kettővel!"
+   ],
+   "explanation": "A labda ötven, az ütő ezerötven forint, a különbség pontosan ezer.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "számok",
+    "sport"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0259",
+   "question": "Öt gépnek öt alkatrészhez öt percre van szüksége. Mennyi időre van szüksége száz gépnek száz alkatrészhez?",
+   "answer": "öt perc",
+   "accept": [
+    "5 perc",
+    "öt",
+    "5",
+    "öt percre",
+    "5 percre"
+   ],
+   "hints": [
+    "Számold ki, mennyi idő alatt készít egy gép egyetlen alkatrészt!",
+    "A gépek egyszerre dolgoznak."
+   ],
+   "explanation": "Egy gép egy alkatrészt öt perc alatt készít el, és mind a száz gép egyszerre dolgozik.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "gép",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0260",
+   "question": "Egy tavon a vízinövény minden nap megduplázza a területét. A negyvennyolcadik napon beborítja az egész tavat. Melyik napon borította be a tó felét?",
+   "answer": "a negyvenhetediken",
+   "accept": [
+    "47",
+    "negyvenhét",
+    "negyvenhetedik",
+    "negyvenhetedik napon"
+   ],
+   "hints": [
+    "Ne felezd meg a napok számát!",
+    "Gondolkodj visszafelé a teli tótól!"
+   ],
+   "explanation": "Ha naponta duplázódik, akkor egy nappal korábban, a negyvenhetediken volt félig tele.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "tó",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0261",
+   "question": "Sötét szobában vagy, egyetlen szál gyufával. Van ott egy gyertya, egy petróleumlámpa és egy kandalló. Mit gyújtasz meg először?",
+   "answer": "a gyufát",
+   "accept": [
+    "gyufa",
+    "gyufaszálat",
+    "gyufaszál"
+   ],
+   "hints": [
+    "Nem a lámpa és nem is a gyertya.",
+    "Már a kezedben van."
+   ],
+   "explanation": "Bármit gyújtanál meg, előbb a gyufának kell égnie.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "tűz",
+    "szoba"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0262",
+   "question": "Hány olyan hónap van egy évben, amelyikben van huszonnyolcadik nap?",
+   "answer": "mind a tizenkettő",
+   "accept": [
+    "tizenkettő",
+    "12",
+    "mind",
+    "mindegyik",
+    "mindegyikben",
+    "minden hónap",
+    "tizenkét hónap",
+    "az összes"
+   ],
+   "hints": [
+    "Nem csak a februárra kell gondolni.",
+    "A januárnak van huszonnyolcadik napja?"
+   ],
+   "explanation": "Minden hónapban van huszonnyolc nap, a legtöbbben még több is.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "naptár",
+    "számok"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0263",
+   "question": "Ha odaadod valakinek, neked kell megtartanod. Mi az?",
+   "answer": "az ígéret",
+   "accept": [
+    "ígéretet",
+    "a szavad",
+    "adott szó",
+    "becsületszó",
+    "szó"
+   ],
+   "hints": [
+    "Nem lehet megfogni.",
+    "Aki megszegi, abban nehezebb megbízni."
+   ],
+   "explanation": "Az ígéretet te adod, és neked kell megtartanod.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "bizalom",
+    "szavak"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0264",
+   "question": "Nincs lábam, mégis rohanok. Nincs szárnyam, mégis repülök. Ha elmentem, soha többé nem hozhatsz vissza. Mi vagyok?",
+   "answer": "az idő",
+   "accept": [
+    "időt"
+   ],
+   "hints": [
+    "Mérni tudsz, megállítani nem.",
+    "Unalomban lassúnak érzel, játék közben gyorsnak."
+   ],
+   "explanation": "Az időre mondjuk, hogy rohan és repül, és ami elmúlt, nem jön vissza.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "óra",
+    "múlás"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0265",
+   "question": "Öt vonalon lakom, és kulcs áll az elején, mégsem nyitok ki semmit. Aki el tud olvasni, annak megszólalok. Mi vagyok?",
+   "answer": "a kotta",
+   "accept": [
+    "hangjegy",
+    "hangjegyek",
+    "kottafüzet"
+   ],
+   "hints": [
+    "Zenészek állványán gyakran látsz.",
+    "A kulcsom lehet violinkulcs."
+   ],
+   "explanation": "A kottában öt vonalra írják a hangjegyeket, az elején pedig violinkulcs vagy basszuskulcs áll.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "zene",
+    "kulcs"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0266",
+   "question": "Ajtók nélkül is kinyitok sok mindent. Minél hosszabb vagyok, annál jobban védek, és ha elárulsz, semmit sem érek. Mi vagyok?",
+   "answer": "a jelszó",
+   "accept": [
+    "kód",
+    "titkos kód",
+    "jelszavad"
+   ],
+   "hints": [
+    "Csillagok vagy pöttyök takarnak el, amikor beírsz.",
+    "A neved és a születésnapod rossz választás belőlem."
+   ],
+   "explanation": "A jó jelszó hosszú, és nem árulod el másnak.",
+   "category": "objects",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "számítógép",
+    "biztonság"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0267",
+   "question": "Két apa és két fiú horgászni megy. Mindegyikük fog egy halat, mégis csak három hal lesz a vödörben. Hányan horgásztak?",
+   "answer": "hárman",
+   "accept": [
+    "három",
+    "3",
+    "hárman voltak",
+    "nagyapa apa és fia"
+   ],
+   "hints": [
+    "Egyikük kétszer is szerepel a felsorolásban.",
+    "Gondolj egy nagyapára!"
+   ],
+   "explanation": "Nagyapa, apa és fiú horgászott. A középső egyszerre apa és fiú is.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "család",
+    "hal"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0268",
+   "question": "Egy villanymozdony százhússzal száguld észak felé, a szél pedig dél felé fúj. Merre száll a mozdony füstje?",
+   "answer": "sehova",
+   "accept": [
+    "semerre",
+    "nincs füstje",
+    "nincs füst",
+    "nem füstöl",
+    "a villanymozdonynak nincs füstje"
+   ],
+   "hints": [
+    "A sebesség és a szél csak elterelés.",
+    "Figyelj arra, mi hajtja a mozdonyt!"
+   ],
+   "explanation": "A villanymozdony árammal megy, ezért nincs füstje.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 2,
+   "topics": [
+    "vonat",
+    "szél"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0269",
+   "question": "Minél többet teszel meg belőlem, annál többet hagysz magad mögött. Mi vagyok?",
+   "answer": "a lépés",
+   "accept": [
+    "lépések",
+    "lépést",
+    "lábnyom",
+    "lábnyomok"
+   ],
+   "hints": [
+    "Egyetlen nap alatt több ezret is megtehetsz belőlem.",
+    "Homokban vagy hóban látszik a nyomom."
+   ],
+   "explanation": "Minél többet lépsz, annál több lépés és lábnyom marad mögötted.",
+   "category": "wordplay",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "séta",
+    "nyom"
+   ],
+   "quality": 7
+  },
+  {
+   "id": "r0270",
+   "question": "Egy csiga tízméteres kút alján ül. Nappal három métert mászik felfelé, éjjel kettőt visszacsúszik. Hányadik napon ér ki a kútból?",
+   "answer": "a nyolcadikon",
+   "accept": [
+    "8",
+    "nyolc",
+    "nyolcadik",
+    "nyolcadik napon",
+    "a nyolcadik napon"
+   ],
+   "hints": [
+    "A tíz rossz válasz.",
+    "Nézd meg, hol jár a hetedik éjszaka után!"
+   ],
+   "explanation": "Hét nap és éjszaka után hét méteren van, a nyolcadik napon pedig eléri a tízet, és már nem csúszik vissza.",
+   "category": "logic",
+   "min_age": 14,
+   "difficulty": 3,
+   "topics": [
+    "csiga",
+    "számok"
+   ],
+   "quality": 7
   }
  ]
 }

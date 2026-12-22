@@ -208,7 +208,7 @@ function profile(child, data) {
     }))));
   }
   const grades = [["", "Nincs megadva"]];
-  for (let i = 1; i <= 8; i++) grades.push([i, i + ". osztály"]);
+  for (let i = 1; i <= 10; i++) grades.push([i, i + ". osztály"]);
   const grade = choice(grades, child.grade);
   const homework = choice([["explain","Először magyaráz"], ["answers","Megmondhatja a választ"],
     ["hints","Csak rávezet"]], child.homework);

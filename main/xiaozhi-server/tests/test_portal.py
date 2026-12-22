@@ -305,7 +305,7 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     assert await request(site, auth, "memories") == []
     profile = dict(name=name + "ka", grade=8, enabled=False, homework="hints", subjects=["angol"])
     await request(site, auth, "children", "PUT", profile)
-    await request(site, auth, "children", "PUT", dict(profile, grade=9), 400)
+    await request(site, auth, "children", "PUT", dict(profile, grade=11), 400)
     await request(site, auth, "children", "PUT", dict(profile, original=profile["name"], grade=None))
     assert (await request(site, auth, "children"))["children"][-1] == dict(profile, grade=None)
     await request(site, auth, "children", "DELETE", dict(name=profile["name"]))

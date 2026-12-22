@@ -881,6 +881,7 @@ class HumorTests(unittest.TestCase):
         conn.system_introduced_speakers = set()
         conn.tts.tts_one_sentence = Mock()
         conn.active_riddle = conn.last_humor = None
+        conn.config["kids"] = False  # Age bands and the question have their own tests.
         return conn
 
     def chat_and_play(self, conn, text):

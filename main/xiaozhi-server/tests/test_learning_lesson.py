@@ -285,13 +285,13 @@ def test_stored_text_cannot_close_the_block(conn):
 
 def test_invalid_profile_is_skipped(conn):
     conn.services.learning.path.write_text(json.dumps({"households": {HOME: {"children": [
-        {"name": "Bence", "grade": 9}, "x", {"name": "Lili", "grade": 4}], "progress": [{"child": "Lili"}]}}}))
+        {"name": "Bence", "grade": 11}, "x", {"name": "Lili", "grade": 4}], "progress": [{"child": "Lili"}]}}}))
     assert [c["name"] for c in conn.services.learning.children(HOME)] == ["Lili"]
     assert say(conn, "Tanuljunk!", heard("Lili")).grade == 4
 
 
 def test_broken_lesson_is_dropped(conn):
-    say(conn, "Tanuljunk matekot!").grade = 9
+    say(conn, "Tanuljunk matekot!").grade = 11
     messages = [{"role": "system", "content": "x"}]
     lesson.with_lesson(conn, messages)
     assert messages[0]["content"] == "x" and conn.lesson is None

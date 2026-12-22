@@ -40,7 +40,7 @@ def test_every_subject_covers_every_grade():
             assert catalog.topics(subject, grade)
 
 
-@pytest.mark.parametrize("age, grade", [(5, None), (6, 1), (7, 1), (8, 2), (14, 8), (40, 8), (None, None)])
+@pytest.mark.parametrize("age, grade", [(5, 0), (6, 1), (7, 1), (8, 2), (14, 8), (16, 10), (40, 10), (None, None)])
 def test_grade_for_age(age, grade):
     assert catalog.grade_for_age(age) == grade
 

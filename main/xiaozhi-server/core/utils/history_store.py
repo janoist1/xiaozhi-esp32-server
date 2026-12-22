@@ -122,6 +122,10 @@ class HistoryStore:
                 row["audio"] = snapshot.row["audio"]
             elif isinstance(turn.get("audio"), str):
                 row["audio"] = turn["audio"]
+        if isinstance(turn.get("kids"), dict):
+            row["kids"] = {key: safe_text(value) if isinstance(value, str) else value for key, value in turn["kids"].items()
+                           if key in ("mode", "age", "grade", "band", "source", "guess", "subject", "child", "item", "move")
+                           and isinstance(value, (str, int, type(None)))}
         for key in ("device_id", "household", "user", "assistant"):
             row[key] = safe_text(turn.get(key, ""))
         row["tools"] = []
