@@ -2110,7 +2110,7 @@ class ConnectionHandler:
                 if content or tools_call:
                     turn_timing.mark(self, "llm_first", only_once=True, sid=current_sentence_id)
                 if tools_call:
-                    if pending and not speak(pending):
+                    if (pending or held()) and not speak(pending, last=True):
                         return True
                     pending = ""
                     tool_call_flag = True

@@ -442,7 +442,7 @@ def test_a_tale_marks_its_pictures_in_the_text(live, size, direct):
     # Without its end a marker takes no sentence with it, at the end of the stream, of a line or before the next marker.
     ("Volt. [[🐻 Maci az erdőben Hazament és aludt. Vége.", "Volt. Maci az erdőben Hazament és aludt. Vége.", 0),
     ("Volt. [[forest | 🐻 35 70 45 | Maci Hazament. Aludt.\nVége.", "Volt. Maci Hazament. Aludt. Vége.", 0),
-    ("Volt. [Maci hazament. ]] Vége.", "Volt. Maci hazament. Vége.", 0), ("Volt. [[🐻 Segítség!]] Ment.", "Volt. Ment.", 1),
+    ("Volt. [Maci hazament. ]] Vége.", "Volt. Maci hazament. Vége.", 0), ("Volt. [ Maci elment\nVége.", "Volt. Maci elment Vége.", 0), ("Volt. [[Maci]] Ment.", "Volt. Ment.", 1), ("Volt. [[🐻 Segítség!]] Ment.", "Volt. Ment.", 1),
     ("Volt. [[🐻 Maci Hazament. [[🌙 Este]]\nAludt.", "Volt. Maci Hazament. Aludt.", 1)])
 def test_untidy_markers_never_cost_the_tale(live, text, heard, scenes):
     real, _ = live
@@ -454,6 +454,22 @@ def test_untidy_markers_never_cost_the_tale(live, text, heard, scenes):
     assert real.storyboard.sid == "tale"  # A late worker of an older tale does not take the board.
     real.kids_tale = False
     assert boards.marks(real, "tale") is None  # Other replies may hold brackets.
+
+
+def test_an_open_marker_does_not_reach_into_direct_answer(live):
+    real, b = live
+    real.kids_asked = True
+
+    async def check():
+        real.loop = asyncio.get_running_loop()
+        b.subscribe()
+        call = [NS(index=0, id="1", function=NS(name="direct_answer", arguments=json.dumps({"response": "Hazament a házába és aludt"}, ensure_ascii=False)))]
+        real.llm.response_with_functions.side_effect = lambda *a, **k: iter([("Volt egy maci. [[🐻 Maci", None), (None, call)])
+        await asyncio.to_thread(real.chat, "Mesélj egy mesét!")
+
+    asyncio.run(check())
+    said = "".join(getattr(m, "content_detail", None) or "" for m in list(real.tts.tts_text_queue.queue))
+    assert "Hazament" in said and [op["text"] for _, op in real.storyboard.scenes] == ["🐻 Maci"]
 
 
 @pytest.mark.parametrize("direct", [False, True])

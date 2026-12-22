@@ -162,7 +162,7 @@ class Marks:
     whatever the model forgets, the tale never loses its text."""
 
     def __init__(self, story, conn=None):
-        self.story, self.conn, self.mark = story, conn, None
+        self.story, self.conn, self.mark, self.double = story, conn, None, False
 
     def push(self, text):
         """The part of the text that is spoken. A space stands for a marker."""
@@ -170,7 +170,7 @@ class Marks:
         for ch in text or "":
             if self.mark is None:
                 if ch == "[":
-                    self.mark = ""
+                    self.mark, self.double = "", False
                 elif ch != "]":
                     said.append(ch)
                     self.story.letters += ch.isalnum()
@@ -178,8 +178,10 @@ class Marks:
                 said.append(self.finish(r"[.…]|[!?]\s*\S") + " ")
             elif ch == "\n" or ch == "[" and self.mark:
                 said.append(self.finish() + " ")
-                self.mark = "" if ch == "[" else None
-            elif ch != "[":
+                self.mark, self.double = "" if ch == "[" else None, False
+            elif ch == "[":
+                self.double = True
+            else:
                 self.mark += ch
                 if len(self.mark) > MAX_MARK:
                     said.append(self.finish())
@@ -190,7 +192,8 @@ class Marks:
         if self.mark is None:
             return ""
         text = self.mark.rpartition("|")[2]
-        if not re.search(sentence, text) and len(text) <= MAX_CAPTION:
+        meant = self.double or PICTURE.search(self.mark)  # A single bracket around plain words is no marker.
+        if meant and not re.search(sentence, text) and len(text) <= MAX_CAPTION:
             self._add()
             return " "
         self.mark = None

@@ -202,25 +202,32 @@ class TTSProvider(TTSProviderBase):
     _HUNGARIAN_QUOTE = re.compile("„([^„”“\"]*)[”“\"]")
     _QUOTE_GOES_ON = re.compile(r"\s+[–—-](?:\s|$)")  # „Ki lakik itt?” – kérdezte.
 
+    def _ends_segment(self, text, i, limit):
+        """A cut may stand behind this character; limit is the least length for a weak one."""
+        ch = text[i]
+        if self._is_numeric_separator(text, i):
+            return False
+        return (ch in self.punctuations or ch == "…" or ch == "." and self._is_sentence_dot(text, i)
+                or ch in self._WEAK_PUNCT and len(text[:i].strip()) >= limit)
+
     @classmethod
     def _paired_quotes(cls, text):
         """Same length. Upstream pairs “…” but closes „ only with the German “, so a Hungarian „…” stayed open for ever."""
         return cls._HUNGARIAN_QUOTE.sub("“\\1”", text).replace("„", "“")
 
-    def _sentence_cut(self, text, pos, punctuations):
+    def _sentence_cut(self, text, pos, punctuations, limit):
         """The first safe cut from pos on that does not tear "– kérdezte" from its quote, -1 to wait for more text."""
         quotes = self._paired_quotes(text)
         while True:
             cut = self._quote_safe_cut(quotes, pos, punctuations)
-            if cut == -1 or quotes[cut] not in self._CLOSERS:
+            if cut == -1 or quotes[cut] not in "”“\"":
                 return cut
             rest = quotes[cut + 1:]
             if not rest.strip():
                 return -1  # The next word decides.
             if not self._QUOTE_GOES_ON.match(rest):
                 return cut
-            pos = next((i for i in range(cut + 1, len(quotes)) if quotes[i] in punctuations
-                        and (quotes[i] != "." or self._is_sentence_dot(quotes, i))), -1)
+            pos = next((i for i in range(cut + 1, len(quotes)) if self._ends_segment(quotes, i, limit)), -1)
             if pos == -1:
                 return -1
 
@@ -252,17 +259,9 @@ class TTSProvider(TTSProviderBase):
         current_text = full_text[self.processed_chars :]
         strong = self.punctuations + ("…",)
         limit = self.first_min_chars if self.is_first_sentence else self.soft_max_chars
-        cut = -1
-        for i, ch in enumerate(current_text):
-            if self._is_numeric_separator(current_text, i):
-                continue
-            if ch in strong or (ch == "." and self._is_sentence_dot(current_text, i)) or (
-                ch in self._WEAK_PUNCT and len(current_text[:i].strip()) >= limit
-            ):
-                cut = i
-                break
+        cut = next((i for i in range(len(current_text)) if self._ends_segment(current_text, i, limit)), -1)
         if cut != -1:
-            cut = self._sentence_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT)
+            cut = self._sentence_cut(current_text, cut, strong + (".",) + self._WEAK_PUNCT, limit)
         if cut == -1 and self.is_first_sentence:
             cut = self._forced_first_cut(current_text)
         if cut == -1:

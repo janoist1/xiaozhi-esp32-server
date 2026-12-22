@@ -164,6 +164,21 @@ def test_a_tale_with_dialogue_is_spoken_sentence_by_sentence(provider, quotes):
     assert any("házikó" in s and s.endswith("mondta") for s in segments) and any("lakik" in s and s.endswith("kérdezte") for s in segments)
 
 
+@pytest.mark.parametrize("text, cuts", [
+    ("Jött egy óriás. „Ki lakik itt?” – kérdezte a 2,5 méteres óriás. Aztán elment. Vége",
+     ["Jött egy óriás", "„Ki lakik itt?” – kérdezte a 2,5 méteres óriás", "Aztán elment"]),
+    ("Jött egy óriás. „Ki lakik itt?” – kérdezte a nagy, kövér óriás 19. december este. Vége",
+     ["Jött egy óriás", "„Ki lakik itt?” – kérdezte a nagy, kövér óriás 19. december este"]),
+    ("Jött egy óriás [nagyon nagy!] – és leült. Vége", ["Jött egy óriás [nagyon nagy", "– és leült"])])
+def test_after_a_quote_the_same_cuts_count(provider, text, cuts):
+    tts, segments = provider(), []
+    for ch in text:
+        tts.tts_text_buff.append(ch)
+        while segment := tts._get_segment_text():
+            segments.append(segment)
+    assert segments == cuts
+
+
 def test_an_open_quote_waits(provider):
     tts = provider()
     tts.is_first_sentence = False
@@ -186,5 +201,5 @@ def test_a_reply_without_quotes_is_cut_as_before(provider):
         return found
 
     now, before = provider(), provider()
-    before._sentence_cut = before._quote_safe_cut
+    before._sentence_cut = lambda text, pos, marks, limit: before._quote_safe_cut(text, pos, marks)
     assert cuts(now) == cuts(before) and len(cuts(provider())) > 4
