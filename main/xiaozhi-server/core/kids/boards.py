@@ -12,6 +12,8 @@ from core.utils import story_mode
 log = logging.getLogger(__name__)
 MAX_SCENES = 6
 MAX_MARK = 300       # characters; a longer "marker" is the tale itself after a stray bracket
+MAX_CAPTION = 60     # characters; more than that without "]]" is tale text
+PICTURE = re.compile(r"[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]")
 MIN_TALE = 300       # characters; less is only an opening line
 STORY_INSTRUCTION = (
     "A picture board is connected. Tell the whole story exactly as without a board, and never mention the board. "
@@ -156,13 +158,11 @@ def _scene(mark):
 
 
 class Marks:
-    """Takes the picture markers out of a streamed tale. The model may close them badly: a tale never loses its text."""
+    """Takes the picture markers out of a streamed tale. A marker is a picture only if it holds no sentence:
+    whatever the model forgets, the tale never loses its text."""
 
-    def __init__(self, conn, sid):
-        story = getattr(conn, "storyboard", None)
-        if not story or story.sid != sid:
-            story = conn.storyboard = Storyboard(sid)
-        self.conn, self.story, self.mark = conn, story, None
+    def __init__(self, story, conn=None):
+        self.story, self.conn, self.mark = story, conn, None
 
     def push(self, text):
         """The part of the text that is spoken. A space stands for a marker."""
@@ -174,20 +174,32 @@ class Marks:
                 elif ch != "]":
                     said.append(ch)
                     self.story.letters += ch.isalnum()
-            elif ch in "]\n":
-                self._add(self.mark)
-                self.mark = None
-                said.append(" ")
+            elif ch == "]":  # A caption may be a call, "Segítség!", but a full stop shows a stray bracket.
+                said.append(self.finish(r"[.…]|[!?]\s*\S") + " ")
+            elif ch == "\n" or ch == "[" and self.mark:
+                said.append(self.finish() + " ")
+                self.mark = "" if ch == "[" else None
             elif ch != "[":
                 self.mark += ch
                 if len(self.mark) > MAX_MARK:
-                    said.append(self.mark)
-                    self.story.letters += _letters(self.mark)
-                    self.mark = None
+                    said.append(self.finish())
         return "".join(said)
 
-    def _add(self, mark):
-        op, scenes = _scene(mark), self.story.scenes
+    def finish(self, sentence=r"[.!?…]"):
+        """The marker is over, with its end or without. The text of the tale that was held back with it."""
+        if self.mark is None:
+            return ""
+        text = self.mark.rpartition("|")[2]
+        if not re.search(sentence, text) and len(text) <= MAX_CAPTION:
+            self._add()
+            return " "
+        self.mark = None
+        text = "".join(ch for ch in text if not PICTURE.match(ch))
+        self.story.letters += _letters(text)
+        return " " + text  # The next piece may go on in the middle of a word.
+
+    def _add(self):
+        op, scenes, self.mark = _scene(self.mark), self.story.scenes, None
         if op and len(scenes) < MAX_SCENES:
             scenes.append((self.story.letters if scenes else 0, op))
             loop = getattr(self.conn, "loop", None)
@@ -196,11 +208,20 @@ class Marks:
 
 
 def marks(conn, sid):
-    return Marks(conn, sid) if telling(conn) else None
+    """The reader for this reply, or None when it is no tale."""
+    if not telling(conn):
+        return None
+    story = getattr(conn, "storyboard", None)
+    if not story or story.sid != sid:
+        story = Storyboard(sid)
+        if conn.sentence_id == sid:  # A late worker of an older reply keeps its scenes to itself.
+            conn.storyboard = story
+    return Marks(story, conn)
 
 
 def without_marks(text):
-    return re.sub(r"\[[^]\n]*(?:[]\n]+|$)", " ", text)
+    reader = Marks(Storyboard(""))
+    return reader.push(text) + reader.finish()
 
 
 def tale_told(conn):
@@ -228,7 +249,6 @@ def show_scene(conn):
     if not story:
         return
     if story.sid != conn.sentence_id or conn.client_abort:
-        conn.storyboard = None
         return
     if getattr(conn, "voiced_sid", None) != story.sid:
         return  # Nothing was heard of this tale yet.

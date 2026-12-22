@@ -2072,11 +2072,11 @@ class ConnectionHandler:
                     asyncio.run_coroutine_threadsafe(textUtils.get_emotion(self, content), self.loop)
                 emotion_flag = False
 
-        def speak(content):
+        def speak(content, last=False):
             if tags and content:
                 content = tags.push(content)
-            if marks and content:
-                content = marks.push(content)
+            if marks:
+                content = marks.push(content) + (marks.finish() if last else "")
             emotion(content)
             if self._turn_cancelled(current_sentence_id):
                 return False
@@ -2092,6 +2092,10 @@ class ConnectionHandler:
                 )
             )
             return True
+
+        def held():
+            """Text behind a marker without an end. In direct_answer it comes with the rest of that call."""
+            return marks and marks.mark is not None and not any(tc["name"] == "direct_answer" for tc in tool_calls_list)
 
         try:
             if self._turn_cancelled(current_sentence_id):
@@ -2124,14 +2128,15 @@ class ConnectionHandler:
                                 new_part = da_text[sent_len:safe_end]
                                 # The filtered stream already contains decoded text. Preserve
                                 # its spaces so the emitted prefix matches _da_sent exactly.
+                                if marks:
+                                    new_part = marks.push(new_part)  # Before the clean-up, which takes "]]" for JSON.
+                                    tc["_da_sent"] = safe_end  # Also inside a marker, when there is nothing to say.
                                 if tags is None:
                                     new_part = self._clean_response_garbage(new_part)
                                 if new_part:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
                                     tc["_da_sent"] = safe_end
-                                    if marks:
-                                        new_part = marks.push(new_part)
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
                                             sentence_id=current_sentence_id,
@@ -2154,12 +2159,12 @@ class ConnectionHandler:
                             return True
                 if self._turn_cancelled(current_sentence_id):
                     return True
-            if pending and not speak(pending):
+            if (pending or held()) and not speak(pending, last=True):
                 return True
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True
-            if pending and not speak(pending):
+            if (pending or held()) and not speak(pending, last=True):
                 return True
             error = type(e).__name__ if tool_call_flag else redact(str(e))
             self.logger.bind(tag=TAG).error(f"LLM stream processing error: {error}")
@@ -2221,10 +2226,10 @@ class ConnectionHandler:
                             # 刷新流式缓冲区中未发送的部分
                             sent_len = tc.get("_da_sent", 0)
                             remaining = da_response[sent_len:]
+                            if marks:
+                                remaining = marks.push(remaining) + marks.finish()
                             if remaining:
                                 remaining = self._clean_response_garbage(remaining)
-                                if marks:
-                                    remaining = marks.push(remaining)
                                 if remaining:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
@@ -2239,9 +2244,9 @@ class ConnectionHandler:
                             # 写入对话历史
                             if self._turn_cancelled(current_sentence_id):
                                 return True
-                            da_response = self._clean_response_garbage(da_response)
                             if marks:
                                 da_response = kids_boards.without_marks(da_response)
+                            da_response = self._clean_response_garbage(da_response)
                             if any(c.isalnum() for c in da_response):
                                 self.board_spoken_sid = current_sentence_id
                                 self.board_spoken_text = (current_sentence_id, da_response)

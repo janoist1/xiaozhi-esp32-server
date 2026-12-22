@@ -397,7 +397,7 @@ TALE = ("Egyszer volt egy maci. [[🐻🌲 Maci az erdőben]]\nElindult mézért
         "[[🍯 Közös uzsonna]]\nEgyütt ettek. Itt a vége, fuss el véle.")
 
 
-@pytest.mark.parametrize("size", [1, 7, 1000])
+@pytest.mark.parametrize("size", [*range(1, 41), 1000])
 @pytest.mark.parametrize("direct", [False, True])
 def test_a_tale_marks_its_pictures_in_the_text(live, size, direct):
     """The model does not write JSON for them, and nobody hears a marker, however the stream is cut."""
@@ -429,22 +429,50 @@ def test_a_tale_marks_its_pictures_in_the_text(live, size, direct):
                     boards.heard(real, real.sentence_id)
         assert [(s.split()[0][:1], "".join(text.split())) for s, text in seen] == [("E", "🐻🌲Maciazerdőben"), ("A", "🐝Améhek"), ("E", "🍯Közösuzsonna")]
         real.sentence_id = "next"
+        real.storyboard.shown, count = 0, len(seen)
         boards.show_scene(real)
-        assert real.storyboard is None
+        assert len(seen) == count  # An older tale draws nothing.
 
     asyncio.run(check())
 
 
 @pytest.mark.parametrize("text, heard, scenes", [
-    ("Volt. [🐻 Maci] Ment.", "Volt.   Ment.", 1), ("Volt. [[🐻 Maci\nMent.", "Volt.  Ment.", 1), ("Volt. [[]] Ment.", "Volt.   Ment.", 0),
-    ("Volt. [[🐻 Maci", "Volt. ", 0), ("Volt. [[" + "Ment tovább az úton. " * 20, "Volt. " + "Ment tovább az úton. " * 20, 0), ("[[🐻 Maci]]" * 9, " " * 9, 6)])
+    ("Volt. [🐻 Maci] Ment.", "Volt. Ment.", 1), ("Volt. [[🐻 Maci\nMent.", "Volt. Ment.", 1), ("Volt. [[]] Ment.", "Volt. Ment.", 0),
+    ("Volt. [[🐻 Maci", "Volt.", 1), ("Volt. [[" + "Ment tovább az úton. " * 20, "Volt. " + "Ment tovább az úton. " * 20, 0), ("[[🐻 Maci]]" * 9, "", 6),
+    # Without its end a marker takes no sentence with it, at the end of the stream, of a line or before the next marker.
+    ("Volt. [[🐻 Maci az erdőben Hazament és aludt. Vége.", "Volt. Maci az erdőben Hazament és aludt. Vége.", 0),
+    ("Volt. [[forest | 🐻 35 70 45 | Maci Hazament. Aludt.\nVége.", "Volt. Maci Hazament. Aludt. Vége.", 0),
+    ("Volt. [Maci hazament. ]] Vége.", "Volt. Maci hazament. Vége.", 0), ("Volt. [[🐻 Segítség!]] Ment.", "Volt. Ment.", 1),
+    ("Volt. [[🐻 Maci Hazament. [[🌙 Este]]\nAludt.", "Volt. Maci Hazament. Aludt.", 1)])
 def test_untidy_markers_never_cost_the_tale(live, text, heard, scenes):
     real, _ = live
     real.sentence_id, real.story_active, real.kids_tale = "tale", True, True
     marks = boards.marks(real, "tale")
-    assert "".join(map(marks.push, text)) == heard and len(real.storyboard.scenes) == scenes
+    said = "".join(map(marks.push, text)) + marks.finish()
+    assert said.split() == heard.split() == boards.without_marks(text).split() and len(real.storyboard.scenes) == scenes
+    boards.marks(real, "older").push(text)
+    assert real.storyboard.sid == "tale"  # A late worker of an older tale does not take the board.
     real.kids_tale = False
     assert boards.marks(real, "tale") is None  # Other replies may hold brackets.
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_the_end_of_a_tale_survives_an_open_marker(live, direct):
+    real, b = live
+    real.kids_asked = True
+    tale = "Volt egy maci. [[🐻 Maci az erdőben Hazament és aludt. Itt a vége, fuss el véle."
+
+    async def check():
+        real.loop = asyncio.get_running_loop()
+        b.subscribe()
+        call = [NS(index=0, id="1", function=NS(name="direct_answer", arguments=json.dumps({"response": tale}, ensure_ascii=False)))]
+        real.llm.response_with_functions.side_effect = lambda *a, **k: iter([(None, call) if direct else (tale, None)])
+        await asyncio.to_thread(real.chat, "Mesélj egy mesét!")
+
+    asyncio.run(check())
+    said = "".join(getattr(m, "content_detail", None) or "" for m in list(real.tts.tts_text_queue.queue))
+    kept = [c.args[0].content for c in real.dialogue.put.call_args_list if c.args[0].role == "assistant"][-1]
+    assert "Hazament és aludt" in said and "véle." in said and "Hazament és aludt" in kept and "véle." in kept
 
 
 @pytest.mark.parametrize("spoken, action", [("x" * 900, "RECORD"), ("Jó, mesélek!", "REQLLM")])
