@@ -44,10 +44,13 @@ class Plan:
         return self.question is not None and self.question.mode == "story"
 
 
+_ABOUT = re.compile(r"\b(?:ami|amely)", re.IGNORECASE)  # "Mesélj egy mesét, amiben megtanítasz számolni!" is a tale.
+
+
 def wants_tale(text):
     """A tale for a child: "mesélj egy mesét", "mesélj!". Not "mesélj a Holdról" or "mesélj magadról"."""
     text = humor._transcript(text)
-    if not story_mode.is_story_request(text) or phrases.starts(text) or phrases.asks_quiz(text):
+    if not story_mode.is_story_request(text) or phrases.asks_quiz(text) or phrases.starts(_ABOUT.split(text)[0]):
         return False
     words = _words(text)
     if re.search(r"\b(?:ne|nem|se|sem|soha)\b", words):

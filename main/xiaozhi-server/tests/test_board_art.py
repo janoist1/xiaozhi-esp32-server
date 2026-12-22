@@ -67,7 +67,10 @@ def test_moods():
     ("🤖 50 60 50 spin a b c d e", "🤖 50 60 50"), ("🤖 50 60 50 😢", "🤖 50 60 50 sad"), ("🤖 50 60 50 <b>", "🤖 50 60 50"), ("🤖 50 60 50 flip constructor", "🤖 50 60 50 flip"),
     ("sad 🤖 50 60 50", "🤖 50 60 50 sad"), ("😾 50 60 50", "🐱 50 60 50 angry"), ("👧🏽 50 60 50 síró", "👧🏽 50 60 50 sad"),
     ("😢 🤖 50 60 50", "🤖 50 60 50 sad"), ("🤖 50 60 50 happy 😢", "🤖 50 60 50 happy"), ("🤖 50 60 50 almost happy", "🤖 50 60 50 happy"),
-    ("🤖 50 60 50 no flip", "🤖 50 60 50"), ("🤖 50 60 50 not very sad", "🤖 50 60 50"), ("🤖 50 60 50 mosolygó", "🤖 50 60 50 happy"), ("🐱 50 60 50 dühösen", "🐱 50 60 50 angry"),
+    ("🤖 50 60 50 no flip", "🤖 50 60 50"), ("🤖 50 60 50 without flip", "🤖 50 60 50"),
+    ("🤖 😢 50 60 50 not sad", "🤖 50 60 50"), ("🤖 50 60 50 flip not sad", "🤖 50 60 50 flip"), ("🤖 50 60 50 nem túl szomorú", "🤖 50 60 50"),
+    ("🐱 🐶 50 60 50", "🐱 50 60 50"), ("😿 50 60 50 not sad", "🐱 50 60 50"), ("🤖 50 60 50 flip not", "🤖 50 60 50"), ("🤖 50 60 50 never sad", "🤖 50 60 50"),
+    ("🤖 50 60 50 sírva", "🤖 50 60 50 sad"), ("🤖 50 60 50 félős", "🤖 50 60 50 surprised"), ("🐱 50 60 50 alszik", "🐱 50 60 50 sleepy"), ("🤖 50 60 50 not very sad", "🤖 50 60 50"), ("🤖 50 60 50 mosolygó", "🤖 50 60 50 happy"), ("🐱 50 60 50 dühösen", "🐱 50 60 50 angry"),
     ("🤖 50 60 50 szomorúan", "🤖 50 60 50 sad"), ("🤖 50 60 50 nem szomorú", "🤖 50 60 50"),
     ("🤖 50 60 50 csodálkozó", "🤖 50 60 50 surprised"), ("🤖 50 60 50 flip=false", "🤖 50 60 50"), ("🤖 50 60 50 flip=true sad", "🤖 50 60 50 flip sad"),
     # Left alone, for the validation to refuse.
@@ -87,6 +90,8 @@ def test_words_the_picture_does_not_show():
     def words(*parts):
         return faces.undrawn([{"op": "clear"}, dict(DRAW, parts=list(parts))])
     assert words("🤖 50 60 50 büszke", "🐱 50 60 50 proud sad", "🐶 50 60 50 büszkén") == ["buszke", "proud", "buszken"]
+    assert words("🐱 🐶 50 60 50", "🤖 <b>🦁 5 5 5 sad") == ["🐶", "🦁"]
+    assert words("👧 🏽 50 60 50", "👧🏽 👧 50 60 50", "☃ ☃️ 50 60 50") == []
     assert words("robot 🤖 50 60 50 sad", "🐶 kutya 50 60 50", "🤖 50 60 50 sad 😢", "<script>😢 🐶 50 60 50", "🤖 50 60 50 not proud") == []
     assert words("🤖 50 60 50 flip very-sad", "🍎 9 9 9", "👧🏽 50 60 50 nem szomorú", "🤖 50") == []
     assert faces.undrawn(None) == faces.undrawn([1, {"op": "draw"}]) == []

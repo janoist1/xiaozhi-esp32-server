@@ -22,6 +22,8 @@ JUDGED = "The server has judged the move and answered it. Say nothing about it."
 NO_MOVE = "Not accepted: the game does not understand it as a move, or the user did not say it. Answer the user's own words now, without this tool."
 STOPPED = "The game is over, and the server has said goodbye to it."
 NOTHING_OPEN = "No game is open. Just answer."
+NO_TOPIC = ("Not started: quizzes have no topics, the questions are always mixed. Say honestly in a few words that you have no quiz about that, and ask "
+            "whether mixed questions are fine too. Do not offer any other topic. After a yes call this tool again, without a topic.")
 FAILED = "Ez most nem sikerült. Játsszunk valami mást?"
 UNAVAILABLE = "Not available now. Say so kindly in one sentence and offer something else. Do not act it out yourself."
 
@@ -76,7 +78,11 @@ def plan(conn, wanted, text, speaker):
         return modes.Plan(move(action, lines.of(conn).say("game.end"))) if game else None
     if wanted.kind == MOVE:  # The words of the child without the chatter around them, judged like any other move.
         game = state.open_game(conn)
-        step = humor.current_move(conn, wanted.topic) if game and passed_on.supported(game, wanted.topic, text) else None
+        if not game:
+            return _next_round(conn, services, text, speaker)
+        step = humor.current_move(conn, wanted.topic) if passed_on.supported(game, wanted.topic, text) else None
+        if step and not step.text:
+            step = humor.judge_guess(conn, wanted.topic)
         return modes.Plan(step) if step and step.text else None
     asked = getattr(conn, "kids_question", None)
     if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
@@ -97,10 +103,47 @@ def plan(conn, wanted, text, speaker):
         return modes.enter(conn, services, move("ordinary"), "story", listener, request)
     if wanted.kind == RIDDLE:
         return modes.enter(conn, services, move("get_riddle"), "riddle", listener, text)
+    if wanted.kind == QUIZ and _wants_topic(conn, wanted.topic, text):
+        return None
     if wanted.kind == QUIZ:
         return modes.enter(conn, services, move("quiz"), "quiz", listener, text) if library.active("quiz") else None
     kind = _GAMES.get(wanted.kind) or ":".join(filter(None, (languages.KIND, wanted.language)))
-    return modes.enter(conn, services, move("game", game=games.Request(wanted=kind)), "game", listener, text)
+    before = state.left(conn)
+    request = games.again(before) if before and getattr(before, "kind", "") == kind else games.Request(wanted=kind)
+    return modes.enter(conn, services, move("game", game=request), "game", listener, text)
+
+
+_TIRED = re.compile(r"\b(?:un(?:om|alm|tam)|elfarad|kesobb|holnap|maskor|kiszall)")
+
+
+def _next_round(conn, services, text, speaker):
+    """The model passed something on while only the offer of another round was open: that round, unless the child said no."""
+    words = set(fold(text).split())
+    game = None if words & (quiz._NO - {"ne", "be"}) or _TIRED.search(fold(text)) else state.left(conn, now=True)
+    if not game and quiz.goes_on(text, quiz._KEEP_ASKING):
+        game = state.left(conn)
+    if not game:
+        return None
+    listener = who.resolve(conn, services, text, speaker)
+    if isinstance(game, quiz.Quiz):
+        return modes.enter(conn, services, humor.RiddleMove("quiz"), "quiz", listener, text)
+    return modes.enter(conn, services, humor.RiddleMove("game", game=games.again(game)), "game", listener, text)
+
+
+_NO_TOPICS = ("kviz", "kerd", "vegy", "alta", "barm", "tuda", "mind", "nehe", "konn", "egys", "kics", "nagy", "ujab", "masi", "kove")
+
+
+def _wants_topic(conn, topic, text):
+    """Whether the child asked for a quiz about something. A topic the model adds by itself, or repeats after the child took mixed questions, is none."""
+    stems = {word[:4] for word in fold(topic).split() if len(word) > 2} - set(_NO_TOPICS)
+    said = fold(text).split()
+    if not stems or not (any(word.startswith(stem) for word in said for stem in stems)
+                         or getattr(conn, "kids_no_topic", None) != stems and not any("kviz" in word for word in said)):
+        return False
+    conn.kids_no_topic = stems
+    if game := state.left(conn):
+        conn.kids_left = (game, None)  # It still goes on after a yes, but this turn is about the topic.
+    return True
 
 
 def _reply(conn, services, asked, wanted, text):
@@ -146,7 +189,11 @@ def told(conn, wanted, started):
     if wanted.kind == STOP:
         return STOPPED if started else NOTHING_OPEN
     if wanted.kind == MOVE:
-        return JUDGED if started else NO_MOVE if state.open_game(conn) else NOTHING_OPEN
+        if state.open_game(conn):
+            return JUDGED if started else NO_MOVE
+        return STARTED if started else NOTHING_OPEN
+    if wanted.kind == QUIZ and wanted.topic and not started:
+        return NO_TOPIC
     if wanted.kind == TIMER and not started:
         return f"That timer is running already: {routines.time_left(conn)} (data) are left. Do not set it again. Answer the user briefly."
     return STARTED if started else UNAVAILABLE

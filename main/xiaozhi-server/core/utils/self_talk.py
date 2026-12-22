@@ -1,0 +1,152 @@
+"""ai-robot: keep the model's own reasoning out of speech, subtitles and history.
+
+Seen once in about 285 scenario runs, behind a complete reply: "Wait, I must use only allowed emojis. <think>The user asks
+...</think> 🙂 Szívesen! ..." and then the same reply again. Dropped are:
+- everything between think tags;
+- an English sentence that BEGINS like self-talk ("Wait, I must", "Let me", "The user") AND names what only the model knows
+  about ("allowed emojis", "tool call", "board_show"). One of the two is not enough, and neither are words such as "emoji",
+  "tool" or "reply": language rounds say "Let me use the red tool!". A missed leak is better than a damaged reply;
+- a sentence that begins like self-talk directly behind a dropped one;
+- after such a leak, the sentences that the child has already heard.
+Text is held back only while a sentence may still turn out to be one of these, so other replies are not delayed.
+"""
+
+import re
+from difflib import SequenceMatcher
+
+from core.utils.spoken_dedupe import MIN_WORDS, _norm
+
+FALLBACK = "Hoppá, most belezavarodtam. Mondd el még egyszer, kérlek!"
+
+_NAMES = ("think", "thinking", "thought", "reasoning")
+_TAGS = tuple(f"<{slash}{name}>" for name in _NAMES for slash in ("", "/"))
+_TAG = re.compile(rf"<(/?)(?:{'|'.join(_NAMES)})>", re.I)
+_CLOSE = re.compile(rf"</(?:{'|'.join(_NAMES)})>", re.I)
+_END = re.compile(r"[.!?…\n]+[\"”»)]*\s*")
+_LEAD = re.compile(r"[^\w<]+")
+_FILLERS = frozenset("wait hmm hm ok okay so no oh oops sorry actually now right but also first".split())
+_OPENERS = tuple(tuple(words.split()) for words in (
+    "i must", "i should", "i shouldn t", "i need to", "i have to", "i can only", "i ll", "i m supposed to", "i m not supposed to", "i used the wrong",
+    "we must", "we should", "we need to", "need to", "let me", "calling", "the user", "the previous", "my previous", "my last", "that emoji", "this emoji"))
+_INSIDE = re.compile(
+    r"\b(?:allowed|invalid|whitelisted|wrong) emojis?\b|\bemojis? (?:is|are) not allowed\b|\bemoji (?:white)?list\b|\bemojis? from the list\b"
+    r"|\bthe user (?:asks|asked|wants|wanted|said|says|is asking|is talking)\b|\btool calls?\b|\b[a-z]{3,}_[a-z]{3,}|\bsystem prompt\b|\bself-correction\b"
+    r"|\bprevious (?:draft|reply|response)\b|\b(?:reply|respond|answer)(?: \w+){0,3} in hungarian\b", re.I)
+
+
+def _opening(sentence):
+    """True: begins like self-talk. None: may still become one. False: it does not."""
+    words = re.findall(r"[^\W_]+", sentence.lower())
+    open_word = bool(words) and sentence[-1].isalnum()  # The next piece may continue the last word.
+    while words and words[0] in _FILLERS and not (open_word and len(words) == 1):
+        words = words[1:]
+    if not words:
+        return None
+    if open_word and len(words) == 1 and any(filler.startswith(words[0]) for filler in _FILLERS):
+        return None
+    for opener in _OPENERS:
+        if tuple(words[:len(opener)]) == opener and not (open_word and len(words) == len(opener)):
+            return True
+        n = len(words)
+        if n <= len(opener) and tuple(words[:-1]) == opener[:n - 1] and (opener[n - 1].startswith(words[-1]) if open_word else opener[n - 1] == words[-1]):
+            return None
+    return False
+
+
+class SelfTalk:
+    """push() the pieces of one reply, finish() at its end or before a tool call. Both return what may be spoken."""
+
+    def __init__(self):
+        self.held = ""
+        self.said = ""
+        self.dropped = 0  # Characters. Above 0 the reply had a leak.
+        self._thinking = False
+        self._start = True  # At the beginning of a sentence.
+        self._leaking = False  # The sentence before was self-talk.
+        self._heard = ""  # What was said before the last leak. Only this may come again.
+
+    def push(self, text):
+        self.held += text or ""
+        return self._take(False)
+
+    def finish(self):
+        text = self._take(True)
+        self._thinking, self._start = False, True
+        return text
+
+    @property
+    def lost(self):
+        """The whole reply was self-talk, and the child heard nothing."""
+        return bool(self.dropped) and not any(c.isalnum() for c in self.said)
+
+    def _drop(self, n):
+        self.dropped += n
+        self.held = self.held[n:]
+
+    def _leak(self, n):
+        self._heard = self.said
+        self._drop(n)
+
+    def _repeated(self, sentence):
+        new = _norm(sentence)
+        for old in map(_norm, _END.split(self._heard)):
+            if new and (new == old or len(new.split()) >= MIN_WORDS and SequenceMatcher(None, new, old).ratio() >= .8):
+                return True
+        return False
+
+    def _take(self, last):
+        out = []
+
+        def keep(n):
+            out.append(self.held[:n])
+            self.said += self.held[:n]
+            self.held = self.held[n:]
+
+        while self.held:
+            if self._thinking:
+                end = _CLOSE.search(self.held)
+                if end:
+                    self._drop(end.end())
+                    self._thinking, self._start = False, True
+                    continue
+                self._drop(len(self.held) if last else max(0, len(self.held) - max(map(len, _TAGS))))
+                break
+            tag, end = _TAG.search(self.held), _END.search(self.held)
+            if tag and tag.start() == 0:
+                self._thinking = not tag[1]
+                self._leak(tag.end())
+                continue
+            stop = min([m for m in (tag and tag.start(), end and end.end()) if m is not None], default=None)
+            whole = stop is not None or last
+            if stop is None:
+                stop = len(self.held)
+                angle = self.held.rfind("<")
+                if not last and angle >= 0 and any(t.startswith(self.held[angle:].lower()) for t in _TAGS):
+                    stop = angle
+                    if not stop:
+                        break
+            sentence = self.held[:stop]
+            if self._start:
+                if self._heard:
+                    if not whole:
+                        break
+                    if self._repeated(sentence):
+                        self._drop(stop)
+                        continue
+                lead = _LEAD.match(sentence)
+                if lead:
+                    keep(lead.end())
+                    continue
+                opening = _opening(sentence)
+                if opening is not False and not whole:
+                    break
+                if opening and (self._leaking or _INSIDE.search(sentence)):
+                    self._leaking = True
+                    self._leak(stop)
+                    continue
+                self._leaking = False
+            keep(stop)
+            self._start = whole
+            if not whole:
+                break
+        return "".join(out)

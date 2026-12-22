@@ -132,27 +132,25 @@
   ],
   "memory.pair": [
    "Ez egy pár!",
-   "Megvan!",
-   "Összeillenek!",
-   "Szép, megtaláltad a párját!",
-   "Hoppá, egyformák!",
-   "Igen, ők ketten összetartoznak!",
-   "Na, egymásra találtak!",
-   "Talált!",
-   "Jó kettőt választottál!",
-   "Két egyforma, pont ez kellett!",
-   "Stimmel, ez a párja!",
-   "Bizony, ez az!"
+   "Megvan, ez egy pár!",
+   "Eltaláltad, ez egy pár!",
+   "Jól választottál, ez egy pár!",
+   "Összeillenek, ez egy pár!",
+   "Nézd, egyformák, ez egy pár!",
+   "Szép volt, ez egy pár!"
+  ],
+  "memory.done": [
+   "Ezt a kettőt megtaláltad, nyitva marad.",
+   "Ez a két kártya már megvan, nyitva marad.",
+   "Ezzel a kettővel kész vagyunk, keressük a többit!"
   ],
   "memory.streak": [
    "Megint egy pár!",
-   "Egymás után találod őket!",
-   "Hű, ez már sorozat!",
-   "Nahát, újabb pár!",
-   "Sorra kerülnek elő a párok!",
-   "Belejöttél!",
-   "Tessék, még egy!",
-   "Ez is összeillik!"
+   "Nahát, itt egy újabb pár!",
+   "Hű, megint egy pár, de ügyes vagy!",
+   "Ez is egy pár, belejöttél!",
+   "Nézd, még egy pár!",
+   "Ez is egy pár, egyre több megvan!"
   ],
   "memory.last": [
    "Már csak egy pár maradt!",
@@ -510,11 +508,10 @@
    "Oké, titokzatos barátom, indulunk!"
   ],
   "memory.recall": [
-   "Erre jól emlékeztél!",
-   "Ügyesen megjegyezted!",
-   "Tudtad, hol a párja!",
-   "Fejben tartottad, hol van!",
-   "Jól az eszedbe vésted!"
+   "Ez egy pár, erre jól emlékeztél!",
+   "Ez egy pár, ügyesen megjegyezted!",
+   "Ez egy pár, és te tudtad, hol van!",
+   "Ez egy pár, nem felejtetted el, hol van!"
   ],
   "board.wait": [
    "Kivel játszom?"

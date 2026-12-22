@@ -6,18 +6,20 @@ from core.utils.exit_phrases import _words
 _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legyszi|legyszives|koszi|koszonom)"
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
+# "Megtanítasz számolni?" is a request, "Te tanítasz olvasni?" a question about the robot.
+_TEACH = r"(?:(?:meg)?tanit(?:s|sal|satok|anal|hatnal|hatsz)|megtanitasz|tanitasz(?= (?:meg|engem|nekem|minket)\b))"
 _START = re.compile(
     r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk|nal velem|nank veled)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
     r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni|matekozni|kvizezni)|matekozzunk|kvizezzunk"
     r"|kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)|kerdeznel ki"
     r"|(?:jatsszunk|csinalj\w*|kerek|johet|legyen) (?:\w+ ){0,3}kviz\w*|kviz\w* (?:kerek|johet|legyen)"
     r"|korrepetal(?:j|jal|nal|sz)"
-    r"|tanits (?:\w+ ){0,4}(?:szamolni|olvasni|irni|szorozni|osztani|osszeadni|kivonni)"
+    rf"|{_TEACH} (?:\w+ ){{0,4}}(?:szamolni|olvasni|irni|szorozni|osztani|osszeadni|kivonni)"
     rf"|(?:segits|segitesz|segitenel|segitseg)\b.*\b(?:{_HOMEWORK}|tanulni|tanulas\w*))\b"
 )
 # Directly before the request: "ne tanuljunk", "nem kérek kvízt", "hogyan tanuljunk". Elsewhere in the sentence a "nem" is
 # usually about something else: "nem értem", "ne legyen nehéz".
-_NOT_START = re.compile(r"\b(?:ne|nem|se|sem|soha|hogyan|miert|amikor)(?: (?:most|ma|mar|is|robi))?$")
+_NOT_START = re.compile(r"\b(?:ne|nem|se|sem|soha|sose|sosem|hogyan|miert|mikor|amikor|kit|kiket|kinek)(?: (?:most|ma|mar|is|robi))?$")
 
 _STUDY = r"(?:tanul|gyakorol|gyakorl|kviz|lecke|tanora|matekoz)\w*"
 _SUBJECT = r"(?:matek|matematika|angol|tori|tortenelem|magyar|nyelvtan|kornyezet|informatika)\w*"
@@ -25,7 +27,7 @@ _SUBJECT = r"(?:matek|matematika|angol|tori|tortenelem|magyar|nyelvtan|kornyezet
 _HELP = re.compile(
     rf"\b(?:(?:segits|segitesz|segitenel) (?:\w+ ){{0,2}}{_SUBJECT}(?:ban|ben|bol|bel)"
     rf"|(?:segits|segitesz|segitenel) (?:\w+ ){{0,2}}{_SUBJECT} (?:\w+ )?(?:feladat|pelda|dolgozat|temazaro|tananyag)\w*"
-    rf"|tanits (?:meg |engem |nekem |minket )*{_SUBJECT})\b"
+    rf"|{_TEACH} (?:meg |engem |nekem |minket )*{_SUBJECT})\b"
 )
 _QUIT = r"(?:hagyjuk abba|hagyd abba|fejezzuk be|fejezd be|befejez(?:ni|zuk|hetjuk)|abbahagy(?:ni|juk|hatjuk|hatnank))"
 # "Ezt még nem tanultuk" and "elég nehéz ez a lecke" are part of a lesson, not its end.

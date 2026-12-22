@@ -19,10 +19,11 @@ CHARACTERS = CHILDREN + "🤖🧸🐱🐈🐶🐕🦊🐻🐰🐇🐲🐉🦖�
 CAT_FACES = {"😸": "happy", "😿": "sad", "🙀": "surprised", "😾": "angry"}
 # What the model may write for a mood, without accents. A Hungarian word can slip in from the child's sentence.
 WORDS = {word: mood for mood, words in {
-    "happy": "happy cheerful joyful excited smiling laughing vidam boldog mosolygos mosolygo nevetos neveto", "sad": "sad crying unhappy tearful szomoru siro",
-    "surprised": "surprised shocked amazed scared afraid meglepett ijedt csodalkozo", "angry": "angry mad furious grumpy merges duhos haragos",
-    "sleepy": "sleepy sleeping asleep tired almos alvo faradt"}.items() for word in words.split()}
-_NOT = {"nem", "not", "no", "false"}
+    "happy": "happy cheerful joyful excited smiling laughing happily vidam boldog mosolygos mosolygo nevetos neveto", "sad": "sad crying unhappy tearful szomoru siro sirva",
+    "surprised": "surprised shocked amazed scared afraid frightened meglepett ijedt felos csodalkozo", "angry": "angry mad furious grumpy merges duhos haragos",
+    "sleepy": "sleepy sleeping asleep tired almos alvo alszik faradt"}.items() for word in words.split()}
+_EMOJI = re.compile("[\u2190-\u2bff\U0001f000-\U0001faff]")
+_NOT = {"nem", "not", "no", "never", "without", "false"}
 # Feelings without a face of ours. Only these are reported: "robot 🤖 50 60 50" names what the picture does show.
 UNSEEN = frozenset("proud bored shy confused embarrassed ashamed disgusted jealous nervous worried lonely curious calm loving disappointed guilty sick hungry "
                    "buszke unott unatkozo felenk szegyenlos zavart undorodo irigy feltekeny ideges aggodo aggodalmas maganyos kivancsi nyugodt szerelmes "
@@ -125,17 +126,17 @@ def _feeling(word, known):
 
 
 def _mood(words):
-    """(mood, feelings we cannot draw). "nem szomorú" is no mood."""
-    moods, unseen = [], []
-    words = [word for word in words if word not in ("very", "so", "too", "nagyon", "annyira")]  # "not very sad"
+    """(mood, feelings we cannot draw, whether a feeling was denied). "nem szomorú" is no mood."""
+    moods, unseen, denied = [], [], False
+    words = [word for word in words if word not in ("a", "very", "so", "too", "nagyon", "annyira", "tul")]  # "not very sad"
     for before, word in zip(["", *words], words):
         if before in _NOT:
-            continue
-        if known := _feeling(word, WORDS):
+            denied = denied or bool(_feeling(word, WORDS))
+        elif known := _feeling(word, WORDS):
             moods.append(WORDS[known])
         elif _feeling(word, UNSEEN):
             unseen.append(word)
-    return moods[0] if moods else None, unseen
+    return moods[0] if moods else None, unseen, denied
 
 
 def _read(part):
@@ -143,7 +144,7 @@ def _read(part):
     if not isinstance(part, str) or len(part) > 120:
         return None
     tokens, numbers, words = part.split(), [], []
-    emojis = [token for token in tokens if re.search("[\u2190-\u2bff\U0001f000-\U0001faff]", token)]
+    emojis = [token for token in tokens if _EMOJI.search(token)]
     if not emojis:
         return None
     emoji = next((e for e in emojis if _plain(e) in set(CHARACTERS)), emojis[0])  # "😢 🤖" is a robot.
@@ -158,11 +159,15 @@ def _read(part):
             words += fold(token).split()
     if len(numbers) != 3:
         return None
-    mood, unseen = _mood(words)
-    mood = mood or next((FACE_EMOJIS[face] for face in map(_plain, others) if face in FACE_EMOJIS), None)
+    mood, unseen, denied = _mood(words)
+    others = [_plain("".join(_EMOJI.findall(other)))[:4] for other in others]
+    if not denied:
+        mood = mood or next((FACE_EMOJIS[other] for other in others if other in FACE_EMOJIS), None)
+    unseen += [other for other in others if other and other != _plain(emoji) and other not in FACE_EMOJIS]  # "🐱 🐶 50 60 50" has room for one.
     if emoji in CAT_FACES:
-        emoji, mood = "🐱", mood or CAT_FACES[emoji]
-    flip = any(word == "flip" and not _NOT & {before, after} for before, word, after in zip(["", *words], words, [*words[1:], ""]))
+        emoji, mood = "🐱", mood or (None if denied else CAT_FACES[emoji])
+    denied_flip = words[-2:] in [["flip", no] for no in _NOT] or {("flip", "no"), ("flip", "false")} & set(zip(words, words[1:]))
+    flip = not denied_flip and any(word == "flip" and before not in _NOT for before, word in zip(["", *words], words))
     return " ".join(filter(None, (emoji, *numbers, "flip" if flip else None, mood))), unseen
 
 

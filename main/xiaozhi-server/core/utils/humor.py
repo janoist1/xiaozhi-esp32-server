@@ -39,6 +39,7 @@ _MAX_LISTS = 20
 _MAX_KEY = 128
 _LAST_FIRST_RIDDLE = 250  # The public demo and robots without the children's modes keep the first catalogue.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
+_TALK_SECONDS = 600  # Talk between two moves keeps a game open, but not longer than this after the last move.
 _PAUSE_SECONDS = 45  # After this long a silence the rules are said again.
 _QUOTES = re.compile("[\"'„“”‚‘’«»‹›]")
 _INFINITIVE = r"(?:mondani|meselni|feladni|feltenni)"
@@ -155,6 +156,7 @@ class Riddle:
     asked_hint: bool = False
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)  # The model had the last word, so a bare "Igen" answers it.
+    talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
@@ -162,8 +164,15 @@ class Riddle:
         return self.expired_at(time.monotonic())
 
     def expired_at(self, now):
-        since = self.started if self.last_move is None else self.last_move
-        return now >= since + _RIDDLE_IDLE_SECONDS
+        return idle(self, now) >= _RIDDLE_IDLE_SECONDS
+
+
+def idle(game, now):
+    """Seconds since the last move, or since the model last talked about the open game."""
+    since = game.started if game.last_move is None else game.last_move
+    if game.talked_at is not None:
+        since = max(since, min(game.talked_at, since + _TALK_SECONDS))
+    return now - since
 
 
 def _transcript(text):
@@ -383,10 +392,10 @@ def sounds_like(answer, text):
     return len(core) >= 5 and _sound(said) in {article + core for article in ("", "a", "az", "egy")}
 
 
-def _near_answer(item, text):
+def _near_answer(item, text, least=0.6):
     """Ask again after a likely mishearing such as "Katika". "Villa" also resembles "villám"."""
     guess = _guess_words(text)
-    return any(SequenceMatcher(None, guess, _guess_words(v)).ratio() >= 0.6
+    return any(SequenceMatcher(None, guess, _guess_words(v)).ratio() >= least
                for v in (item["answer"], *item["accept"]))
 
 
@@ -485,6 +494,20 @@ def _short_guess(text):
     return not any(is_exit_phrase(word) or word.endswith(_VERB_ENDINGS) for word in words)
 
 
+def _sure_guess(words):
+    said = words.split()
+    return 1 <= len(said) <= _MAX_REPLY_WORDS and not (_NON_GUESS_WORDS - _GUESS_FILLERS).intersection(said) and not _DECLINES.search(words)
+
+
+_CALLS = frozenset("gyere haha hihi hehe hopp jee juhu siess varj".split())  # "Gyere, gyere!"
+
+
+def _said_twice(text):
+    """The word in "Cinege! Azt mondtam, hogy cinege!", or None."""
+    said = [word for word in _spoken(text) if fold(word) not in _GUESS_FILLERS]
+    return said[0] if len(said) > 1 and len(set(said)) == 1 and "?" not in text and _short_guess(said[0]) and fold(said[0]) not in _CALLS else None
+
+
 @dataclass(frozen=True)
 class RiddleMove:
     action: str
@@ -536,10 +559,11 @@ def _ask_again(game, unclear, unsure, lines=None):
     return RiddleMove("unclear", text, game, talk)
 
 
-def route_riddle(game, transcript, *, numbers=True):
+def route_riddle(game, transcript, *, numbers=True, sure=False):
     """Decide one move from a live game and the listener's words. No I/O or state changes.
 
-    numbers=False keeps the first matcher and its few fixed lines, for robots without the children's modes."""
+    numbers=False keeps the first matcher and its few fixed lines, for robots without the children's modes.
+    sure: the model has understood it as a guess, so it is judged even if it looks like a verb or a little like the answer."""
     if game is None:
         return RiddleMove("ordinary")
     lines = game.lines if numbers else None
@@ -601,7 +625,10 @@ def route_riddle(game, transcript, *, numbers=True):
     if number or _answers(item, text) or numbers and any(sounds_like(v, text) for v in (item["answer"], *item["accept"])):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{lines.say("riddle.right") if lines else praise[variant % len(praise)]} {item["explanation"]}')
-    if number is None and (not _short_guess(text) or _near_answer(item, text)):
+    if sure and _sure_guess(words):
+        if _near_answer(item, text, 0.8):  # Most likely the answer, misheard.
+            return _ask_again(game, unclear, False, lines)
+    elif number is None and (not _short_guess(text) or _near_answer(item, text)):
         if _leaves_game(item, text):
             return RiddleMove("ordinary", talk=True)
         if _RIDDLE_TALK.search(words):  # An answer may stand beside it: "Jég? Ez jobb, mint a babás találós kérdések."
@@ -636,14 +663,26 @@ def current_move(conn, text, game=None):
         return _route(game, text, configured, numbers=False)
     said = without_hesitation(_transcript(text))
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
-        return RiddleMove("game_talk", "", game)
+        return RiddleMove("game_talk", "", replace(game, talked_at=time.monotonic()))
     if said:
+        said = isinstance(getattr(game, "riddle", game), Riddle) and _said_twice(said) or said
         move = _route(replace(game, hesitated=False, talked=False), said, configured)
     else:
         move = _transcript(text).strip() and _still_thinking(game) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
-        return RiddleMove("game_talk", "", replace(game, talked=True))
+        return RiddleMove("game_talk", "", replace(game, talked=True, talked_at=time.monotonic()))
     return move
+
+
+def judge_guess(conn, text):
+    """A guess that the model passed on and the child did say. "ordinary" when it is none."""
+    game = getattr(conn, "active_riddle", None)
+    if not isinstance(getattr(game, "riddle", game), Riddle):
+        return RiddleMove("ordinary")
+    from core.kids import games
+
+    game = replace(game, hesitated=False, talked=False)
+    return route_riddle(game, text, sure=True) if isinstance(game, Riddle) else games.guess(game, text)
 
 
 def _route(game, text, configured, numbers=True):
@@ -676,7 +715,7 @@ def retire(conn):
     with getattr(conn, "_turn_lock", nullcontext()):
         conn._humor_cancelled = True
         conn._pending_riddle = None
-        conn.active_riddle = conn.last_humor = None
+        conn.active_riddle = conn.last_humor = conn.kids_left = None
         conn.kids_question = conn._pending_board = None
 
 
