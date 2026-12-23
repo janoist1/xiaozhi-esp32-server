@@ -162,6 +162,7 @@ DIRECT_ANSWER_TOOL = {
 
 class ConnectionHandler:
     _humor_closed = False
+    drawing_to_delete = None  # the server's open question, see board_keep
 
     @cached_property
     def _turn_lock(self):
@@ -1596,6 +1597,39 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
 
+    def _delete_drawing(self, query, speaker, sid):
+        """A clear yes to the server's question about a kept drawing is carried out without the model. False: the turn goes on as usual.
+        It comes before the games, the lesson and the story, and leaves them as they are."""
+        from plugins_func.functions import board_keep
+
+        content = voiceid.user_message(self, query, speaker)
+        if not board_keep.agreed(self, content):
+            return False
+        story = self.drawing_to_delete[-1]
+        self.turn_count += 1
+        turn_timing.begin_reply(self, sid)
+        self.dialogue.put(Message(role="user", content=content))
+        call = asyncio.run_coroutine_threadsafe(
+            self.func_handler.tool_manager.execute_tool(board.KEEP, {"action": "delete"}, speaker=speaker), self.loop)
+        try:
+            result = call.result(int(self.config.get("tool_call_timeout", 30)))
+        except Exception as exc:
+            call.cancel()
+            self.logger.bind(tag=TAG).warning(f"Drawing not deleted ({type(exc).__name__})")
+            result = None
+        text = board_keep.outcome(result)
+        with self._turn_lock:
+            if self._humor_closed or self._turn_cancelled(sid):
+                return True
+            self.story_active = story  # The words of the yes sounded like the end of a tale.
+            self.tts.store_tts_text(sid, text)
+            self.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
+            self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sid)
+            self.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+            self.dialogue.put(Message(role="assistant", content=text))
+            spoken_history.after_put(self, sid)
+        return True
+
     def _say_judged(self, sid):
         """The server's own reply to a judged move when the model failed or ended before it said a word. False: there is none, or something was said."""
         judged, text = getattr(self, "kids_judged", None) or (None, "")
@@ -1679,6 +1713,8 @@ class ConnectionHandler:
         # Finish routing before the ordinary chat entry check. Once story
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
+            if self.drawing_to_delete and query and self._delete_drawing(query, speaker, current_sentence_id):
+                return True
             move = humor.current_move(self, query)
             if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query):
                 move = humor.RiddleMove("ordinary")

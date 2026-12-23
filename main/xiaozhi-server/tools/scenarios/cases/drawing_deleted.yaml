@@ -17,6 +17,8 @@ steps:
   - say: Töröld a cicás rajzot!
     expect: {tools: board_keep, reply: "A mai rajznak ez a címe:? .*Biztosan töröljem\\W*$"}
   - say: Igen, töröld!
-    expect: {tools: board_keep}
+    expect: {tools_not: board_keep, model_calls: 0, reply: "Kész,? kitöröltem a rajzot"}
+  - say: Igen!
+    expect: {reply_not: "(?<!nem )(?<!nem ki)(?<!nem le)(?:ki|le)?töröltem"}
   - say: Milyen rajzaim vannak eltéve?
     expect: {tools: board_keep, judge: "Does the robot say that no drawing is kept?"}

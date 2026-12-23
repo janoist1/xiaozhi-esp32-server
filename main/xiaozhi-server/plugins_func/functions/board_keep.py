@@ -18,6 +18,8 @@ from .family_memory import household_of
 log = logging.getLogger(__name__)
 NAMED = 3  # drawings the robot names in one reply
 WAIT = 60  # seconds a yes may take
+DONE = {"deleted": "Kész, kitöröltem a rajzot.", "it was gone already": "Ez a rajz már nem volt meg."}
+FAILED = "Most nem sikerült kitörölni a rajzot. Próbáljuk meg később!"
 
 DESC = {
     "type": "function",
@@ -175,22 +177,48 @@ async def _show(conn, target, found, rows, near, sid):
     return f"queued: on the board: {_named(found)} Say so in a few words."
 
 
+def _confirmed(conn, said, rows):
+    """Whether said is a clear yes to the question that was heard just before."""
+    _, asked, entry, question, _ = conn.drawing_to_delete
+    return spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry, [row for row in rows if row["id"] != entry["id"]])
+
+
+def agreed(conn, text):
+    """For the server, before it counts the turn: whether to call delete itself. Reads a file. _delete checks it all again."""
+    if conn.drawing_to_delete[0] != conn.turn_count:
+        return False
+    try:
+        rows = kept.DrawingStore(_config(conn)).list(_household(conn))
+    except (OSError, ValueError):
+        rows = []  # The deletion fails too, and that is said.
+    return _confirmed(conn, voiceid.clean(text), rows)
+
+
+def outcome(result):
+    """What the server says after a delete call of its own: only what really happened."""
+    if result and result.action == Action.RESPONSE:
+        return result.response  # Asked again.
+    return DONE.get(str(result and result.result).split(":")[0], FAILED)
+
+
 async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
     """The first call makes the server ask. The drawing goes when the very next sentence is a yes to that question, and it was heard."""
     if conn.sentence_id != sid or conn.client_abort:
         return "stale: the user has moved on."
-    turn, asked, key, question = getattr(conn, "drawing_to_delete", None) or (0, None, "", "")
+    pending = getattr(conn, "drawing_to_delete", None)
+    turn, asked, entry = pending[:3] if pending else (0, None, None)
     if asked == sid:
         return ActionResponse(Action.NONE, "not deleted: only one drawing at a time, and the user is asked about the first one now.")
-    conn.drawing_to_delete = None
-    entry = next((row for row in rows if row["id"] == key), None)
     if entry and turn == conn.turn_count - 1 and (not chosen or entry in found):
+        yes, conn.drawing_to_delete = _confirmed(conn, said, rows), None
         if _NO & set(fold(said).split()):
             return "not deleted: the user said no. The drawing stays."
-        if spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry, [row for row in rows if row is not entry]):
-            gone = await asyncio.to_thread(store.delete, home, key)
+        if yes:
+            gone = await asyncio.to_thread(store.delete, home, entry["id"])
             return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
-        found = [entry]  # No clear yes: ask again.
+        if entry in rows:
+            found = [entry]  # No clear yes: ask again.
+    conn.drawing_to_delete = None
     if len(found) != 1:
         return _which(found, rows, near)
     for year in (False, True):  # The year only if two would sound the same.
@@ -201,7 +229,7 @@ async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
     else:
         return (f"not deleted: these have the same title, day and child, so nobody can say which one is meant: {_named(same[:NAMED])} "
                 "Say that the parents can delete it on their own page, where they see both.")
-    conn.drawing_to_delete = (conn.turn_count, sid, found[0]["id"], question)
+    conn.drawing_to_delete = (conn.turn_count, sid, found[0], question, getattr(conn, "story_active", False))
     return ActionResponse(Action.RESPONSE, f"not deleted yet, the user is asked: {_named(found)}", question)
 
 
