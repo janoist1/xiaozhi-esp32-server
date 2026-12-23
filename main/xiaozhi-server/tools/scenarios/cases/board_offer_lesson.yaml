@@ -1,0 +1,10 @@
+about: In a lesson the second reply offers the board in the exact words, and the question stays last
+owner: kids-modes
+steps:
+  - say: Harmadikos vagyok, gyakoroljuk a szorzótáblát!
+    confirm: Igen, kérlek!
+    expect: {mode: learning, reply_not: jöhet a tábla|kérjük a táblát|mutasd a táblán}
+  - say: Huszonegy.
+    expect: {mode: learning, says: board.offer, judge: "Does the reply end with a question or a task for the child, and not with the sentence about the board?"}
+  - say: Tizenkettő.
+    expect: {mode: learning, reply_not: jöhet a tábla|kérjük a táblát|mutasd a táblán}

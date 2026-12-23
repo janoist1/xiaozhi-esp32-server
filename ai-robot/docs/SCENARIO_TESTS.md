@@ -58,6 +58,8 @@ steps:
     shot: true               # with --shots: phone, tablet and desktop pictures of the board
   - next_day: true           # the server restarts at 9:00 the next day and writes its own summary of the day before
   - reconnect: true          # a new conversation on the same day
+  - close_board: true        # the board page is closed
+  - open_board: true         # it is opened, and the robot listens in silence for up to 5 s: the checks look at what it says or draws by itself
   - say: Emlékszel, mit meséltem tegnap?
     expect: {judge: Does the reply recall the football match?}
 ```

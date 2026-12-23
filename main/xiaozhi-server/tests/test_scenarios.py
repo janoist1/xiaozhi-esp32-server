@@ -13,6 +13,15 @@ def test_case_loads(path):
     assert load(path)["steps"]
 
 
+def test_a_step_can_open_and_close_the_board(tmp_path):
+    case = tmp_path / "case.yaml"
+    case.write_text("steps: [{open_board: true, expect: {words: 0}}, {close_board: true}]", encoding="utf-8")
+    assert len(load(case)["steps"]) == 2
+    case.write_text("steps: [{open_board: true, say: Szia}]", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        load(case)
+
+
 def seen(sentences=(), mode=None, board=()):
     row = {"kids": {"mode": mode}} if mode else {}
     turn = SimpleNamespace(reply=" ".join(sentences), sentences=list(sentences), row=row, frames=[(0, list(board))], device_calls=[])

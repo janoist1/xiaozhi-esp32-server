@@ -1,0 +1,16 @@
+about: After "Ne ajánlgasd a táblát!" the robot keeps quiet about it, also on the next day, until somebody asks for the board
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz}
+  - say: Ne ajánlgasd a táblát!
+    expect: {model_calls: 0, says: board.off}
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0, reply_not: tábl}
+  - next_day: true
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz}
+  - say: "{wrong}"
+    expect: {mode: quiz, reply_not: tábl}
+  - say: Kérjük a táblát!
+    expect: {model_calls: 0, says: board.open}

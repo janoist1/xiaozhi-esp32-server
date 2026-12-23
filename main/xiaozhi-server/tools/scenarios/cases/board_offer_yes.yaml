@@ -1,0 +1,11 @@
+about: A yes to the offer says how to open the board and asks the open question once more; the quiz goes on from there
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz}
+  - say: "{wrong}"
+    expect: {says: board.offer}
+  - say: Igen!
+    expect: {model_calls: 0, says: board.open, reply: " vagy ", solution_hidden: true}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, says: quiz.next}

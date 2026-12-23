@@ -1,0 +1,17 @@
+about: The board is offered once a day, not in every conversation, and again on the next day
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz, reply_not: tábl}
+  - say: "{wrong}"
+    expect: {says: board.offer}
+  - reconnect: true
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz, reply_not: tábl}
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0, reply_not: tábl}
+  - next_day: true
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz, reply_not: tábl}
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0, says: board.offer}
