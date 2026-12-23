@@ -578,9 +578,9 @@ def test_only_the_drawing_in_the_question_goes(robot, tmp_path):
 
 
 @pytest.mark.parametrize("title, question", [
-    ("Cica", "A mai rajznak ez a címe: Cica. Nem jegyeztem fel, kié. Biztosan töröljem?"),
-    ("Ki az?", "A mai rajznak ez a címe: Ki az? Nem jegyeztem fel, kié. Biztosan töröljem?"),
-    ("🐱", "Nem jegyeztem fel, kié a mai rajz. Biztosan töröljem?")])
+    ("Cica", "A mai rajznak ez a címe: Cica. Nem tudom, kié. Biztosan töröljem?"),
+    ("Ki az?", "A mai rajznak ez a címe: Ki az? Nem tudom, kié. Biztosan töröljem?"),
+    ("🐱", "Nem tudom, kié a mai rajz. Biztosan töröljem?")])
 def test_a_drawing_without_a_name_beside_a_named_one(robot, tmp_path, title, question):
     robot.keep(dict(CAT, alt=title))
     robot.keep(dict(DOG, alt=title))

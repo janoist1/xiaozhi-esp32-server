@@ -18,7 +18,7 @@ from .family_memory import household_of
 log = logging.getLogger(__name__)
 NAMED = 3  # drawings the robot names in one reply
 WAIT = 60  # seconds a yes may take
-DONE = {"deleted": "Kész, kitöröltem a rajzot.", "it was gone already": "Ez a rajz már nem volt meg."}
+DONE = {"deleted": "Kész, kitöröltem a rajzot.", "it was gone already": "Ez a rajz már nincs meg."}
 FAILED = "Most nem sikerült kitörölni a rajzot. Próbáljuk meg később!"
 
 DESC = {
@@ -96,11 +96,11 @@ def _question(row, year=False, nobodys=False):
     whose = row["child"] or ("az" if when[0] in "aáo" else "a")
     title = " ".join(re.sub(r"[^\w\s,.!?'’-]|_", " ", row["title"]).split()).strip(" ,.-")
     if nobodys and not re.search(r"\w", title):
-        return f"Nem jegyeztem fel, kié {whose} {when} rajz. Biztosan töröljem?"
+        return f"Nem tudom, kié {whose} {when} rajz. Biztosan töröljem?"
     if not re.search(r"\w", title):
         return f"Biztosan töröljem {whose} {when} {'rajzát' if row['child'] else 'rajzot'}?"
     return (f"{whose[0].upper()}{whose[1:]} {when} {'rajzának' if row['child'] else 'rajznak'} ez a címe: "
-            f"{title}{'' if title[-1] in '!?' else '.'}{' Nem jegyeztem fel, kié.' if nobodys else ''} Biztosan töröljem?")
+            f"{title}{'' if title[-1] in '!?' else '.'}{' Nem tudom, kié.' if nobodys else ''} Biztosan töröljem?")
 
 
 def _agrees(text, entry, others):

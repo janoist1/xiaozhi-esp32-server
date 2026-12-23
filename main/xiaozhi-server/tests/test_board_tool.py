@@ -430,7 +430,7 @@ def test_a_yes_that_does_not_count_goes_to_the_model(talk, monkeypatch, trouble)
 def test_a_drawing_that_is_gone_meanwhile(talk):
     talk.hear(talk.ask())
     talk.store.delete("default", talk.row["id"])
-    assert talk.say("Igen!") == ("Ez a rajz már nem volt meg.", 0) and talk.left() == 1
+    assert talk.say("Igen!") == ("Ez a rajz már nincs meg.", 0) and talk.left() == 1
 
 
 @pytest.mark.parametrize("name", ["_rows", "atomic_json"])
