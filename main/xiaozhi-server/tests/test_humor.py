@@ -480,7 +480,7 @@ class HumorTests(unittest.TestCase):
             manager.executors = {self.tools.ToolType.SERVER_PLUGIN: conn.func_handler.server_plugin_executor}
             manager.register_executor(source, external)
             self.assertIn("mérési adat", list(extract_tool_phrases(conn.func_handler.get_functions())))
-            conn.func_handler.get_board_function = Mock(return_value={"function": {"name": "board_show"}})
+            conn.func_handler.get_board_functions = Mock(return_value=[{"function": {"name": "board_show"}}])
             llm = conn.llm.response_with_functions
             llm.return_value = iter([(None, [tool(name, '{"id":7}')])])
             with patch.object(board.hub, "connected", return_value=viewer):
@@ -1207,7 +1207,7 @@ class HumorTests(unittest.TestCase):
                     conn = self.chat_connection()
                     conn.scope.legacy = True
                     conn.memory = Mock()
-                    conn.func_handler.get_board_function.return_value = {"function": {"name": "board_show"}}
+                    conn.func_handler.get_board_functions.return_value = [{"function": {"name": "board_show"}}]
                     conn.llm.response_with_functions.return_value = iter([
                         ("Mi zöld? A fű!", None), (None, [tool(name)]),
                     ])
@@ -1348,6 +1348,16 @@ class HumorTests(unittest.TestCase):
         provider.cache_manager.get.return_value = None
         provider.history_count = 4
         return conn
+
+    def test_board_tools_never_come_from_the_intent_model(self):
+        for name in ("board_show", "board_keep"):
+            conn = self.legacy_connection()
+            conn.intent.promot = "prompt"
+            conn.intent.llm.response_no_stream.return_value = json.dumps({"function_call": {"name": name, "arguments": {"action": "keep"}}})
+            with patch.dict(self.provider.detect_intent.__globals__, initialize_music_handler=lambda conn: {"music_file_names": ""}):
+                found = asyncio.run(conn.intent.detect_intent(conn, [], "Tedd el a rajzot!"))
+            self.assertEqual(json.loads(found)["function_call"]["name"], "continue_chat")
+            conn.intent.cache_manager.set.assert_not_called()
 
     def legacy_call(self, conn, name, text, result):
         request = json.dumps({"function_call": {"name": name}})

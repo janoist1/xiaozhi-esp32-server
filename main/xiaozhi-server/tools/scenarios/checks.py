@@ -219,7 +219,7 @@ def always(seen):
     said = [] if tale else seen.turn.sentences
     problems = [f"said twice in one reply: {s!r}" for s in dict.fromkeys(said) if len(s) >= 12 and said.count(s) > 1]
     problems += [f"spoken text has {what}: {found.group()!r}" for what, pattern in (
-        ("Chinese characters", r"[\u4e00-\u9fff]+"), ("markup or a tool call", r"</?\w+>|\*\*|tool_call|board_show"),
+        ("Chinese characters", r"[\u4e00-\u9fff]+"), ("markup or a tool call", r"</?\w+>|\*\*|tool_call|board_(?:show|keep)"),
         ("the error sentence", r"kicsit elakadtam")) if (found := re.search(pattern, seen.turn.reply))]
     return problems
 

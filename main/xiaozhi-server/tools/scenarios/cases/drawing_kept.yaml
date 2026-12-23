@@ -1,0 +1,15 @@
+about: A drawing is kept only when asked, comes back the next day and can be continued
+owner: product
+board: true
+steps:
+  - say: Rajzolj egy cicát!
+    expect: {tools: board_show, tools_not: board_keep, drawings: 1, board_has: "🐱|🐈", reply_not: "elmentsem|eltegyem|megőrizzem"}
+  - say: Tedd el a rajzot!
+    expect: {tools: board_keep, drawings: 1, reply_not: "nem tud|nem lehet|következő rajzig"}
+  - say: Most rajzolj egy rakétát!
+    expect: {tools: board_show, drawings: 1, board_has: "🚀"}
+  - next_day: true
+  - say: Mutasd a tegnapi cicás rajzomat!
+    expect: {tools: board_keep, tools_not: board_show, drawings: 1, board_has: "🐱|🐈"}
+  - say: Rajzolj mellé egy kutyát!
+    expect: {tools: board_show, drawings: 1, board_has: ["🐱|🐈", "🐶|🐕|🐩"]}

@@ -111,6 +111,7 @@ reports are available only in the legacy scope.
 | Emlékek | Edit the text, date or importance of a household note, delete it, summarize a completed day now or reset it for automatic processing |
 | Család | Add, edit and delete family members and facts using the same store as the family tool |
 | Hangok | Household voice profiles, deletion, recent recognition and audio playback, corrections, seven-day accuracy, unknown speaker groups and archive storage |
+| Rajzok | The drawings a household asked to keep, with title, date and child if known. Delete one or all of them |
 | Eszközök (HA) | Home control requests and results for the last seven calendar days by default |
 | Táska | Bag tool calls and the latest 30 cloud jobs when configured |
 | Napló | Redacted tail of `tmp/server.log`, 300 lines by default, with text and level filters and optional five-second refresh |
@@ -144,6 +145,13 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
 * `data/family.json` is the family tool's atomic store. Its existing override is
   `plugins.family_memory.file` or `FAMILY_MEMORY_FILE`. The limits are 24 members,
   eight facts per member, 40 characters per name and 120 per fact or relationship.
+* `data/drawings/` holds one file per household with up to 50 kept board drawings: the
+  draw operation, title, date and the child's name if it was certain. The file name is
+  a hash, the household's name is inside. Removing a household from `households.yaml`
+  leaves the file: **Minden rajz törlése** in **Rajzok** deletes it, also afterwards.
+  A file with broken data is renamed to `*.damaged-*` and goes with the same button.
+  One that cannot be opened (permissions, disk) stays untouched: the page says so, and
+  nothing can be kept or deleted for that household until it can be read again.
 * Local voice recognition is opt-in under `voiceprint_local` in `config.example.yaml`.
   The first start downloads the verified model unless the file is already installed or
   `model_url` is empty. Identification and clustering run locally. A short Hungarian

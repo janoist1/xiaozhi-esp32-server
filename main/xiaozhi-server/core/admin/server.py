@@ -12,6 +12,7 @@ from core.device_scope import private_logs
 from core.admin import audio, diagnostics, kids, tts, voices
 from core.admin.services import Services, household_name
 from core.utils import turn_record
+from core.board.kept import Unreadable
 from core.board.links import CONFIG_HINT, links, public_base, qr_svg
 
 log = logging.getLogger(__name__)
@@ -176,6 +177,7 @@ def create_app(services, scopes=None, *, ota=None):
     get("history", lambda s, q: s.turns(q))
     get("memories", lambda s, _: s.memories.list())
     get("family", lambda s, _: s.families())
+    get("drawings", lambda s, _: s.kept_drawings())
     get("voices", lambda s, _: voices.summary(s))
     get("kids", lambda s, _: kids.summary(s))
     get("kids/items", kids.items)
@@ -265,6 +267,13 @@ def create_app(services, scopes=None, *, ota=None):
         await asyncio.to_thread(request[SERVICE].member, request.method, request[BODY])
         return web.json_response({"ok": True})
 
+    async def drawings(request):
+        try:
+            await asyncio.to_thread(request[SERVICE].forget_drawings, request[BODY])
+        except Unreadable:
+            return web.json_response({"error": "A rajzok most nem olvashatók, ezért nem törölhetők."}, status=503)
+        return web.json_response({"ok": True})
+
     async def memory(request):
         action = request.match_info.get("action", request.method)
         await asyncio.to_thread(request[SERVICE].memory, action, request[BODY])
@@ -351,6 +360,7 @@ def create_app(services, scopes=None, *, ota=None):
     app.router.add_put("/api/audio", tuning)
     app.router.add_get("/api/taska", bag)
     app.router.add_delete("/api/history", delete_history)
+    app.router.add_delete("/api/drawings", drawings)
     for method in ("PUT", "DELETE"):
         app.router.add_route(method, "/api/family", member)
         app.router.add_route(method, "/api/memories", memory)

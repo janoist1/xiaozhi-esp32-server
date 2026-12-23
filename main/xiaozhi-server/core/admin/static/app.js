@@ -14,7 +14,7 @@ const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
   ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
-  ["Tábla", boards], ["Napló", logs], ["Beállítások", settings]
+  ["Tábla", boards], ["Rajzok", drawings], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
 const filters = {};
@@ -139,6 +139,35 @@ async function boards(view) {
     }, "danger")));
     view.append(box);
   }
+}
+
+async function drawings(view) {
+  const groups = await api("drawings");
+  view.append(small("Mikrobi csak akkor tesz el egy rajzot, ha megkérik rá. Háztartásonként 50 rajz fér el. Ha betelt, megkérdezi, melyik régit törölje."));
+  const erase = (label, question, body) => button(label, async () => {
+    if (!confirm(question)) return;
+    const current = generation;
+    try {
+      await change("drawings", "DELETE", body);
+    } catch (error) {  // Perhaps it is gone already: show what is there now.
+      if (current === generation) await refresh();
+      showError(error);
+    }
+  }, "danger");
+  householdPicker(view, Object.keys(groups), (content, household) => {
+    const {drawings: kept, empty: nothing, unreadable} = groups[household];
+    if (unreadable) {
+      content.append(el("p", "warning", "A rajzok most nem olvashatók."));
+      return;
+    }
+    if (!kept.length) content.append(small("Nincs eltett rajz."));
+    for (const d of kept) {
+      content.append(card(title(d.title), el("div", "", d.emojis), small([d.date, d.child].filter(Boolean).join(" · ")),
+        row(erase("Törlés", "Végleg törlöd ezt a rajzot: „" + d.title + "”?", {household, id: d.id}))));
+    }
+    if (!nothing) content.append(row(erase("Minden rajz törlése", "Végleg törlöd a háztartás összes eltett rajzát?",
+      {household, confirm: "TÖRLÉS"})));
+  });
 }
 
 async function portal(view) {

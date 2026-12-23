@@ -32,6 +32,8 @@ DRAWING = (
     "back is one of " + ", ".join(f"{name} ({shows})" if shows else name for name, shows in SCENERY.items())
     + "; do not add again what it shows."
 )
+KEEP = "board_keep"
+TOOLS = ("board_show", KEEP)  # Offered together, only while somebody has the board open.
 UNSCOPED = ("legacy", "", "")
 
 
@@ -325,7 +327,8 @@ INSTRUCTION = (
     "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
     'You can draw on it: any wish for a drawing or a picture ("rajzolj...", "rajzolsz...?", "rajzolj valamit") means this board unless a bag is named, '
     "so call board_show in this same response with one draw op, never shapes. For a drawing never say that you cannot draw, never only describe it, "
-    "and do not offer the bag instead."
+    "and do not offer the bag instead. "
+    'A drawing kept earlier ("Mutasd a cicás rajzomat!", "a tegnapi rajzot") comes back only with board_keep: never draw it anew.'
 )
 
 
@@ -338,8 +341,8 @@ def drawing_note(device, scope=None):
     if not drawings:
         return ""
     return ("\nOn the board now (data): " + json.dumps(drawings[-2:], ensure_ascii=False) + " To add to this drawing or change it, send the same id "
-            "with all its parts, the old and the new ones. Any other drawing is new and replaces it. Drawings cannot be saved or brought back: "
-            "if asked to put one away or keep it, say that it stays until the next drawing, and never claim that you saved it.")
+            "with all its parts, the old and the new ones. Any other drawing is new and replaces it. It is kept only if the user asks "
+            "for that: call board_keep, and never claim or offer it otherwise.")
 
 
 def with_instruction(messages, text=INSTRUCTION):
@@ -358,7 +361,7 @@ def without_board_calls(messages):
         if message.get("role") == "assistant" and message.get("tool_calls"):
             calls = []
             for call in message["tool_calls"]:
-                if call.get("function", {}).get("name") == "board_show":
+                if call.get("function", {}).get("name") in TOOLS:
                     omitted.add(call.get("id"))
                 else:
                     calls.append(call)

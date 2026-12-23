@@ -185,7 +185,7 @@ class ConnectionHandler:
     @sentence_id.setter
     def sentence_id(self, value):
         with self._turn_lock:
-            self._sentence_id = value
+            self.previous_sentence_id, self._sentence_id = getattr(self, "_sentence_id", None), value
             self._humor_cancelled = False
             self._humor_starter = False
             self.drop_pending()
@@ -1857,9 +1857,7 @@ class ConnectionHandler:
             if functions is not None and board.hub.connected(
                 getattr(self, "device_id", None), getattr(self, "scope", None)
             ):
-                board_tool = self.func_handler.get_board_function()
-                if board_tool is not None:
-                    functions.append(board_tool)
+                functions += self.func_handler.get_board_functions()
             advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             if "board_show" in advertised_tools:
                 telling = kids_boards.telling(self)
@@ -2673,7 +2671,7 @@ class ConnectionHandler:
             ]:
                 text = voiceid.output(self, result.response or result.result)
                 # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
-                if streamed_text:
+                if streamed_text and tool_call_data["name"] != board.KEEP:  # Its question is said whole, or no yes counts.
                     from core.utils.spoken_dedupe import unspoken_part
 
                     text = unspoken_part(text, streamed_text)
