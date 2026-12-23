@@ -69,12 +69,23 @@ def supported(game, move, sentence):
         common = options[picked] - own[picked] if own[picked] else set.intersection(*options)  # "Király" alone is not "Mátyás király".
         wanted += options[picked]  # "Kínában", passed on as "a harmadik".
     content = [word for word in wanted if word not in _IGNORED and word not in common]
+    if content and secret and (wanted in (forms := _forms(secret)) or content in forms) and _said_one(forms, words):
+        return True
     if not content and secret and fold(move) in humor._QUESTION:  # The note "mi" is also the question "what".
         return bool(re.search(rf"(?:^|[.!?,]\s*|\ba |\bmondtam(?: már)?,? hogy ){fold(move)}\s*(?:[.!,]|$)", sentence)) and not re.search(
             r"\bnem tudom|\bfogalmam|\bmondd", whole)
     if not content:
         return set(fold(move).split()) <= set(words) - humor._QUESTION
     return _named(content if asked else content[-1:], words) or len(content) > 1 and _joined("".join(content), words)  # "Piros biciklim" is not "piros alma".
+
+
+def _forms(item):
+    return [fold(form).split() for form in (item["answer"], *item["accept"])]
+
+
+def _said_one(forms, words):
+    """The child said one accepted form of the answer, and the model wrote another: "lámpalázam", passed on as "lámpaláz"."""
+    return any(form == words[i:i + len(form)] for form in forms if not _IGNORED.issuperset(form) for i in range(len(words)))
 
 
 def _left(sentence):

@@ -115,7 +115,7 @@ reports are available only in the legacy scope.
 | Eszközök (HA) | Home control requests and results for the last seven calendar days by default |
 | Táska | Bag tool calls and the latest 30 cloud jobs when configured |
 | Napló | Redacted tail of `tmp/server.log`, 300 lines by default, with text and level filters and optional five-second refresh |
-| Beállítások | TTS engine and voice (legacy scope with the multi router, see TTS.md): dropdowns, preview, back to default, usage/cost per engine. Below it read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
+| Beállítások | Language model for the whole server (see below). TTS engine and voice (legacy scope with the multi router, see TTS.md): dropdowns, preview, back to default, usage/cost per engine. Below it read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
 
 ## Persistence and privacy
 
@@ -181,6 +181,13 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
   left unnamed. Group unknown voices on demand or daily after 24 hours of uptime.
   Assigning a group saves its most representative samples. Dismissing it excludes
   those turns from future grouping. To clear a household’s profiles type **TÖRLÉS**.
+* `data/admin/llm_model.json` holds the language model chosen in **Beállítások**: one
+  setting for the whole server, whichever robot is selected. The allow-list is `MODELS` in
+  `core/utils/llm_select.py`. The choice replaces the model id of the selected LLM and VLLM
+  entries if they name a Claude Sonnet with `type: openai`, and applies from the next
+  conversation. Other entries and the web demo keep the config. Saving first sends a tiny
+  request to the new model. Without an answer the old one stays. Delete the file and restart
+  to return to the config.
 * `data/admin/devices.json` is a coalesced snapshot. Live connection counts reset
   when the server restarts. `data/usage.json` and the configured households file
   supply read-only settings.
