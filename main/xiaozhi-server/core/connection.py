@@ -311,6 +311,7 @@ class ConnectionHandler:
         self.kids_waits = False  # this turn is ordinary talk, and what the question was asked for still waits
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
+        self.story_told = None  # whether the last tale of this conversation had the rules for a child, None: there was none
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
         self.kids_players_sid = None  # the turn in which the model has named players
         self.kids_group = None  # several children playing in turn (core/kids/group.py)
