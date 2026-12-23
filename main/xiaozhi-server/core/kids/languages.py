@@ -245,8 +245,7 @@ def route(game, transcript, *, rng=random):
     if isinstance(game, Choose):
         return move("ordinary")
     if game.over:
-        if said & quiz._YES and said <= quiz._TURN_FILLERS | _MORE | {"szo", "szot"} \
-                or said == {"meg"} or quiz.goes_on(text, _MORE):
+        if quiz.agrees(said, _MORE | {"szo", "szot"}) or said == {"meg"} or quiz.goes_on(text, _MORE):
             return move("game", game=games.again(game))
         return move("ordinary")
     if humor._REPEAT.fullmatch(humor.request_words(text)):

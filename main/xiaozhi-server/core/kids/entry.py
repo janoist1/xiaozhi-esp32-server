@@ -2,6 +2,7 @@
 model, which names the mode with the start_mode tool. The server then starts the same mode in the same turn, so nobody has to know an
 exact sentence and the model never has to act a game out from its head."""
 import logging
+import re
 from dataclasses import dataclass
 
 from core import kids
@@ -107,10 +108,13 @@ def plan(conn, wanted, text, speaker):
     return modes.enter(conn, services, move("game", game=request), "game", listener, text)
 
 
+_TIRED = re.compile(r"\b(?:un(?:om|alm|tam)|elfarad|kesobb|holnap|maskor|kiszall)")
+
+
 def _next_round(conn, services, text, speaker):
     """The model passed something on while only the offer of another round was open: that round, unless the child said no."""
     words = set(fold(text).split())
-    game = None if words & (quiz._NO - {"ne", "be"}) else state.left(conn, now=True)
+    game = None if words & (quiz._NO - {"ne", "be"}) or _TIRED.search(fold(text)) else state.left(conn, now=True)
     if not game and quiz.goes_on(text, quiz._KEEP_ASKING):
         game = state.left(conn)
     if not game:

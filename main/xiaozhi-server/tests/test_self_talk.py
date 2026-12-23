@@ -1,0 +1,184 @@
+"""The model's own reasoning is never spoken; everything else passes unchanged and without waiting."""
+import random
+
+import pytest
+
+from core.utils.self_talk import SelfTalk
+
+ANSWER = "🙂 Szívesen! Nekem jó napom volt, mert sokat beszélgettem. Te mit csináltál ma?"
+LEAK = (ANSWER + "\n\nWait, I must use only allowed emojis.\n\n<think>The user asks how my day was. I should reply in Hungarian, starting with one "
+        "emoji from the list. The previous draft contained a self-correction and an invalid emoji; I must say the answer once, cleanly.</think>"
+        "🙂 Szívesen! Nekem jó napom volt, mert sokat beszélgettem veletek. Te mit csináltál ma?")
+
+
+def run(text, sizes=(1,)):
+    talk, out, sizes = SelfTalk(), [], list(sizes)
+    while text:
+        n = sizes[len(out) % len(sizes)]
+        out.append(talk.push(text[:n]))
+        text = text[n:]
+    return "".join(out) + talk.finish(), talk
+
+
+@pytest.mark.parametrize("sizes", [(1,), (2,), (3, 7), (11,), (40, 3), (10000,)])
+def test_the_real_leak_leaves_the_first_answer_only(sizes):
+    said, talk = run(LEAK, sizes)
+    assert said.strip() == ANSWER and talk.dropped and not talk.lost
+
+
+@pytest.mark.parametrize("text", [
+    "Wait, I must use only allowed emojis.", "<think>The user wants a song.", "<thinking>hm</thinking>", "Let me call the board_show tool.",
+    "The user asks about dogs. I should give a short answer.", "Okay, so I need to fix my previous reply.", "I'll use start_mode now.",
+    "<reasoning>short</reasoning>", "Calling board_show now.", "We need to answer in Hungarian.", "Wait, that emoji is not allowed.",
+    "Wait, I used the wrong emoji.",
+])
+@pytest.mark.parametrize("size", [1, 5, 10000])
+def test_self_talk_alone_loses_the_whole_reply(text, size):
+    said, talk = run(text, (size,))
+    assert not said.strip() and talk.lost
+
+
+@pytest.mark.parametrize("text", [
+    "🙂 Let me try! Ez azt jelenti: hadd próbáljam meg! Mondd utánam: Let me try!", "Wait, I must go home now! Mit jelent ez?",
+    "I should answer the phone. I need to find my shoes.", "The previous day was Monday.", "Let's play! I will help you.",
+    "Wait for me! Wait! No, no, no!", "Let it go, let it go! Can't hold it back anymore!", "I have to follow the instructions.",
+    "Ich muss nach Hause. Der Hund ist groß.", "So, Soma, no, akkor most szóljon a zene! A kutya ugat.", "3 < 5, és 5 > 3. Igaz?",
+    "Az emoji egy kis kép. Let me see!", "I will always love you. I can't stop the feeling!", "Oké, I", "Wait", "A", "<", "Ez <b>vastag</b>.",
+    "Let's draw an emoji! Rajzoljunk egy emojit!", "I can't find the tool! Mondd utánam: I can't find the tool!", "Let me use the red tool, please.",
+    "I will send you an emoji.", "I have to write my first draft.", "I must write my reply tomorrow.", '"I must use the tool," said Bob the Builder.',
+    "Szia! Let me use the tool box! Jó. Let me try! I will help you! Mondd utánam: I will help you! Jó.", "Let me write in Hungarian!",
+    "I need to fill in the missing letter: c_t. Mi hiányzik?", "I have to br_sh my teeth.", "The previous answer was good.", "I need to answer the question.", "Calling all children!", "That emoji is funny.",
+    "My last name is Smith. I can only see a cat.", "Az i betű: I. Aztán L. Let me", "", "...", "\n\nSzia!",
+])
+def test_other_text_is_untouched(text):
+    for sizes in ((1,), (2, 5), (10000,)):
+        said, talk = run(text, sizes)
+        assert said == text and not talk.dropped
+
+
+def test_ordinary_text_is_not_held_back():
+    text = "🙂 Szia, Peti! Igen, a kutya ugat. Nekem is tetszik, amit most mondtál. Lerajzoljam?"
+    for word in range(1, len(text)):
+        talk = SelfTalk()
+        talk.push(text[:word])
+        assert len(talk.held) <= 2, text[:word]
+
+
+def test_a_tag_split_anywhere_and_text_before_it():
+    text = "Szia! Jól vagyok <think>secret</think>és te?"
+    for i in range(len(text)):
+        talk = SelfTalk()
+        assert talk.push(text[:i]) + talk.push(text[i:]) + talk.finish() == "Szia! Jól vagyok és te?"
+
+
+def test_random_pieces_give_the_same_text():
+    rng = random.Random(7)
+    for _ in range(300):
+        assert run(LEAK, [rng.randint(1, 30) for _ in range(40)])[0].strip() == ANSWER
+
+
+def test_after_a_leak_english_is_said_again():
+    said, _ = run("Wait, I must use only allowed emojis. Let me rephrase. Szia! Let me try! Azt jelenti: hadd próbáljam!", (5,))
+    assert said == "Szia! Let me try! Azt jelenti: hadd próbáljam!"
+
+
+@pytest.mark.parametrize("text", ["Kopp, kopp! Ki az? Kopp, kopp! Én vagyok.", "Let me try! Azt jelenti: hadd próbáljam!",
+                                  "Boci, boci tarka! Se füle, se farka! Boci, boci tarka!"])
+def test_a_reply_behind_its_thoughts_is_whole(text):
+    assert run("<think>The user wants a song.</think>" + text, (6,))[0] == text
+
+
+def test_a_new_sentence_after_the_leak_is_said():
+    said, _ = run("Szia! Wait, I must use only allowed emojis. Szia! A kutya négylábú állat.", (4,))
+    assert said == "Szia! A kutya négylábú állat."
+
+
+def streams(board):
+    """One reply through the real loop, without or with an open board. Returns what is spoken and what is kept."""
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    from tests.test_llm_guard import make_connection
+
+    def turn(pieces, calls=None, before=None, cancel_after=None):
+        _, conn = make_connection()
+        conn.tts.get_tts_text, conn.tts.store_tts_text = lambda sid: before, Mock()
+        if cancel_after is not None:
+            def pieces_then_cancel(all_pieces=tuple(pieces)):
+                for i, piece in enumerate(all_pieces):
+                    if i == cancel_after:
+                        conn.client_abort = True
+                    yield piece
+            pieces = pieces_then_cancel()
+        conn.features, conn.system_introduced_speakers = {"emoji": False}, set()
+        kept, failed = [], Mock()
+        if board:
+            conn._merge_tool_calls = lambda into, new: into.extend(new)
+            conn._finish_response = lambda message, *a: message
+            stream = ((p, c) for source in (((p, None) for p in pieces), [(None, calls)] if calls else []) for p, c in source)
+            conn._handle_function_result = Mock()
+            if calls:  # Only the text before the call matters here.
+                conn._merge_tool_calls = Mock(side_effect=InterruptedError)
+            conn._board_response(stream, frozenset({"board_show"}), kept, failed, 0, None, conn.sentence_id)
+        else:
+            conn.llm.response.return_value = iter(pieces)
+            conn._finish_response = lambda message, *a: kept.extend(message)
+            conn.chat("Hogy telt a napod?")
+        spoken = [m.content_detail for m in conn.tts.tts_text_queue.queue if m.sentence_type == "middle"]
+        return "".join(spoken), "".join(kept), conn
+
+    return turn
+
+
+@pytest.mark.parametrize("board", [False, True])
+def test_the_leak_is_neither_spoken_nor_kept(board):
+    pieces = [LEAK[i:i + 9] for i in range(0, len(LEAK), 9)]
+    spoken, kept, conn = streams(board)(pieces)
+    assert spoken.strip() == kept.strip() == ANSWER
+    logged = str(conn.logger.mock_calls)
+    assert "Dropped self-talk" in logged and "allowed emojis" not in logged
+
+
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("text", ["Wait, I must use only allowed emojis.", "<think>The user asks", "🙂 <think>hm</think>"])
+def test_one_line_instead_of_silence(board, text):
+    from core.utils.self_talk import FALLBACK
+
+    spoken, kept, _ = streams(board)([text[:7], text[7:]])
+    assert spoken.replace("🙂", "").strip() == FALLBACK and FALLBACK in kept
+
+
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("text", ["Let me", "Szia! I", "Wait", "Rendben. Let me try"])
+def test_the_held_end_of_a_reply_is_spoken(board, text):
+    spoken, kept, _ = streams(board)([text])
+    assert spoken == kept == text
+
+
+def test_a_held_word_is_spoken_before_a_tool_call_and_a_leak_brings_no_extra_line():
+    turn = streams(True)
+    assert turn(["Szia! Wait"], [{"name": "x"}])[0].startswith("Szia! Wait")
+    assert "Hoppá" not in turn(["Let me call the board_show tool"], [{"name": "x"}])[0]
+
+
+@pytest.mark.parametrize("board", [False, True])
+def test_behind_a_tool_no_extra_line_when_something_was_heard(board):
+    assert streams(board)(["<think>done</think>"], before="Felkapcsoltam.")[0] == ""
+
+
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("word", ["Let me", "Jól vagyok"])
+def test_an_abort_with_a_held_word_keeps_what_was_spoken(board, word):
+    spoken, _, conn = streams(board)(["Szia, Peti! ", word, " try"], cancel_after=2)
+    kept = [c.args[1] for c in conn.tts.store_tts_text.call_args_list]
+    assert kept and kept[-1] == spoken and spoken.startswith("Szia, Peti!") and "Hoppá" not in spoken
+
+
+@pytest.mark.parametrize("board", [False, True])
+def test_a_held_word_is_spoken_before_the_error_line(board):
+    def broken():
+        yield "Szia! "
+        yield "Let me"
+        raise TimeoutError
+
+    assert streams(board)(broken())[0].startswith("Szia! Let me")
