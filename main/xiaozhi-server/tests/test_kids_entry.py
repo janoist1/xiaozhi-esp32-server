@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from core.kids import boards, entry, games, languages, lines, listener as who, modes, quiz, routines
+from core.kids import boards, entry, games, languages, lines, listener as who, modes, quiz, routines, state
 from core.learning import lesson
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -139,6 +139,7 @@ def test_harder_during_a_board_game_with_an_unknown_age(talk):
     b.subscribe()
     say("Egy memorját!", [("start_mode", dict(kind="memory"))])
     play(real)
+    assert "age is not known" in state.block(real) and "4 to 6" not in state.block(real)
     assert len(real.active_riddle.cards) == 8 and real.kids_question is None and "Kivel játszom?" not in shown(b)
     say("Nehezebbet!", [("start_mode", dict(kind="memory"))])
     assert any(real.said[0].startswith(line) for line in lines.catalog()["level.up"])

@@ -102,7 +102,7 @@ def test_a_board_game_starts_without_a_question(conn, kind, lead, band):  # noqa
 
 
 def test_the_middle_is_a_beatable_opponent_and_eight_cards():
-    band = who.unasked(who.Listener()).band
+    band = who.for_board(who.Listener()).band
     assert len(fresh("memory", band).game.cards) == 8
     cells, rng = ("X", "X", None, "O", None, None, None, None, None), random.Random(3)
     blocked = sum(games.reply(cells, band, rng) == 2 for _ in range(500)) / 500
@@ -150,6 +150,35 @@ def test_harder_and_easier_go_from_the_middle_and_say_the_truth(conn):  # noqa: 
     plan = ask(conn, "Öt éves vagyok.")
     assert plan.listener.band["id"] == "4-6" and plan.listener.level == 0  # The wish was about a game with an unknown age.
     assert again("Igen!")[1] == "4-6"
+
+
+@pytest.mark.parametrize("kind", BOARD)
+@pytest.mark.parametrize("age, band, wishes", [
+    (15, "14-16", [("Nehezebbet!", "14-16", "level.top"), ("Könnyebbet!", "7-9", "level.down"), ("Könnyebbet!", "4-6", "level.down"), ("Könnyebbet!", "4-6", "level.bottom")]),
+    (12, "10-13", [("Nehezebbet!", "10-13", "level.top"), ("Könnyebbet!", "7-9", "level.down"), ("Nehezebbet!", "10-13", "level.up"), ("Nehezebbet!", "10-13", "level.top")]),
+    (5, "4-6", [("Könnyebbet!", "4-6", "level.bottom"), ("Nehezebbet!", "7-9", "level.up")])])
+def test_a_step_in_a_board_game_is_a_real_one(conn, kind, age, band, wishes):  # noqa: F811
+    ask(conn, "Tizenöt éves vagyok." if age == 15 else "Tizenkét éves vagyok." if age == 12 else "Öt éves vagyok.")
+    assert ask(conn, BOARD[kind]).move.game.band["id"] == band
+    for wish, wanted, line in wishes:
+        conn.active_riddle = games.TicTacToe(over=True) if kind == "tictactoe" else games.Memory(over=True)
+        plan = modes.enter(conn, conn.services, humor.RiddleMove("game", game=games.Request(wanted=kind)), "game", who.resolve(conn, conn.services, wish), wish)
+        modes.settle(conn, plan)
+        assert plan.move.game.band["id"] == wanted and level_said(plan, line), wish
+
+
+def test_a_wish_from_the_quiz_stays_true_in_a_board_game(conn):  # noqa: F811
+    ask(conn, "Tizenkét éves vagyok.")
+    conn.kids_level = ("10-13", 1)
+
+    def wish(text):
+        conn.active_riddle = games.Memory(over=True)
+        plan = modes.enter(conn, conn.services, humor.RiddleMove("game", game=games.Request(wanted="memory")), "game", who.resolve(conn, conn.services, text), text)
+        modes.settle(conn, plan)
+        return plan
+    assert level_said(wish("Nehezebbet!"), "level.top") and ask(conn, "Kvízezzünk!").listener.band["id"] == "14-16"  # Nothing is lost.
+    plan = wish("Könnyebbet!")
+    assert level_said(plan, "level.down") and plan.move.game.band["id"] == "7-9"
 
 
 def test_somebody_new_starts_in_the_middle_again(conn):  # noqa: F811
@@ -351,6 +380,11 @@ def test_admin_lists_words_and_games(conn):  # noqa: F811
     for move, item in (("game_won", "tictactoe"), ("game", "tictactoe"), ("game_reveal", rows[0]["id"])):
         row = dict(id="1", session_id="s", ts="1", household="", user="x", kids=dict(mode="game", move=move, item=item, source="said", age=8))
         admin._session(row, {r["id"]: r for r in library.listed("word")}, found)
+    for item, band, said in (("memory", "7-9", admin.UNKNOWN_BOARD), ("tictactoe", "10-13", admin.UNKNOWN_BOARD), ("tictactoe", "4-6", "nem ismert"),
+                             (rows[0]["id"], "4-6", admin.SOURCES[who.UNKNOWN])):
+        one = {}
+        admin._session(dict(row, kids=dict(mode="game", move="game", item=item, source="unknown", age=None, band=band)), {}, one)
+        assert next(iter(one.values()))["ages"][0]["source"] == said
     assert next(iter(found.values()))["items"] == [f"{rows[0]['word']}: nem találta ki", "Amőba", "Amőba: a gyerek nyert"]
 
 

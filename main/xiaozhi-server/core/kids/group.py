@@ -74,7 +74,7 @@ class Group:
     def plays(self, index, request):
         """The listener of this player for this game."""
         found = self.players[index].listener
-        return who.unasked(found, self.board) if request in games.NEEDS_BOARD else found
+        return who.for_board(found, self.board) if request in games.NEEDS_BOARD else found
 
     def index(self, name):
         return next((i for i, player in enumerate(self.players) if fold(player.name) == fold(name)), None)
@@ -1022,9 +1022,16 @@ def enter(conn, services, move, mode, text):
     if not same:
         group = replace(group, mode=mode, request=request, finished=0)
     index = _youngest(group, request) if request == games.MEMORY else _next(group) if group.done else group.turn
-    wished, note = modes._wished(conn, group.plays(index, request), modes._wish(text), asks=request != games.MEMORY,
-                                 played=same and group.started and level.compares(text))
-    group = replace(group, board=wished.level) if wished.middle else group.updated(index, level=wished.level)
+    chosen, wish = group.plays(index, request), modes._wish(text)
+    wished, note = modes._wished(conn, chosen, wish, asks=request != games.MEMORY, played=same and group.started and level.compares(text))
+    if wished.level != chosen.level:
+        alike = [index]
+        if request == games.MEMORY:  # They share the cards: everybody at the lowest level goes along.
+            alike = [i for i in range(len(group.players)) if group.plays(i, request).band == chosen.band]
+        before = group
+        for i in alike:
+            player = before.plays(i, request).wished(wish)
+            group = replace(group, board=player.level) if player.board and not player.known else group.updated(i, level=player.level)
     return _go(conn, services, group, note=note, named=not running)
 
 

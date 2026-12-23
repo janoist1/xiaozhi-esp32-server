@@ -44,6 +44,7 @@ class Live:
     over: bool = False
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)
+    age_unknown: bool = False  # the band is only the middle level of a board game
     talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
@@ -537,7 +538,7 @@ def start(conn, wanted, viewer, *, rng=random):
         return humor.RiddleMove("game_menu", f"{name} csak nyitott táblával megy. Játsszunk inkább szókitalálót?", Offer(kinds=(WORD,))), None
     if kind == TICTACTOE:
         cells = (None,) * 9
-        game = TicTacToe(band=band, lines=lines, cells=cells, robot_first=wanted.robot_first)
+        game = TicTacToe(band=band, age_unknown=wanted.age_unknown, lines=lines, cells=cells, robot_first=wanted.robot_first)
         if wanted.robot_first:
             first = reply(cells, band, rng)
             game = replace(game, cells=_put(cells, first, ROBOT))
@@ -547,7 +548,7 @@ def start(conn, wanted, viewer, *, rng=random):
     elif kind == MEMORY:
         cards = rng.sample(list(PICTURES), _PAIRS.get(band["id"], 6)) * 2
         rng.shuffle(cards)
-        game = Memory(band=band, lines=lines, cards=tuple(cards))
+        game = Memory(band=band, age_unknown=wanted.age_unknown, lines=lines, cards=tuple(cards))
         text = lines.say("memory.start", count=quiz.count(len(cards)), pairs=quiz.count(len(cards) // 2))
     else:
         word, remember = played.draw(conn, WORD, [w for w in library.active(WORD) if w["band"] == band["id"]], rng=rng)

@@ -755,6 +755,7 @@ async function kidsPage(view) {
     small(!data.enabled ? "Az életkor szerinti működés ki van kapcsolva a szerver beállításaiban."
       : data.ask ? "Ha nem tudja, megkérdezi, ki van ott, és csak új játékostól az életkorát is. Ha nem kap választ, a legkisebbeknek való tartalommal folytatja, és abban a beszélgetésben nem kérdez többet."
         : "Ha nem tudja, nem kérdez rá, hanem a legkisebbeknek való tartalmat használja."),
+    small("Az amőba és a memória kérdés nélkül indul: ha nem tudja az életkort, közepes (7-9 éves) szinten."),
     el("details", "", el("summary", "", "Így kérdez"), ...Object.values(data.questions).flat().map(small)),
     ...(data.children.length ? data.children.map(c => row(el("strong", "", c.name), badge(c.age + " év"), small(c.band + " éves sáv, " + c.source + (c.language ? ", tanult nyelv: " + c.language : ""))))
       : [small("Még egy gyerek életkorát sem ismeri. A Család fülön megadható.")])));

@@ -179,8 +179,10 @@ robot offers another round.
   the robot says so and offers word guessing. The robot always says its move, so a lost viewer does not break a running game.
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
 - **Tic-tac-toe and memory start at once,** without the question about name and age. What is known is used; an unknown age plays at the middle level
-  (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.unasked`, `level.from_middle`). That level and such a wish
+  (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.for_board`). That level and such a wish
   (`conn.kids_board_level`) count only in these two games: for a quiz or a tale the age stays unknown, and the one question is still free.
+  These games have three strengths, so 10-13 and 14-16 count as one: a step always changes the game, or the robot says that there is none.
+  In a group's memory, everybody at the lowest level moves with the wish, because they share the cards.
 - The tic-tac-toe board has the letters A to C above and the numbers 1 to 3 on the left; empty cells are empty.
 
 ## Sounding alive

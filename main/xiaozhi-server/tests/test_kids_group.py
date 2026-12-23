@@ -455,6 +455,23 @@ def test_a_wish_in_memory_says_nothing_about_an_unknown_player(party):
     assert has(party.say("Nehezebbet!", [("start_mode", dict(kind="memory"))]), "level.top")
 
 
+HARDER, EASIER = "Nehezebbet!", "Könnyebbet!"
+
+
+@pytest.mark.parametrize("players, wishes", [
+    ("Lili és Zsombi", [(HARDER, "up", 12), (HARDER, "top", 12), (EASIER, "down", 8), (EASIER, "down", 6), (EASIER, "bottom", 6), (HARDER, "up", 8)]),
+    ("Lili, Bence és Zsombi", [(HARDER, "up", 12), (EASIER, "down", 8)]), ("Lili, Bence, Zsombi és Marci", [(HARDER, "up", 12), (HARDER, "top", 12), (EASIER, "down", 8)]),
+    ("Zsombi és Kati", [(HARDER, "up", 12)]), ("Panni és Lili", [(EASIER, "bottom", 6), (HARDER, "up", 8), (HARDER, "up", 12)]),
+    ("Panni és Zsombi", [(HARDER, "up", 8), (HARDER, "up", 12), (EASIER, "down", 8)]), ("Marci és Dani", [(HARDER, "top", 12), (EASIER, "down", 8)])])
+def test_a_wish_in_memory_changes_the_cards_for_all(party, players, wishes):
+    party.family(Kati=9, Dani=15)
+    party.board.subscribe()
+    party.say(f"{players} vagyunk, játsszunk memóriát!")
+    for wish, line, cards in wishes:
+        said = party.say(wish, [("start_mode", dict(kind="memory"))])
+        assert has(said, f"level.{line}") and len(party.game.cards) == cards, (wish, said)
+
+
 def test_children_without_names_get_the_middle(party):
     party.board.subscribe()
     party.say("Játsszunk memóriát az unokáimnak!", [("start_mode", dict(kind="memory"))])

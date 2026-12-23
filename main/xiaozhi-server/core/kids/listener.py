@@ -63,6 +63,7 @@ _START = re.compile(rf"{_FILL}(?:nekem|nekunk|velem|velunk|kezdjuk(?: el)?|kezdd
 _YES = frozenset("igen ja aha persze en vagyok az jo pontosan nana jol hallod hallottad ugy van".split())  # to "Te vagy az, Anna?"
 _BESIDE_YES = _YES | _AROUND | {"kezdjuk", "johet", "mehet"}
 ASK_SECONDS = 90
+UNASKED_AGE = 8  # the middle level of the board games
 WAITS = 2  # turns of ordinary talk that a request outlives
 
 # Where the age came from. The admin page translates these.
@@ -105,7 +106,7 @@ class Listener:
     source: str = UNKNOWN
     profile: dict | None = field(default=None, repr=False)
     level: int = 0            # so many bands harder (or easier) than the age says, by the child's wish
-    middle: bool = False      # a board game with an unknown age, see unasked()
+    board: bool = False       # for tic-tac-toe or memory, see for_board()
     person: Person = Person()
     maybe: str = field(default="", repr=False)  # somebody of the household whose name is close to the one heard
 
@@ -124,9 +125,22 @@ class Listener:
 
     @property
     def band(self):
-        if self.middle:
-            return level.from_middle(self.level)
-        return kids.data()["bands"][-1] if self.adult else level.move(kids.band_for(self.age), self.level)
+        if self.adult:
+            return kids.data()["bands"][-1]
+        return level.on_board(self._own, self.level) if self.board else level.move(self._own, self.level)
+
+    @property
+    def _own(self):
+        """The band before any wish. Nobody is asked before a board game, so an unknown age is taken for 7-9 there."""
+        return kids.band_for(self.age if self.known or not self.board else UNASKED_AGE)
+
+    def wished(self, step):
+        """The listener one step harder or easier. In a board game a step always leads to another strength, unless there is none."""
+        if not self.board:
+            return replace(self, level=self.level + step)
+        now = level.strength(self._own, self.level)
+        steps = now - level.strength(self._own, 0) + step  # Without what earlier wishes in a quiz went beyond the strengths there are.
+        return self if level.strength(self._own, steps) == now else replace(self, level=steps)
 
 
 @dataclass(frozen=True)
@@ -543,10 +557,10 @@ def remember(conn, listener):
         conn.kids_person = listener.person
 
 
-def unasked(listener, steps=0):
-    """The listener of a board game, which asks for no age: an unknown one plays at the middle level, or so many steps from it. Only for this game:
-    for every other mode the age stays unknown."""
-    return listener if listener.known else replace(listener, middle=True, level=steps)
+def for_board(listener, steps=0):
+    """The listener of tic-tac-toe or memory. steps: what somebody of unknown age has wished for in these games. For every other mode the age stays
+    unknown."""
+    return replace(listener, board=True, level=listener.level if listener.known else steps)
 
 
 def question(conn, listener, mode, request):
