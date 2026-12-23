@@ -674,7 +674,7 @@ def test_a_wish_in_the_request_survives_our_questions(conn, request_, action, st
 
 def test_a_wish_for_a_harder_game_survives_the_question(conn):
     family(conn, Lili=8)
-    plan = enter(conn, "Memóriázzunk, de valami nehezebbet kérek!", kind="memory")
+    plan = enter(conn, "Szókitalálózzunk, de valami nehezebbet kérek!", kind="word_guessing")
     modes.settle(conn, plan), modes.when_heard(conn, plan)()
     plan = ask(conn, "Lili.")
     assert plan.move.game.band["id"] == "10-13" and is_line(plan.note, "level.up")
@@ -1121,7 +1121,8 @@ def test_the_limit_of_the_levels_is_only_told_after_playing(conn, text, kind, ag
     conn.active_riddle = dict(quiz=_quiz(conn), riddle=humor.Riddle(LEGS, humor.time.monotonic()), memory=games.Memory(cards=("a", "b") * 2, last_move=humor.time.monotonic()))[kind]
     assert is_line(enter(conn, wish, kind=kind).note, "level.bottom", "level.top")
     assert enter(conn, plain, kind=kind).note == ""  # No comparison: simply the next one.
-    assert enter(conn, f"Zsombi vagyok! {wish}", kind=kind).note == ""
+    note = enter(conn, f"Zsombi vagyok! {wish}", kind=kind).note
+    assert is_line(note, "level.down") if kind == "memory" else note == ""  # Of unknown age he would get the middle, so easier is possible.
 
 
 @pytest.mark.parametrize("text, kind", [("Igen, jöhet! De most nekem, Zsombinak, könnyűt!", "word_guessing"), ("Ez nehéz volt, valami könnyűt kérek!", "word_guessing")])

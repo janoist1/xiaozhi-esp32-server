@@ -19,6 +19,7 @@ SOURCES = {
     who.UNKNOWN: "nem ismert, ezért a legkisebbeknek való tartalom",
 }
 UNKNOWN_LESSON = "nem ismert, Mikrobi megkérdezi az évfolyamot"
+UNKNOWN_BOARD = "nem ismert, ezért közepes szintről indult"
 NO_RULES = "életkori szabály nélkül"
 _MOVES = {"correct": "eltalálta", "reveal": "feladta, megfejtés elhangzott", "quiz_right": "eltalálta", "quiz_reveal": "nem találta el, megoldás elhangzott"}
 _GAME_MOVES = {"game_won": "a gyerek nyert", "game_lost": "a robot nyert", "game_draw": "döntetlen", "game_reveal": "nem találta ki"}
@@ -156,6 +157,8 @@ def _session(row, known, found):
         unknown = UNKNOWN_LESSON if used["mode"] == "learning" else SOURCES[who.UNKNOWN]
         if used["mode"] == "story" and not used.get("band"):
             unknown = "nem ismert"
+        elif used["mode"] == "game" and used.get("item") in games.NEEDS_BOARD:  # Until 2026-12-23 these began with the easiest level.
+            unknown = "nem ismert" if used.get("band") == "4-6" else UNKNOWN_BOARD
         source = unknown if used["source"] == who.UNKNOWN else SOURCES.get(used["source"], "")
         age = dict(age=used.get("age"), band=used.get("band") or "", child=used.get("child") or "",
                    source=source + (" (a hangja alapján valószínű, de nem biztos)" if used.get("guess") else "")

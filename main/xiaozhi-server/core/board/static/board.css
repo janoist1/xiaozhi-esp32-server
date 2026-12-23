@@ -80,6 +80,9 @@ figcaption,.quiz p{color:var(--soft);margin-top:.65rem}
 .picture figcaption{color:var(--ink);font-size:clamp(1.5rem,3.4vw,2.2rem);font-weight:800;line-height:1.25}
 .grid{display:grid;gap:10px;width:min(100%,460px);margin:auto}
 .columns2{grid-template-columns:repeat(2,1fr)}.columns3{grid-template-columns:repeat(3,1fr)}.columns4{grid-template-columns:repeat(4,1fr)}
+.headed{--names:clamp(1.5rem,6vw,2.4rem)}
+.headed.columns2{grid-template-columns:var(--names) repeat(2,minmax(0,1fr))}.headed.columns3{grid-template-columns:var(--names) repeat(3,minmax(0,1fr))}.headed.columns4{grid-template-columns:var(--names) repeat(4,minmax(0,1fr))}
+.header{display:grid;place-items:center;color:var(--ink);font-size:clamp(1.4rem,5vw,2.2rem);font-weight:800;line-height:1.2}
 .cell{display:grid;place-items:center;aspect-ratio:1;border:2px solid var(--line);border-radius:18px;color:var(--soft);font-size:clamp(1.4rem,5vw,2.2rem);font-weight:700}
 .cell.marked{background:var(--mint);border-color:var(--brand);color:var(--ink);font-size:clamp(2.2rem,8vw,3.6rem);font-weight:900}
 .lesson:has(>#drawing:empty):has(>#copy:empty){display:none}

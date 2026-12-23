@@ -369,6 +369,20 @@ def test_a_withdrawn_cell_is_asked_again():
 CHATTY = ("Szerintem {} lesz az, mert az a legjobb!", "Jaj, mondtam már, hogy {}, nem érted?", "Hát, na, {}, azt hiszem, mert mást nem tudok!")
 
 
+def test_the_model_may_pass_on_another_accepted_form():
+    """"lámpalázam?", passed on as "lámpaláz", was refused as the child's own thing, like "kutyám"."""
+    riddles = {item["id"]: humor.Riddle(item, time.monotonic()) for item in humor._catalog("riddles")}
+    text = "lámpalázam? Na, ez már jobb, mint a babás találós kérdések!"
+    assert all(passed_on.supported(riddles["r0138"], said, text) for said in ("lámpaláz", "a lámpaláz", "lámpalázam"))
+    for sentence in ("Unom ezt.", "Lázam van.", "Nem lámpalázam!", "Lámpalázam? Nem, hagyjuk!"):
+        assert not passed_on.supported(riddles["r0138"], "lámpaláz", sentence), sentence
+    assert not passed_on.supported(riddles["r0001"], "csiga", "A csigám otthon van.")
+    failed = [(key, said, passed) for key, game in riddles.items() for said in game.item["accept"] for passed in game.item["accept"]
+              if humor.fold(said) not in humor._QUESTION and humor.fold(passed) not in humor._QUESTION and not passed_on._DENIED.search(said) and not passed_on._ASIDE.search(said)  # "nem füstöl", "öt perc" mostly mean something else.
+              and not passed_on.supported(game, passed, CHATTY[2].format(said))]
+    assert not failed, (len(failed), failed[:20])
+
+
 def test_every_solution_is_accepted_in_a_chatty_sentence():
     failed = []
     assert library.active("word") and library.active("quiz")

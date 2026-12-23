@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids, voiceid
 from core.agent_policy import allowed
-from core.kids import first_names, level, lines
+from core.kids import first_names, games, level, lines
 from core.learning.catalog import _GRADE, find_grade
 from core.utils import turn_record
 from core.utils.exit_phrases import _words, is_exit_phrase
@@ -63,6 +63,7 @@ _START = re.compile(rf"{_FILL}(?:nekem|nekunk|velem|velunk|kezdjuk(?: el)?|kezdd
 _YES = frozenset("igen ja aha persze en vagyok az jo pontosan nana jol hallod hallottad ugy van".split())  # to "Te vagy az, Anna?"
 _BESIDE_YES = _YES | _AROUND | {"kezdjuk", "johet", "mehet"}
 ASK_SECONDS = 90
+UNASKED_AGE = 8  # the middle level of the board games
 WAITS = 2  # turns of ordinary talk that a request outlives
 
 # Where the age came from. The admin page translates these.
@@ -105,6 +106,7 @@ class Listener:
     source: str = UNKNOWN
     profile: dict | None = field(default=None, repr=False)
     level: int = 0            # so many bands harder (or easier) than the age says, by the child's wish
+    board: bool = False       # for tic-tac-toe or memory, see for_board()
     person: Person = Person()
     maybe: str = field(default="", repr=False)  # somebody of the household whose name is close to the one heard
 
@@ -123,7 +125,22 @@ class Listener:
 
     @property
     def band(self):
-        return kids.data()["bands"][-1] if self.adult else level.move(kids.band_for(self.age), self.level)
+        if self.adult:
+            return kids.data()["bands"][-1]
+        return level.on_board(self._own, self.level) if self.board else level.move(self._own, self.level)
+
+    @property
+    def _own(self):
+        """The band before any wish. Nobody is asked before a board game, so an unknown age is taken for 7-9 there."""
+        return kids.band_for(self.age if self.known or not self.board else UNASKED_AGE)
+
+    def wished(self, step):
+        """The listener one step harder or easier. In a board game a step always leads to another strength, unless there is none."""
+        if not self.board:
+            return replace(self, level=self.level + step)
+        now = level.strength(self._own, self.level)
+        steps = now - level.strength(self._own, 0) + step  # Without what earlier wishes in a quiz went beyond the strengths there are.
+        return self if level.strength(self._own, steps) == now else replace(self, level=steps)
 
 
 @dataclass(frozen=True)
@@ -540,8 +557,17 @@ def remember(conn, listener):
         conn.kids_person = listener.person
 
 
+def for_board(listener, steps=0):
+    """The listener of tic-tac-toe or memory. steps: what somebody of unknown age has wished for in these games. For every other mode the age stays
+    unknown."""
+    return replace(listener, board=True, level=listener.level if listener.known else steps)
+
+
 def question(conn, listener, mode, request):
-    """(text, Question) to ask before a mode, or None. After a question that got no answer there is no other one on this connection."""
+    """(text, Question) to ask before a mode, or None. After a question that got no answer there is no other one on this connection.
+    The board games start at once, and the question stays free for the next mode."""
+    if mode == "game" and request in games.NEEDS_BOARD:
+        return None
     options = kids.settings(getattr(conn, "config", None))
     if listener.known or listener.person.group or getattr(conn, "kids_asked", False) or options.get("ask_age", True) is False:
         return None
