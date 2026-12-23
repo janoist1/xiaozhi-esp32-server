@@ -178,7 +178,8 @@ class Links:
         row = (self._tokens or {}).get(device)
         return bool(row) and not self._broken and device not in self._pending_revocations and tuple(row["binding"]) == assignment(scope)
 
-    async def token(self, device, rotate=False, *, scopes=None, scope=None):
+    async def token(self, device, rotate=False, *, scopes=None, scope=None, create=True):
+        """create=False only looks: None when there is no valid link."""
         device = normalize(device)
         async with self._lock:
             rows = await self._load()
@@ -192,6 +193,8 @@ class Links:
                     await self._save(rows)
                 raise ValueError("Stale robot assignment")
             if device in self._pending_revocations or (self._broken and not rotate):
+                return None
+            if not create and (not old or changed):
                 return None
             if rotate or not old or changed:
                 self._revoke(device)

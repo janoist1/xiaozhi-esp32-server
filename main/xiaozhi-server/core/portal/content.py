@@ -6,7 +6,6 @@ from itertools import islice
 
 from core import households
 from core.learning.catalog import SUBJECTS
-from core.utils import tts_select
 from core.utils.history_store import valid_day
 from plugins_func.functions.family_core import _key
 
@@ -116,7 +115,6 @@ def usage(service, scope, _):
     month = today.strftime("%Y-%m")
     first = min(today.replace(day=1), today - timedelta(days=13))
     data = households._read_usage(service.config)
-    chars = tts_select.daily_characters(scope.device_id) if scope.legacy else {}
     counts = {}
     service.history.pending.join()
     for day in service.history.dates():
@@ -132,7 +130,7 @@ def usage(service, scope, _):
     def period(kind, key):
         meters = data.get(kind, {}).get(key, {}).get("household:" + scope.household, {})
         return dict(date=key, turns=total(counts, key), minutes=minutes(meters),
-                    llm_calls=meters.get("llm_calls"), characters=total(chars, key))
+                    llm_calls=meters.get("llm_calls"))
 
     return dict(month=period("month", month),
                 days=[period("day", (today - timedelta(days=i)).isoformat()) for i in range(14)])

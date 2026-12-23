@@ -1,8 +1,8 @@
 """Public family portal. Robot and admin credentials have no role here."""
 import asyncio
 import json
-import time
-from collections import deque
+import math
+import re
 from pathlib import Path
 
 from aiohttp import web
@@ -10,19 +10,22 @@ from aiohttp import web
 from core.board import unique_object
 from core.board.links import links, public_base, qr_svg
 from core.board.routes import headers
+from core.device_auth import _client_ip
 from core.log_privacy import private_logs
-from . import SESSION_TTL, content, origin
+from . import SESSION_TTL, NeedsApproval, content, origin
+from .limits import Limiter
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "__Host-mikrobi_portal"
 BODY_LIMIT = 16 * 1024
 WORKERS = 8
-LOGIN_LIMIT = 10
+FAILED = "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!"
+LIMITED = ("login", "signin", "approve")
 SELECTORS = {"scope", "device", "device_id", "device-id", "household", "profile", "session_id"}
 
 
-def error(status):
-    message = {
+def error(status, message=None, **extra):
+    message = message or {
         400: "Ellenőrizd a megadott adatokat.",
         401: "A belépés lejárt. Kérj új belépési linket!",
         403: "A kérés nem engedélyezett.",
@@ -30,9 +33,16 @@ def error(status):
         405: "Ez a művelet nem érhető el.",
         413: "Túl hosszú az üzenet.",
         415: "Hibás formátum.",
-        429: "Próbáld újra egy perc múlva!",
+        429: "Túl sok próbálkozás. Várj tíz percet!",
     }.get(status, "Most nem sikerült. Próbáld újra később!")
-    return web.json_response({"error": message}, status=status)
+    return web.json_response({"error": message, **extra}, status=status)
+
+
+def browser_name(agent):
+    """Coarse on purpose: "Telefon, Chrome". The User-Agent itself is not stored."""
+    kind = "Táblagép" if re.search(r"iPad|Tablet|Android(?!.*Mobile)", agent) else "Telefon" if re.search(r"Mobi|iPhone|Android", agent) else "Számítógép"
+    names = (("Edg", "Edge"), ("OPR|Opera", "Opera"), ("SamsungBrowser", "Samsung"), ("Firefox|FxiOS", "Firefox"), ("Chrome|CriOS", "Chrome"), ("Safari", "Safari"))
+    return f"{kind}, {next((name for pattern, name in names if re.search(pattern, agent)), 'böngésző')}"
 
 
 async def read_body(request, base):
@@ -56,11 +66,14 @@ async def read_body(request, base):
 
 
 async def board(scope, scopes, base, action):
+    making = action in ("board/create", "board/rotate")
     if not base:
+        if making:
+            return error(404, "Ezen a szerveren nincs beállítva a tábla címe.")
         return web.json_response({"url": None}) if action == "board" else error(404)
-    token = await links.token(scope.device_id, action == "board/rotate", scopes=scopes, scope=scope)
-    if not token:
-        return error(503) if action == "board/qr" else web.json_response({"url": None, "rotate": True})
+    token = await links.token(scope.device_id, action == "board/rotate", scopes=scopes, scope=scope, create=making)
+    if not token:  # "rotate": the link store is damaged, only a new link helps.
+        return web.json_response({"url": None, "rotate": True} if making else {"url": None})
     url = f"{base}/board/{token}"
     if action == "board/qr":
         svg = await asyncio.to_thread(qr_svg, url)
@@ -81,7 +94,7 @@ def _mount(app, scopes, base, board_base):
     demo = base.startswith("http://127.0.0.1:")
     cookie = "mikrobi_portal_demo" if demo else COOKIE
     sessions = scopes.portal
-    attempts = deque()
+    limiter = Limiter()
     pending = set()
 
     async def watch(app):
@@ -118,19 +131,29 @@ def _mount(app, scopes, base, board_base):
         result = content.ACTIONS[action](service, scope, params)
         return web.json_response(result if result is not None else {"ok": True})
 
-    async def dispatch(request, action, params):
-        _, name = action
-        if name == "login":
-            session = await asyncio.to_thread(sessions.login, params.get("token"))
+    async def dispatch(request, action, params, number=None):
+        method, name = action
+        token = request.cookies.get(cookie)
+        if name in ("login", "signin"):
+            agent = browser_name(request.headers.get("User-Agent", ""))
+            session = await (asyncio.to_thread(sessions.sign_in, number, params.get("pin"), agent) if number
+                             else asyncio.to_thread(sessions.login, params.get("token"), agent))
             if not session:
-                return error(401)
+                return error(401, FAILED if number else None)
             response = web.json_response({"ok": True})
             response.set_cookie(cookie, session, max_age=SESSION_TTL, path="/", httponly=True,
                                 secure=not demo, samesite="Strict")
             return response
+        if name == "approve":
+            until = await asyncio.to_thread(sessions.approve, number, params.get("pin"), token)
+            return web.json_response({"ok": True, "approved_until": until}) if until else error(401, FAILED, reason="number")
 
-        token = request.cookies.get(cookie)
-        scope = await asyncio.to_thread(sessions.resolve, token, logout=name == "logout")
+        # What deletes, changes or shows a link that outlives the session. Anything new with these methods is protected, too.
+        fresh = name.startswith("board") or method in ("PUT", "DELETE") and name != "sessions"
+        try:
+            scope = await asyncio.to_thread(sessions.resolve, token, logout=name == "logout", fresh=fresh)
+        except NeedsApproval:
+            return error(403, "Ehhez új engedély kell. Kérj számot Mikrobitól!", reason="approval")
         if not scope:
             return error(401)
         if name in ("logout", "logout-all"):
@@ -140,7 +163,12 @@ def _mount(app, scopes, base, board_base):
             response.set_cookie(cookie, "", max_age=0, path="/", httponly=True, secure=not demo, samesite="Strict")
             return response
 
-        if name.startswith("board"):
+        if name == "sessions" and method == "DELETE":
+            await asyncio.to_thread(sessions.end, scope, params["id"])
+            return web.json_response({"ok": True})
+        if name == "sessions":
+            response = web.json_response(await asyncio.to_thread(sessions.listed, token))
+        elif name.startswith("board"):
             response = await board(scope, scopes, board_base, name)
         else:
             response = await asyncio.to_thread(serve, scope, action, params)
@@ -149,20 +177,26 @@ def _mount(app, scopes, base, board_base):
 
     async def handle(request):
         action = request.method, request.path.removeprefix("/portal/api/")
-        if action[1] == "login":
-            now = time.monotonic()
-            while attempts and attempts[0] <= now - 60:
-                attempts.popleft()
-            if len(attempts) >= LOGIN_LIMIT:
-                return error(429)
-            attempts.append(now)
+        if action[1] in LIMITED and (wait := limiter.wait(_client_ip(request.headers, request.remote, sessions.trusted))):
+            response = error(429)
+            response.headers["Retry-After"] = str(math.ceil(wait))
+            return response
         if SELECTORS.intersection(request.query):
             return error(400)
         params = dict(request.query) if request.method == "GET" else await read_body(request, base)
         if len(pending) >= WORKERS:
             return error(503)
+        number = None
+        if action[1] in ("signin", "approve"):  # In memory, so that a flood of wrong tries takes no worker, no lock of the file and no file.
+            token = request.cookies.get(cookie)
+            if action[1] == "approve" and not sessions.known(token):
+                return error(401)
+            number = sessions.trusted and (sessions.check(params.get("number"), code=params.get("code")) if action[1] == "signin"
+                                           else sessions.check(params.get("number"), token=token))
+            if not number:
+                return error(401, FAILED, **({"reason": "number"} if action[1] == "approve" else {}))
         # Keep counting a cancelled request until its worker actually finishes.
-        task = asyncio.create_task(dispatch(request, action, params))
+        task = asyncio.create_task(dispatch(request, action, params, number))
         pending.add(task)
         task.add_done_callback(finished)
         return await asyncio.shield(task)
@@ -194,10 +228,15 @@ def _mount(app, scopes, base, board_base):
         response.headers.update(headers(request))
         return response
 
+    async def signin(_):
+        return web.json_response({"enabled": bool(sessions.trusted), "pin": sessions.pin_required})
+
     app.middlewares.append(protect)
+    app.router.add_get("/portal/api/signin", signin, allow_head=False)
     for method, name in content.ACTIONS:
         app.router.add_route(method, "/portal/api/" + name, handle)
-    for name in ("login", "logout", "logout-all", "board/rotate"):
+    app.router.add_delete("/portal/api/sessions", handle)
+    for name in ("login", "signin", "approve", "logout", "logout-all", "board/create", "board/rotate"):
         app.router.add_post("/portal/api/" + name, handle)
-    for name in ("board", "board/qr"):
+    for name in ("sessions", "board", "board/qr"):
         app.router.add_get("/portal/api/" + name, handle, allow_head=False)

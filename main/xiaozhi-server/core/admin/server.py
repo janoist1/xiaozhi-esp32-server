@@ -132,12 +132,20 @@ def create_app(services, scopes=None, *, ota=None):
             url = f"{origin(scopes.config)}/portal/login#{token}"
             return web.json_response(dict(url=url, qr=await asyncio.to_thread(qr_svg, url)))
 
-        async def portal_logout(request):
-            await asyncio.to_thread(portal.logout_all, request[SERVICE].scope)
-            return web.json_response({"ok": True})
+        async def portal_status(request):
+            return web.json_response(await asyncio.to_thread(portal.status, request[SERVICE].scope))
 
+        def portal_change(func):
+            async def handler(request):
+                await asyncio.to_thread(func, request[SERVICE].scope, request[BODY])
+                return web.json_response({"ok": True})
+            return handler
+
+        app.router.add_get("/api/portal/status", portal_status, allow_head=False)
         app.router.add_post("/api/portal/link", portal_link)
-        app.router.add_post("/api/portal/logout-all", portal_logout)
+        for name, func in (("logout-all", lambda scope, _: portal.logout_all(scope)), ("code", lambda scope, _: portal.new_code(scope)),
+                           ("unblock", lambda scope, _: portal.unblock(scope)), ("pin", lambda scope, body: portal.set_pin(scope, body["pin"]))):
+            app.router.add_post("/api/portal/" + name, portal_change(func))
 
     if ota is not None:
         from core.admin.ota import register as register_ota
