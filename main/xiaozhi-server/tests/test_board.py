@@ -140,6 +140,15 @@ def test_session_rate_retries_and_overflow():
             b.publish(turn, [CLEAR], owner="new")
 
 
+def test_headers_of_a_grid_are_optional():
+    grid = dict(op="grid", id="g", columns=3, cells=["X", "B1", "C1"], marked=[0])
+    for op in (grid, dict(grid, headers=True), dict(grid, headers=False)):
+        assert Scene().apply([op]).items["g"] == op
+    for wrong in (dict(grid, headers=1), dict(grid, headers="ABC"), dict(grid, headers=None), dict(grid, header=True), dict(TEXT, headers=True)):
+        with pytest.raises(Invalid):
+            Scene().apply([wrong])
+
+
 def test_eviction_rebuilds_bounded_scene():
     b = Board()
     v = b.subscribe()

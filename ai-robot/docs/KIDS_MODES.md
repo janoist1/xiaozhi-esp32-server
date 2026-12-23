@@ -73,14 +73,15 @@ connection forgets the person, not the family list. Every mode asks `resolve`:
 Somebody new takes over at once: nothing of the one before is reused, a running round goes on, and the quiz score starts again. After a finished
 round "engem is kérdezz!" starts the round that was offered.
 
-**Asking** costs no model call, comes one question at a time, and only before a riddle, quiz, game or a clear request for a tale:
+**Asking** costs no model call, comes one question at a time, and only before a riddle, quiz, word guessing, language round or a clear request for a tale.
+Tic-tac-toe and memory never ask (see Games):
 
 | What is known | What the robot does |
 |---|---|
 | Nobody | asks the name (`who.name.play`, `who.name.story`) |
 | A name with a known age | greets (`who.hello`) and starts |
 | A child somebody asks for, without a name ("Mesélj az unokámnak!") | asks for the child's name (`who.name.other`); a grown-up who gives their own name is greeted and asked once more |
-| Several children ("az unokáimnak") | asks nothing and starts at the youngest level |
+| Several children ("az unokáimnak") | asks nothing and starts at the youngest level (tic-tac-toe and memory: at the middle one) |
 | A name without an age | asks the age (`who.age`, about a child somebody asks for: `who.age.other`) |
 | A name like one of the household's (`first_names.py`) | asks once whether it is them (`who.confirm`); after a no the name counts as new |
 | No answer or a refusal | starts at the youngest level (`who.skip`, `who.skip.name`) and does not ask again on this connection |
@@ -107,7 +108,7 @@ and gets no child rules. Learning keeps its own question about the grade, asked 
 `conn.kids_group` holds the players (name, age, level) and whose turn it is. It lives on the connection only: sleep, a new connection or 5 minutes
 of silence forget it; guests are not stored and names are not logged. It is a thin layer: quiz, riddle, word guessing and memory keep their rules and
 their judging, and the group only chooses the next player and changes the words around the result. Tic-tac-toe, languages and tales are for all at once, at the
-level of the youngest. A change of the group counts from the first sound of the reply; with a judged move that the model speaks it counts at once, like the move.
+level of the youngest. In tic-tac-toe and memory a player of unknown age counts as 7-9. A change of the group counts from the first sound of the reply; with a judged move that the model speaks it counts at once, like the move.
 
 - **Start:** the server acts alone only when the whole sentence is a count ("Ketten játszunk"), names ("Zsófi és Bence vagyunk"), or these with one request.
   "Én Panni vagyok, ő meg a barátom, Marci, ő már hét, és kvízt szeretnénk játszani!" counts, too, but only with the wish and without a grown-up, a pet or a toy.
@@ -177,6 +178,12 @@ robot offers another round.
 - **Tic-tac-toe** (3x3, "B2-re teszek" or "a jobb felső sarokba") and **memory** (6, 8 or 12 cards, "kettő és öt") need an open board; without one
   the robot asks for it and offers word guessing meanwhile (see "Without an open board"). The robot always says its move, so a lost viewer does not break a running game.
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
+- **Tic-tac-toe and memory start at once,** without the question about name and age. What is known is used; an unknown age plays at the middle level
+  (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.for_board`). That level and such a wish
+  (`conn.kids_board_level`) count only in these two games: for a quiz or a tale the age stays unknown, and the one question is still free.
+  These games have three strengths, so 10-13 and 14-16 count as one: a step always changes the game, or the robot says that there is none.
+  In a group's memory, everybody at the lowest level moves with the wish, because they share the cards.
+- The tic-tac-toe board has the letters A to C above and the numbers 1 to 3 on the left; empty cells are empty.
 
 ## Sounding alive
 

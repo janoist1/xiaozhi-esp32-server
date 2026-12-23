@@ -1,0 +1,13 @@
+about: Tic-tac-toe starts from short, loose and misheard sentences, without a question about name or age, second half, as a board link allows ten new connections a minute
+owner: product
+board: true
+each:
+  confirm: "Igen, azt!"
+  expect: {mode: game, item: tictactoe, asks: "no"}
+  say:
+    - "Kérlek szépen, játsszunk az amőbával!"
+    - "Gyere, legyen az a három egy sorban játék!"
+    - "Akarok ikszelni veled meg körözni."
+    - "Az amőba jöhet?"
+    - "Na, egy ambőbát akkor!"
+    - "Játsszunk amőbát!"

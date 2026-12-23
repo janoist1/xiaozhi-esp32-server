@@ -317,6 +317,7 @@ class ConnectionHandler:
         self.kids_board = None  # what this conversation knows about the board (core/kids/board_offer.py)
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
+        self.kids_board_level = 0  # the steps in tic-tac-toe and memory while the age is unknown
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
         self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
         self._judged_preamble = None  # what the model had said before the move was judged

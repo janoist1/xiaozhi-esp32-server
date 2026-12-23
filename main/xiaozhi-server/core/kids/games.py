@@ -44,6 +44,7 @@ class Live:
     over: bool = False
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)
+    age_unknown: bool = False  # the band is only the middle level of a board game
     talked_at: float | None = field(default=None, compare=False)
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
@@ -537,7 +538,7 @@ def start(conn, wanted, viewer, *, rng=random):
         return board_offer.game_needs(conn, wanted), None
     if kind == TICTACTOE:
         cells = (None,) * 9
-        game = TicTacToe(band=band, lines=lines, cells=cells, robot_first=wanted.robot_first)
+        game = TicTacToe(band=band, age_unknown=wanted.age_unknown, lines=lines, cells=cells, robot_first=wanted.robot_first)
         if wanted.robot_first:
             first = reply(cells, band, rng)
             game = replace(game, cells=_put(cells, first, ROBOT))
@@ -547,7 +548,7 @@ def start(conn, wanted, viewer, *, rng=random):
     elif kind == MEMORY:
         cards = rng.sample(list(PICTURES), _PAIRS.get(band["id"], 6)) * 2
         rng.shuffle(cards)
-        game = Memory(band=band, lines=lines, cards=tuple(cards))
+        game = Memory(band=band, age_unknown=wanted.age_unknown, lines=lines, cards=tuple(cards))
         text = lines.say("memory.start", count=quiz.count(len(cards)), pairs=quiz.count(len(cards) // 2))
     else:
         word, remember = played.draw(conn, WORD, [w for w in library.active(WORD) if w["band"] == band["id"]], rng=rng)
@@ -684,7 +685,7 @@ def ops(game):
     head = [{"op": "clear"}, {"op": "text", "id": "title", "text": NAMES[game.kind].capitalize()}]
     if isinstance(game, TicTacToe):
         return head + [{"op": "grid", "id": "cells", "columns": 3, "cells": [c or cell_name(i) for i, c in enumerate(game.cells)],
-                        "marked": [i for i, c in enumerate(game.cells) if c]}]
+                        "marked": [i for i, c in enumerate(game.cells) if c], "headers": True}]  # A page from before the headers shows the names in the cells.
     if isinstance(game, Memory):
         up = game.found | set(game.shown)
         return head + [{"op": "grid", "id": "cells", "columns": 3 if len(game.cards) == 6 else 4,

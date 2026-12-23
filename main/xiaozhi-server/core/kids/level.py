@@ -24,6 +24,21 @@ def compares(text):
     return re.search(r"\b(?:konnyebb|nehezebb)", fold(text)) is not None
 
 
+_STRENGTHS = ("4-6", "7-9", "10-13")  # of the board games: 14-16 plays like 10-13
+
+
+def strength(band, steps):
+    """How hard a board game is for this band after so many steps, as a place in _STRENGTHS."""
+    own = _STRENGTHS.index(band["id"]) if band["id"] in _STRENGTHS else len(_STRENGTHS) - 1
+    return max(0, min(len(_STRENGTHS) - 1, own + steps))
+
+
+def on_board(band, steps):
+    """The band a board game takes its strength from."""
+    at = strength(band, steps)
+    return band if at == strength(band, 0) else next(b for b in kids.data()["bands"] if b["id"] == _STRENGTHS[at])
+
+
 def move(band, steps):
     """The band so many places further, within the bands there are."""
     bands = kids.data()["bands"]
