@@ -21,6 +21,10 @@ DAY = 24 * 3600
 NOON = datetime(2027, 3, 9, 12).timestamp()
 
 
+REFUSALS = ("Nem akarok már játszani.", "Már nem akarok memóriázni.", "Mégse kérem a memóriát.", "Hagyjuk a memóriát!", "Nem kell a memória.", "Ne játsszunk!", "Most nem játszunk.",
+            "Mindegy, hagyjuk.", "Nem érdekes, hagyjuk.", "Már nem kell.", "Mégse, inkább rajzolok.", "Nem kell, köszi, megyek vacsorázni.", "Unom.")
+
+
 def is_line(text, *keys):
     return any(text == line for key in keys for line in lines.catalog()[key])
 
@@ -98,6 +102,9 @@ class Home:
         """A quiz up to its first question."""
         return self.say("Kérek egy kvízkérdést!")
 
+    def solve(self):
+        return self.say(self.game.item["answer"] + "!")
+
     def wrong(self):
         return next(o for i, o in enumerate(self.game.options) if o != self.game.item["answer"] and i != self.game.gone) + "!"
 
@@ -135,45 +142,86 @@ def test_every_mode_says_how_much_it_needs_the_board():
 
 # --- The offer -----------------------------------------------------------------------------------------------------------
 
-def test_a_quiz_offers_the_board_in_its_second_reply_before_the_question(home):
+def test_a_quiz_offers_the_board_when_a_question_is_solved(home):
     assert not has(home.quiz(), "board.offer")
-    said = home.say(home.wrong())
+    assert not has(home.say(home.wrong()), "board.offer") and not has(home.say("Mit mondtál?"), "board.offer")  # The question is still open.
+    item, said = home.game.item, home.solve()
     offer = next(line for line in lines.catalog()["board.offer"] if line in said)
-    assert said.endswith(f"{offer} {quiz._open(home.game)}")
+    before, after = said.split(offer)
+    assert before.endswith(item["explanation"] + " ") and is_line(after.strip(), "quiz.next")
     assert home.stored == {"robot": {"offered": ["2027-03-09"]}}
-    assert not has(home.say(home.wrong()), "board.offer")
+    home.say("Igen!")
+    assert not has(home.solve(), "board.offer")
 
 
-@pytest.mark.parametrize("ask, then", [("Kérek egy találós kérdést!", "Kérek egy tippet!"), ("Játsszunk szókitalálót!", "Kérek egy tippet!"), ("Tanuljunk angolul!", "Mit mondtál?"),
-                                       ("Kérek egy kvízkérdést!", "Kérek egy kvízkérdést!")])
-def test_the_other_modes(home, ask, then):
+def test_a_riddle_that_was_solved(home):
+    home.say("Kérek egy találós kérdést!")
+    assert not has(home.say("Kérek egy tippet!"), "board.offer") and not has(home.say(home.game.item["question"]), "board.offer")
+    said = home.say("Feladom!")
+    assert any(said.endswith(line) for line in lines.catalog()["board.offer"])
+
+
+def test_a_word_that_was_given_up(home):
+    home.say("Játsszunk szókitalálót!")
+    for text in ("Kérek egy tippet!", "Van benne X betű?"):
+        assert not has(home.say(text), "board.offer")
+    said = home.say("Feladom!")
+    assert has(said, "board.offer") and any(said.endswith(line) for line in lines.catalog()["game.again"])
+
+
+def test_a_new_word_of_a_language_round_and_the_bare_yes(home):
     home.real.config = {"TTS": {}}
     with patch.object(board_offer.languages, "speakable", return_value=True):
-        assert not has(home.say(ask), "board.offer") and home.game
-        said = home.say(then)
-    assert has(said, "board.offer") and not has(said[-60:], "board.offer")
+        home.say("Tanuljunk angolul!")
+        assert not has(home.say("Mit mondtál?"), "board.offer")
+        said, question = home.say(home.game.asked.item["answer"] + "!"), board_offer.languages._question(home.game)
+        assert has(said, "board.offer") and said.endswith(question) and not has(question, "board.offer")
+        said = home.say("Igen!")
+        assert has(said, "board.open") and said.endswith(question)
+
+
+def test_a_new_question_of_the_same_mode(home):
+    home.quiz()
+    said = home.quiz()
+    assert has(said, "board.offer") and said.endswith(quiz.spoken(home.game))
+    assert has(home.say("Igen!"), "board.open") and home.game
+    assert not has(home.say("Igen!", "Jó."), "board.open")
+
+
+def test_a_group_hears_it_between_two_children(home):
+    for name, age in (("Panni", 5), ("Zsombi", 8)):
+        home.real.services.family.remember(HOME, name, age=age, source="introduced")
+    home.say("Panni és Zsombi vagyunk, kvízezzünk!")
+    said = home.solve()
+    assert has(said, "board.offer") and said.endswith(quiz.spoken(home.game))
 
 
 def test_once_a_day_also_in_a_new_conversation(home):
     home.quiz()
-    assert has(home.say(home.wrong()), "board.offer")
+    assert has(home.solve(), "board.offer")
     home.new_conversation()
     home.quiz()
-    assert not has(home.say(home.wrong()), "board.offer")
+    assert not has(home.solve(), "board.offer")
     home.new_conversation()
     home.clock.t += DAY
     home.quiz()
-    assert has(home.say(home.wrong()), "board.offer") and home.stored["robot"]["offered"] == ["2027-03-10"]
+    assert has(home.solve(), "board.offer") and home.stored["robot"]["offered"] == ["2027-03-10"]
 
 
 def test_an_offer_that_was_cut_off_does_not_count(home):
     home.quiz()
-    assert has(home.say(home.wrong(), heard=2), "board.offer")  # The offer has two sentences behind the "Nem az!".
+    before = home.quiz().partition(next(o for o in lines.catalog()["board.offer"] if o in " ".join(home.real.said)))
+    assert not before[0] and home.stored
+    home.new_conversation()
+    home.clock.t += DAY
+    home.quiz()
+    home.real.kids_board.reply = None
+    home._say("Kérek egy kvízkérdést!")
+    home.voice(" ".join(home.real.said), heard=2)  # Its last sentence has only started.
     home.real.client_abort = True
-    assert home.stored == {}
+    assert home.stored["robot"]["offered"] == ["2027-03-09"]
     home.real.client_abort = False
-    said = home.say("Mit mondtál?")
-    assert has(said, "board.offer") and home.stored
+    assert has(home.quiz(), "board.offer") and home.stored["robot"]["offered"] == ["2027-03-10"]
 
 
 @pytest.mark.parametrize("why", ["open board", "kids off", "no link", "other home", "revoked", "no grant", "demo"])
@@ -197,14 +245,14 @@ def test_no_offer(home, why):
         assert board_offer.reply(home.real, "x", humor.RiddleMove("quiz_repeat", "Mi?", home.game), None, "Mi?", False) == ("Mi?", None)
         return
     with patch.object(board_offer, "allowed", return_value=why != "no grant"):
-        assert not has(home.say(home.wrong()), "board.offer") and home.stored == {}
+        assert not has(home.solve(), "board.offer") and home.stored == {}
 
 
 def test_no_offer_after_the_board_was_lost(home):
     home.open()
     home.quiz()
     home.close()
-    assert not has(home.say(home.wrong()), "board.offer") and not has(home.say("Mit mondtál?"), "board.offer")
+    assert not has(home.solve(), "board.offer") and not has(home.quiz(), "board.offer")
 
 
 def test_a_joke_and_the_board_games_offer_nothing(home):
@@ -215,7 +263,8 @@ def test_a_joke_and_the_board_games_offer_nothing(home):
 
 # --- What the child says ---------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("text", ["Jöhet a tábla!", "Kérjük a táblát!", "Mutasd a táblán!", "Kérem a táblát!", "Igen, kérem a táblát!", "Kérek táblát!"])
+@pytest.mark.parametrize("text", ["Jöhet a tábla!", "Kérjük a táblát!", "Mutasd a táblán!", "Kérem a táblát!", "Igen, kérem a táblát!", "Kérek táblát!", "Kérjük szépen a táblát!", "Kérném a táblát!",
+                                  "Mutasd meg nekünk a táblán!", "Kérjük a táblát! Kérjük a táblát!", "Nyissuk meg a táblát!"])
 def test_asking_for_the_board(home, text):
     home.quiz()
     game = home.game
@@ -225,16 +274,9 @@ def test_asking_for_the_board(home, text):
     assert not home.real.llm.response_with_functions.called and "t" * 32 not in said
 
 
-@pytest.mark.parametrize("text", ["Játsszunk egy táblás játékot!", "A tábla közepe.", "Kérek egy tábla csokit!", "Mi az a táblázat?", "A tanító néni a táblán ír.", "Nem.", "Szeretem a táblát."])
+@pytest.mark.parametrize("text", ["Játsszunk egy táblás játékot!", "A tábla közepe.", "Kérek egy tábla csokit!", "Mi az a táblázat?", "A tanító néni a táblán ír.", "Nem.", "Szeretem a táblát.", "Kérek még táblát!", "Nincs tábla.", "Mutasd a táblát!"])
 def test_a_mention_is_no_request(home, text):
     assert board_offer.hear(home.real, None, text, humor.RiddleMove("ordinary")) is None
-
-
-def test_a_bare_yes_only_right_after_the_offer(home):
-    home.quiz()
-    assert has(home.say("Mit mondtál?"), "board.offer")
-    assert has(home.say("Igen!"), "board.open") and home.game
-    assert not has(home.say("Igen!", "Jó."), "board.open")
 
 
 def test_a_yes_that_the_game_has_asked_for_belongs_to_the_game(home):
@@ -251,12 +293,25 @@ def test_no_more_offers_until_somebody_asks_for_the_board(home):
     assert is_line(home.say("Ne ajánlgasd a táblát!"), "board.off") and home.game.item == game.item and home.stored["robot"]["off"] == ["off"]
     home.new_conversation()
     home.quiz()
-    assert not has(home.say(home.wrong()), "board.offer")
+    assert not has(home.solve(), "board.offer")
     home.say("Kérjük a táblát!")
     assert home.stored["robot"]["off"] == []
     home.new_conversation()
     home.quiz()
-    assert has(home.say(home.wrong()), "board.offer")
+    assert has(home.solve(), "board.offer")
+
+
+@pytest.mark.parametrize("text", ["Kösz, nem kell tábla.", "Nem, nem kell tábla!", "Nem, köszi, nem kell a tábla.", "Nem kell nekünk tábla!", "Nem kell most tábla.", "Ne ajánlgasd többet a táblát!"])
+def test_no_board_in_other_words(home, text):
+    home.quiz()
+    assert is_line(home.say(text), "board.off") and home.stored["robot"]["off"]
+
+
+def test_do_not_offer_it_right_after_the_offer(home):
+    home.quiz()
+    assert not is_line(home.say("Ne ajánlgasd!", "Mit?"), "board.off")
+    assert has(home.quiz(), "board.offer")
+    assert is_line(home.say("Ne ajánlgasd!"), "board.off")
 
 
 def test_nothing_is_stored_for_a_reply_that_nobody_heard(home):
@@ -273,7 +328,8 @@ def test_without_a_link_an_adult_can_help(home):
 def test_with_an_open_board(home):
     home.open()
     home.quiz()
-    assert has(home.say("Kérjük a táblát!"), "board.already")
+    with patch.object(boards.log, "warning") as warning:
+        assert has(home.say("Kérjük a táblát!"), "board.already") and not warning.called
     assert board_offer.hear(home.real, None, "Mutasd a táblán!", humor.RiddleMove("ordinary")) is None
 
 
@@ -296,6 +352,18 @@ def test_a_board_that_opens_later_shows_the_open_question(home):
     home.open()
     home.listen()
     assert home.game.item["question"] in shown(home.board) and home.game.item["hints"][0] in shown(home.board) and home.game.item["hints"][1] not in shown(home.board)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_fresh_drawing_stays(home, known):
+    """The board opens while the model answers, and something is drawn on it before the reply is over."""
+    home.quiz()
+    if not known:
+        home.real.kids_board.behind = board_offer._NO_BOARD
+    home.open()
+    boards.publish(home.real, [{"op": "clear"}, {"op": "text", "id": "dog", "text": "Kutya"}])
+    home.listen()
+    assert "Kutya" in shown(home.board) and home.listen() is None and "Kutya" in shown(home.board)
 
 
 def test_nothing_is_drawn_while_the_child_speaks_or_when_nothing_is_open(home):
@@ -335,7 +403,7 @@ def test_the_same_wish_again_is_short_and_waits_anew(home):
 
 
 @pytest.mark.parametrize("then", ["Igen!", "Hagyjuk!", "Mégse!", "Kérek egy kvízkérdést!", "Kérek egy találós kérdést!", "Mossunk fogat!", "Állíts be kétperces időzítőt!", "Mondj egy viccet!", "stop",
-                                  "Nem kell tábla!", "time", "button", "wake", "close"])
+                                  "Nem kell tábla!", "Nem!", "Nem kell!", "Nem, köszönöm.", "Nem kérem!", *REFUSALS, "time", "button", "wake", "close"])
 def test_a_game_nobody_waits_for_never_begins(home, then):
     home.say("Játsszunk memóriát!")
     assert board_offer.waiting(home.real)
@@ -351,12 +419,82 @@ def test_a_game_nobody_waits_for_never_begins(home, then):
     assert home.listen() is None and not isinstance(home.game, games.Memory)
 
 
-def test_talk_and_a_no_to_the_other_game_keep_the_wish(home):
+@pytest.mark.parametrize("text", ["Hol van a tablet?", "Nem találom a tabletet!", "Nem tudom, hol van a telefon.", "Mindjárt jövök!", "Kérjük a táblát!", "Még nem nyílt ki."])
+def test_other_talk_keeps_the_wish(home, text):
     home.say("Játsszunk memóriát!")
-    assert is_line(home.say("Nem!"), "board.need.again")
-    home.say("Hol van a tablet?", "Talán a polcon.")
+    home.say(text, "Talán a polcon.")
     home.open()
     assert has(home.listen(), "board.here") and isinstance(home.game, games.Memory)
+
+
+@pytest.mark.parametrize("text", ["Nem!", "Nem kell!", "Nem akarok már játszani.", "Hagyjuk a memóriát!", "Mindegy, hagyjuk.", "Mégse!", "Hagyjuk!"])
+def test_a_refusal_gets_the_goodbye_of_the_games(home, text):
+    home.say("Játsszunk memóriát!")
+    assert home.say(text) == games.ANOTHER_TIME and not home.real.llm.response_with_functions.called and not home.game
+
+
+def test_a_refusal_with_another_wish_does_not_lose_it(home):
+    home.say("Játsszunk memóriát!")
+    assert home.say("Mégse, inkább rajzolok.", "Rajzolj valami szépet!") == "Rajzolj valami szépet!"
+    home.say("Játsszunk memóriát!")
+    home.say("Nem kell, inkább kvízezzünk!", [("start_mode", dict(kind="quiz"))])
+    assert isinstance(home.game, quiz.Quiz) and not board_offer.waiting(home.real)
+
+
+def test_a_no_to_another_question_is_not_answered_with_a_goodbye(home):
+    home.say("Játsszunk memóriát!")
+    home.say("Töröld a cicás rajzot!", "Biztosan töröljem?")
+    assert home.say("Mégse!", "Rendben, megmarad a rajz.") == "Rendben, megmarad a rajz." and not board_offer.waiting(home.real)
+
+
+@pytest.mark.parametrize("text", ["Nem!", "Már nem kell az időzítő.", "Mégse kérem az időzítőt.", "Mégse!"])
+def test_a_refused_timer_does_not_start(home, text):
+    home.say("Állíts be tízperces időzítőt!")
+    assert home.say(text, "Jó.") != games.ANOTHER_TIME
+    home.open()
+    assert home.listen() is None and routines.desk_of(home.real) is None
+
+
+@pytest.mark.parametrize("wish", ["Játsszunk memóriát!", "Állíts be tízperces időzítőt!"])
+@pytest.mark.parametrize("then", ["Marci és Zsófi vagyunk, játsszunk kvízt!", "Ketten vagyunk, játsszunk kvízt!"])
+def test_the_question_before_another_game_ends_the_wish(home, wish, then):
+    home.say(wish)
+    home.say(then)
+    home.open()
+    assert group.current(home.real).asked and home.listen() is None
+
+
+def test_the_question_before_the_same_game_keeps_it(home):
+    home.say("Játsszunk memóriát!")
+    asks = board_offer.group.Group(count=2, mode="game", request=games.MEMORY, asked=group.NAMES)
+    board_offer.settle(home.real, NS(unwish=False, routine=None, question=None, group=asks, move=humor.RiddleMove("game_ask", "Hogy hívnak?")))
+    assert board_offer.waiting(home.real)
+
+
+def test_the_model_can_end_the_waiting(home):
+    home.say("Játsszunk memóriát!")
+    home.say("Lefekszem.", [("start_mode", dict(kind="stop"))], "Jó éjt!")
+    assert not board_offer.waiting(home.real)
+
+
+def test_the_robot_is_left_alone_while_it_thinks(home):
+    home.say("Játsszunk memóriát!")
+    home.clock.t += 60
+    with patch.object(textUtils, "get_emotion", AsyncMock()) as message:
+        for busy in ("_history_turn", "client_is_speaking"):
+            setattr(home.real, busy, True)
+            home.listen()
+            setattr(home.real, busy, None)
+        assert not message.await_count
+
+
+def test_it_waits_for_a_sentence_that_is_still_being_recognised(home):
+    home.say("Játsszunk memóriát!")
+    home.open()
+    home.real.asr = NS(_turn=NS(finishing=True))
+    assert home.listen() is None
+    home.real.asr._turn = None
+    assert home.listen()
 
 
 def test_a_yes_after_asking_for_the_board_starts_no_other_game(home):
@@ -453,7 +591,7 @@ def test_a_group_keeps_its_players(home):
 
 def test_two_robots_know_nothing_of_each_other(home, monkeypatch):
     home.quiz()
-    assert has(home.say(home.wrong()), "board.offer")
+    assert has(home.solve(), "board.offer")
     other = NS(device_id="a", config={}, scope=None)
     assert board_offer.may_offer(other) and not board_offer.may_offer(NS(device_id="robot", config={}, scope=None))
     home.say("Játsszunk memóriát!")

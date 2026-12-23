@@ -87,8 +87,8 @@ def route(conn, query, speaker, move):
     asked = getattr(conn, "kids_question", None)
     asked = asked if asked and not asked.expired else None
     plan = group.judged(conn, _route(conn, query, speaker, move, asked), query)
-    if board_offer.drops(conn, humor._transcript(query)):
-        plan = replace(plan, unwish=True)
+    if isinstance(query, str):
+        plan = board_offer.refused(conn, plan, humor._transcript(query))
     if asked and plan.move.action == "ordinary" and not plan.listener and not who.moves_on(humor._transcript(query)):
         person = getattr(conn, "kids_person", None)
         return replace(plan, waits=True, overheard=None if person and person.other else plan.overheard)  # The one who asks is not the child.

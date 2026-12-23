@@ -1556,7 +1556,7 @@ class ConnectionHandler:
             elif plan.routine:  # A timer leaves an open riddle or game alone.
                 if plan.routine.apply:
                     self._pending_riddle = plan.routine.apply
-                    self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
+                    self._pending_board = (sid, plan.routine.scene) if plan.routine.scene and kids_boards.connected(self) else None
             elif not commit:
                 offer = replace(move.game, last_move=time.monotonic()) if move.game else None
                 goes_on = not inside or type(offer) is type(kids_state.open_game(self))  # A move the model passed on.

@@ -12,18 +12,20 @@ from time import time as now
 
 from core.agent_policy import allowed
 from core import kids
+from core.board import hub
 from core.board.links import links
+from core.households import normalize
 from core.kids import boards, games, group, languages, lines, listener as who, quiz, routines
 from core.utils import humor, spoken_history, textUtils, turn_record
 from core.utils.stop_phrases import fold
 
 log = logging.getLogger(__name__)
 NONE, OPTIONAL, REQUIRED = "none", "optional", "required"
-SECOND, TALE_END = "second reply", "end of the tale"
+SOLVED, TALE_END = "once something is solved or new", "end of the tale"
 LONG_TIMER = "timer over 3 minutes"
 NEEDS = {  # mode -> (how much it needs the board, where the offer stands). KIDS_MODES.md has the same table.
     "joke": (NONE, None),
-    "riddle": (OPTIONAL, SECOND), "quiz": (OPTIONAL, SECOND), games.WORD: (OPTIONAL, SECOND), "language": (OPTIONAL, SECOND), "learning": (OPTIONAL, SECOND),
+    "riddle": (OPTIONAL, SOLVED), "quiz": (OPTIONAL, SOLVED), games.WORD: (OPTIONAL, SOLVED), "language": (OPTIONAL, SOLVED), "learning": (OPTIONAL, SOLVED),
     "story": (OPTIONAL, TALE_END),
     "routine": (OPTIONAL, None), "timer": (OPTIONAL, None),
     games.MEMORY: (REQUIRED, None), games.TICTACTOE: (REQUIRED, None), LONG_TIMER: (REQUIRED, None),
@@ -31,16 +33,29 @@ NEEDS = {  # mode -> (how much it needs the board, where the offer stands). KIDS
 WAIT = 180  # seconds a game or timer waits for the board
 _FILE = "kids_board.json"
 _lock = threading.Lock()
+_NO_BOARD = object()  # Nobody has ever opened it.
 
-_LEAD = r"(?:(?:igen|jo|oke|ok|persze|na|hat|akkor|de|most|rendben) )*"
-_WANT = r"(?:kerem|kerjuk|kerek|kerunk|szeretnem|szeretnenk)"
-_WANTS = re.compile(rf"{_LEAD}(?:{_WANT} (?:a )?tablat|(?:a )?tablat {_WANT}|johet(?:ne)? (?:a )?tabla|(?:a )?tabla johet)(?: (?:is|most|koszonom|koszi))*")
-_SHOWS = re.compile(rf"{_LEAD}mutasd (?:meg )?(?:(?:ezt|azt) )?(?:is )?a tablan(?: is)?")  # With an open board this is about a drawing, and for the model.
-_STOPS = re.compile(rf"(?:(?:koszonom|koszi|na|jo|de|most) )*(?:nem (?:kell|kerem|kerjuk|kerek|kerunk) (?:a )?tabla(?:t)?|(?:a )?tabla(?:t)? nem (?:kell|kerem|kerjuk|kerek|kerunk)"
-                    r"|(?:tobbet |tobbszor )?ne ajanl(?:gasd|gassad|d) (?:(?:mar|tobbet|nekem|nekunk|folyton|mindig) )*(?:a )?tablat)(?: (?:koszonom|koszi|mar|most|tobbet|tobbszor))*")
+# Read without the polite words around it (_said). Repeating it changes nothing.
+_ASIDE = frozenset("koszonom koszi kosz szepen nekem nekunk most mar kerlek".split())
+_WANT = r"(?:kerem|kerjuk|kerek|kerunk|kernem|kernenk|szeretnem|szeretnenk)"
+_WANTS = re.compile(rf"(?:(?:(?:igen|jo|oke|ok|persze|na|hat|akkor|de|rendben) )*(?:{_WANT} (?:a )?tablat|(?:a )?tablat {_WANT}|johet(?:ne)? (?:a )?tabla|(?:a )?tabla johet"
+                    r"|nyissuk (?:ki|meg) a tablat)(?: is)?(?: |$))+")
+# With an open board this is about a drawing, and for the model.
+_SHOWS = re.compile(r"(?:(?:(?:igen|jo|oke|ok|persze|na|hat|akkor|de) )*mutasd (?:meg )?(?:(?:ezt|azt) )?(?:is )?a tablan(?: is)?(?: |$))+")
+_NOT_WANTED = r"nem (?:kell|kerem|kerjuk|kerek|kerunk)"
+_STOPS = re.compile(rf"(?:(?:(?:nem|na|jo|de|tobbet|tobbszor) )*(?:{_NOT_WANTED} (?:a )?tablat?|(?:a )?tablat? {_NOT_WANTED}"
+                    r"|ne ajanl(?:gasd|gassad|d) (?:(?:tobbet|folyton|mindig) )*(?:a )?tablat)(?: (?:tobbet|tobbszor))?(?: |$))+")
+_STOPS_THIS = re.compile(r"(?:(?:tobbet|tobbszor) )?ne ajanl(?:gasd|gassad|d)(?: (?:ezt|azt|tobbet|tobbszor|folyton|mindig))*")  # right after the offer
 _YES = re.compile(r"(?:na )?igen(?: (?:igen|persze|jo|kerem|kerjuk|kerek|kerunk|szeretnem|szeretnenk|johet|mehet))*")
-_NO = re.compile(r"(?:nem|ne)(?: (?:azt|kerem|kerek|kerjuk|kerunk|kell|koszonom|koszi))*")
-_CALLED_OFF = re.compile(r"(?:(?:na|jo|akkor|inkabb|de) )*(?:megse|megsem)(?: (?:kell|kerem|kerek|jatsszunk|koszonom|koszi))*")
+# While a game waits for the board every no ends the waiting, unless it is only about the board that does not open. A lost wish costs one more
+# sentence; a game nobody waits for must never start.
+_GIVES_UP = re.compile(r"\b(?:megse|megsem|hagyj\w*|hagyd\w*|abbahagy\w*|mindegy|un(?:om|juk|alm\w*)|eleg|inkabb|kesobb|maskor|holnap|dehogy\w*|kedv\w*|erdekes|vege)\b")
+_NO = re.compile(r"\b(?:nem|ne|se|sem)\b")
+_REFUSED = re.compile(r"\b(?:kell|ker\w*|akar\w*|szeretn\w*|jat(?:sz|ssz)\w*|memori\w*|amob\w*|idozit\w*|var\w*|kezd\w*|indit\w*)\b")
+_TROUBLE = re.compile(r"\b(?:tud\w*|talal\w*|lat\w*|nyil\w*|nyit\w*|mukod\w*|megy|toltve|kapcsol\w*|baj)\b")
+_ONLY_NO = re.compile(r"(?:(?:na|jo|akkor|inkabb|de|nem|ne|se|sem|megse|megsem|mindegy|hagyjuk|hagyd|abba|abbahagyjuk|unom|unjuk|erdekes|eleg|a|az|azt|ezt|jatek|jatekot|kell|kerem|kerek"
+                      r"|kerjuk|kerunk|akarok|akarunk|akarom|szeretnek|szeretnenk|kedvem|nincs|hozza|jatszani|jatszom|jatszunk|jatsszunk|jatsszuk|memoria|memoriat|memoriazni|memoriazzunk"
+                      r"|amoba|amobat|amobazni|amobazzunk|tobbet)(?: |$))+")
 _AGREES = frozenset("merj merjel annyit inditsd inditsuk indulhat harom perc percet rendben".split())
 _BEDTIME = re.compile(r"\b(?:esti|elalv\w*|elalsz\w*|elalud\w*|alvas\w*|alud\w*|aludj\w*|lefekv\w*|lefeksz\w*|fekves\w*|altato\w*|almos\w*|jo ?ejszak\w*|agyba\w*)")
 
@@ -68,8 +83,9 @@ class Talk:
     reply: Reply | None = None
     offered: str = ""        # the turn whose offer was heard
     knows: bool = False      # The board was open or talked about in this conversation: no offer any more.
-    behind: bool = False     # Something was said without a board that an opening one must show.
+    behind: object = None    # What the board held when something was said that an opening one must show.
     wish: Wish | None = None
+    explained: str = ""      # the turn that last spoke of it
     instead: str = ""        # the turn that offered three minutes
     hold: float = 0.0        # The game or timer is being announced; not again before this,
     tries: int = 0           # and not for ever.
@@ -171,6 +187,8 @@ def _game_mode(game):
 
 
 _BEGINS = ("get_riddle", "quiz", "game")
+_SOLVED = group._SOLVED | {"game_right", "game_missed"}
+_MORE = {"quiz": "quiz.next", games.WORD: "game.again", "language": "lang.more"}
 
 
 def _goes_on(conn, move, mode):
@@ -184,34 +202,23 @@ def _goes_on(conn, move, mode):
     return _game_mode(game) == mode or mode == "riddle" and getattr(conn, "last_humor", None) == "get_riddle"
 
 
-def _questions(game):
-    """With what the game's part of a reply may begin that the child has to hear last."""
-    last = game.lines.last
-    if isinstance(game, quiz.Quiz):
-        return (last("quiz.next"),) if game.solved else (quiz.spoken(game), quiz._open(game))
-    if isinstance(game, languages.Round):
-        return (last("lang.more"),) if game.over else (languages._question(game), languages._options(game))
-    if isinstance(game, games.WordGame) and game.over:
-        return (last("game.again"),)
-    riddle = getattr(game, "riddle", game)
-    if not isinstance(riddle, humor.Riddle):
-        return ()
-    hint = riddle.item["hints"][:riddle.hints_given][-1:]
-    return (riddle.item["question"], *hint, last("word.remind"), last("riddle.remind"), humor.LAST_REMINDER, humor.HINT_OFFER)
-
-
-def _split(move, commit, text):
-    """(what comes before the question, the question), or None when the reply has none."""
+def _split(move, commit, text, mode):
+    """(what comes before the offer, what comes after it) when the reply solves or brings something, else None: a question that stays open is not
+    torn from its choices."""
     if commit:
         return "", text
-    for question in _questions(move.game) if move.game else ():
-        if question and (at := text.rfind(question)) >= 0:
-            return text[:at].strip(), text[at:]
-    return None
+    if move.action not in _SOLVED:
+        return None
+    game = move.game
+    if not game:  # A solved riddle asks nothing, unless the next child of a group is asked something.
+        return None if text.endswith("?") else (text, "")
+    goes_on = isinstance(game, languages.Round) and not game.over
+    asks = languages._question(game) if goes_on else game.lines.last(_MORE[mode])
+    return (text[:-len(asks)].strip(), asks) if asks and text.endswith(asks) else None
 
 
 def reply(conn, sid, move, commit, text, viewer, *, before=None, by_model=False):
-    """(text, Reply) for a reply of the prepared modes; the offer stands before its question. before: the game of the turn before.
+    """(text, Reply) for a reply of the prepared modes, perhaps with the offer in it. before: the game of the turn before.
     by_model: the model says the result in its own words, so the offer waits for another reply."""
     if not kids.enabled(conn) or _public(conn):
         return text, None
@@ -224,7 +231,7 @@ def reply(conn, sid, move, commit, text, viewer, *, before=None, by_model=False)
         return text, Reply(sid)
     count = talk.count + 1 if mode == talk.mode and _goes_on(conn, move, mode) else 1
     made = Reply(sid, mode, count)
-    if NEEDS[mode][1] != SECOND or count < 2 or by_model or not (parts := _split(move, commit, text)) or not may_offer(conn):
+    if NEEDS[mode][1] != SOLVED or count < 2 or by_model or not (parts := _split(move, commit, text, mode)) or not may_offer(conn):
         return text, made
     offer = lines.of(conn).say("board.offer")
     return _join(parts[0], offer, parts[1]), replace(made, offer=offer)
@@ -233,9 +240,9 @@ def reply(conn, sid, move, commit, text, viewer, *, before=None, by_model=False)
 def arm(conn, made, *, shown=False):
     """Under the turn lock, together with the reply. shown: its picture goes to an open board."""
     if made:
-        of(conn).reply, of(conn).behind = made, True
+        of(conn).reply, of(conn).behind = made, _held(conn)
     elif shown and getattr(conn, "kids_board", None):
-        conn.kids_board.behind = False
+        conn.kids_board.behind = None
 
 
 def spoken(conn, *, ended=False):
@@ -292,7 +299,8 @@ def instruction(conn, sid):
     if not made.offer:
         return ""
     where = ("When the tale is completely over, say this sentence once, word for word, as the very last one. Leave it out if the tale does not end in this reply"
-             if mode == "story" else "Say this sentence once in this reply, word for word, right before your question, so that the question stays the last thing they hear")
+             if mode == "story" else "If this reply brings a new question or task, say this sentence once, word for word, right before it, so that the question stays the last thing "
+             "they hear. Leave it out if the question before stays open: a wrong answer, a hint, a repetition")
     return f"<board>\n{where}: {made.offer}\nSay nothing else about a board.\n</board>"
 
 
@@ -302,26 +310,26 @@ def hear(conn, services, text, move):
     """The Plan of a whole sentence about the board, or None. "Táblás játék" or "a tábla közepe" is none. move: what an open game makes of it."""
     if _public(conn):
         return None
-    words, talk = " ".join(humor.request_words(text).split()), getattr(conn, "kids_board", None)
+    words, talk = _said(text), getattr(conn, "kids_board", None)
     wants = bool(_WANTS.fullmatch(words))
     if boards.connected(conn):
         return _aside(conn, services, lines.of(conn).say("board.already"), "board_open") if wants else None
+    before = ""
     if talk and words:
         before = getattr(conn, "previous_sentence_id", None) or ""
         if talk.instead and talk.instead == before and _agrees_to_three(words):
             return _planned(routines.set_timer(conn, routines.Timer(routines.SHORT)))
-        if waiting(conn):
-            if _CALLED_OFF.fullmatch(words) or humor.ended(words):
-                return _called_off(conn, talk.wish)
-            if _NO.fullmatch(words) and (talk.instead == before or isinstance(getattr(conn, "active_riddle", None), games.Offer)):
-                return _planned(routines.Step(lines.of(conn).say("board.need.again"), lambda: _only_named(conn), note="board_wait"), conn)  # The other game is not wanted.
         wants = wants or talk.offered and talk.offered == before and bool(_YES.fullmatch(words)) and _yes_is_free(conn, move)
     if wants or _SHOWS.fullmatch(words):
         return _aside(conn, services, open_board(conn) if linked(conn) else lines.of(conn).say("board.unset"), "board_open", lambda: _wanted(conn, True))
-    if _STOPS.fullmatch(words):
+    if _STOPS.fullmatch(words) or before and talk.offered == before and _STOPS_THIS.fullmatch(words):
         plan = _aside(conn, services, lines.of(conn).say("board.off"), "board_off", lambda: _wanted(conn, False), remind=False)
         return replace(plan, unwish=True)
     return None
+
+
+def _said(text):
+    return " ".join(word for word in humor.request_words(text).split() if word not in _ASIDE)
 
 
 def _agrees_to_three(words):
@@ -332,15 +340,14 @@ _NOTHING = frozenset("wait unclear quiz_wait quiz_unclear game_wait game_unclear
 
 
 def _yes_is_free(conn, move):
-    """Whether a game waits for a move and a yes means nothing to it."""
+    """Whether something new is open and a yes is no answer to it."""
     from core.kids import state
 
-    game, asked = state.open_game(conn), group.current(conn)
-    return bool(game) and not game.talked and move.action in _NOTHING and not getattr(conn, "kids_question", None) and not (asked and asked.asked)
+    return state.open_game(conn) is not None and move.action in _NOTHING
 
 
 def _only_named(conn):
-    """The offer of word guessing got a no, or was not repeated: a bare yes no longer means it, its name still does."""
+    """The offer of word guessing is not the last thing the robot has said: a bare yes no longer means it, its name still does."""
     offer = getattr(conn, "active_riddle", None)
     if isinstance(offer, games.Offer) and offer.waits:
         conn.active_riddle = replace(offer, kinds=(games.WORD, offer.waits.wanted))
@@ -366,6 +373,7 @@ def _aside(conn, services, text, note, then=None, remind=True):
         if then:
             then()
         _only_named(conn)
+        of(conn).explained = getattr(conn, "sentence_id", None) or ""
         game = getattr(conn, "active_riddle", None)
         if game and not game.expired and hasattr(game, "talked_at"):
             conn.active_riddle = replace(game, talked_at=who.time.monotonic())  # The child is still here.
@@ -430,6 +438,7 @@ def _wait_for(conn, what):
     """With the first sound of the explanation."""
     talk = of(conn)
     talk.knows, talk.hold, talk.tries, talk.nudged = True, 0.0, 0, now()
+    talk.explained = getattr(conn, "sentence_id", None) or ""
     talk.wish = Wish(what, now() + WAIT) if linked(conn) else None
 
 
@@ -466,9 +475,6 @@ def when_heard(conn, move, activate):
     return heard
 
 
-_ENDS = ("routine_start", "routine_stop", "timer_stop")
-
-
 def settle(conn, plan):
     """Under the turn lock: the wish is over as soon as the child turns to something else. At once and not with the first sound, because a game nobody
     waits for must never start by itself."""
@@ -479,31 +485,35 @@ def settle(conn, plan):
 def _turns_away(conn, plan, wish):
     move, asks = plan.move, plan.question
     if plan.routine:
-        return plan.routine.note in _ENDS or plan.routine.note == "timer" and plan.routine.apply is not None
+        return plan.routine.note in ("routine_start", "routine_stop", "timer_stop") or plan.routine.note == "timer" and plan.routine.apply is not None
     if move.action in ("ordinary", "game_talk"):
         lesson = getattr(conn, "lesson", None)
         return bool(plan.story or plan.tale or getattr(conn, "story_active", False) or lesson and (isinstance(wish.what, games.Request) or lesson.turns <= 1))
     if move.action == "ask_age":
         return not (asks and asks.mode == "game" and _same(wish, games.Request(wanted=asks.request)))
+    if move.action == "game_ask" and plan.group and plan.group.mode:  # The group is asked for a name or an age before it plays.
+        team, now_ = plan.group, group.current(conn)
+        if isinstance(wish.what, routines.Timer):
+            return not (now_ and (now_.mode, now_.request) == (team.mode, team.request))
+        return not (team.mode == "game" and _same(wish, games.Request(wanted=team.request)))
     if move.action in _BEGINS:
         mode = _mode(move)
         return not (move.game and _same(wish, move.game)) and not (isinstance(wish.what, routines.Timer) and _goes_on(conn, move, mode))
     return move.action in ("tell_joke", "game_menu", "end", "quiz_end", "game_end")
 
 
-def _called_off(conn, wish):
-    """"Mégse!" A game gets the goodbye of the games. Words about a timer stay with whoever would have them (drops)."""
-    from core.kids import modes
-
-    if isinstance(wish.what, games.Request):
-        return modes.Plan(humor.RiddleMove("game_end", games.ANOTHER_TIME), group=group.current(conn))
-    return None
-
-
-def drops(conn, text):
-    """Whether this sentence ends the wish, whatever else it means: a stop, a goodbye, "Mégse!"."""
-    words = " ".join(humor.request_words(text).split())
-    return bool(waiting(conn)) and bool(_CALLED_OFF.fullmatch(words) or humor.ended(words))
+def refused(conn, plan, text):
+    """The plan of a sentence that ends the waiting, whatever else it means. A bare no to a game gets the goodbye of the games."""
+    if not (wish := waiting(conn)):
+        return plan
+    words = fold(text)
+    denied = _NO.search(words) and (_REFUSED.search(words) or not _TROUBLE.search(words))
+    if not (denied or _GIVES_UP.search(words) or humor.ended(" ".join(humor.request_words(text).split()))):
+        return plan
+    last = conn.kids_board.explained == (getattr(conn, "previous_sentence_id", None) or "")  # Else it answers what was asked since, "Biztosan töröljem?".
+    if last and isinstance(wish.what, games.Request) and plan.move.action == "ordinary" and not plan.story and _ONLY_NO.fullmatch(_said(text)):
+        plan = replace(plan, move=humor.RiddleMove("game_end", games.ANOTHER_TIME))
+    return replace(plan, unwish=True)
 
 
 def unask(conn):
@@ -524,12 +534,13 @@ async def check(conn, have_voice):
             talk.wish = None
         if talk.wish:
             routines.stay_awake(conn)
-            if now() - talk.nudged > routines.KEEP_AWAKE / 1000:
+            if not getattr(conn, "_history_turn", None) and not getattr(conn, "client_is_speaking", False) and now() - talk.nudged > routines.KEEP_AWAKE / 1000:
                 talk.nudged = now()
-                await textUtils.get_emotion(conn, "😶")  # The robot hangs up by itself after 120 s without a message, and saying something would nag.
+                await textUtils.get_emotion(conn, "😶")  # The robot hangs up by itself after 120 s without a message. While it thinks or speaks it gets others, and keeps its thinking eyes.
             if now() < talk.hold:
                 return
-        if not boards.connected(conn) or getattr(conn, "_history_turn", None) or routines.busy(conn, have_voice):
+        recognising = getattr(getattr(getattr(conn, "asr", None), "_turn", None), "finishing", False) is True  # A sentence that is no turn yet.
+        if not boards.connected(conn) or getattr(conn, "_history_turn", None) or recognising or routines.busy(conn, have_voice):
             return
         if talk.wish:
             await _begin(conn, talk)
@@ -559,7 +570,7 @@ async def _begin(conn, talk):
         activate = group.when_heard(conn, plan, commit.activate)
 
     def heard():
-        talk.wish, talk.behind, talk.knows = None, False, True
+        talk.wish, talk.behind, talk.knows = None, None, True
         activate()
     await routines.unasked(conn, f"{say('board.here')} {text}", heard, picture)
 
@@ -581,10 +592,18 @@ def scene(conn):
     return routines.ops(desk) if desk else None
 
 
+def _held(conn):
+    """The scene of this robot's board, a new object with every picture."""
+    found = hub.boards.get(normalize(getattr(conn, "device_id", None)))
+    return found.scene if found else _NO_BOARD
+
+
 def show(conn):
-    """On the event loop: a board that opens in the middle gets what it has missed."""
-    conn.kids_board.behind, conn.kids_board.knows = False, True
-    if ops := scene(conn):
+    """On the event loop: a board that opens in the middle gets what it has missed, unless something newer was drawn on it already."""
+    talk, held = conn.kids_board, _held(conn)
+    drawn = held.items if talk.behind is _NO_BOARD else held is not talk.behind
+    talk.behind, talk.knows = None, True
+    if not drawn and (ops := scene(conn)):
         boards.publish(conn, ops)
 
 
