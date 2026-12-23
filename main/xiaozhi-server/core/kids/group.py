@@ -860,7 +860,7 @@ def listener(conn, fallback, text):
 
 def enter(conn, services, move, mode, text):
     """The Plan of a game the group plays in turn, or None."""
-    from core.kids import modes, state
+    from core.kids import level, modes, state
 
     group, request = _ready(conn), move.game.wanted if mode == "game" else ""
     if not group or group.asked == PAIRS or mode == "story" or mode == "game" and (request not in OURS or request == games.MEMORY and not boards.connected(conn)):
@@ -871,7 +871,7 @@ def enter(conn, services, move, mode, text):
         group = replace(group, mode=mode, request=request, finished=0)
     index = _youngest(group) if request == games.MEMORY else _next(group) if group.done else group.turn
     wished, note = modes._wished(conn, group.players[index].listener, modes._wish(text), asks=request != games.MEMORY,
-                                 played=same and group.started)
+                                 played=same and group.started and level.compares(text))
     return _go(conn, services, group.updated(index, level=wished.level), note=note, named=not running)
 
 

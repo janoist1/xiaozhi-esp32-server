@@ -7,7 +7,8 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import first_names, games, group, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
+from core.kids import first_names, games, group, languages, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
+from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
 
@@ -22,7 +23,7 @@ JUDGED = "The server has judged the move and answered it. Say nothing about it."
 JUDGED_TALK = "The server has judged the move. Speak the reply now, as <game> says."
 NO_MOVE = "Not accepted: the game does not understand it as a move, or the user did not say it. Answer the user's own words now, without this tool."
 STOPPED = "The game is over, and the server has said goodbye to it."
-NOTHING_OPEN = "No game is open. Just answer."
+NOTHING_OPEN = "No game is open. Just answer, and do not say that a game is closed or has stopped."
 NO_TOPIC = ("Not started: quizzes have no topics, the questions are always mixed. Say honestly in a few words that you have no quiz about that, and ask "
             "whether mixed questions are fine too. Do not offer any other topic. After a yes call this tool again, without a topic.")
 FAILED = "Ez most nem sikerült. Játsszunk valami mást?"
@@ -45,10 +46,17 @@ def available(conn):
     return kids.enabled(conn) and turn_record.bound(conn) is not None
 
 
+def _just_a_quiz(conn, text):
+    """ "Szia robot! Csinálj nekem egy kvízt!": no topic and nothing to learn, so it opens no lesson."""
+    asks = [said for said, _ in remarks.parts(text) if phrases.starts(said)]
+    return (bool(asks) and not getattr(conn, "lesson", None) and not getattr(conn, "story_active", False) and library.active("quiz")
+            and all(quiz.requested(said) or quiz.requested(who.request_only(said)) for said in asks))
+
+
 def model_decides(conn, text):
-    """Whether the learning mode leaves this sentence to the model, which can start the language round."""
+    """Whether the learning mode leaves this sentence to the model, which can start the language round or the quiz."""
     return (isinstance(text, str) and available(conn) and getattr(conn, "intent_type", "") == "function_call"
-            and allowed(conn, "server_plugin", "start_mode") and languages.undecided(conn, text))
+            and allowed(conn, "server_plugin", "start_mode") and (languages.undecided(conn, text) or _just_a_quiz(conn, text)))
 
 
 def only_to_play(conn):

@@ -524,7 +524,7 @@ def game(item=LEGS, **state):
 
 
 @pytest.mark.parametrize("text, wanted", [
-    ("Kvízezzünk!", True), ("Kérek egy kvízt!", True), ("Kvízt kérek", True), ("Játsszunk kvízt!", True), ("Szeretnék kvízezni", True),
+    ("Kvízezzünk!", True), ("Kérek egy kvízt!", True), ("Kvízt kérek", True), ("Játsszunk kvízt!", True), ("Csinálj nekem egy kvízt, légyszi!", True), ("Csinálj egy kvízt az állatokról!", False), ("Szeretnék kvízezni", True),
     ("Kérek egy kvízkérdést!", True), ("Kérek egy kvíz kérdést.", True),
     ("Tegyél fel egy kvízkérdést!", True), ("Tegyél fel nekem egy kvíz kérdést!", True), ("Kvízt szeretnék.", True), ("Kvíz kérdést!", True), ("Kvízezzünk matekból!", False), ("Kérek egy kvízkérdést töriből!", False), ("Tévézzünk!", False), ("Ne kvízezzünk!", False), ("Kérdezz ki!", False), ("Mi az a kvíz?", False)])
 def test_quiz_requests(text, wanted):

@@ -975,3 +975,16 @@ def test_a_visitor_keeps_the_name_that_was_said(party):
     party.real.services.family.forget(HOME, "Panni", "")
     party.say(TWO)
     assert names(party)[0] == "Panni" and party.group.players[0].age is None
+
+
+def test_a_plain_wish_for_the_next_one_passes_the_turn(party):
+    party.say(TWO)
+    party.say(party.right() + " Miért kék az ég?", "A fény miatt. Jöhet a következő?")
+    party.say("Köszi, ez szuper! Jöhet a következő kérdés!")
+    assert party.calls == 0 and party.turn == "Zsombi" and not party.game.solved
+
+
+def test_the_next_one_after_the_goodbye_brings_nobody_back(party):
+    goodbye(party)
+    party.say("Jöhet a következő kérdés!", "Kvízezni szeretnél?")
+    assert party.calls == 1 and party.group is None and party.game is None

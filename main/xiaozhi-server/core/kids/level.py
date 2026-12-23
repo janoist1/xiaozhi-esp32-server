@@ -19,6 +19,11 @@ def wanted(text):
     return steps.pop() if len(steps) == 1 else 0
 
 
+def compares(text):
+    """Whether it asks for easier or harder than the last one ("könnyebbet"), not just for something easy ("könnyűt")."""
+    return re.search(r"\b(?:konnyebb|nehezebb)", fold(text)) is not None
+
+
 def move(band, steps):
     """The band so many places further, within the bands there are."""
     bands = kids.data()["bands"]

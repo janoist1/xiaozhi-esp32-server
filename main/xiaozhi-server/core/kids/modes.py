@@ -126,6 +126,8 @@ def _route(conn, query, speaker, move, asked):
         elif move.action == "game_talk" or move.action == "ordinary" and not (playing and not playing.expired):
             if humor.requested_tool(who.request_only(text)) == "get_riddle":
                 move = humor.RiddleMove("get_riddle")
+        if move.action == "ordinary" and not asked and not story and (done := state.wants_next(conn, text)):
+            move = humor.RiddleMove("quiz") if isinstance(done, quiz.Quiz) else humor.RiddleMove("game", game=games.again(done))
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
             if kind := games.requested(text) or games.requested(who.request_only(text)):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
@@ -197,7 +199,7 @@ def enter(conn, services, move, mode, listener, text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
         listener, note = _wished(conn, _leveled(conn, listener), wish, asks=mode != "game" or languages.is_request(move.game.wanted),
-                                  played=_played(conn, mode, move, listener))
+                                  played=level.compares(text) and _played(conn, mode, move, listener))
         if mode == "game":
             move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
         return Plan(move, listener, note=note)

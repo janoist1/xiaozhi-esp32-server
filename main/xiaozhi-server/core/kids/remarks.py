@@ -160,6 +160,11 @@ def _help(game, said):
     return ALONE
 
 
+def says_nothing(said):
+    """Whether these words are only fillers, joy or manners."""
+    return _rest(said, "", frozenset()) == ALONE
+
+
 def beside(game, text):
     """Whether something in the sentence of this move wants an answer: a real question, boredom, or trouble."""
     text = humor.without_hesitation(text) or text

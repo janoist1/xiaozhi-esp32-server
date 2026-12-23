@@ -10,7 +10,7 @@ from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
 
-_ASK = r"(?:kerek|kerunk|szeretnek|szeretnenk|mondj|adj|tegyel fel|johet|legyen|csinaljunk|jatsszunk|inditsd el)"
+_ASK = r"(?:kerek|kerunk|szeretnek|szeretnenk|mondj|adj|tegyel fel|johet|legyen|csinalj(?:al|unk)?|jatsszunk|inditsd el)"
 _QUIZ = r"kviz(?:t|est)?(?: ?(?:kerdes(?:t|eket)?|jatekot))?"  # The recogniser often writes "kvíz kérdést".
 _REQUEST = re.compile(
     rf"(?:(?:na|jo|akkor|most|gyere) )*(?:(?:kvizezzunk|kvizezhetnenk|kvizezunk)(?: (?:egyet|egy kicsit|egy jot))?"
