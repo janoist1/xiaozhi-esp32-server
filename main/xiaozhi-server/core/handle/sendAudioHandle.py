@@ -376,6 +376,8 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
         if current_sentence_id != conn.sentence_id:
             return
 
+        if getattr(conn, "_pending_board", None):
+            kids_boards.settle(conn, current_sentence_id)  # ai-robot
         # 停止音频发送循环（仅在流控器已初始化时调用）
         if hasattr(conn, "audio_rate_controller") and conn.audio_rate_controller:
             conn.audio_rate_controller.stop_sending()

@@ -3,6 +3,7 @@
 Seen once in about 285 scenario runs, behind a complete reply: "Wait, I must use only allowed emojis. <think>The user asks
 ...</think> 🙂 Szívesen! ..." and then the same reply again. Dropped are:
 - everything between think tags;
+- a tool call written as text, from its opening tag to its closing one: "<invoke name="x"></invoke></invoke>" (seen once in about 270 replies);
 - an English sentence that BEGINS like self-talk ("Wait, I must", "Let me", "The user") AND names what only the model knows
   about ("allowed emojis", "tool call", "board_show"). One of the two is not enough, and neither are words such as "emoji",
   "tool" or "reply": language rounds say "Let me use the red tool!". A missed leak is better than a damaged reply;
@@ -19,9 +20,9 @@ from core.utils.spoken_dedupe import MIN_WORDS, _norm
 FALLBACK = "Hoppá, most belezavarodtam. Mondd el még egyszer, kérlek!"
 
 _NAMES = ("think", "thinking", "thought", "reasoning")
-_TAGS = tuple(f"<{slash}{name}>" for name in _NAMES for slash in ("", "/"))
-_TAG = re.compile(rf"<(/?)(?:{'|'.join(_NAMES)})>", re.I)
-_CLOSE = re.compile(rf"</(?:{'|'.join(_NAMES)})>", re.I)
+_CALLS = ("function_calls", "function_call", "tool_calls", "tool_call", "tool_use", "tool_result", "invoke", "parameter")
+_TAG = re.compile(rf"<(/?)(?:({'|'.join(_NAMES)})|(?:\w{{1,12}}:)?({'|'.join(_CALLS)})(?:\s[^<>]{{0,200}}|/)?)>", re.I)
+_LONGEST = 240  # Characters of a tag.
 _END = re.compile(r"[.!?…\n]+[\"”»)]*\s*")
 _LEAD = re.compile(r"[^\w<]+")
 _FILLERS = frozenset("wait hmm hm ok okay so no oh oops sorry actually now right but also first".split())
@@ -32,6 +33,23 @@ _INSIDE = re.compile(
     r"\b(?:allowed|invalid|whitelisted|wrong) emojis?\b|\bemojis? (?:is|are) not allowed\b|\bemoji (?:white)?list\b|\bemojis? from the list\b"
     r"|\bthe user (?:asks|asked|wants|wanted|said|says|is asking|is talking)\b|\btool calls?\b|\b[a-z]{3,}_[a-z]{3,}|\bsystem prompt\b|\bself-correction\b"
     r"|\bprevious (?:draft|reply|response)\b|\b(?:reply|respond|answer)(?: \w+){0,3} in hungarian\b", re.I)
+
+
+def _kind(tag):
+    return "think" if tag[2] else tag[3].lower().rstrip("s")  # "<tool_calls>...</tool_call>" belong together.
+
+
+def _may_be_tag(text):
+    """Whether text, which begins with "<" and has no ">" yet, may still become one of the tags."""
+    if len(text) > _LONGEST or ">" in text:
+        return False
+    name = re.match(r"\S*", text[1:].removeprefix("/").lower())[0]
+    _, colon, rest = name.partition(":")
+    if len(name) < len(text[1:].removeprefix("/")):  # Attributes follow.
+        return (rest if colon else name) in _CALLS
+    if colon:
+        return any(call.startswith(rest) for call in _CALLS)
+    return any(tag.startswith(name) for tag in _NAMES + _CALLS) or re.fullmatch(r"\w{1,12}", name) is not None  # Or a prefix, as in "<ns:invoke>".
 
 
 def _opening(sentence):
@@ -60,7 +78,7 @@ class SelfTalk:
         self.held = ""
         self.said = ""
         self.dropped = 0  # Characters. Above 0 the reply had a leak.
-        self._thinking = False
+        self.thinking = ""  # The tag that is open: finish() is needed, also when nothing is held.
         self._start = True  # At the beginning of a sentence.
         self._leaking = False  # The sentence before was self-talk.
         self._heard = ""  # What was said before the last leak. Only this may come again.
@@ -71,7 +89,7 @@ class SelfTalk:
 
     def finish(self):
         text = self._take(True)
-        self._thinking, self._start = False, True
+        self.thinking, self._start = "", True
         return text
 
     @property
@@ -103,28 +121,31 @@ class SelfTalk:
             self.held = self.held[n:]
 
         while self.held:
-            if self._thinking:
-                end = _CLOSE.search(self.held)
+            if self.thinking:
+                # Only its own end closes it: "<think>I use </invoke> now.</think>". Reasoning may end under another name.
+                end = next((tag for tag in _TAG.finditer(self.held) if tag[1] and _kind(tag) == self.thinking), None)
                 if end:
                     self._drop(end.end())
-                    self._thinking, self._start = False, True
+                    self.thinking, self._start = "", True
                     continue
-                self._drop(len(self.held) if last else max(0, len(self.held) - max(map(len, _TAGS))))
+                angle = self.held.rfind("<")
+                self._drop(angle if not last and angle >= 0 and _may_be_tag(self.held[angle:]) else len(self.held))
                 break
             tag, end = _TAG.search(self.held), _END.search(self.held)
             if tag and tag.start() == 0:
-                self._thinking = not tag[1]
+                self.thinking = "" if tag[1] or tag[0].endswith("/>") else _kind(tag)
                 self._leak(tag.end())
                 continue
             stop = min([m for m in (tag and tag.start(), end and end.end()) if m is not None], default=None)
+            angle = self.held.rfind("<")
+            unfinished = not last and angle >= 0 and _may_be_tag(self.held[angle:])
+            if unfinished and stop is not None and stop > angle:
+                stop = None  # That line or sentence ends inside a tag.
             whole = stop is not None or last
             if stop is None:
-                stop = len(self.held)
-                angle = self.held.rfind("<")
-                if not last and angle >= 0 and any(t.startswith(self.held[angle:].lower()) for t in _TAGS):
-                    stop = angle
-                    if not stop:
-                        break
+                stop = angle if unfinished else len(self.held)
+                if not stop:
+                    break
             sentence = self.held[:stop]
             if self._start:
                 if self._heard:

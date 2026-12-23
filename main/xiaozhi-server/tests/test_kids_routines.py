@@ -57,7 +57,8 @@ def listen(conn, heard=True, **state):  # noqa: F811
 
 
 @pytest.mark.parametrize("text, seconds, label", [
-    ("Állíts be egy ötperces időzítőt!", 300, ""), ("Indíts két perces időzítőt", 120, ""), ("Szólj tíz perc múlva!", 600, ""), ("Mérj másfél percet!", 90, ""),
+    ("Állíts be egy ötperces időzítőt!", 300, ""), ("Indíts két perces időzítőt", 120, ""), ("Szólj tíz perc múlva!", 600, ""), ("Mérj másfél percet!", 90, ""), ("Mérj nekem két percet, légy szíves!", 120, ""), ("Mérj nekem öt percet!", 300, ""),
+    ("Légyszi, mérj két percet nekünk!", 120, ""), ("Mérd a két percet, kérlek!", 120, ""),
     ("Tartsunk tíz perc szünetet!", 600, "szünet"), ("Szólj negyed óra múlva, hogy vegyem ki a sütit!", 900, ""), ("Indíts időzítőt!", 0, ""),
     ("Kérek egy 25 perces időzítőt.", 1500, ""), ("Számolj vissza harminc másodpercet!", 30, ""), ("Kérek egy fél órás időzítőt!", 1800, "")])
 def test_timer_requests(text, seconds, label):

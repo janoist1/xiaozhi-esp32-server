@@ -14,6 +14,7 @@ from core.kids import games, library, played, quiz
 from core.kids.lines import of as lines_of
 from core.learning import phrases
 from core.utils import humor
+from core.utils.stop_phrases import fold
 from plugins_func.functions import family_core
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,22 @@ def _switch(text):
     """The language in "Angolul!", "Inkább a németet.", or ""."""
     lang, rest = _named(humor.request_words(humor._transcript(text)))
     return lang if lang and set(rest.split()) <= _FILLERS else ""
+
+
+_BARE = re.compile(r"\b(?:angolul|nemetul)\b")
+_OPEN_QUESTION = re.compile(r"\b(?:mit (?:szeretnel|csinaljunk|jatsszunk|tanuljunk)|mihez van kedved|miben segit\w*|tanuljunk)\b")
+
+
+def bare(conn, text):
+    """"language:en" for "Angolul!" or "Angolul szeretnék!", when nothing is open that it could belong to; else the model decides."""
+    lang = "" if "?" in text or not _BARE.search(fold(text)) else _switch(text)
+    waiting = (getattr(conn, name, None) for name in ("active_riddle", "kids_question"))
+    if not lang or getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or any(one and not one.expired for one in waiting):
+        return None
+    messages = getattr(getattr(conn, "dialogue", None), "dialogue", ())
+    last = next((m.content for m in reversed(messages) if m.role == "assistant" and isinstance(m.content, str) and m.content), "")
+    asked = re.findall(r"[^.!?…]*\?", last)
+    return f"{KIND}:{lang}" if not asked or _OPEN_QUESTION.search(fold(asked[-1])) else None
 
 
 def is_request(wanted):

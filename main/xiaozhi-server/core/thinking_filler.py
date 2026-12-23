@@ -17,7 +17,7 @@ import re
 import threading
 
 from core.kids import lines, modes, state
-from core.utils import humor, turn_record  # ai-robot: local turn observation
+from core.utils import humor, spoken_history, turn_record  # ai-robot: local turn observation
 from core.utils.stop_phrases import fold
 from config.logger import setup_logging
 from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
@@ -112,6 +112,15 @@ def arm(conn, sentence_id, query="", tale_goes_on=False):
         logger.bind(tag=TAG).warning(f"filler arm failed: {e}")
 
 
+def only(conn, sid):
+    """Whether the turn has said its filler, or a part of it, and nothing else yet."""
+    st = getattr(conn, "_robot_filler", None) or {}
+    if st.get("sid") != sid or not st.get("phrase"):
+        return False
+    said, phrase = (fold(text).replace(" ", "") for text in (" ".join(spoken_history.spoken_texts(conn, sid)), st["phrase"]))
+    return phrase.startswith(said)
+
+
 def _fire(conn, st):
     if st["done"]:
         return
@@ -128,7 +137,7 @@ def _fire(conn, st):
             return
         turn_record.flag(conn, st["sid"], "filler")  # ai-robot: include interrupted fillers
         logger.bind(tag=TAG).info(f"thinking filler: {phrase}")
-        st["left"] = fold(phrase)
+        st["left"], st["phrase"] = fold(phrase), phrase
         st["filler_end"] = len(phrase)  # raw TTS buffer offset, before the trailing space
         q._robot_filler_put(
             TTSMessageDTO(
