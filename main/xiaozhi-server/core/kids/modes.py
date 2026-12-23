@@ -156,19 +156,15 @@ _TURN_TAKING = re.compile(r"\b(?:en|is|de|most|engem|minket|nekem|kerdezz(?:el)?
 
 def _without_introduction(conn, text, changes):
     """The move in "Zsombi vagyok, a második!", or None. After a finished round "De most én vagyok Zsombi, engem is kérdezz!" accepts the next one."""
-    playing, rest = getattr(conn, "active_riddle", None), who.request_only(text)
+    playing, rest = getattr(conn, "active_riddle", None), who.request_only(text, marks=True)  # A "?" tells remarks.py what is a question.
     if playing and playing.expired:
         return None
     if state.open_game(conn) is None:
         rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or "igen"
-    fresh = changes and isinstance(playing, quiz.Quiz)
-    if fresh:
+    if changes and isinstance(playing, quiz.Quiz):
         playing = quiz.for_another(playing)
     found = humor.current_move(conn, rest, playing) if rest else None
-    if found and found.action not in ("ordinary", "game_talk") and not found.talk:
-        return found
-    whole = humor.current_move(conn, text, playing) if fresh else None  # "Nyolc! Zsombor vagyok. Miért kék az ég?"
-    return whole if whole and whole.action in ("quiz_right", "quiz_wrong", "quiz_reveal") else None
+    return found if found and found.action not in ("ordinary", "game_talk") and not found.talk else None
 
 
 def resume(conn, services, asked, reply):
@@ -190,7 +186,7 @@ def resume(conn, services, asked, reply):
 
 def enter(conn, services, move, mode, listener, text):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
-    wish = 0 if who.find_age(text) else level.wanted(text)  # An age in the same sentence already chooses.
+    wish = _wish(text)
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
@@ -206,6 +202,11 @@ def _leveled(conn, listener):
     """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh."""
     band, steps = not who.changes(conn, listener) and getattr(conn, "kids_level", None) or (None, 0)
     return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
+
+
+def _wish(text):
+    """1 or -1 for "Kérek egy nehéz kvízt!". An age in the same sentence already chooses."""
+    return 0 if who.find_age(text) else level.wanted(text)
 
 
 def _wished(conn, listener, step, asks):

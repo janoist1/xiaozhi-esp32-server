@@ -615,6 +615,27 @@ def test_a_second_child_with_a_question_beside_the_answer_keeps_the_point(talk):
     assert game.solved and game.right == game.streak == game.asked == 1 and real.kids_person.name == "Zsombor"
 
 
+@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok.", "Zsombor vagyok! Nyolc!", "Nyolc! Zsombor vagyok, öt éves."])
+def test_an_introduction_beside_the_answer_needs_no_model(talk, text):  # noqa: F811
+    real, _, say = talk
+    family(real, Zsombor=5)
+    real.active_riddle = _quiz(real, asked=4, right=3, streak=3)
+    say(text)
+    game = real.active_riddle
+    assert not real.llm.response_with_functions.called and real.said and real.kids_person.name == "Zsombor"
+    assert game.solved and game.right == game.streak == game.asked == 1
+
+
+@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok. Fáj a hasam!", "Zsombor vagyok. Nyolc! Nem, várj, mégse!"])
+def test_what_the_game_does_not_understand_beside_an_introduction_is_for_the_model(talk, text):  # noqa: F811
+    real, _, say = talk
+    family(real, Zsombor=5)
+    real.active_riddle = _quiz(real, asked=4, right=3, streak=3)
+    say(text, "Figyelek rád.")
+    game = real.active_riddle
+    assert real.llm.response_with_functions.call_count == 1 and not real.said and not game.solved and game.right == 0 and real.kids_person.name == "Zsombor"
+
+
 # --- How hard, and for whom ----------------------------------------------------------------------------------------------
 
 def test_harder_belongs_to_the_one_who_wished_it(conn):

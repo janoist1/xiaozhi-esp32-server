@@ -108,13 +108,10 @@ def _kind(game):
     return "riddle" if isinstance(game, humor.Riddle) else "quiz" if isinstance(game, quiz.Quiz) else _KINDS[game.kind]
 
 
-_JUDGED = frozenset(("correct", "wrong", "quiz_right", "quiz_wrong", "quiz_reveal", "game_move", "game_won", "game_lost", "game_draw", "game_hint", "game_letter"))
-
-
 def answers_remark(conn, move, text):
     """Whether the model speaks the reply to this judged move, because a real question or a complaint stands beside it. Not in a language round: the
     foreign words need the prepared voice."""
-    return (move.action in _JUDGED and bool(move.text) and kids.enabled(conn) and getattr(conn, "intent_type", "") == "function_call"
+    return (move.action in remarks.JUDGED and bool(move.text) and kids.enabled(conn) and getattr(conn, "intent_type", "") == "function_call"
             and not isinstance(move.game, languages.Round) and remarks.beside(getattr(conn, "active_riddle", None), humor._transcript(text)))
 
 

@@ -227,14 +227,16 @@ _HELLO = r"(?:szia|sziasztok|szervusz|hello|hali|hallo|jo (?:reggelt|napot|estet
 _INTRODUCTION = re.compile(rf"(?:{_HELLO} )*(?:{_HELLO}|(?!nem )(?:\w+ )?\w+ vagyok|(?:az? )?(?:en )?nevem (?:\w+ )?\w+|(?:\w+ )?\w+n[ae]k hivnak)")
 
 
-def request_only(text):
+def request_only(text, marks=False):
     """The rest of "Szia! Zsófi vagyok. Mondj egy találós kérdést, hét éves vagyok!" or "Mesélj az unokámnak, Bencének!", or "" when it
-    says nothing about anybody."""
+    says nothing about anybody. marks: with the signs behind the parts, as they were."""
     if found := _whom(text, kids.names()):
         return found[1]
-    parts = [part.strip() for part in re.split(r"[,.!?;]+", text) if part.strip()]
-    rest = [part for part in parts if find_age(part) is None and find_grade(part) is None and not _INTRODUCTION.fullmatch(_words(part))]
-    return ", ".join(rest) if len(rest) < len(parts) else ""
+    parts = [(part.strip(), sign) for part, sign in re.findall(r"([^,.!?;]+)([,.!?;]*)", text) if part.strip()]
+    rest = [(part, sign) for part, sign in parts if find_age(part) is None and find_grade(part) is None and not _INTRODUCTION.fullmatch(_words(part))]
+    if len(rest) == len(parts):
+        return ""
+    return " ".join(part + sign for part, sign in rest) if marks else ", ".join(part for part, _ in rest)
 
 
 def age_from_grade(grade):

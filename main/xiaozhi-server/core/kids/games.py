@@ -16,7 +16,6 @@ WORD, MEMORY, TICTACTOE = "word", "memory", "tictactoe"
 NAMES = {WORD: "szókitaláló", MEMORY: "memória", TICTACTOE: "amőba"}
 NEEDS_BOARD = (MEMORY, TICTACTOE)
 IDLE_SECONDS = 300
-MAX_REMARK = 10  # words beside a move
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.
 
 _NAMED = {
@@ -136,12 +135,11 @@ _CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|pe?|ce?|sze?) ?(
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
          "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2)}
-_WON = re.compile(r"\b(?:nyertem|gyoztem)\b")
 _MIDDLE = re.compile(r"kozep\w*")
 _PLACE_FILLERS = frozenset(
     "a az en akkor most na jo hat legyen mezo mezore mezobe mezot sarok sarokba sarokra szelen szelere oldalon oldalra reszre szerintem teszek "
     "teszem tennek tennem tedd rakok rakom raknek raknam rakd kerem kerek iksz ikszet ikszem x ot oda ide megyek lepek johet jojjon es inkabb robi mikrobi "
-    "kerlek valasztom valasztok ra re be ba".split())
+    "kerlek valasztom valasztok ra re be ba talan ugye".split())
 
 
 @dataclass(frozen=True)
@@ -209,21 +207,13 @@ def _place_beside(text):
 
 
 def _beside(text, read, moves):
-    """What read() finds in a sentence of its own. The others may hold no move, no denial and no other wish. A real question or a complaint may stand
-    there: the model answers it (remarks.py)."""
+    """What read() finds in a sentence of its own, when no other one holds a move. What else may stand there is decided for all games in remarks.py."""
     if humor._QUOTES.search(text):
         return None
     for ends in (".!?…", ".,;:!?…"):
         parts = [(said, mark, read(said)) for said, mark in remarks.parts(text, ends)]
         found = {step for _, _, step in parts if step is not None}
-        rest = [(fold(said), mark) for said, mark, step in parts if step is None]
-        if len(found) != 1 or any(moves(said) or humor.ended(said) or humor._CONTROL.search(said) for said, _ in rest) \
-                or any(step is not None and "?" in mark for _, mark, step in parts):
-            continue
-        plain = [(said, mark) for said, mark in rest if not remarks.is_remark(said, mark) and not _WON.search(said)]
-        words = " ".join(said for said, _ in plain).split()
-        if len(words) <= MAX_REMARK and not any("?" in mark for _, mark in plain) and not (humor._QUESTION | {"vagy"}).intersection(words) \
-                and not quiz.asks_else(" ".join(words)):
+        if len(found) == 1 and not any(step is None and moves(fold(said)) for said, _, step in parts):
             return found.pop()
     return None
 
@@ -651,6 +641,8 @@ def route(game, transcript, *, rng=random):
     step = _place_move(game, text, rng) if isinstance(game, TicTacToe) else _open_cards(game, text)
     if step:
         return step
+    if isinstance(game, Memory):
+        game = replace(game, offered=None)
     if humor._REPEAT.fullmatch(words) or _WHERE.fullmatch(words):
         return move("game_repeat", _where_tictactoe(game) if isinstance(game, TicTacToe) else _where_memory(game), game)
     if humor._waits(words):
