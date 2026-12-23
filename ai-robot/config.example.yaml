@@ -198,17 +198,31 @@ TTS:
     first_segment_force_chars: 48
     default: azure                 # devices without a selection
     fallback: [piper]              # selected engine fails or is slow -> these, in order (logged)
+    robot_fx: {comb_ms: 8, comb_fb: 0.65, comb_mix: 0.7, gain: 1.5}   # for every voice without its own; {} = none
     cooldown_seconds: 60           # skip a failed engine this long
     cache: {enabled: true, max_chars: 60, max_files: 400}   # short fixed phrases, data/tts_cache
     engines:
       azure:                       # AZURE_SPEECH_KEY / AZURE_SPEECH_REGION from the environment
         type: azure
-        rate: 0
-        voices: {hu-HU-NoemiNeural: Noémi, hu-HU-TamasNeural: Tamás}
+        rate: 8                    # percent, for every voice without its own value
+        pitch: 22
+        # A voice is a plain name or {name, description, rate, pitch, robot_fx}; what it leaves out comes from the
+        # engine and from robot_fx below. The first one is the default. The rate, pitch and robot_fx of the new
+        # voices are proposals: nobody has listened to them yet. Check the names with tools/azure_voices.py.
+        voices:
+          en-US-AndrewMultilingualNeural: {name: Andrew, description: "meleg, barátságos férfihang"}
+          en-US-BrianMultilingualNeural: {name: Barna, description: "fiatalos, vidám fiúhang", rate: 6, pitch: 16}
+          de-DE-FlorianMultilingualNeural: {name: Flórián, description: "derűs, kedves férfihang", rate: 6, pitch: 16}
+          en-US-PhoebeMultilingualNeural: {name: Fanni, description: "fiatalos, lendületes lányhang", rate: 4, pitch: 8, robot_fx: &soft {comb_ms: 8, comb_fb: 0.65, comb_mix: 0.45, gain: 1.2}}
+          en-US-AmandaMultilingualNeural: {name: Anna, description: "fiatalos, tiszta lányhang", rate: 4, pitch: 8, robot_fx: *soft}
+          en-US-AvaMultilingualNeural: {name: Éva, description: "élénk, csengő női hang", rate: 4, pitch: 5, robot_fx: *soft}
+          en-US-EmmaMultilingualNeural: {name: Emma, description: "barátságos, közvetlen női hang", rate: 4, pitch: 5, robot_fx: *soft}
+          hu-HU-NoemiNeural: {name: Noémi, description: "magyar női hang"}
+          hu-HU-TamasNeural: {name: Tamás, description: "magyar férfihang"}
       piper:                       # free, CPU, on the Pi; model from k2-fsa sherpa-onnx tts-models
         type: piper
         model_dir: data/tts/vits-piper-hu_HU-imre-medium
-        voices: {hu_HU-imre-medium: Imre}
+        voices: {hu_HU-imre-medium: {name: Imre, description: "egyszerűbb férfihang, internet nélkül is megy"}}
       # zonos:                     # ZONOS3-Mini on the local TTS service (ai-robot/tools/tts_server)
       #   type: zonos
       #   url: http://<mac-ip>:8766  # token: MIKROBI_TTS_TOKEN env
