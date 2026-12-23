@@ -1464,6 +1464,18 @@ def test_a_direct_answer_cut_off_by_a_failure_is_not_followed_by_the_result(talk
     assert "Az bizony, az" in said and WHALE.item["explanation"] not in said
 
 
+def test_a_reply_that_was_only_self_talk_leaves_the_result(talk):  # noqa: F811
+    from core.utils.self_talk import FALLBACK
+
+    real, _, say = talk
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = replace(WHALE, last_move=time.monotonic())
+    real.queued.clear()
+    say(RIGHT, "<think>The child is right. I must say so.")
+    said = "".join(getattr(m, "content_detail", None) or "" for m in real.queued)
+    assert real.active_riddle.solved and said.count(WHALE.item["explanation"]) == 1 and FALLBACK not in said and "child" not in said
+
+
 @pytest.mark.parametrize("second", ["fails", "", "Eltaláltad, ott él!"])
 @pytest.mark.parametrize("viewer", [False, True])
 def test_a_preamble_beside_a_passed_on_move_is_not_its_result(talk, viewer, second):  # noqa: F811

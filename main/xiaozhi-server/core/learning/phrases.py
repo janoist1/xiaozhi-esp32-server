@@ -3,6 +3,8 @@ import re
 
 from core.utils.exit_phrases import _words
 
+from .catalog import find_subject
+
 _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legyszi|legyszives|koszi|koszonom)"
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
@@ -83,6 +85,9 @@ _TRANSLATE = re.compile(r"\b(?:le)?fordit(?:s|sd|sad|od|ani|ana|anad|anal|hatod|
 _QUOTED = re.compile(r"[„“”\"«»][^„“”\"«»]*[“”\"«»]")
 
 
+_LEARNS = re.compile(rf"\b(?:{_HOMEWORK}|(?:tanul|gyakorol|gyakorl|dolgozat|temazaro)\w*|felel(?:ek|ni|unk|es\w*))\b")
+
+
 def _spoken(text):
     """Folded words of the child's own sentence, without quoted text."""
     return _words(_QUOTED.sub(" ", text))
@@ -95,6 +100,11 @@ def _match(pattern, veto, words):
 def starts(text):
     words = _spoken(text)
     return not _TRANSLATE.search(words) and (_match(_START, _NOT_START, words) or _match(_HELP, _NOT_START, words))
+
+
+def learns(text):
+    """Whether it tells of something to learn: "Holnap dolgozatom lesz. Kvízezzünk!"."""
+    return find_subject(text) is not None or _LEARNS.search(_spoken(text)) is not None
 
 
 def stops(text):
