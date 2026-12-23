@@ -1,0 +1,25 @@
+about: Two siblings of different ages play a quiz in turn, one helps the other, and a shouted answer counts
+owner: kids-modes
+seed:
+  family: [{name: Panni, age: 5}, {name: Zsombi, age: 8}]
+steps:
+  - say: Ketten játszunk, kvízezzünk!
+    expect: {model_calls: 0, asks: "no", reply: hív|nev|kikkel}
+  - say: Panni és Zsombi.
+    expect: {mode: quiz, age: 5, model_calls: 0, reply: Panni.+Zsombi.+Panni}
+  - say: "{answer}!"
+    expect: {mode: quiz, age: 8, model_calls: 0, reply: Panni.+Zsombi, reply_not: Kérsz még}
+  - say: "{wrong}!"
+    expect: {mode: quiz, model_calls: 0, reply: Panni, reply_not: rossz}
+  - say: Igen!
+    expect: {mode: quiz, model_calls: 0, words: 6}
+  - say: "{answer}!"
+    expect: {mode: quiz, age: 5, model_calls: 0, reply: Panni}
+  - say: "Zsombi vagyok, {answer}!"
+    expect: {mode: quiz, age: 5, model_calls: 0, reply: Panni, reply_not: gyors}
+  - say: Képzeld, tegnap láttunk egy hatalmas kutyát a parkban!
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.'}
+  - say: "{answer}!"
+    expect: {mode: quiz, age: 8, model_calls: 0}
+  - say: Hagyjuk abba!
+    expect: {model_calls: 0, reply: Sziasztok}
