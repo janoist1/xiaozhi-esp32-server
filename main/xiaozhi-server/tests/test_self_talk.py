@@ -85,7 +85,7 @@ def test_a_tool_call_written_as_text_is_never_spoken(call):
 @pytest.mark.parametrize("text", [
     "<think>I use </invoke> now. Titkos terv.</think> Jó!", '<think>a <invoke name="x"></invoke> b titok</think> Jó!', "<think>titok</thinking> Jó!",
     '<invoke\nname="x">a</invoke> Jó!', '<my_ns:invoke name="x">a</my_ns:invoke> Jó!', '<invoke name="x"/> Jó!', "<INVOKE name='x'>a</Invoke> Jó!",
-    '<invoke name="a"><parameter name="k">quiz</parameter> titok </invoke> Jó!'])
+    '<invoke name="a"><parameter name="k">quiz</parameter> titok </invoke> Jó!', "<tool_calls>titok</tool_call> Jó!"])
 def test_only_its_own_end_closes_a_tag(text):
     for sizes in ((1,), (2, 5), (7,), (10000,)):
         assert run(text, sizes)[0].strip() == "Jó!", sizes

@@ -36,7 +36,7 @@ _INSIDE = re.compile(
 
 
 def _kind(tag):
-    return "think" if tag[2] else tag[3].lower()
+    return "think" if tag[2] else tag[3].lower().rstrip("s")  # "<tool_calls>...</tool_call>" belong together.
 
 
 def _may_be_tag(text):
