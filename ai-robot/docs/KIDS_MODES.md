@@ -118,12 +118,15 @@ level of the youngest. A change of the group counts from the first sound of the 
   An age said with another name is never given to the one who was asked.
 - **Turns:** after a solved or revealed question the same reply asks the next player, at that player's level. After 5 turns each: "Jöhet még egy kör?".
 - **A miss** asks another player for help. The next miss, or a "nem", brings the hint or the solution. Nobody loses.
+  A wrong shout-in asks a third child for help; with only two players it costs nothing.
 - **Who speaks** cannot be heard. An answer belongs to the turn. A shout-in is known only from the words ("Zsombi vagyok, bagoly!", "Zsombi súgott"): it
   counts, and the player gets a new question; the second one in a row brings "Most hadd gondolkodjon ...". An unsure answer praises the team.
   "Nekem is mondj egy könnyűt!" is kept for the next player, who is told so by name.
 - **Memory:** a pair keeps the turn, a miss passes it. The board title names the player.
 - **Joining and leaving:** a newcomer comes after the current player. Who leaves is asked first, unless they say it with their own name. The last one goes on alone.
 - **Goodbye:** at most one fact the server has counted itself: pairs (from two) or a question solved after help.
+  After it there is no group, only a memory of the names (`Group.past`) for "Játsszunk megint!" or "Ketten játszunk!". One child who says a name, or "egyedül", ends that, too.
+  From the start of a group on, `kids_person` is somebody without a name, so that no child of the home is taken for a guest.
 - **The model** reads the players in the `<game>` block, or in `<group>` while no game is open. Do not add sentence patterns for new wordings.
 
 Scenarios: `group_*`.

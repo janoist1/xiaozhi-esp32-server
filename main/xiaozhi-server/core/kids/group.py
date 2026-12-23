@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import boards, games, lines, listener as who, passed_on as said_by_child, quiz
+from core.kids import boards, first_names, games, lines, listener as who, passed_on as said_by_child, quiz
 from core.utils import humor, turn_record
 from core.utils.stop_phrases import fold
 
@@ -58,6 +58,7 @@ class Group:
     shouts: int = 0        # answers of somebody else in a row
     together: int = 0      # facts for the goodbye: solved after help was asked
     pairs: int = 0
+    past: tuple = field(default=(), repr=False)  # who played until the goodbye: no group any more, only a memory for "Játsszunk megint!"
     used: float = field(default_factory=time.monotonic, compare=False)
 
     @property
@@ -82,6 +83,12 @@ def current(conn):
     """The group of this conversation, also while it is only being asked for its names, or None."""
     group = getattr(conn, "kids_group", None)
     return group if group and (group.players or group.asked) and time.monotonic() - group.used < games.IDLE_SECONDS else None
+
+
+def _past(conn):
+    """The Group that has said goodbye a while ago, or None."""
+    group = getattr(conn, "kids_group", None)
+    return group if group and group.past and time.monotonic() - group.used < games.IDLE_SECONDS else None
 
 
 def _ready(conn):
@@ -116,8 +123,8 @@ def when_heard(conn, plan, activate=None):
             activate()
         before = _ready(conn)
         conn.kids_group = replace(plan.group, used=time.monotonic())
-        if plan.group.ready and not before:  # Nothing of the one who talked before is reused.
-            conn.kids_person = conn.kids_level = conn.kids_language = None
+        if plan.group.ready and not before:  # Nothing of the one who talked before is reused, and nobody of the home is guessed instead.
+            conn.kids_person, conn.kids_level, conn.kids_language = who.Person(introduced=True), None, None
         elif before and not plan.group.players and (one := getattr(conn, "kids_person", None)):
             conn.kids_asked = any(player.asked and not player.known and fold(player.name) == fold(one.name) for player in before.players)
     return heard
@@ -138,7 +145,7 @@ _WE = re.compile(r"\b(?:vagyunk|j[aá]tszunk|lesz[uü]nk)\b", re.I)
 _AND = re.compile(r"[,.!;:…]+|\b(?:[eé]s|meg|valamint)\b", re.I)
 _AROUND = frozenset("robi mikrobi szia sziasztok szervusz hello hali na jo hat de akkor most ma mi en a az itt kerlek legyszi bocsi".split())
 _QUIT = (r"(?:(?:mar|most|tobbet) )*(?:nem (?:jatszom|jatszik|akar(?:ok)? (?:tobbet )?jatszani)(?: (?:tovabb|tobbet|mar))*|kiszall(?:ok)?|abbahagyom|abbahagyja)")
-_QUITS = re.compile(rf"(?:(.+?) )?{_QUIT}")
+_QUITS = re.compile(rf"(?:(?!(?:mar|most|tobbet)\b)(.+?) )?{_QUIT}")
 _JOINS = re.compile(r"en is (?:jatszom|jatszok|jatszanek|beszallok|jovok|(?:szeretnek|akarok) jatszani)|hadd jatsszak en is|jatszhatok en is|beszallok")
 _JOINS_TOO = re.compile(r"(\w+) is (?:jatszik|jatszana|beszall)")
 _I_AM = re.compile(r"(?:en )?(\w+(?: \w+)?) vagyok")
@@ -392,6 +399,8 @@ def _reminder(conn, group):
 def _player(conn, services, name, age=None):
     """What the household knows about this name. A name that only resembles one of the family is somebody new."""
     found = who.resolve(conn, services, name=name, told=(age, None) if age else None)
+    if found.name and not first_names.same(name, found.name):  # Panni may be the Anna of this home, or a visitor.
+        return Player(name, age, who.EARLIER if age else who.UNKNOWN)
     return Player(found.name or name, found.age, who.EARLIER if found.source == who.SAID else found.source)
 
 
@@ -468,7 +477,7 @@ def _goodbye(conn, group):
         fact = say("group.fact.pairs", count=quiz.count(group.pairs))
     elif group.together:
         fact = say("group.fact.help")
-    return _plan(humor.RiddleMove("game_end", _join(fact, say("group.end"))), Group(group.players))  # The names stay for another game.
+    return _plan(humor.RiddleMove("game_end", _join(fact, say("group.end"))), Group(mode=group.mode, request=group.request, past=group.players))
 
 
 # --- Sentences of the group itself ---------------------------------------------------------------------------------------
@@ -478,13 +487,16 @@ def hear(conn, services, query):
     text, group = humor.without_hesitation(humor._transcript(query)), current(conn)
     if not text or getattr(conn, "lesson", None):
         return None
-    if not group and not getattr(conn, "kids_question", None) and not _WE.search(text) and not _COUNT.search(text) and not _PRESENTS.search(text):
+    if not group and not getattr(conn, "kids_question", None) and not _WE.search(text) and not _COUNT.search(text) and not _PRESENTS.search(text) \
+            and not _past(conn):
         return None  # Nearly every turn of every child: no file is read for it.
     known = who.known_names(conn, services)
     if group and group.asked and (plan := _reply(conn, services, group, text, known)):
         return plan
     if not (group and group.ready):
-        return None if getattr(conn, "story_active", False) else _start(conn, services, text, known)
+        if getattr(conn, "story_active", False):
+            return None
+        return _again(conn, services, text) or _start(conn, services, text, known)
     if quits := _quitting(group, text):
         return _asked_to_leave(conn, services, group, *quits)
     if (name := _joining(text, known)) and group.index(name) is None:
@@ -501,6 +513,29 @@ def hear(conn, services, query):
     if len(called) > 1 and set(map(fold, called)) != {fold(player.name) for player in group.players}:
         return _start(conn, services, text, known)  # Other children.
     return None
+
+
+_ONCE_MORE = re.compile(r"\b(?:megint|ujra|meg egyszer|egyutt)\b")
+
+
+def _again(conn, services, text):
+    """After the goodbye: "Játsszunk megint!", "Kvízezzünk újra!" or "Ketten játszunk!" brings the same children back."""
+    past = _past(conn)
+    if not past or "?" in text:
+        return None
+    if found := _introduced(text, ()):
+        (count, names), wish = found
+        if names or count != len(past.past):
+            return None
+    else:
+        rest, more = _ONCE_MORE.subn(" ", fold(text))
+        rest = " ".join(word for word in rest.split() if word not in _AROUND)
+        wish = _wants(rest)
+        if not more or not wish and rest not in ("jatsszunk", "jatszunk"):
+            return None
+    mode, request = wish or (past.mode, past.request)
+    hello = lines.of(conn).say("group.hello", names=games._listed([player.name for player in past.past]))
+    return _go(conn, services, Group(tuple(replace(player, streak=0) for player in past.past), mode=mode, request=request), hello)
 
 
 def _start(conn, services, text, known):
@@ -521,7 +556,7 @@ def _start(conn, services, text, known):
     if not names:
         return _plan(humor.RiddleMove("game_ask", lines.of(conn).say("group.names")), Group(mode=wish[0], request=wish[1], asked=NAMES, count=count))
     if count > len(names) == 1:
-        return _more_names(conn, Group(mode=wish[0], request=wish[1], count=count), names)
+        return _more_names(conn, Group(mode=wish[0], request=wish[1], count=count), [(names[0], None)])
     if count and count != len(names):
         return None  # Somebody is missing: the model asks.
     return _begin(conn, services, [(name, None) for name in names], wish)
@@ -542,10 +577,10 @@ def _reply(conn, services, group, text, known):
     if group.asked == NAMES:
         if who._DECLINE.fullmatch(fold(text)):
             return _several(conn, services, group.mode, group.request)
-        names, count = _heard_names(group, text, known)
-        if len(names) >= max(2, count):
-            return _begin(conn, services, [(name, None) for name in names], (group.mode, group.request))
-        return _more_names(conn, replace(group, count=count), names) if len(names) == len(group.players) + 1 else None
+        told, count = _heard_names(group, text, known)
+        if len(told) >= max(2, count):
+            return _begin(conn, services, told, (group.mode, group.request))
+        return _more_names(conn, replace(group, count=count), told) if len(told) == len(group.players) + 1 else None
     if group.turns:
         return None  # The model has said something since.
     if group.asked == AGE:
@@ -579,18 +614,19 @@ def _reply(conn, services, group, text, known):
     return None
 
 
-def _more_names(conn, group, names):
+def _more_names(conn, group, told):
     """Only one name was said, and more children play."""
-    return _plan(humor.RiddleMove("game_ask", lines.of(conn).say("group.name.more", name=names[-1])),
-                 replace(group, players=tuple(map(Player, names)), asked=NAMES, turns=0))
+    return _plan(humor.RiddleMove("game_ask", lines.of(conn).say("group.name.more", name=told[-1][0])),
+                 replace(group, players=tuple(Player(*one) for one in told), asked=NAMES, turns=0))
 
 
 def _heard_names(group, text, known):
-    """(all names so far, how many they are): brothers and sisters often answer one after the other, also with "Panni vagyok!"."""
+    """((name, age or None) of all so far, how many they are): brothers and sisters often answer one after the other, also with "Panni vagyok, hét éves!"."""
     found = _people(re.sub(r"\bvagyok\b", " ", text, flags=re.I), known) if "?" not in text else None
-    count, names = (found[0] or group.count, found[1]) if found else (group.count, [])
-    before = [player.name for player in group.players]
-    return before + [name for name in names if fold(name) not in map(fold, before)], count
+    count, told = (found[0] or group.count, [(name, None) for name in found[1]]) if found else (group.count, [])
+    if not found and (said := who.understood(text, known)) and said.name:
+        told = [(said.name, said.age or said.grade and who.age_from_grade(said.grade))]
+    return [(player.name, player.age) for player in group.players] + [one for one in told if group.index(one[0]) is None], count
 
 
 def _on(conn, services, group, lead=""):
@@ -676,8 +712,12 @@ _WRONG = frozenset(("quiz_wrong", "wrong", "game_hint"))
 def judged(conn, plan, query):
     """The plan of a turn with what the group adds to it. Every way into a turn ends here (modes.route, entry.plan)."""
     group = current(conn)
-    if plan is None or group is None or plan.group is not None:
+    if plan is None or plan.group is not None:
         return plan
+    if group is None:  # Who comes alone after the goodbye ends the memory of the group, too.
+        one = plan.listener or plan.overheard
+        alone = one and one.person.introduced and one.person.name or re.search(r"\begyedul\b", fold(humor._transcript(query)))
+        return replace(plan, group=GONE) if alone and _past(conn) else plan
     talk = plan.move.action in ("ordinary", "game_talk")
     try:
         if not group.ready:
@@ -685,7 +725,7 @@ def judged(conn, plan, query):
                 return replace(plan, group=GONE)
             names, _ = _heard_names(group, humor._transcript(query), who.known_names(conn, turn_record.bound(conn)))
             waits = group.turns + 1 < who.WAITS or len(names) > len(group.players)
-            return replace(plan, overheard=None, group=replace(group, players=tuple(map(Player, names)), turns=group.turns + 1) if waits else GONE)
+            return replace(plan, overheard=None, group=replace(group, players=tuple(Player(*one) for one in names), turns=group.turns + 1) if waits else GONE)
         plan = replace(plan, overheard=None)  # A name said during the game changes nobody else's age or level.
         if group.mode and (plan.move.action in ("quiz_end", "game_end") or talk and not plan.listener and (_held(conn) or group.asked) and _enough(humor._transcript(query))):
             return _goodbye(conn, group)
@@ -709,6 +749,10 @@ def _judge(conn, services, group, plan, text):
     riddle = getattr(move.game, "riddle", None)
     if move.action not in _WRONG or riddle and riddle.misses == game.riddle.misses:  # They only asked for a hint.
         return replace(plan, group=group)
+    shouted = _spoken_by(group, text)[0]
+    helper = next(i for i in ((group.turn + step) % len(group.players) for step in range(1, len(group.players) + 1)) if i != shouted)
+    if helper == group.turn and not group.helped:  # A wrong shout of the only other child costs nothing.
+        return _still(conn, lines.of(conn).say("group.wait", name=group.player.name), group)
     group = group.updated(group.turn, streak=0)
     if group.helped:
         if isinstance(game, humor.Riddle):
@@ -716,8 +760,7 @@ def _judge(conn, services, group, plan, text):
         return replace(plan, group=group)
     if riddle:  # The next clue waits until nobody can help.
         move = replace(move, game=replace(move.game, riddle=replace(riddle, hints_given=game.riddle.hints_given)))
-    helper = group.players[_next(group)].name
-    return replace(plan, move=replace(move, text=lines.of(conn).say("group.help", name=helper)), group=replace(group, helped=True, asked=HELP))
+    return replace(plan, move=replace(move, text=lines.of(conn).say("group.help", name=group.players[helper].name)), group=replace(group, helped=True, asked=HELP))
 
 
 def _assisted(conn, services, group, game, lead=""):
@@ -803,11 +846,13 @@ def _memory(conn, group, plan, game):
 
 # --- Starting a mode -----------------------------------------------------------------------------------------------------
 
-def listener(conn, fallback):
+def listener(conn, fallback, text):
     """Whom a tale or a game that is not played in turn is for: the youngest of the group."""
-    group = current(conn)
+    group, name = current(conn), fold(fallback.person.name)
     if not group:
         return fallback
+    if not group.ready and (fallback.source == who.SAID or fallback.person.introduced and (who.changes(conn, fallback) or name and name in fold(text))):
+        return fallback  # "Ketten vagyunk." was said before, but this child speaks of himself.
     if not group.ready or group.asked == PAIRS:
         return who.Listener(person=who.Person(introduced=True, group=True))
     return group.players[_youngest(group)].listener
@@ -851,10 +896,10 @@ def passed_on(conn, wanted, text, wish):
     if wish is None:
         return None
     if not (group and group.ready):
-        before = [(player.name, None) for player in group.players if fold(player.name) not in (fold(name) for name, _ in told)] if group else []
+        before = [(player.name, player.age) for player in group.players if fold(player.name) not in (fold(name) for name, _ in told)] if group else []
         wish = (group.mode, group.request) if group and not wish[0] else wish
         if group and group.asked == NAMES and len(told) == 1 and len(group.players) == len(before) and len(before + told) < max(2, group.count):
-            return _more_names(conn, replace(group, mode=wish[0], request=wish[1]), [name for name, _ in before + told])
+            return _more_names(conn, replace(group, mode=wish[0], request=wish[1]), before + told)
         return _begin(conn, services, before + told, wish) if told and len(before + told) > 1 else None
     age = said_by_child.age(wanted.age, text) if group.asked == AGE else None
     whose = said_by_child.name(wanted.who, text) or who.introduction(text, who.known_names(conn, services))  # An age belongs to the name it was said with.
@@ -873,11 +918,14 @@ def passed_on(conn, wanted, text, wish):
 
 def titled(conn, plan, ops):
     """The picture of a memory game with the name of the player whose turn it is."""
-    group = plan.group or current(conn)
-    if not ops or not group or not group.ready:
-        return ops
+    group, game = current(conn) if plan.group is None else plan.group, plan.move.game
     memory = games.NAMES[games.MEMORY].capitalize()
-    return [dict(op, text=f"{memory} – {group.player.name}") if op.get("id") == "title" and op.get("text") == memory else op for op in ops]
+    title = f"{memory} – {group.player.name}" if group and group.ready else memory
+    if ops:
+        return [dict(op, text=title) if op.get("id") == "title" and op.get("text") == memory else op for op in ops]
+    if plan.group is not None and plan.move.action == "game_wait" and isinstance(game, games.Memory) and boards.connected(conn):
+        return [{"op": "text", "id": "title", "text": title}]  # Somebody has left, and the cards stay as they are.
+    return ops
 
 
 def _data(value):

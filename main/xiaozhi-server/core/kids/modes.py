@@ -191,7 +191,7 @@ def enter(conn, services, move, mode, listener, text):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
     if found := group.enter(conn, services, move, mode, text):
         return found
-    listener = group.listener(conn, listener)
+    listener = group.listener(conn, listener, text)
     wish = _wish(text)
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))

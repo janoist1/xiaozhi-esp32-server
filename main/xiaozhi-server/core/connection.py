@@ -1535,7 +1535,8 @@ class ConnectionHandler:
             self.tts.store_tts_text(sid, text)
             if commit and not joke:
                 # Arm before publishing to TTS. A caption alone cannot start a game.
-                self.active_riddle = self.last_humor = None
+                stays = plan.group is not None and plan.group.ready and kids_state.open_game(self)  # Cut off before its first sound, the reply changes nothing.
+                self.active_riddle, self.last_humor = self.active_riddle if stays else None, None
                 self._pending_riddle = commit.activate
             if not inside:
                 self.tts.tts_text_queue.put(TTSMessageDTO(
