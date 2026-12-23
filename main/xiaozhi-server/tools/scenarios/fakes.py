@@ -16,8 +16,8 @@ MODEL = "claude-sonnet-5-6"  # The robot's model. Results with another one say l
 # It is in another, private repository; this is a copy of the add-on's folder.
 GATEWAY = Path(os.environ.get("MIKROBI_GATEWAY_DIR") or Path.home() / ".config/mikrobi/ai_gateway")
 
-# What the live gateway ran on 2026-12-22. A difference is only a warning: the replies may differ from the robot's.
-LIVE_SOURCE, LIVE_CLI = "844baf1c0c4a", "2.1.352"
+# What the live gateway (0.2.5) ran on 2026-12-24. A difference is only a warning: the replies may differ from the robot's.
+LIVE_SOURCE, LIVE_CLI = "b7b829426b36", "2.1.352"
 
 
 class Gateway:
@@ -47,7 +47,7 @@ class Gateway:
     def about(self):
         """The model, effort (not set on the live gateway either, so its default counts) and versions, for the report."""
         cli = subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.split(" ")[0].strip()
-        source = hashlib.sha256((GATEWAY / "gateway/providers/claude.py").read_bytes()).hexdigest()[:12]
+        source = hashlib.sha256(b"".join(path.read_bytes() for path in sorted((GATEWAY / "gateway").rglob("*.py")))).hexdigest()[:12]
         lines = [f"Model: {self.model}, effort {self.claude.effort}. Claude CLI {cli} here, {LIVE_CLI} on the live gateway."]
         if source != LIVE_SOURCE:
             lines.append(f"WARNING: the gateway source in {GATEWAY} ({source}) is not the live one ({LIVE_SOURCE}).")
