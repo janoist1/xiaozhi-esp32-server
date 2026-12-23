@@ -52,7 +52,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
+from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -301,6 +301,7 @@ class ConnectionHandler:
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
+        self.kids_group = None  # several children playing in turn (core/kids/group.py)
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
@@ -1500,7 +1501,7 @@ class ConnectionHandler:
         text = voiceid.output(self, f"{plan.lead} {text}" if plan.lead else text)
         item = commit.item if commit and not joke else None
         ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
-        ops = ops or kids_boards.unask(self)
+        ops = kids_group.titled(self, plan, ops) or kids_boards.unask(self)
         # Publish state and the entire playback turn under one ownership check.
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
@@ -1566,7 +1567,7 @@ class ConnectionHandler:
     def _take_move(self, move, sid, plan):
         """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
         previous = self.active_riddle
-        ops = kids_boards.riddle_step(previous, move) if kids_boards.connected(self) else None
+        ops = kids_group.titled(self, plan, kids_boards.riddle_step(previous, move)) if kids_boards.connected(self) else None
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
                 return False
@@ -1575,6 +1576,7 @@ class ConnectionHandler:
             self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
             self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
             self.kids_left, self.kids_judged, self._refused_move = None, (sid, move.text), sid
+            self._pending_riddle = kids_group.when_heard(self, plan, self._pending_riddle)
             if ops:
                 self._pending_board = (sid, ops)
         try:
@@ -2791,7 +2793,7 @@ class ConnectionHandler:
         with self._turn_lock:
             self._humor_closed = True
             self._pending_riddle = self._pending_board = self.kids_question = None
-            self.active_riddle = self.last_humor = self.kids_left = None
+            self.active_riddle = self.last_humor = self.kids_left = self.kids_group = None
         if unask := kids_boards.unask(self):
             kids_boards.publish(self, unask)
         thinking_filler.cancel(self)  # ai-robot
