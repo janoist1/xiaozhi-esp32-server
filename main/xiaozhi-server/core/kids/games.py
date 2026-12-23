@@ -320,6 +320,9 @@ def card_numbers(word, count):
 _PICTURE_FILLERS = _CARD_FILLERS | frozenset("masik masikat azt akarom kell hol nem tudom hat oke igen ugyanolyan ugyanolyat ilyet ilyen kep kepet robot".split()) - {"hol"}
 
 
+_COUNTED_PICTURES = re.compile(rf"\b(?:egy|k[eé]t)\s+(?={'|'.join(name.rstrip('aó') for name in PICTURES.values())})")  # "két autó" names no card 2.
+
+
 def _card_or_picture(game, text):
     """The cards of "a békát meg az ötöst": a picture stands for a card that was open before. None in the place of a picture whose card nobody has
     seen. The whole is None when the sentence is about something else."""
@@ -328,7 +331,7 @@ def _card_or_picture(game, text):
         return None
     waiting = game.shown if len(game.shown) == 1 else ()
     said, pictures = [], {fold(name): sign for sign, name in PICTURES.items()}
-    for word in fold(text).split():
+    for word in fold(_COUNTED_PICTURES.sub(" ", text)).split():
         sign = next((sign for name, sign in pictures.items() if word == name or word.startswith(name) and word[len(name):] in quiz._ENDINGS), None)
         if sign:
             said.append(sign)
@@ -339,6 +342,8 @@ def _card_or_picture(game, text):
     if not any(isinstance(one, str) for one in said):
         return None
     used = {*waiting, *(one - 1 for one in said if isinstance(one, int))}
+    if len(used) > 1:  # "Kettő meg hat, békák!": the numbers are the move, the pictures only say what is there.
+        return [one for one in said if isinstance(one, int)]
     found = []
     for one in said:
         if isinstance(one, str):
@@ -379,12 +384,13 @@ def _open_cards(game, text):
     unclear = lambda key, **slots: humor.RiddleMove("game_unclear", say(key, **slots), replace(game, unclear=0))  # noqa: E731
     if any(not 1 <= n <= len(game.cards) for n in numbers):
         return unclear("memory.range", count=len(game.cards))
-    if len(numbers) + len(waiting) > 2:
+    opened = tuple(dict.fromkeys((*waiting, *(n - 1 for n in numbers))))  # A card named again is no further card: "Három! Az a három!"
+    if len(opened) > 2:
         return unclear("memory.first.teach" if waiting else "memory.many")
-    opened = (*waiting, *(n - 1 for n in numbers))
     if any(i in game.found for i in opened):
         return unclear("memory.taken")
-    twice, opened = len(set(opened)) != len(opened), tuple(dict.fromkeys(opened))
+    # Only the open card, or "kettő és kettő" in one breath.
+    twice = len(opened) == 1 and (waiting or any(len(cards_said(part, len(game.cards)) or ()) > 1 for part in re.split(r"[.,!?;:…]+", text)))
     named = [f"{_CARDS[i + 1]} {PICTURES[game.cards[i]]}" for i in opened]
     said = " ".join(s[:1].upper() + s[1:] + "." for s in named[len(waiting):])
     if twice:  # Named once, it is open now and waits for another one.

@@ -990,6 +990,22 @@ def test_two_known_pictures_open_two_cards():
     assert move.action != "game_unclear" and move.game.tries == 1 and move.game.seen == {0, 1} and "béka" in move.text and "virág" in move.text
 
 
+@pytest.mark.parametrize("text, shown, opened", [
+    ("Akkor az egyes párja a hatos! Egy meg hat.", (), {0, 5}), ("Oké. Akkor egyes meg hatos, két kutya.", (), {0, 5}), ("Kettő meg öt, a két béka!", (), {1, 4}),
+    ("Béka! A béka a kettes meg az ötös! Kettő meg öt!", (), {1, 4}), ("meg… a kutya! Négy meg hat!", (), {3, 5}), ("Három! Az a három!", (0,), {0, 2}), ("Egyes meg hatos!", (0,), {0, 5}),
+    ("Három! Az a három!", (), {2}), ("Egy kutyát meg a négyest!", (), {0, 3}), ("Négy meg egy, kutya!", (), {0, 3})])
+def test_a_card_named_again_is_no_further_card(text, shown, opened):
+    game = games.Memory(cards=("🐶", "🐸", "🌷", "🌷", "🐸", "🐶"), shown=shown, seen=frozenset({0, 1}))
+    move = humor.current_move(player(game), text)
+    assert move.action == "game_move" and set(move.game.shown) | move.game.found == opened and not has(move.text, "memory.same")
+
+
+@pytest.mark.parametrize("text, key", [("Egy, kettő, három!", "memory.many"), ("Kettő és kettő!", "memory.same")])
+def test_three_cards_are_too_many_and_one_is_no_pair(text, key):
+    move = humor.current_move(player(games.Memory(cards=tuple("🐶🐸🌷🌷🐸🐶"))), text)
+    assert move.action == "game_unclear" and has(move.text, key)
+
+
 def test_an_unseen_picture_asks_for_a_number_and_shows_nothing():
     cards = ("🐸", "🌷", "🌷", "🍎", "🐸", "🍎")
     game = games.Memory(cards=cards, shown=(0,), seen=frozenset({0}), found=frozenset({1, 2}))
