@@ -248,7 +248,7 @@ def set_timer(conn, timer):
         return board_offer.timer_needs(conn, timer)
     start = f"Rendben, {spell(timer.seconds)}{' szünet' if timer.label else ''}."
     said = f"{start} Szólok, ha letelt." if timer.seconds <= SHORT else \
-        f"{start} A táblán látod, mennyi van hátra. Ha elalszom közben, a tábla jelez." if lines.of(conn).teach("timer.board", times=1) else start
+        f"{start} A táblán látod, mennyi van hátra, és az is jelzi, ha letelt." if lines.of(conn).teach("timer.board", times=1) else start
     return Step(said, _wind(conn, timer), lambda: ops(_desks.get(_key(conn))), note="timer")
 
 

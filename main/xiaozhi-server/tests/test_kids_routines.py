@@ -185,7 +185,8 @@ def test_long_timer_needs_a_board(conn, clock):  # noqa: F811
     assert any(line in said for line in lines.catalog()["board.instead.timer"]) and routines.desk_of(conn) is None
     assert "ötperces" in say(conn, "Indíts időzítőt!") and "egy órát" in say(conn, "Állíts be 90 perces időzítőt!")
     with patch.object(boards, "connected", return_value=True), patch.object(boards, "publish") as publish:
-        assert "a tábla jelez" in say(conn, "Tartsunk tíz perc szünetet!")
+        said = say(conn, "Tartsunk tíz perc szünetet!")
+        assert "az is jelzi, ha letelt" in said and "alszom" not in said
         listen(conn)
         assert not publish.called and conn.last_activity_time == 0  # The robot may fall asleep.
         routines.leaving(conn)
