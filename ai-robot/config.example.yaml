@@ -257,6 +257,8 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # portal:
 #   enabled: true
 #   public_base_url: https://robot.example.org  # Optional if board.public_base_url is set
+#   trusted_proxies: [127.0.0.1]  # Where the tunnel connects from. Without it parents cannot sign in with the robot's number
+#   parent_pin: false             # true: the sign-in also asks for the PIN set in the private admin
 
 # Server-side tools. Enable with `Intent: function_call` above. home_control (Home Assistant: lights, thermostat,
 # temperatures) is offered only to devices whose household has a home_assistant block in households.yaml, e.g.

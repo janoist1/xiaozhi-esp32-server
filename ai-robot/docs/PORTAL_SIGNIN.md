@@ -12,7 +12,8 @@ the robot says at home when somebody there asks for it (the approval).
 3. On `/portal/login` the parent types the family code and the number. `POST signin {code, number}` checks both in one step, uses the number up and
    sets the session cookie: random 256 bits, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`.
 4. If the robot is connected and not busy it says: "Valaki belépett a családi oldalra. Ha nem ti voltatok, mondd: Léptess ki mindenkit!" If it sleeps,
-   it says so at the start of the next conversation, also after a restart (stored with the session). It is never woken for this.
+   it says so in the next conversation after a short silence, also after a restart (stored with the robot, so the end of the session does not hide it). It is never woken
+   for this. If it is cut off, it says it once more, then in the next conversation.
 
 **Why not the other way round** (the page shows a number, the parent says it): then strangers who know the code can fill the waiting places or cause
 wrong tries and lock the family out, a misheard number can approve another browser, and the spoken number passes the recognition logs, the phrase
@@ -27,18 +28,20 @@ puts it into the history as any sentence; it is used or expired soon.)
 
 ## The number
 - 10 digits, spoken as five pairs from 10 to 99 (5.9 billion). In memory only, bound to the robot's present assignment. One live number per robot, valid
-  for 3 minutes, used once. Within that time "Mondd még egyszer!" and a new request repeat the same number.
+  for 3 minutes, used once. Within that time "Mondd még egyszer!" and a new request repeat the same number, with the time that is left ("Egy percig jó.").
 - At most 10 new numbers an hour per robot. Then the robot says plainly when to try again; the owner can lift this in the private admin.
 - Only on a connection that proved the robot's device key, by a flag of its own taken from the key fingerprint (`ota_verified` also needs the OTA store).
   Never in the public demo.
 - It never reaches the model, the dialogue, the history, the memories, the turn record, a log, the phrase cache or a barge-in recording on disk: there the sentence
   stands without the digits, or nothing. Azure's speech service gets it, as every sentence, and the robot's screen shows it.
 - The speech is a turn of its own, marked private by its `sentence_id` before anything is queued, because the voice code cuts sentences into segments. The model's tool
-  returns a fixed text without digits, and the server speaks after that turn.
+  returns a fixed text without digits, and the server speaks after that turn. Only with a voice whose code keeps private speech out of its logs (`private_speech`: azure and multi);
+  with another voice there is no number and no tool.
 - Not while an update question or another question of the server is open.
 
 ## Checking a sign-in
-- **Cheap first:** limiter, then code and number, all in memory. Only a match takes a worker, the lock and the file. A flood of wrong tries must not use up the portal's 8 workers.
+- **Cheap first:** limiter, then code and number, all in memory. Only a match takes a worker, the lock and the file. A flood of wrong tries must not use up the portal's 8 workers. When these are all busy, everybody gets 503 before
+  the number is looked at.
 - Every failure gets the same answer: "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!" Nothing tells whether
   the code exists, the robot is online or a number is live.
 - A wrong try never ends the live number and never blocks the robot; else a stranger could lock the family out. Wrong tries with an existing code are counted in memory, and the
@@ -50,9 +53,10 @@ puts it into the history as any sentence; it is used or expired soon.)
   than the Pi is expected to answer, 1 in 3,300 and 1 in 33,000. With 8 digits the first would have been 1 in 180, so the number has 10.
 - The source is the Cloudflare address, and only when the peer is a trusted proxy. `portal.trusted_proxies` is required: without it the sign-in stays off, because
   all visitors would share one source. The owner's one-time link gets the same limit per source instead of 10 a minute for everybody.
-- The number, the sessions and the one-time links live under one lock with a generation per assignment. "Léptess ki mindenkit!", a new household and a removed robot raise it,
-  and the sign-in checks it again before it writes the session. It is raised in memory first: if the file cannot be written, no session is valid until it can, and the robot says
-  "kész" only after that.
+- Two locks: one for the file (workers only) and a short one for the memory, never held during file work or scrypt. The live number itself is the generation of an assignment, and a
+  robot whose sign-out is not written yet is marked as closed. "Léptess ki mindenkit!", a new household and a removed robot
+  drop the number, and the sign-in checks it again before it writes the session. The memory comes first: if the file cannot be written, no session is valid until it can, and the robot
+  says "kész" only after that. If the server restarts before that, the old sessions of the file are valid again; the robot has said that it did not work.
 
 ## Sessions
 - End after 2 hours without use (written at most once a minute) and after 24 hours at the latest (30 days before). At most 5 per robot; the oldest gives way.
@@ -97,13 +101,14 @@ All under `/portal/api/`, JSON, with the present Origin, `X-Mikrobi-Portal: 1` a
 | Request | Answer |
 |---|---|
 | `GET signin` | `{"enabled": true, "pin": false}`: whether the page shows the form and the PIN field. The same for everybody |
-| `POST signin {code, number, pin?}` | 200 `{"ok": true}` and the cookie; 401 the one sentence for every failure; 429 |
-| `POST approve {number, pin?}` | 200 `{"ok": true, "approved_until": <unix seconds>}`; 401; 429 |
+| `POST signin {code, number, pin?}` | 200 `{"ok": true}` and the cookie; 401 the one sentence for every failure, never with a reason; 429 with `Retry-After` (seconds); 503 when busy |
+| `POST approve {number, pin?}` | 200 `{"ok": true, "approved_until": <unix seconds>}`; 401 with `"reason": "number"` for a wrong number or PIN, without a reason when the session has ended; 429 with `Retry-After` |
 | any protected action | 403 `{"error": ..., "reason": "approval"}` without a fresh approval |
-| `GET sessions` | `{"sessions": [{"id", "name", "started", "last_used", "current"}], "approved_until"}`; `id` is a random public id |
+| `GET sessions` | `{"sessions": [{"id", "name", "started", "last_used", "current"}], "approved_until"}`; `id` is a random public id. `started`, `last_used` and `approved_until` are unix seconds, `approved_until` is null without a fresh approval |
 | `DELETE sessions {id}` | ends one; `POST logout-all` ends all, as today |
 | `GET board`, `GET board/qr` | read only, need an approval; `{"url": null}` when there is no link |
-| `POST board/create`, `POST board/rotate` | need an approval |
+| `POST board/create`, `POST board/rotate` | need an approval; 404 "Ezen a szerveren nincs beállítva a tábla címe." without a board address |
 
 Private admin (`/api/portal/...`, the selected robot): `GET status` `{"code", "sessions", "pin_required", "pin_set", "numbers_blocked_until", "guessing", "signin_ready"}`;
-`POST code` (replace), `POST unblock`, `POST pin {"pin": "123456" | null}`; `POST link` and `POST logout-all` as today. `signin_ready` is false without `portal.trusted_proxies`.
+`POST code` (replace), `POST unblock`, `POST pin {"pin": "123456" | null}`; `POST link` and `POST logout-all` as today. `sessions` is a count, `numbers_blocked_until` is unix seconds or null.
+`signin_ready` is false without `portal.trusted_proxies`; a missing PIN is seen from `pin_required` and `pin_set`.
