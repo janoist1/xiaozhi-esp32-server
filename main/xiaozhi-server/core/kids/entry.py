@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import games, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
+from core.kids import games, group, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
 
@@ -38,6 +38,7 @@ class Choice:
     seconds: int = 0
     who: str = field(default="", repr=False)
     age: int | None = None
+    players: tuple = field(default=(), repr=False)  # (name, age) of several children
 
 
 def available(conn):
@@ -50,7 +51,7 @@ def model_decides(conn, text):
             and allowed(conn, "server_plugin", "start_mode") and languages.undecided(conn, text))
 
 
-def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None):
+def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None):
     """The checked arguments of the tool; ValueError tells the model what is wrong."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
@@ -65,13 +66,26 @@ def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=Non
     code = LANGUAGES.get(language) if isinstance(language, str) else None
     if kind == languages.KIND and not code and language not in (None, "", "none"):
         raise ValueError(f"language must be one of {', '.join(LANGUAGES)}")
-    return Choice(kind, code or "", " ".join(str(topic or "").split())[:80], seconds, str(who or ""), age)
+    return Choice(kind, code or "", " ".join(str(topic or "").split())[:80], seconds, str(who or ""), age, group.players(players))
 
 
 def plan(conn, wanted, text, speaker):
     """The modes.Plan of a choice, or None when it cannot start. Reads files, so never under the turn lock.
 
     text is what the child said: an age or a name in it counts as usual."""
+    return group.judged(conn, group.passed_on(conn, wanted, text, _wish(wanted, text)) or _plan(conn, wanted, text, speaker), text)
+
+
+def _wish(wanted, text):
+    """What a group would play: (mode, request), or None when it is nothing for a group."""
+    if wanted.kind in _GAMES:
+        return "game", _GAMES[wanted.kind]
+    if wanted.kind == TALE:
+        return "story", f"Kérek egy mesét! {_tale_words(wanted.topic)}".strip()
+    return {QUIZ: ("quiz", ""), RIDDLE: ("riddle", ""), MENU: ("", "")}.get(wanted.kind)
+
+
+def _plan(conn, wanted, text, speaker):
     services, move = turn_record.bound(conn), humor.RiddleMove
     if wanted.kind == STOP:
         game = state.open_game(conn)
@@ -182,7 +196,7 @@ def waiting(conn):
     """What the model must know while a question of ours is open, or ""."""
     asked = getattr(conn, "kids_question", None)
     if not asked or not getattr(conn, "kids_waits", False):
-        return ""
+        return group.waiting(conn)
     person, kind = getattr(conn, "kids_person", None) or who.Person(), _waiting_kind(asked)
     name = modes._quoted(person.name) if person.name else "the listener"
     question = {who.CONFIRM: f"whether this is {modes._quoted(asked.maybe)}", who.AGE: f"how old {name} is"}.get(

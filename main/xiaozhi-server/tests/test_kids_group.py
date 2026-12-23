@@ -1,0 +1,590 @@
+"""Group mode: two to four children playing in turn. No provider, robot or network; invented names only."""
+import json
+import logging
+import re
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+import pytest
+
+from core.kids import boards, entry, games, group, lines, listener as who, quiz, state
+from core.utils import humor
+from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
+from tests.test_kids_entry import play as voice, talk  # noqa: F401 (fixture)
+from tests.test_kids_modes import HOME, conn, live, shown  # noqa: F401 (fixtures)
+from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
+
+TWO = "Panni és Zsombi vagyunk, kvízezzünk!"
+
+
+def has(text, key):
+    """Whether the text has a line of this key. A slot is a name or two, never half a sentence."""
+    return any(re.search(re.sub(r"\\{\w+\\}", r"[\\wáéíóöőúüű]+(?:(?:,| és) \\w+)*", re.escape(line)), text) for line in lines.catalog()[key])
+
+
+class Party:
+    """A conversation through chat(), each reply heard to its end."""
+
+    def __init__(self, talk):
+        self.real, self.board, self._say = talk
+        self.real.config = {}
+
+    def say(self, text, *answers, heard=True):
+        self._say(text, *answers)
+        said = " ".join(self.real.said)
+        if heard:
+            voice(self.real) if self.real.said else self.real._finish_riddle_start(self.real.sentence_id, heard=True)
+        return said
+
+    def family(self, **ages):
+        for name, age in ages.items():
+            self.real.services.family.remember(HOME, name, age=age, source="introduced")
+
+    @property
+    def game(self):
+        return self.real.active_riddle
+
+    @property
+    def group(self):
+        return group.current(self.real)
+
+    @property
+    def turn(self):
+        return self.group.player.name
+
+    @property
+    def calls(self):
+        return self.real.llm.response_with_functions.call_count
+
+    def right(self):
+        game = getattr(self.game, "riddle", self.game)
+        return game.item["answer"] + "!"
+
+    def wrong(self):
+        if isinstance(self.game, quiz.Quiz):
+            return next(o for i, o in enumerate(self.game.options) if o != self.game.item["answer"] and i != self.game.gone) + "!"
+        item = getattr(self.game, "riddle", self.game).item
+        return next(word for word in ("Párna!", "Kugli!", "Cipó!") if not humor._near_answer(item, word))
+
+
+@pytest.fixture
+def party(talk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(humor, "_identity", lambda conn, name="": ("", None))  # No history of played questions on the disk.
+    found = Party(talk)
+    found.family(Panni=5, Zsombi=8, Marci=12)
+    return found
+
+
+def names(party):
+    return [player.name for player in party.group.players]
+
+
+# --- Start ---------------------------------------------------------------------------------------------------------------
+
+KNOWN = ["Panni", "Zsombi"]
+
+
+@pytest.mark.parametrize("text, count, called, wish", [
+    ("Ketten játszunk!", 2, [], None), ("Hárman vagyunk.", 3, [], None), ("Mi most négyen játszunk, Robi!", 4, [], None),
+    ("Zsófi és Bence vagyunk.", 0, ["Zsófi", "Bence"], None), ("Zsófi, Bence és Lili vagyunk!", 0, ["Zsófi", "Bence", "Lili"], None),
+    ("Hárman vagyunk: Zsófi, Bence meg Lili.", 3, ["Zsófi", "Bence", "Lili"], None), ("Ketten játszunk, kvízezzünk!", 2, [], ("quiz", "")),
+    ("Kvízezzünk! Ketten vagyunk.", 2, [], ("quiz", "")), ("Ketten játszunk memóriát!", 2, [], ("game", "memory")),
+    ("Zsófi és Bence vagyunk, mondj egy találós kérdést!", 0, ["Zsófi", "Bence"], ("riddle", "")),
+    ("Zsófi és Bence vagyunk. Mesélj egy mesét!", 0, ["Zsófi", "Bence"], ("story", "Mesélj egy mesét!"))])
+def test_a_whole_sentence_starts_a_group(text, count, called, wish):
+    assert group._introduced(text, KNOWN) == ((count, called), wish)
+
+
+@pytest.mark.parametrize("text", [
+    "Anyával voltunk ketten a boltban.", "Ketten vagyunk testvérek.", "Ketten játszunk?", "Ketten.", "Zsófi vagyok.", "Zsófi vagyunk.", "Éhesek és szomjasak vagyunk.",
+    "Zsófi és Bence elmentek.", "Zsófi és Bence a barátaim.", "Ketten vagyunk, de anya is itt van.", "Azt mondta: \"Ketten vagyunk\".", "Kvízezzünk!",
+    "Ketten játszunk a kutyámmal a kertben.", "Hárman vagyunk, mi az a hold?"])
+def test_anything_more_is_left_to_the_model(text):
+    assert group._introduced(text, KNOWN) is None
+
+
+def test_plain_talk_makes_no_group_of_a_game_for_one(party):
+    party.say("Panni vagyok, kvízezzünk!")
+    party.say("Anyával voltunk ketten a boltban.", "Jaj, de jó!")
+    assert party.group is None and isinstance(party.game, quiz.Quiz)
+
+
+def test_a_count_asks_for_the_names_once(party):
+    said = party.say("Ketten játszunk, kvízezzünk!")
+    assert has(said, "group.names") and party.group.asked == group.NAMES and party.calls == 0
+    said = party.say("Panni és Zsombi.")
+    assert has(said, "group.hello") and has(said, "group.first") and party.turn == "Panni" and party.game.item["band"] == "4-6"
+    assert party.group.players[1].age == 8 and party.calls == 0
+
+
+def test_the_names_may_come_one_after_the_other(party):
+    party.say("Ketten játszunk, kvízezzünk!")
+    party.say("Panni.", "És a másik?")
+    assert party.calls == 1 and names(party) == ["Panni"]
+    party.say("Zsombi!")
+    assert names(party) == ["Panni", "Zsombi"] and isinstance(party.game, quiz.Quiz)
+
+
+def test_names_answer_the_question_who_is_there(party):
+    assert party.say("Kvízezzünk!") and party.real.kids_question
+    said = party.say("Panni és Zsombi.")
+    assert has(said, "group.first") and isinstance(party.game, quiz.Quiz) and party.real.kids_question is None
+
+
+@pytest.mark.parametrize("reply", ["Nem mondjuk meg.", "Titok!", "Nem."])
+def test_without_names_it_is_a_game_for_several_children(party, reply):
+    party.say("Ketten játszunk, kvízezzünk!")
+    if reply == "Nem mondjuk meg.":  # Not in the list of plain refusals: the model starts it.
+        party.say(reply, [("start_mode", dict(kind="quiz"))])
+    else:
+        party.say(reply)
+    assert isinstance(party.game, quiz.Quiz) and party.group is None and party.real.kids_person.group
+    assert party.say(party.right()) and "Kivel" not in " ".join(party.real.said)
+
+
+def test_more_than_four_play_in_pairs(party):
+    assert has(party.say("Öten vagyunk, kvízezzünk!"), "group.too_many")
+    party.say("Igen!")
+    assert isinstance(party.game, quiz.Quiz) and party.real.kids_person.group and party.group is None
+
+
+def test_without_a_game_one_is_offered(party):
+    said = party.say("Panni és Zsombi vagyunk.")
+    assert has(said, "group.hello") and has(said, "group.offer")
+    said = party.say("Találós kérdést!")
+    assert isinstance(party.game, humor.Riddle) and has(said, "group.first")
+
+
+def test_the_running_game_goes_on_with_the_group(party):
+    party.say("Panni vagyok, kvízezzünk!")
+    party.say("Ketten játszunk!")
+    assert has(party.say("Panni és Zsombi."), "group.first") and isinstance(party.game, quiz.Quiz)
+
+
+# --- Age and level -------------------------------------------------------------------------------------------------------
+
+def test_an_unknown_age_is_asked_at_the_first_turn_only(party):
+    said = party.say("Panni és Lili vagyunk, kvízezzünk!")
+    assert not has(said, "group.age")
+    said = party.say(party.right())
+    assert has(said, "group.age") and "Lili" in said and party.group.asked == group.AGE
+    said = party.say("Tíz.")
+    assert party.game.item["band"] == "10-13" and has(said, "group.next") and party.turn == "Lili"
+    party.say(party.right())
+    assert not has(party.say(party.right()), "group.age")
+    assert "Lili" not in [m["name"] for m in party.real.services.family.members(HOME)]
+
+
+def test_no_age_starts_easy_and_two_right_answers_make_it_harder(party):
+    party.say("Lili és Panni vagyunk, kvízezzünk!")
+    party.say("Nem mondom meg.")
+    levels = []
+    for _ in range(6):
+        levels.append((party.turn, party.game.item["band"]))
+        party.say(party.right())
+    assert levels == [("Lili", "4-6"), ("Panni", "4-6")] * 2 + [("Lili", "7-9"), ("Panni", "4-6")]
+
+
+def test_after_a_turn_of_talk_a_number_is_for_the_model(party):
+    party.say("Lili és Panni vagyunk, kvízezzünk!")
+    party.say("Miért kérdezed ezt tőlünk, te robot?", "Hogy neked valót kérdezzek.")
+    assert party.group.asked == group.AGE and "how old" in entry.waiting(party.real)
+    party.say("Hét.", [("start_mode", dict(kind="quiz", age=7))])
+    assert party.calls == 1 and party.turn == "Lili" and party.game.item["band"] == "7-9"
+
+
+def test_an_age_said_in_a_group_is_never_stored(party):
+    party.family(Lili=None)
+    party.say("Lili és Panni vagyunk, kvízezzünk!")
+    party.say("Hét.")
+    party.say("Panni vagyok, kiszállok.")
+    party.say("Kvízezzünk!")
+    assert party.game.item["band"] == "7-9"
+    assert "7" not in str([m.get("age") for m in party.real.services.family.members(HOME) if m["name"] == "Lili"])
+
+
+# --- Turns ---------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("request_, kind", [("kvízezzünk!", quiz.Quiz), ("mondj egy találós kérdést!", humor.Riddle), ("játsszunk szókitalálót!", games.WordGame)])
+def test_the_next_question_comes_at_once_and_fits_the_next_player(party, request_, kind):
+    party.say(f"Panni és Marci vagyunk, {request_}")
+    before = party.game
+    with patch.object(party.real.services.family, "remember") as stored:
+        said = party.say(party.right())
+    assert isinstance(party.game, kind) and party.game is not before and party.turn == "Marci" and not stored.called
+    assert has(said, "group.right.name") and "Panni" in said and has(said, "group.next")
+    assert not any(has(said, key) for key in ("quiz.next", "quiz.right", "riddle.right", "word.right", "game.again"))
+    assert party.group.players[1].listener.band["id"] == "10-13"
+    if kind is not humor.Riddle:
+        assert party.game.item["band"] == "10-13"
+
+
+@pytest.mark.parametrize("request_", ["kvízezzünk!", "mondj egy találós kérdést!", "játsszunk szókitalálót!"])
+def test_a_miss_asks_another_player_and_then_helps_itself(party, request_):
+    party.say(f"Panni és Zsombi vagyunk, {request_}")
+    first = party.game
+    said = party.say(party.wrong())
+    assert has(said, "group.help") and "Zsombi" in said and party.turn == "Panni" and party.game.item == first.item
+    assert not has(said, "quiz.wrong") and not has(said, "riddle.wrong") and not has(said, "word.miss")
+    said = party.say(party.wrong())
+    if isinstance(first, quiz.Quiz):
+        assert first.item["answer"] in said and party.turn == "Zsombi"
+    else:
+        given = getattr(party.game, "riddle", party.game)
+        assert given.hints_given == 1 and given.item["hints"][0] in said and party.turn == "Panni"
+        for _ in range(4):
+            if party.turn == "Panni":
+                said = party.say(party.wrong())
+        assert party.turn == "Zsombi" and party.group.together == 0
+
+
+def test_a_yes_to_help_keeps_the_question_and_the_team_is_praised(party):
+    party.say(TWO)
+    party.say(party.wrong())
+    asked = party.game.item
+    assert has(party.say("Igen!"), "group.help.yes") and party.game.item == asked and party.group.helped
+    said = party.say(party.right())
+    assert has(said, "group.right.team") and not has(said, "group.right.name") and party.group.together == 1 and party.turn == "Zsombi"
+
+
+@pytest.mark.parametrize("request_", ["kvízezzünk!", "mondj egy találós kérdést!", "játsszunk szókitalálót!"])
+def test_a_no_to_help_is_no_wrong_answer(party, request_):
+    party.say(f"Panni és Zsombi vagyunk, {request_}")
+    party.say(party.wrong())
+    before = party.game
+    said = party.say("Nem.")
+    if isinstance(before, quiz.Quiz):
+        assert before.item["answer"] in said and party.turn == "Zsombi"
+    else:
+        assert getattr(before, "riddle", before).item["hints"][0] in said and party.turn == "Panni"
+
+
+def test_a_requested_hint_is_no_miss(party):
+    party.say("Panni és Zsombi vagyunk, játsszunk szókitalálót!")
+    assert not has(party.say("Segítség!"), "group.help") and party.group.asked == "" and not party.group.helped
+
+
+def test_only_a_sure_answer_is_praised_by_name(party):
+    party.say(TWO)
+    said = party.say("Én tudom! " + party.right())
+    assert has(said, "group.right.team") and party.turn == "Zsombi"
+    said = party.say("Zsombi vagyok, " + party.right())
+    assert has(said, "group.right.name") and party.turn == "Panni"
+
+
+@pytest.mark.parametrize("before", ["Zsombi: ", "Zsombi vagyok, én tudom, ", "Zsombi súgott! "])
+def test_a_shouted_answer_counts_and_the_player_gets_another_question(party, before):
+    party.say(TWO)
+    first = party.game.item
+    said = party.say(before + party.right())
+    assert party.turn == "Panni" and party.game.item != first and party.game.item["band"] == "4-6" and first["explanation"] in said
+    assert "Panni" in said and not has(said, "group.right.name") and not has(said, "group.wait") and party.calls == 0
+    assert has(party.say(before + party.right()), "group.wait") and party.turn == "Panni"
+    party.say(party.right())
+    assert party.turn == "Zsombi" and party.group.shouts == 0
+
+
+def test_a_full_round_asks_once_whether_to_go_on(party):
+    party.say(TWO)
+    asked = [has(party.say(party.right()), "group.round") for _ in range(10)]
+    assert asked == [False] * 9 + [True] and party.group.asked == group.MORE
+    assert has(party.say("Igen, mehet!"), "group.next") and party.turn == "Panni"
+    assert not has(party.say(party.right()), "group.round")
+
+
+def test_no_more_rounds_end_with_what_really_happened(party):
+    party.say(TWO)
+    party.say(party.wrong())
+    party.say(party.right())
+    for _ in range(9):
+        party.say(party.right())
+    said = party.say("Nem, köszönjük.") if party.group.asked != group.MORE else party.say("Nem.")
+    assert has(said, "group.fact.help") and has(said, "group.end") and party.game is None
+
+
+@pytest.mark.parametrize("request_", ["kvízezzünk!", "mondj egy találós kérdést!", "játsszunk szókitalálót!", "játsszunk memóriát!"])
+def test_a_stop_says_goodbye_to_all(party, request_):
+    party.board.subscribe()
+    party.say(f"Panni és Zsombi vagyunk, {request_}")
+    said = party.say("Hagyjuk abba!")
+    assert has(said, "group.end") and not has(said, "group.fact.help") and not has(said, "group.fact.pairs") and party.game is None and party.calls == 0
+
+
+def test_after_help_only_the_one_who_says_the_name_is_praised(party):
+    party.say(TWO)
+    party.say(party.wrong())
+    assert has(party.say("Panni vagyok, " + party.right()), "group.right.name")
+
+
+def test_a_question_beside_the_answer_is_for_the_model_and_the_turn_passes_later(party):
+    party.say(TWO)
+    first = party.game.item
+    party.say(party.right() + " Az hol lakik, és mit szokott reggelizni?", "Úgy van! Jöhet a következő?")
+    assert party.calls == 1 and party.game.solved and party.turn == "Panni" and party.group.done
+    party.say("Igen!")
+    assert party.turn == "Zsombi" and party.game.item != first
+
+
+def test_a_taken_back_answer_ends_nothing(party):
+    party.say(TWO)
+    party.say("Mégse!", "Rendben, gondolkodj!")
+    assert party.group.mode == "quiz" and party.turn == "Panni"
+
+
+# --- Memory --------------------------------------------------------------------------------------------------------------
+
+def pair(game):
+    left = [i for i in range(len(game.cards)) if i not in game.found]
+    return next((a + 1, b + 1) for a in left for b in left if a < b and game.cards[a] == game.cards[b])
+
+
+def miss(game):
+    left = [i for i in range(len(game.cards)) if i not in game.found]
+    return next((a + 1, b + 1) for a in left for b in left if a < b and game.cards[a] != game.cards[b])
+
+
+def test_a_pair_keeps_the_turn_and_a_miss_passes_it(party):
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    assert "Memória – Panni" in shown(party.board) and len(party.game.cards) == 6
+    said = party.say("%d és %d" % miss(party.game))
+    assert has(said, "group.memory.next") and party.turn == "Zsombi" and "Memória – Zsombi" in shown(party.board)
+    said = party.say("%d és %d" % pair(party.game))
+    assert has(said, "group.memory.again") and party.turn == "Zsombi" and said.index("pár") < said.rindex("Zsombi")
+    party.say("%d és %d" % pair(party.game))
+    said = party.say("%d és %d" % pair(party.game))
+    assert has(said, "group.round") and not has(said, "game.again")
+    said = party.say("Nem.")
+    assert has(said, "group.fact.pairs") and "három" in said
+
+
+def test_one_card_does_not_pass_the_turn(party):
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    party.say("1")
+    assert party.turn == "Panni" and "Memória – Panni" in shown(party.board)
+
+
+def test_one_pair_alone_is_no_fact(party):
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    party.say("%d és %d" % pair(party.game))
+    assert not has(party.say("Hagyjuk abba!"), "group.fact.pairs")
+
+
+# --- Joining and leaving -------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", ["Én is játszom, Marci vagyok!", "Marci vagyok, én is játszom!", "Marci is játszik!"])
+def test_a_newcomer_comes_after_the_current_player(party, text):
+    party.say(TWO)
+    asked = party.game.item
+    said = party.say(text)
+    assert has(said, "group.joined") and names(party) == ["Panni", "Marci", "Zsombi"] and party.game.item == asked and asked["question"] in said
+    party.say(party.right())
+    assert party.turn == "Marci"
+
+
+def test_a_fifth_child_brings_the_offer_of_pairs(party):
+    party.say("Panni, Zsombi, Bence és Lili vagyunk, kvízezzünk!")
+    asked = party.game.item
+    assert has(party.say("Marci is játszik!"), "group.too_many") and party.game.item == asked
+    party.say("Nem.")
+    assert party.game.item == asked and len(names(party)) == 4
+
+
+def test_a_brother_cannot_send_somebody_away(party):
+    party.say("Panni, Marci és Zsombi vagyunk, kvízezzünk!")
+    asked = party.game.item
+    said = party.say("Marci már nem játszik!")
+    assert has(said, "group.leave.ask") and "Marci" in said and len(names(party)) == 3
+    assert has(party.say("Nem!"), "group.stay") and len(names(party)) == 3 and party.game.item == asked
+    party.say("Marci már nem játszik!")
+    assert has(party.say("Igen."), "group.left") and names(party) == ["Panni", "Zsombi"] and party.game.item == asked and party.turn == "Panni"
+
+
+def test_a_game_answer_means_that_nobody_leaves(party):
+    party.say(TWO)
+    party.say("Panni már nem játszik!")
+    party.say(party.right())
+    assert names(party) == ["Panni", "Zsombi"] and party.turn == "Zsombi" and party.group.asked == ""
+
+
+def test_who_leaves_is_asked_when_it_is_not_said(party):
+    party.say("Panni, Marci és Zsombi vagyunk, kvízezzünk!")
+    assert has(party.say("Én már nem játszom."), "group.leave.who")
+    assert has(party.say("Panni vagyok."), "group.left") and names(party) == ["Marci", "Zsombi"]
+    assert party.turn == "Marci" and party.game.item["band"] == "10-13"  # The question was Panni's.
+
+
+def test_a_visitor_who_only_comes_along_is_no_player(party):
+    party.say(TWO)
+    party.say("Anya is jön!", "De jó!")
+    assert names(party) == ["Panni", "Zsombi"]
+
+
+def test_a_parent_plays_too(party):
+    party.say("Anya és Panni vagyunk, kvízezzünk!")
+    assert party.turn == "Anya" and party.game.item["band"] == "14-16"
+
+
+def test_tic_tac_toe_stays_a_game_for_one(party):
+    party.board.subscribe()
+    party.say(TWO)
+    party.say("Játsszunk amőbát!")
+    assert isinstance(party.game, games.TicTacToe) and party.real.kids_question is None
+    party.say("B2")
+    party.say("Kvízezzünk!")
+    assert isinstance(party.game, quiz.Quiz) and names(party) == ["Panni", "Zsombi"]
+
+
+def test_the_button_drops_the_open_question(party):
+    party.say("Ketten játszunk, kvízezzünk!")
+    group.unask(party.real)
+    assert party.group is None
+    party.say(TWO)
+    party.say("Panni már nem játszik!")
+    group.unask(party.real)
+    assert party.group.asked == "" and len(names(party)) == 2
+
+
+def test_the_last_one_goes_on_alone(party):
+    party.say(TWO)
+    party.say("Panni vagyok, én már nem játszom.")
+    assert party.group is None and party.real.kids_person.name == "Zsombi" and party.game.item["band"] == "7-9"
+    said = party.say(party.right())
+    assert has(said, "quiz.next") and not has(said, "group.right.name")
+    party.say("Igen!")
+    assert party.game.item["band"] == "7-9"
+
+
+def test_the_last_one_keeps_the_open_question(party):
+    party.say(TWO)
+    asked = party.game.item
+    party.say("Zsombi vagyok, kiszállok.")
+    assert party.group is None and party.real.kids_person.name == "Panni" and party.game.item == asked
+
+
+# --- Wishes and tales ----------------------------------------------------------------------------------------------------
+
+def test_an_easy_one_for_the_other_child_waits_for_its_turn(party):
+    party.say("Panni és Marci vagyunk, játsszunk szókitalálót!")
+    word = party.game.item
+    assert has(party.say("Nekem is mondj egy könnyű szót!"), "group.wait") and party.game.item == word and party.turn == "Panni"
+    party.say(party.right())
+    assert party.turn == "Marci" and party.game.item["band"] == "7-9"
+
+
+def test_harder_is_for_the_player_whose_turn_it_is(party):
+    party.say(TWO)
+    said = party.say("Nehezebbet!")
+    assert has(said, "level.up.asks") and party.turn == "Panni" and party.game.item["band"] == "7-9"
+    party.say(party.right())
+    assert party.game.item["band"] == "7-9" and party.group.players[1].level == 0
+
+
+def test_a_tale_is_for_the_youngest(party):
+    party.say("Marci és Panni vagyunk. Mesélj egy mesét!", "Egyszer volt, hol nem volt.")
+    assert party.real.story_active and party.real.kids_story.listener.age == 5 and not party.real.kids_story.question
+    party.say(TWO)
+    party.say("Mesélj egy mesét!", "Egyszer volt, hol nem volt.")
+    assert party.real.kids_story.listener.age == 5
+
+
+# --- Forgetting ----------------------------------------------------------------------------------------------------------
+
+def test_a_long_silence_and_another_robot(party):
+    party.say(TWO)
+    assert group.current(NS(**{**vars(party.real), "kids_group": None})) is None
+    party.real.kids_group = replace(party.real.kids_group, used=party.real.kids_group.used - games.IDLE_SECONDS)
+    party.real.active_riddle = None
+    assert party.group is None and party.real.kids_person is None
+    assert party.say("Kvízezzünk!") and party.real.kids_question.step == who.NAME
+
+
+def test_an_unheard_reply_changes_no_turn(party):
+    party.say("Ketten játszunk, kvízezzünk!")
+    party.say("Panni és Zsombi.", heard=False)
+    assert party.group.asked == group.NAMES
+    party.say("Panni és Zsombi.")
+    assert party.turn == "Panni" and isinstance(party.game, quiz.Quiz)
+
+
+def test_no_name_in_the_log_and_no_guest_in_the_store(party, caplog):
+    with caplog.at_level(logging.DEBUG, logger="core.kids"):
+        party.say("Lili és Bence vagyunk, kvízezzünk!")
+        party.say("Hat éves vagyok.")
+        with patch.object(group, "_judge", side_effect=RuntimeError("Lili")):
+            party.say(party.right())
+    assert party.group and not re.search("Lili|Bence", caplog.text) and "Lili" not in repr(party.group)
+    assert {m["name"] for m in party.real.services.family.members(HOME)} == {"Panni", "Zsombi", "Marci"}
+
+
+# --- The model -----------------------------------------------------------------------------------------------------------
+
+def test_the_model_passes_on_the_players(party):
+    text = "Szia, én Panni vagyok, ő meg a barátom, Lili, ő hét, és kvízt szeretnénk!"
+    party.say(text, [("start_mode", dict(kind="quiz", players=[dict(name="Panni"), dict(name="Lili", age=7), dict(name="Bence", age=9)]))])
+    assert names(party) == ["Panni", "Lili"] and party.group.players[1].age == 7 and isinstance(party.game, quiz.Quiz)
+
+
+def test_one_name_makes_no_group_and_an_invented_age_does_not_count(conn):  # noqa: F811
+    wish = lambda text, *rows: group.passed_on(conn, entry.choice("quiz", players=list(rows)), text, ("quiz", ""))  # noqa: E731
+    assert wish("Lili kvízezne velem.", dict(name="Lili"), dict(name="Bence")) is None
+    plan = wish("Lili meg a Bence kvízezne.", dict(name="Lili", age=7), dict(name="Bence"))
+    assert [player.age for player in plan.group.players] == [None, None]
+
+
+@pytest.mark.parametrize("value", [None, "Lili", [1, None], [{"age": 3}], [["x"]], {"name": "Lili"}])
+def test_damaged_players_do_no_harm(value):
+    assert entry.choice("quiz", players=value).players == ()
+
+
+def test_the_model_adds_a_player_to_the_open_game(party):
+    party.say(TWO)
+    asked = party.game.item
+    said = party.say("A bátyám, Marci is szeretne ám beszállni hozzánk!", [("start_mode", dict(kind="quiz", players=[dict(name="Marci")]))])
+    assert has(said, "group.joined") and names(party) == ["Panni", "Marci", "Zsombi"] and party.game.item == asked
+
+
+def test_a_move_the_model_passes_on_belongs_to_the_turn(party):
+    party.say(TWO)
+    answer = party.game.item["answer"]
+    party.say(f"Figyelj csak, az a helyzet, hogy szerintem az lesz a jó neked, hogy {answer}, mert azt láttam a múltkor!",
+              [("start_mode", dict(kind="move", topic=answer))])
+    assert party.turn == "Zsombi" and isinstance(party.game, quiz.Quiz) and not party.game.solved
+
+
+def test_the_model_ends_it(party):
+    party.say(TWO)
+    said = party.say("Na jó, mi inkább kimegyünk a kertbe focizni egyet.", [("start_mode", dict(kind="stop"))])
+    assert has(said, "group.end") and party.game is None
+
+
+def test_what_the_model_reads(party):
+    party.say(TWO)
+    block = state.block(party.real)
+    assert '["Panni", "Zsombi"]' in block and "turn of \"Panni\"" in block and len(group.rules(party.real)) <= 3
+    assert party.game.item["answer"] not in " ".join(group.rules(party.real)) and entry.waiting(party.real) == ""
+    party.real.active_riddle = None
+    assert "<group>" in entry.waiting(party.real) and "kind quiz" in entry.waiting(party.real)
+    party.real.kids_group = None
+    assert entry.waiting(party.real) == "" and state.block(party.real) == ""
+
+
+def test_talk_keeps_the_question_and_the_turn(party):
+    party.say(TWO)
+    asked = party.game.item
+    party.say("Képzeld, tegnap láttunk egy hatalmas kutyát a parkban!", "Hű, de jó!")
+    assert party.calls == 1 and party.game.item == asked and party.turn == "Panni"
+    sent = json.dumps(party.real.llm.response_with_functions.call_args.args[1], ensure_ascii=False)
+    assert "Several children play in turn" in sent
+    party.say(party.right())
+    assert party.turn == "Zsombi"
+
+
+def test_every_line_of_the_group_is_used():
+    source = Path(group.__file__).read_text(encoding="utf-8")
+    used = set(re.findall(r"\"(group\.[a-z._]+)\"", source))
+    assert used == {key for key in lines.catalog() if key.startswith("group.")}

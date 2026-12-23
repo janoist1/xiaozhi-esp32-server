@@ -37,6 +37,10 @@ DESC = {
                 "minutes": {"type": "number", "description": "Only for timer: the time they said."},
                 "who": {"type": "string", "description": "Only with <waiting>: the first name in this sentence of the child who will listen or play."},
                 "age": {"type": "integer", "description": "Only with <waiting>: that child's age, if this sentence says it."},
+                "players": {
+                    "type": "array", "description": "Only if several children play together: who they are, as this sentence says.",
+                    "items": {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer"}}, "required": ["name"]},
+                },
             },
             "required": ["kind"],
         },
@@ -45,10 +49,10 @@ DESC = {
 
 
 @register_function("start_mode", DESC, ToolType.SYSTEM_CTL)
-async def start_mode(conn, /, kind=None, language=None, topic=None, minutes=None, who=None, age=None, **_):
+async def start_mode(conn, /, kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None, **_):
     if not entry.available(conn):
         return ActionResponse(Action.REQLLM, entry.UNAVAILABLE)
     try:
-        return ActionResponse(Action.ENTER, entry.STARTED, entry.choice(kind, language, topic, minutes, who, age))
+        return ActionResponse(Action.ENTER, entry.STARTED, entry.choice(kind, language, topic, minutes, who, age, players))
     except ValueError as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}")
