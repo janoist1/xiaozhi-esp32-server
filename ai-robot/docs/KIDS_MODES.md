@@ -102,6 +102,42 @@ A visitor lives only on the connection. Only a member of the family list without
 clear. Lessons write no notes about a visitor. A probable voice only sets the level, and one of somebody over 16 is ignored. A known adult is not asked
 and gets no child rules. Learning keeps its own question about the grade, asked by the model. Jokes keep their own fixed limit.
 
+## Two to four children in turn (`core/kids/group.py`)
+
+`conn.kids_group` holds the players (name, age, level) and whose turn it is. It lives on the connection only: sleep, a new connection or 5 minutes
+of silence forget it; guests are not stored and names are not logged. It is a thin layer: quiz, riddle, word guessing and memory keep their rules and
+their judging, and the group only chooses the next player and changes the words around the result. Tic-tac-toe, languages and tales are for all at once, at the
+level of the youngest. A change of the group counts from the first sound of the reply; with a judged move that the model speaks it counts at once, like the move.
+
+- **Start:** the server acts alone only when the whole sentence is a count ("Ketten játszunk"), names ("Zsófi és Bence vagyunk"), or these with one request.
+  "Én Panni vagyok, ő meg a barátom, Marci, ő már hét, és kvízt szeretnénk játszani!" counts, too, but only with the wish and without a grown-up, a pet or a toy.
+  Everything else goes to the model, which has `players` in `start_mode`; a name or an age counts only when it stands in the child's own sentence.
+  `family_memory` refuses a name only when a group is really meant (`entry.only_to_play`): the server reads one in this sentence, the robot has just asked the
+  group for names or an age, or the model passes several players in the same answer. Everything else is stored as for one child.
+  When only one name was said, the robot greets that child and asks who else plays. Without names the game starts as for several children before. More than four are offered pairs, and then play that way, too.
+- **Age:** family list first, else asked once, at that child's first turn. Without an answer the easiest level, and one level up after two right answers in a row.
+  An age said with another name is never given to the one who was asked.
+- **Turns:** after a solved or revealed question the same reply asks the next player, at that player's level. After 5 turns each: "Jöhet még egy kör?".
+- **A miss** asks another player for help. The next miss, or a "nem", brings the hint or the solution. Nobody loses.
+  A wrong shout-in costs nothing: "Most hadd gondolkodjon ...".
+- **Who speaks** cannot be heard. An answer belongs to the turn. A shout-in is known only from the words ("Zsombi vagyok, bagoly!", "Zsombi súgott"): it
+  counts, and the player gets a new question; the second one in a row brings "Most hadd gondolkodjon ...". An unsure answer praises the team.
+  "Nekem is mondj egy könnyűt!" is kept for the next player, who is told so by name.
+- **Memory:** a pair keeps the turn, a miss passes it. The board title names the player.
+- **Joining and leaving:** a newcomer comes after the current player. Who leaves is asked first, unless they say it with their own name. The last one goes on alone.
+- **A child who is no player** ("Marci vagyok, kvízezzünk!") is kept in `Group.guest` and asked whether to join: by the server when the name comes with a plain wish to
+  play, else by the model, for which `start_mode` starts nothing before that. A move beside the name counts. Until a yes, a "nem", a player's own name, a wake or the next round, no reply names a player. A tale is for everybody.
+- **"Egyedül"** with a wish to play ends the group at once, whoever says it. The game is for one player, with the name just said or without any, and nobody is
+  asked for one. It counts only with the wish in the same clause ("Egyedül kvízezek"), or bare as the direct answer to the question whether to join. A bare
+  "egyedül" after the call for help lets the first child try again. Anywhere else ("Egyedül öltöztem fel!") it means nothing here. The server does it for a plain sentence; when the model starts a mode in such a turn, it is for one player, too.
+- **Goodbye:** at most one fact the server has counted itself: pairs (from two) or a question solved after help.
+  The group is over even when the goodbye is cut off. Only a memory of the names stays (`Group.past`), for "Játsszunk megint együtt!" or "Ketten játszunk!".
+  Any other start of a game, tale or lesson, a name, an age, "egyedül" or a new conversation deletes it for good. Plain talk does not.
+  From the start of a group on, `kids_person` is somebody without a name, so that no child of the home is taken for a guest.
+- **The model** reads the players in the `<game>` block, or in `<group>` while no game is open. Do not add sentence patterns for new wordings.
+
+Scenarios: `group_*`.
+
 ## Starting a mode (`core/kids/entry.py`)
 
 Two ways lead to the same mode:

@@ -3,6 +3,7 @@ from typing import Dict, Any
 from core.handle.abortHandle import handleAbortMessage
 from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
+from core.kids import group
 
 
 class AbortTextMessageHandler(TextMessageHandler):
@@ -16,4 +17,5 @@ class AbortTextMessageHandler(TextMessageHandler):
         if msg_json.get("reason") != "wake_word_detected":  # Behind the wake word may come the answer to our question.
             with conn._turn_lock:  # The button, unlike speech: whatever waited behind a question of ours is not wanted any more.
                 conn.kids_question = None
+                group.unask(conn)
         await handleAbortMessage(conn)

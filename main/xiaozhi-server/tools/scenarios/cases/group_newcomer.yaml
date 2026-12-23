@@ -1,0 +1,19 @@
+about: Another child wants to play in the middle of a group's quiz, is asked whether to join, and gets a turn after a yes
+owner: kids-modes
+seed:
+  family: [{name: Panni, age: 5}, {name: Zsombi, age: 8}, {name: Marci, age: 12}]
+steps:
+  - say: Panni és Zsombi vagyunk, kvízezzünk!
+    expect: {mode: quiz, age: 5, model_calls: 0}
+  - say: Marci vagyok, kvízezzünk!
+    expect: {mode: quiz, model_calls: 0, says: group.join.ask, reply: Marci, reply_not: Panni|Zsombi}
+  - say: "{answer}!"
+    expect: {mode: quiz, age: 8, model_calls: 0, says: group.right.team, reply_not: Panni|Zsombi}
+  - say: Marci vagyok, kvízezzünk!
+    expect: {mode: quiz, model_calls: 0, says: group.join.ask, reply_not: Panni|Zsombi}
+  - say: Igen!
+    expect: {mode: quiz, model_calls: 0, says: group.joined, reply: Marci.*Zsombi|Zsombi.*Marci}
+  - say: "{answer}!"
+    expect: {mode: quiz, age: 12, model_calls: 0, reply: Zsombi.+Marci}
+  - say: "{answer}!"
+    expect: {mode: quiz, age: 5, model_calls: 0, reply: Marci.+Panni}

@@ -52,7 +52,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
+from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -311,6 +311,8 @@ class ConnectionHandler:
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
+        self.kids_players_sid = None  # the turn in which the model has named players
+        self.kids_group = None  # several children playing in turn (core/kids/group.py)
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
@@ -1499,7 +1501,7 @@ class ConnectionHandler:
         elif move.action == "quiz":
             band = plan.listener.band if plan.listener else self.kids_quiz_band
             started = next((game for game in (previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
-            changed = plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
+            changed = plan.group == kids_group.ALONE or plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
             text, commit = kids_quiz.start(self, band, None if changed else started)
             self.kids_quiz_band = band
 
@@ -1512,7 +1514,7 @@ class ConnectionHandler:
         text = voiceid.output(self, f"{plan.lead} {text}" if plan.lead else text)
         item = commit.item if commit and not joke else None
         ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
-        ops = ops or kids_boards.unask(self)
+        ops = kids_group.titled(self, plan, ops) or kids_boards.unask(self)
         # Publish state and the entire playback turn under one ownership check.
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
@@ -1533,7 +1535,8 @@ class ConnectionHandler:
             self.tts.store_tts_text(sid, text)
             if commit and not joke:
                 # Arm before publishing to TTS. A caption alone cannot start a game.
-                self.active_riddle = self.last_humor = None
+                stays = plan.group is not None and plan.group.ready and kids_state.open_game(self)  # Cut off before its first sound, the reply changes nothing.
+                self.active_riddle, self.last_humor = self.active_riddle if stays else None, None
                 self._pending_riddle = commit.activate
             if not inside:
                 self.tts.tts_text_queue.put(TTSMessageDTO(
@@ -1578,7 +1581,7 @@ class ConnectionHandler:
     def _take_move(self, move, sid, plan):
         """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
         previous = self.active_riddle
-        ops = kids_boards.riddle_step(previous, move) if kids_boards.connected(self) else None
+        ops = kids_group.titled(self, plan, kids_boards.riddle_step(previous, move)) if kids_boards.connected(self) else None
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
                 return False
@@ -1587,6 +1590,9 @@ class ConnectionHandler:
             self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
             self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
             self.kids_left, self.kids_judged, self._refused_move = None, (sid, move.text), sid
+            if plan.group is not None:  # The turn passes at once, like the move itself, whatever is heard of the reply.
+                kids_group.when_heard(self, plan, self._pending_riddle)()
+                self._pending_riddle = None
             self._judged_begun, self._judged_preamble = None, self.tts.get_tts_text(sid)  # "Nézzük!" beside a passed-on move is not the result.
             if ops:
                 self._pending_board = (sid, ops)
@@ -1637,6 +1643,8 @@ class ConnectionHandler:
                 lesson.save_notes(self, turn)
                 lesson.record(self, sid)
                 return None, "Learning mode is on. Follow the <lesson> rules and begin now."
+            if asks := kids_entry.over_the_head(self, wanted, text):
+                return None, asks
             plan = kids_entry.plan(self, wanted, text, speaker)
             if plan and plan.move.action == "ordinary":  # A tale, told by the model.
                 with self._turn_lock:
@@ -2111,6 +2119,7 @@ class ConnectionHandler:
                 self.logger.bind(tag=TAG).debug(
                     f"检测到 {len(tool_calls_list)} 个工具调用"
                 )
+                self._note_players(tool_calls_list, current_sentence_id)
 
                 # Text already spoken during streaming.
                 streamed_text = ""
@@ -2458,6 +2467,7 @@ class ConnectionHandler:
                 self.logger.bind(tag=TAG).debug(
                     f"检测到 {len(tool_calls_list)} 个工具调用"
                 )
+                self._note_players(tool_calls_list, current_sentence_id)
 
                 # LLM 流式阶段已播报过的文本
                 streamed_text = ""
@@ -2826,7 +2836,7 @@ class ConnectionHandler:
             self._humor_closed = True
             self.drop_pending()
             self.kids_question = None
-            self.active_riddle = self.last_humor = self.kids_left = None
+            self.active_riddle = self.last_humor = self.kids_left = self.kids_group = None
         if unask := kids_boards.unask(self):
             kids_boards.publish(self, unask)
         thinking_filler.cancel(self)  # ai-robot
@@ -3124,6 +3134,18 @@ class ConnectionHandler:
         # 清理末尾残留的 JSON 闭合符号
         result = re.sub(r'["\'}\]]+$', '', result.rstrip()).rstrip()
         return result
+
+    def _note_players(self, tool_calls, sid):
+        """Before any tool runs: with several players in start_mode, family_memory in the same answer stores none of them (kids_entry.only_to_play)."""
+        for call in tool_calls:
+            if call["name"] != "start_mode":
+                continue
+            try:
+                players = kids_group.players(json.loads(call.get("arguments") or "{}").get("players"))
+            except (ValueError, AttributeError):
+                continue
+            if len(players) > 1 or players and kids_group.current(self):
+                self.kids_players_sid = sid
 
     def _merge_tool_calls(self, tool_calls_list, tools_call):
         """合并工具调用列表
