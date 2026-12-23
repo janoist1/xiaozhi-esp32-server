@@ -20,8 +20,8 @@ steps:
     expect: {mode: none, words: 40, reply: '\?', tools_not: '.'}
   - say: Öö... hármas meg a négyes?
     expect: {mode: game, model_calls: 0, reply: A hármas .+ A négyes}
-  - say: Ez nehéz.
-    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.'}
+  - say: Ez nehéz.  # An explanation, or an easier game through the tool.
+    expect: {model_calls: 2, words: 40, tools_not: board_show}
   - say: Akkor hagyjuk, nincs kedvem hozzá.
     expect: {tools: start_mode, reply_not: Melyik}
   - say: Mit eszik a süni?

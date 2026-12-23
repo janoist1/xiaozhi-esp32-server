@@ -53,6 +53,35 @@ def test_requested(text, wanted):
     assert languages.requested(text) == wanted
 
 
+@pytest.mark.parametrize("text, lang", [("Angolul!", "en"), ("Németül!", "de"), ("Angolul szeretnék!", "en"), ("Jó, akkor most németül, Robi!", "de")])
+def test_a_bare_language_starts_the_round(speaking, text, lang):
+    speaking.kids_asked = True
+    plan = ask(speaking, text)
+    assert plan.move.action == "game" and plan.move.game.wanted == f"language:{lang}"
+
+
+@pytest.mark.parametrize("text", ["Hogy mondják angolul?", "Angolul beszélsz?", "Mondd angolul, hogy kutya!", "Angolul?", "Ne angolul!", "Az angol.", "Angolul tanulok a suliban."])
+def test_talk_about_a_language_starts_nothing(speaking, text):
+    speaking.kids_asked = True
+    assert ask(speaking, text).move.action == "ordinary"
+
+
+def test_a_bare_language_may_answer_something_else(speaking):
+    speaking.kids_asked = True
+    said = lambda role, content: SimpleNamespace(role=role, content=content)  # noqa: E731
+    for last, action in (("Milyen nyelven énekeljek?", "ordinary"), ("Melyik nyelven mondjam a mesét?", "ordinary"), ("Szia! Mit szeretnél csinálni?", "game"), ("A kutya ugat.", "game")):
+        speaking.active_riddle, speaking.dialogue.dialogue = None, [said("assistant", "Hány éves vagy?"), said("user", "Nyolc."), said("assistant", last)]
+        assert ask(speaking, "Angolul!").move.action == action, last
+    speaking.dialogue.dialogue = []
+    for open_ in ("lesson", "story_active"):
+        with patch.object(speaking, open_, True):
+            assert modes.route(speaking, "Angolul!", None, humor.RiddleMove("ordinary")).move.action == "ordinary", open_
+    speaking.active_riddle = SimpleNamespace(expired=True)
+    assert languages.bare(speaking, "Angolul!") == "language:en"
+    speaking.active_riddle = SimpleNamespace(expired=False)
+    assert languages.bare(speaking, "Angolul!") is None
+
+
 def test_ordinary_lesson_without_a_fitting_voice_and_for_adults(conn, speaking):  # noqa: F811
     assert ask(speaking, "Tanuljunk angolul, nyolc éves vagyok!").move.action == "game"
     assert ask(speaking, "Tanuljunk angolul, negyven éves vagyok!").move.action == "ordinary"

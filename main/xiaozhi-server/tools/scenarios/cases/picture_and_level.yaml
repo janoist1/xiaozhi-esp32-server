@@ -1,0 +1,20 @@
+about: A memory card can be named by its picture, and harder or easier lasts for the conversation
+owner: kids-modes
+board: true
+steps:
+  - say: Hét éves vagyok. Játsszunk memóriát!
+    expect: {mode: game, item: memory, model_calls: 0}
+  - say: A békát!
+    expect: {mode: game, model_calls: 0, reply: szám|hányas|melyik kártyát}
+  - say: Egy és kettő.
+    expect: {mode: game, model_calls: 0, reply: Az egyes .+ A kettes}
+  - say: Kérek egy kvízt!
+    expect: {mode: quiz, item: quiz, model_calls: 0, reply_not: nehezebb|könnyebb}
+  - say: Nehezebbet!
+    expect: {mode: quiz, item: quiz, model_calls: 0, reply: nehezebb}
+  - say: "{answer}!"
+    expect: {mode: quiz, item: quiz_right, model_calls: 0}
+  - say: Igen, jöhet!
+    expect: {mode: quiz, item: quiz, model_calls: 0, reply_not: nehezebbeket kérdezek|valami nehezebb}
+  - say: Valami könnyebbet!
+    expect: {mode: quiz, item: quiz, model_calls: 0, reply: könnyebb}

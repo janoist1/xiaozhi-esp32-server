@@ -168,6 +168,16 @@ class ConnectionHandler:
         # All turn publishers (including wake, abort and TTS) use the setters below.
         return threading.Lock()
 
+    def drop_pending(self):
+        """Under the turn lock: nobody will hear what still waited. A move that the model was to announce has counted, so its picture is shown."""
+        self._pending_riddle = None
+        if ops := kids_boards.take_judged(self):
+            try:
+                self.loop.call_soon_threadsafe(kids_boards.publish, self, ops)
+            except (AttributeError, RuntimeError):
+                pass  # The loop is gone, and the board with it.
+        self._pending_board = None
+
     @property
     def sentence_id(self):
         return self._sentence_id
@@ -178,7 +188,7 @@ class ConnectionHandler:
             self._sentence_id = value
             self._humor_cancelled = False
             self._humor_starter = False
-            self._pending_riddle = self._pending_board = None
+            self.drop_pending()
 
     @property
     def client_abort(self):
@@ -190,7 +200,7 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
-                self._pending_riddle = self._pending_board = None  # A question that was heard stays open.
+                self.drop_pending()  # A question that was heard stays open.
                 if self._humor_starter:
                     # Azure sends the caption first. Only packets sent for this turn count as heard.
                     flow = getattr(self, "audio_flow_control", {})
@@ -300,7 +310,11 @@ class ConnectionHandler:
         self.kids_said = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.kids_left = None  # the finished game whose offer of another round got another answer
-        self._refused_move = None  # the turn in which the model passed on a move that the child did not make
+        self.kids_level = None  # (age band, steps) after "Nehezebbet!"
+        self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
+        self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
+        self._judged_preamble = None  # what the model had said before the move was judged
+        self._refused_move = None  # the turn in which the model has to answer without start_mode
         self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
@@ -1445,8 +1459,10 @@ class ConnectionHandler:
         return self.client_abort or current_sentence_id != self.sentence_id
 
     def opening_heard(self, sid):
-        """False while only a filler or the model's preamble was sent, but not yet the mode it started."""
+        """False while only a filler or the model's preamble was sent, but not yet the mode it started or the result of a move."""
         opening = getattr(self, "_mode_opening", None)
+        if (getattr(self, "kids_judged", None) or (None,))[0] == sid and thinking_filler.only(self, sid):
+            return False
         return not opening or opening[0] != sid or spoken_history.began(self, *opening)
 
     def _finish_riddle_start(self, sid, *, heard):
@@ -1487,6 +1503,8 @@ class ConnectionHandler:
             move, commit = kids_games.start(self, move.game, kids_boards.connected(self))
             text = move.text
 
+        if commit and plan.note:
+            text = f"{plan.note} {text}"
         text = voiceid.output(self, text)
         item = commit.item if commit and not joke else None
         ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
@@ -1552,6 +1570,39 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
 
+    def _take_move(self, move, sid, plan):
+        """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
+        previous = self.active_riddle
+        ops = kids_boards.riddle_step(previous, move) if kids_boards.connected(self) else None
+        with self._turn_lock:
+            if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
+                return False
+            now = time.monotonic()
+            self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
+            self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
+            self.kids_left, self.kids_judged, self._refused_move = None, (sid, move.text), sid
+            self._judged_begun, self._judged_preamble = None, self.tts.get_tts_text(sid)  # "Nézzük!" beside a passed-on move is not the result.
+            if ops:
+                self._pending_board = (sid, ops)
+        try:
+            kids_modes.note_riddle(self, sid, plan, move, previous.item if previous else None)
+        except Exception as exc:
+            self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
+        return True
+
+    def _say_judged(self, sid):
+        """The server's own reply to a judged move when the model failed or ended before it said a word. False: there is none, or something was said."""
+        judged, text = getattr(self, "kids_judged", None) or (None, "")
+        if judged != sid or not text or getattr(self, "_judged_begun", None) == sid \
+                or self.tts.get_tts_text(sid) != getattr(self, "_judged_preamble", None):
+            return False
+        self.tts.tts_text_queue.put(
+            TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.MIDDLE, content_type=ContentType.TEXT, content_detail=text))
+        self.tts.store_tts_text(sid, text)
+        self.dialogue.put(Message(role="assistant", content=text))
+        spoken_history.after_put(self, sid)
+        return True
+
     def _prepare_mode(self, wanted, sid, speaker):
         """(plan, what the model is told) for a start_mode call. A plan to speak ends the turn without the model;
         without one the model goes on: it teaches, tells the tale, or says that the mode is not available."""
@@ -1591,6 +1642,9 @@ class ConnectionHandler:
                 except Exception as exc:  # The tale is on all the same.
                     self.logger.bind(tag=TAG).warning(f"Tale not recorded ({type(exc).__name__})")
                 return None, kids_entry.tell(plan, wanted.topic)
+            if plan and wanted.kind == kids_entry.MOVE and kids_state.open_game(self) and kids_state.answers_remark(self, plan.move, text):
+                self._take_move(plan.move, sid, plan)
+                return None, kids_entry.JUDGED_TALK
             told = kids_entry.told(self, wanted, plan)
             if told == kids_entry.NO_MOVE:
                 self._refused_move = sid
@@ -1623,6 +1677,11 @@ class ConnectionHandler:
                 move = humor.RiddleMove("ordinary")
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move
+            if not plan.routine and kids_state.answers_remark(self, move, query):
+                if not self._take_move(move, current_sentence_id, plan):
+                    return True
+                move = humor.RiddleMove("game_talk", "", self.active_riddle)
+                plan = replace(plan, move=move)
             with self._turn_lock:
                 if self._turn_cancelled(current_sentence_id):
                     return True
@@ -1634,6 +1693,8 @@ class ConnectionHandler:
                 else:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
+                    if getattr(self.active_riddle, "offered", None) is not None:  # Also when the reply is no move of the game, as for a timer.
+                        self.active_riddle = replace(self.active_riddle, offered=None)
 
         lesson_turn = None
         if query is not None:
@@ -1717,14 +1778,15 @@ class ConnectionHandler:
             turn_record.flag(self, current_sentence_id, "error")  # ai-robot: LLM failure
             if self._turn_cancelled(current_sentence_id):
                 return
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.TEXT,
-                    content_detail=get_system_error_response(self.config),
+            if "".join(response_message).strip() or not self._say_judged(current_sentence_id):
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.MIDDLE,
+                        content_type=ContentType.TEXT,
+                        content_detail=get_system_error_response(self.config),
+                    )
                 )
-            )
             if depth == 0 and not self._turn_cancelled(current_sentence_id):
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
@@ -1875,6 +1937,7 @@ class ConnectionHandler:
                                         if self._turn_cancelled(current_sentence_id):
                                             return True
                                         tc["_da_sent"] = safe_end
+                                        self._judged_begun = current_sentence_id
                                         self.tts.tts_text_queue.put(
                                             TTSMessageDTO(
                                                 sentence_id=current_sentence_id,
@@ -2018,6 +2081,7 @@ class ConnectionHandler:
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
+                        self._say_judged(current_sentence_id)  # An empty direct_answer.
                         if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
@@ -2244,6 +2308,7 @@ class ConnectionHandler:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
                                     tc["_da_sent"] = safe_end
+                                    self._judged_begun = current_sentence_id
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
                                             sentence_id=current_sentence_id,
@@ -2363,6 +2428,7 @@ class ConnectionHandler:
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
+                        self._say_judged(current_sentence_id)  # An empty direct_answer.
                         if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
@@ -2531,6 +2597,8 @@ class ConnectionHandler:
         # 存储对话内容
         if self._turn_cancelled(current_sentence_id):
             return True
+        if not "".join(response_message).strip():
+            self._say_judged(current_sentence_id)
         if len(response_message) > 0:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)
@@ -2742,7 +2810,8 @@ class ConnectionHandler:
         """资源清理方法"""
         with self._turn_lock:
             self._humor_closed = True
-            self._pending_riddle = self._pending_board = self.kids_question = None
+            self.drop_pending()
+            self.kids_question = None
             self.active_riddle = self.last_humor = self.kids_left = None
         thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)

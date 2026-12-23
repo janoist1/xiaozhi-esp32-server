@@ -105,7 +105,8 @@ def talk(live, robot):  # noqa: F811
     importlib.import_module("plugins_func.functions.story_tempo")
     real.func_handler.tool_manager.refresh_tools()
     real.dialogue.put.side_effect = real.dialogue.dialogue.append
-    real.said, real.queued = [], []
+    real.said, real.queued, stored = [], [], {}
+    real.tts.store_tts_text, real.tts.get_tts_text = stored.__setitem__, stored.get
     real.tts.tts_one_sentence = lambda *a, content_detail=None, **k: real.said.append(content_detail)
     real.tts.tts_text_queue.put = lambda m: real.queued.append(m)
 
