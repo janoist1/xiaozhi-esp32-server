@@ -858,6 +858,12 @@ def test_a_taken_cell_says_whose_mark_is_there():
         assert move.action == "game_unclear" and has(move.text, key) and move.game.cells == game.cells
 
 
+def test_the_board_games_praise_everybody_alike():
+    """They start without the question about the age, so a teenager or an adult may be playing."""
+    said = " ".join(line for key, options in lines.catalog().items() if key.startswith(("memory.", "ttt.")) for line in options).lower()
+    assert not re.search(r"ügyes|szépen figyel|kitartott", said)
+
+
 def test_line_breaks_are_not_spoken():
     with patch.dict(sys.modules, {"config.logger": Mock(), "core.utils.util": Mock(check_emoji=lambda text: text)}):
         from core.utils.tts import MarkdownCleaner

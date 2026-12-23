@@ -153,7 +153,7 @@
   "memory.streak": [
    "Megint egy pár!",
    "Nahát, itt egy újabb pár!",
-   "Hű, megint egy pár, de ügyes vagy!",
+   "Hű, megint egy pár, szép sorozat!",
    "Ez is egy pár, belejöttél!",
    "Nézd, még egy pár!",
    "Ez is egy pár, egyre több megvan!"
@@ -168,11 +168,11 @@
   ],
   "memory.won": [
    "Megvan az összes pár! Pontosan {tries} próbálkozás kellett hozzá.",
-   "Kész, minden kártya megfordult! Összesen {tries} próbálkozás volt, és végig szépen figyeltél.",
+   "Kész, minden kártya megfordult! Összesen {tries} próbálkozás volt.",
    "Minden kép megtalálta a párját! Számoltam ám, {tries} próbálkozás kellett hozzá.",
    "Ez volt az utolsó pár, mindet megtaláltad! Nálam {tries} próbálkozás jött ki.",
    "Hurrá, minden kártya megfordult, nincs több rejtett pár! Ehhez {tries} próbálkozás kellett, meg jó sok figyelem.",
-   "Sikerült, minden pár előkerült! Ehhez {tries} próbálkozás kellett, és végig kitartottál."
+   "Sikerült, minden pár előkerült! Ehhez {tries} próbálkozás kellett."
   ],
   "memory.won.quick": [
    "Máris megvan mind! Alig kellett próbálkoznod, úgy megjegyezted a képeket.",
@@ -516,7 +516,7 @@
   ],
   "memory.recall": [
    "Ez egy pár, erre jól emlékeztél!",
-   "Ez egy pár, ügyesen megjegyezted!",
+   "Ez egy pár, jól megjegyezted!",
    "Ez egy pár, és te tudtad, hol van!",
    "Ez egy pár, nem felejtetted el, hol van!"
   ],
