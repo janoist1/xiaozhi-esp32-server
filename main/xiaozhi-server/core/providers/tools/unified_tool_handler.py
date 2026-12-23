@@ -124,13 +124,12 @@ class UnifiedToolHandler:
     def get_functions(self) -> List[Dict[str, Any]]:
         """Snapshot ordinary tools independently of viewer presence."""
         functions = self.tool_manager.get_function_descriptions()
-        return [f for f in functions if f.get("function", {}).get("name") != "board_show"]
+        return [f for f in functions if f.get("function", {}).get("name") not in board.TOOLS]
 
-    def get_board_function(self) -> Optional[Dict[str, Any]]:
-        tool = self.tool_manager.get_all_tools().get("board_show")
-        if tool and tool.tool_type == ToolType.SERVER_PLUGIN:
-            return tool.description
-        return None
+    def get_board_functions(self) -> List[Dict[str, Any]]:
+        tools = self.tool_manager.get_all_tools()
+        return [tools[name].description for name in board.TOOLS
+                if name in tools and tools[name].tool_type == ToolType.SERVER_PLUGIN]
 
     def current_support_functions(self) -> List[str]:
         """获取当前支持的函数名称列表"""

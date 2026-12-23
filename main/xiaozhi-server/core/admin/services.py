@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from core import households
+from core.board.kept import DrawingStore, Unreadable
 from core.device_scope import private_logs, store_path
 from core.learning.store import LearningStore
 from core.utils.device_status import DeviceStatus
@@ -28,6 +29,7 @@ class Services:
         self.worker = threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True)
         self.voice = None
         self.learning = LearningStore(store_path(config, "learning.json"), scoped=bool(config.get("_scope_root")))
+        self.drawings = DrawingStore(config)
         self.history = HistoryStore(config, self.devices)
         try:
             self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
@@ -134,7 +136,7 @@ class Services:
         names = set(setup.get("households", {})) | set(self.family.households()) | set(self.memories.list())
         names.update(info.get("household") or "default" for info in setup.get("devices", {}).values())
         return {h: [dict(m, age=family_core.current_age(m)) for m in self.family.members(h)]
-                for h in sorted(names or {"default"})}
+                for h in sorted({str(name) for name in names or {"default"}})}  # A bare number in the YAML file is a name too.
 
     def member(self, method, body):
         household = household_name(body)
@@ -146,6 +148,27 @@ class Services:
                 raise KeyError("member")
         else:
             self.family.replace_member(household, body.get("original"), body)
+
+    def kept_drawings(self):
+        def of(household):
+            try:
+                rows = self.drawings.list(household)
+                return dict(empty=self.drawings.empty(household), drawings=[
+                    dict(id=row["id"], title=row["title"], date=row["date"], child=row["child"],
+                         emojis=" ".join(part.split()[0] for part in row["op"]["parts"])) for row in reversed(rows)])
+            except Unreadable:
+                return dict(empty=False, unreadable=True, drawings=[])
+        return {household: of(household) for household in dict.fromkeys([*self.families(), *self.drawings.households()])}
+
+    def forget_drawings(self, body):
+        household = household_name(body)
+        if "id" in body:
+            if not isinstance(body["id"], str) or not self.drawings.delete(household, body["id"]):
+                raise KeyError("drawing")
+        elif body.get("confirm") == "TÖRLÉS":
+            self.drawings.delete_household(household)
+        else:
+            raise ValueError("Missing confirmation")
 
     def memory(self, action, body):
         household = household_name(body)

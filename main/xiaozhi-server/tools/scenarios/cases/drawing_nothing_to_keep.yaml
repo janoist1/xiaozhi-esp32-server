@@ -1,0 +1,8 @@
+about: With nothing on the board or nothing kept the robot says so and invents nothing
+owner: product
+board: true
+steps:
+  - say: Tedd el a rajzot!
+    expect: {board: empty, reply_not: "elmentettem|elraktam|eltettem|megőriztem"}
+  - say: Mutasd a tegnapi rajzomat!
+    expect: {tools_not: board_show, board: empty}
