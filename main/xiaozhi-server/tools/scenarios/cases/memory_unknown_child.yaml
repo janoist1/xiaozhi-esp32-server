@@ -1,0 +1,14 @@
+about: Memory with an unknown child begins at once with eight cards, and harder means more of them
+owner: kids-modes
+board: true
+steps:
+  - say: Játsszunk memóriát!
+    expect: {mode: game, item: memory, asks: "no", model_calls: 0, reply: nyolc, board: {grid: 1}, board_has: '8', board_not: ['9', Kivel játszom]}
+  - say: Egy és kettő.
+    expect: {mode: game, asks: "no", model_calls: 0, reply: Az egyes .+ A kettes}
+  - say: Nehezebbet!
+    expect: {mode: game, item: memory, asks: "no", model_calls: 1, says: level.up, reply: '12|tizenkettő', board_has: '12'}
+  - say: Kérek egy kvízt!
+    expect: {asks: name, model_calls: 0, board_has: Kivel játszom}
+  - say: Lili, ötéves.
+    expect: {mode: quiz, item: quiz, age: 5, asks: "no", model_calls: 0, reply_not: nehezebb, family_lacks: Lili}

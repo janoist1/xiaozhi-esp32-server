@@ -1,0 +1,16 @@
+about: Tic-tac-toe with an unknown child begins at once, and the question about the name is still there for a quiz, once
+owner: kids-modes
+board: true
+steps:
+  - say: Játsszunk amőbát!
+    expect: {mode: game, item: tictactoe, asks: "no", model_calls: 0, board: {grid: 1}, board_not: Kivel játszom}
+  - say: B2.
+    expect: {mode: game, asks: "no", model_calls: 0, reply: '[ABC][123]-?(re|ra) teszek'}
+  - say: Kvízezzünk!
+    expect: {asks: name, model_calls: 0, board_has: Kivel játszom}
+  - say: Nem mondom meg!
+    expect: {mode: quiz, item: quiz, asks: "no", model_calls: 0, board: {quiz: 1}}
+  - say: Játsszunk amőbát!
+    expect: {mode: game, item: tictactoe, asks: "no", model_calls: 0}
+  - say: Mondj egy találós kérdést!
+    expect: {mode: riddle, asks: "no", model_calls: 0, solution_hidden: true}

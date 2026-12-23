@@ -204,7 +204,26 @@ function diagram({id, nodes, edges, alt}) {
 
 function grid(op) {
   const box = el("div", "grid columns" + op.columns), marked = new Set(op.marked);
-  op.cells.forEach((text, i) => box.append(el("div", marked.has(i) ? "cell marked" : "cell", text)));
+  const header = text => {
+    const node = el("div", "header", text);
+    node.setAttribute("aria-hidden", "true");  // Each cell says its own name.
+    return node;
+  };
+  if (op.headers) {
+    box.className += " headed";
+    box.append(header(""), ...[..."ABCD".slice(0, op.columns)].map(header));
+  }
+  op.cells.forEach((text, i) => {
+    const cell = el("div", marked.has(i) ? "cell marked" : "cell");
+    if (op.headers) {
+      const row = Math.floor(i / op.columns) + 1, name = "ABCD"[i % op.columns] + row;
+      if (i % op.columns === 0) box.append(header(String(row)));
+      cell.setAttribute("role", "img");
+      cell.setAttribute("aria-label", marked.has(i) ? name + ": " + text : name);
+    }
+    if (marked.has(i) || !op.headers) cell.append(text);
+    box.append(cell);
+  });
   return box;
 }
 

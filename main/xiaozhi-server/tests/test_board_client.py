@@ -135,6 +135,17 @@ for (const [back, parts, picture] of [["meadow", ["🌧️ 50 20 30"], "meadow-r
   render([{op:"clear"}, {op:"draw", id:"p", back, parts, alt:"Kép"}]);
   assert.equal(nodes.drawing.querySelectorAll(".scene")[0].children[0].attrs.href, "/board/static/art/story-" + picture + ".svg");
 }
+const cells = ["X", "B1", "C1", "A2", "O", "C2", "A3", "B3", "C3"], game = {op:"grid", id:"cells", columns:3, cells, marked:[0, 4]};
+const drawn = () => nodes.drawing.children[0].children;
+render([{op:"clear"}, game]);  // Without the field as before.
+assert.deepEqual(drawn().map(n => n.children[0]), cells);
+assert.equal(nodes.drawing.children[0].className, "grid columns3");
+render([{op:"clear"}, {...game, headers:true}]);
+assert.deepEqual(drawn().map(n => n.children[0] ?? "."), ["", "A", "B", "C", "1", "X", ".", ".", "2", ".", "O", ".", "3", ".", ".", "."]);
+assert(drawn().filter(n => n.className === "header").every(n => n.attrs["aria-hidden"] === "true"));
+assert.deepEqual(drawn().filter(n => n.className !== "header").map(n => n.attrs["aria-label"]), ["A1: X", "B1", "C1", "A2", "B2: O", "C2", "A3", "B3", "C3"]);
+render([{op:"clear"}, {...game, headers:true, cells:Array(9).fill("X"), marked:[0,1,2,3,4,5,6,7,8]}]);
+assert.equal(drawn().filter(n => n.className === "header").map(n => n.children[0]).join(""), "ABC123");
 const question = {op:"quiz", id:"q", question:"Mi?", choices:["a", "b", "c"]};
 render([{op:"clear"}, question]);
 assert.equal(nodes.title.textContent, "Kvíz");
