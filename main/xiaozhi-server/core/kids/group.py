@@ -539,11 +539,11 @@ def hear(conn, services, query):
 
 
 _ALONE = re.compile(r"\begyed[uü]l\b", re.I)
-_PLAYS = re.compile(r"(?:(?:inkabb|csak|mar|is|szeretnek|akarok|jatszani|jatszanek|jatszom|jatszok|jatsszunk) ?)*")
+_PLAYS = re.compile(r"(?:(?:inkabb|csak|mar|is|hadd|szeretnek|akarok|fogok|jatsszak|jatszani|jatszanek|jatszom|jatszok|jatsszunk) ?)*")
 
 
-_WISHES = re.compile(r"\b(?:jatsz(?:om|ok|anek|unk)|jatsszunk|kvizez(?:ek|nek|zunk))\b"  # "Egyedül játszom", but not "játszottam"
-                     r"|(?=.*\b(?:szeretnek|akarok|kerek|legyen)\b).*\b(?:jatszani|kviz\w*|memori\w*|szokital\w*|talalos|amob\w*|mese\w*)\b")
+_WISHES = re.compile(r"\b(?:jatsz(?:om|ok|anek|unk)|jatssz(?:ak|unk)|kvizez(?:ek|nek|zek|zunk))\b"  # "Egyedül játszom", but not "játszottam"
+                     r"|(?=.*\b(?:szeretnek|akarok|fogok|kerek|legyen)\b).*\b(?:jatszani|kviz\w*|memori\w*|szokital\w*|talalos|amob\w*|mese\w*)\b")
 _BARE = frozenset(("egyedul", "inkabb", "csak")) | _NO | _YES | _AROUND
 
 

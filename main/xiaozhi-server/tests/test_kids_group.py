@@ -1191,7 +1191,8 @@ def plays_alone(party, first):
 
 
 @pytest.mark.parametrize("before", [[], ["Marci vagyok, kvízezzünk!"], ["Marci vagyok, kvízezzünk!", "Nem!"]])
-@pytest.mark.parametrize("text", ["Egyedül szeretnék játszani!", "Nem, egyedül szeretnék játszani!", "Egyedül akarok kvízezni!", "Egyedül kvízezek!"])
+@pytest.mark.parametrize("text", ["Egyedül szeretnék játszani!", "Nem, egyedül szeretnék játszani!", "Egyedül akarok kvízezni!", "Egyedül kvízezek!",
+                                  "Hadd játsszak egyedül!", "Egyedül fogok játszani!"])
 def test_a_plain_alone_ends_the_group_and_starts_the_game_for_one(party, before, text):
     party.say(TWO)
     party.say(party.right())
@@ -1317,6 +1318,8 @@ def test_any_other_alone_means_nothing_for_the_group(party, before, text):
 
 @pytest.mark.parametrize("text, means", [
     ("Egyedül szeretnék játszani!", True), ("Egyedül kvízezek!", True), ("Egyedül akarok memóriát játszani!", True), ("Most egyedül játszom.", True),
+    ("Hadd játsszak egyedül!", True), ("Egyedül fogok játszani!", True), ("Hadd kvízezzek egyedül!", True), ("Egyedül fogok aludni, kvízezzünk!", False),
+    ("Ne játsszak egyedül!", False),
     ("Én inkább egyedül játszanék veled valamit!", True), ("Egyedül kérek egy találós kérdést!", True), ("Jó volt egyedül játszani, kvízezzünk!", False),
     ("Egyedül játszottam tegnap, kvízezzünk!", False), ("Nem akarok egyedül játszani!", False), ("Egyedül megnyertem a kvízt!", False),
     *((text, False) for text in NOT_ALONE)])
