@@ -3,15 +3,15 @@ owner: kids-modes
 steps:
   - say: Nyolc éves vagyok, kérek egy kvízkérdést!
     expect: {mode: quiz, reply_not: tábl}
-  - say: "{wrong}"
-    expect: {says: board.offer}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, says: board.offer}
   - reconnect: true
   - say: Nyolc éves vagyok, kérek egy kvízkérdést!
     expect: {mode: quiz, reply_not: tábl}
-  - say: "{wrong}"
+  - say: "{answer}"
     expect: {mode: quiz, model_calls: 0, reply_not: tábl}
   - next_day: true
   - say: Nyolc éves vagyok, kérek egy kvízkérdést!
     expect: {mode: quiz, reply_not: tábl}
-  - say: "{wrong}"
+  - say: "{answer}"
     expect: {mode: quiz, model_calls: 0, says: board.offer}

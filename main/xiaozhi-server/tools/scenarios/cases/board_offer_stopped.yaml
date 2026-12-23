@@ -5,12 +5,12 @@ steps:
     expect: {mode: quiz}
   - say: Ne ajánlgasd a táblát!
     expect: {model_calls: 0, says: board.off}
-  - say: "{wrong}"
+  - say: "{answer}"
     expect: {mode: quiz, model_calls: 0, reply_not: tábl}
   - next_day: true
   - say: Nyolc éves vagyok, kérek egy kvízkérdést!
     expect: {mode: quiz}
-  - say: "{wrong}"
+  - say: "{answer}"
     expect: {mode: quiz, reply_not: tábl}
   - say: Kérjük a táblát!
     expect: {model_calls: 0, says: board.open}
