@@ -72,3 +72,11 @@ article section + section { border-top: 1px solid var(--line); padding-top: .6re
 
 .board-qr { display: block; max-width: 100%; margin: .75rem 0 }
 .board-link { color: var(--accent); overflow-wrap: anywhere }
+.voices { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)) }
+.voices label { display: flex; align-items: center; gap: .7rem; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: .6rem; cursor: pointer }
+.voices label:has(:checked) { border-color: var(--accent); background: var(--tint) }
+.voices label:has(:disabled) { opacity: .6; cursor: default }
+.voices input { flex: none; width: 1.25rem; height: 1.25rem; accent-color: var(--accent) }
+.voices strong { color: var(--ink); font-size: 1rem }
+.voices small { display: block }
+.actions { position: sticky; bottom: 0; padding: .5rem 0; background: var(--card) }

@@ -106,6 +106,7 @@ reports are available only in the legacy scope.
 | Tab | Contents |
 | --- | --- |
 | Áttekintés | Connected socket count, household, firmware, board, IP, OTA and connection times, daily turns, last latency, server version, optional `/opt/ai-robot/FORK_REF`, uptime and storage sizes |
+| Robot | The robot's voice (legacy scope with the multi router, see TTS.md): list of voices, preview, save, back to default. Language model for the whole server (see below) |
 | Gyerekmódok | Read-only: what stories, learning, riddles and the quiz draw from, their origin and check status by age band, and which age recent sessions used. See [docs/KIDS_MODES.md](docs/KIDS_MODES.md) |
 | Előzmények | Search days, including archives, by text, device, household and tool. Inspect replies, tool details, latency and flags. Delete one turn, a whole day, or all history by typing **TÖRLÉS** |
 | Emlékek | Edit the text, date or importance of a household note, delete it, summarize a completed day now or reset it for automatic processing |
@@ -115,7 +116,7 @@ reports are available only in the legacy scope.
 | Eszközök (HA) | Home control requests and results for the last seven calendar days by default |
 | Táska | Bag tool calls and the latest 30 cloud jobs when configured |
 | Napló | Redacted tail of `tmp/server.log`, 300 lines by default, with text and level filters and optional five-second refresh |
-| Beállítások | Language model for the whole server (see below). TTS engine and voice (legacy scope with the multi router, see TTS.md): dropdowns, preview, back to default, usage/cost per engine. Below it read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
+| Beállítások | Usage, cost and licences per TTS engine (legacy scope with the multi router). Below it read-only module names, prompt length, plugin and household settings, profiles, limits and usage with masked credentials and partially masked MAC addresses |
 
 ## Persistence and privacy
 
@@ -181,7 +182,7 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
   left unnamed. Group unknown voices on demand or daily after 24 hours of uptime.
   Assigning a group saves its most representative samples. Dismissing it excludes
   those turns from future grouping. To clear a household’s profiles type **TÖRLÉS**.
-* `data/admin/llm_model.json` holds the language model chosen in **Beállítások**: one
+* `data/admin/llm_model.json` holds the language model chosen in **Robot**: one
   setting for the whole server, whichever robot is selected. The allow-list is `MODELS` in
   `core/utils/llm_select.py`. The choice replaces the model id of the selected LLM and VLLM
   entries if they name a Claude Sonnet with `type: openai`, and applies from the next
