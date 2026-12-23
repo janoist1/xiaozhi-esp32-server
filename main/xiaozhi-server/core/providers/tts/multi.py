@@ -43,6 +43,7 @@ from core.providers.tts import azure as _azure
 from core.providers.tts import engines as _engines
 from core.providers.tts.base import TTSProviderBase
 from core.utils import foreign_speech, hu_normalize, story_mode, tts_select
+from core.utils.private_speech import private
 from core.utils.tts_cache import PhraseCache
 
 TAG = __name__
@@ -274,7 +275,7 @@ class TTSProvider(_azure.TTSProvider):
             # The cached audio has the tempo and pitch in it. The effect is added at playback.
             rate, pitch = engine.prosody(voice, style)
             key = (self.cache.key(name, voice, {**style, "rate": rate, "pitch": pitch}, sample_rate, spoken)
-                   if self.cache.wants(spoken) else None)
+                   if self.cache.wants(spoken) and not private(sentence_id) else None)
             cached = self.cache.get(key) if key else None
             if cached:
                 self._record(device, name, chars=0, ttfa=0.0, fallback=fallback, cache_hit=True)
