@@ -121,9 +121,10 @@ def name(said, sentence):
 
 
 def renames(name, sentence, before):
-    """Whether the sentence clearly gives or corrects the name of a child who has one already: "nem Marci, hanem Mati", "mondtam, hogy Mati"."""
+    """Whether the sentence clearly gives or corrects the name of a child who has one already: "nem Marci, hanem Mati", "mondtam, hogy Mati",
+    "most én, Mati jövök"."""
     words, name, before = fold(sentence), re.escape(fold(name)), re.escape(fold(before))
-    return bool(re.search(rf"\b(?:hanem|nevem|hogy)(?: az?)? {name}\b|\b{name}(?: vagyok| a nevem|n[ae]k hivnak)\b|\b(?:nem|sem) {before}\b.*\b{name}\b", words)
+    return bool(re.search(rf"\b(?:hanem|nevem|hogy|en)(?: az?)? {name}\b|\b{name} (?:jovok|jon(?! (?:haza|ide|el|at|be|fel|vissza|ert)\b))\b|\b{name}(?: vagyok| a nevem|n[ae]k hivnak)\b|\b(?:nem|sem) {before}\b.*\b{name}\b", words)
                 or re.fullmatch(rf"(?:nem )?{name}", words))
 
 

@@ -18,11 +18,12 @@ _SMALL = quiz._FILLERS | quiz._ASIDES | quiz._TURN_FILLERS | humor._GUESS_FILLER
 _TURNS = frozenset("nem ne se sem vagy inkabb megis hanem varj varjal".split())  # They may take the move back.
 _PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | frozenset(
     "is de mert na legjobb ugye koszonom koszonjuk koszi kerlek legyszi legyszives remelem szerencset kesz mondtam valasztom valasztok "  # manners
-    "jossz jovok kovetkezel mindjart most nyerek nyersz nyerj nehogy legyozlek figyelek".split())) - _TURNS  # talk about the game
+    "jossz jovok kovetkezel most nyerek nyersz nyerj legyozlek figyelek".split())) - _TURNS  # talk about the game
 _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\w*|ismet\w*)\b")  # "Mit mondtál?" asks for the words again.
 _TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|baj|felek)\b")
 
 
+_WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I)  # "Nehogy nyerj!", but "Nehogy!" takes the move back.
 _LOST = re.compile(rf"(?:{humor._UNSURE.pattern}|\bnem jut (?:az )?eszembe(?: semmi)?)")
 
 
@@ -60,8 +61,6 @@ def _move(game, said):
     item = getattr(game, "riddle", game).item
     if humor._answers(item, said) or any(humor.sounds_like(form, said) for form in (item["answer"], *item["accept"])):
         return item["answer"]
-    if fold(said).startswith("mert "):  # A reason, whatever noun is in it.
-        return None
     core = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
     if core and (humor._number_guess(item, fold(said)) is not None or humor._short_guess(said)):
         return humor._guess_words(said)
@@ -69,7 +68,7 @@ def _move(game, said):
 
 
 def _is_known(word, known):
-    return word in known or any(quiz._same(word, own) for own in known if len(own) > 3)
+    return word in known or not humor.ended(word) and any(quiz._same(word, own) for own in known if len(own) > 3)  # "Abbahagyom" is no "abban".
 
 
 def _rest(said, mark, known, plain=_PLAIN):
@@ -78,9 +77,6 @@ def _rest(said, mark, known, plain=_PLAIN):
     folded = " ".join(words)
     if humor._FEELING.search(folded) or _TROUBLE.search(folded):
         return OTHER
-    # "Csiga! Mert háza van!": a reason for the answer, when it denies and wishes nothing.
-    if words[:1] == ["mert"] and len(words) < 8 and "?" not in mark and not _TURNS.intersection(words) and not humor.ended(folded) and not quiz.asks_else(folded):
-        return ALONE
     asks = "?" in mark and bool((humor._QUESTION - {"hogy", "ugye"}).intersection(words))
     if "?" in mark and folded in ("nem", "vagy nem", "ugye nem"):  # "A gepárd! Nem?"
         return ALONE
@@ -103,7 +99,7 @@ def _parts(game, text):
     """Per part of the sentence (what it is, its move or None, the sign behind it)."""
     from core.kids import games
 
-    known, corrected = _known(game), False
+    text, known, corrected = _WINNING.sub(" ", text), _known(game), False
     if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
         corrected = quiz.decided(asked, text) is not None  # "A tüdőd? Nem, várj, a szíved!"
     plain = _PLAIN | _TURNS if corrected else _PLAIN
