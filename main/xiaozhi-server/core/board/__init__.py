@@ -23,7 +23,7 @@ SCENERY = {
 }
 # One wording for the tool description and the story rule. Short coordinates keep a picture near a hundred tokens.
 DRAWING = (
-    "Draw only what is named (if nothing is, choose freely), often a single part: an unnamed person, animal or fire is a mistake, however fitting. "
+    "Draw only what is named (if nothing is, choose freely), often a single part: no unnamed person, animal or fire, so a school without children. "
     'Each part is "emoji x y size": centre in percent from the upper left, size in percent of the height (main thing 40-70, others 15-35), '
     'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: for things standing on it y + size/2 is 75-95. '
     '🤖👦👧👸🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ smile a little; for a feeling add one word: happy, sad (in tears), surprised, angry or sleepy (eyes closed; 💤 if asleep), '

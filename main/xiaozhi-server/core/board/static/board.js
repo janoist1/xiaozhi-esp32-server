@@ -80,7 +80,7 @@ const ownParts = {
   "🦊": "fox", "🐻": "bear", "🐰": "rabbit", "🐇": "rabbit", "🐲": "dragon", "🐉": "dragon", "🦖": "dinosaur",
   "🦄": "unicorn", "⛄": "snowman", "☃": "snowman", "🏢": "skyscraper", "🏙": "skyscraper", "🌈": "rainbow", "🚀": "rocket",
   "🚒": "fireengine", "🚗": "car", "🦋": "butterfly", "🌸": "blossom", "🌼": "daisy",
-  "🌷": "tulip", "🦈": "shark", "⚽": "ball", "🌧": "raincloud", "🛏": "bed",
+  "🌷": "tulip", "🦈": "shark", "⚽": "ball", "🌧": "raincloud", "🛏": "bed", "🏫": "school",
 };
 // The server draws these with a mood, the children also in three skin tones (faces.py). Any other part stays plain.
 const children = new Set(["child", "girl", "princess"]);
