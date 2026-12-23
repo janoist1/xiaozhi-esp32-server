@@ -220,6 +220,8 @@ def telling(game):
 def decided(game, text, *, loose=False):
     """The option that is left after "nem", "várj", "inkább" and the like, None without such a word or when it stays open. Only plain words may stand
     beside it; loose: any words may, but another option was named, too."""
+    if len({frozenset(fold(option).split()) for option in game.options}) < len(game.options):
+        return None  # The colours of the flag: only their order differs, and here words are compared without it.
     words_of, asked = telling(game), fold(game.item["question"]).split()
     order = [i for i in range(len(game.options)) if i != game.gone]
     places = {word: order[n] if n < len(order) else n for word, n in _LETTERS.items() if len(word) > 2 and word not in asked}
