@@ -178,21 +178,23 @@ def resume(conn, services, asked, reply):
         listener = _leveled(conn, listener)
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
-        question = replace(question, again=asked.again or question.step == asked.step)
+        question = replace(question, wish=asked.wish, again=asked.again or question.step == asked.step)
         return Plan(move("ask_age", text), listener, question, lead=reply.lead)
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)
         return Plan(move("ordinary"), listener, story=True, tale=True, request=asked.request, lead=reply.lead, outline=outline, remember=remember)
+    listener, note = _wished(conn, listener, asked.wish, asks=asked.mode != "game" or languages.is_request(asked.request))
     start = _start(conn, services, asked.request, listener) if asked.mode == "game" else move("get_riddle" if asked.mode == "riddle" else "quiz")
-    return Plan(start, listener, lead=reply.lead)
+    return Plan(start, listener, lead=reply.lead, note=note)
 
 
 def enter(conn, services, move, mode, listener, text):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
+    wish = 0 if who.find_age(text) else level.wanted(text)  # An age in the same sentence already chooses.
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
-        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
+        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
-        listener, note = _wished(conn, _leveled(conn, listener), text, asks=mode != "game" or languages.is_request(move.game.wanted))
+        listener, note = _wished(conn, _leveled(conn, listener), wish, asks=mode != "game" or languages.is_request(move.game.wanted))
         if mode == "game":
             move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
         return Plan(move, listener, note=note)
@@ -206,10 +208,9 @@ def _leveled(conn, listener):
     return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
 
 
-def _wished(conn, listener, text, asks):
-    """(listener, what to say) after "Nehezebbet!". An age in the same sentence already chooses. asks: the mode is made of questions."""
-    step = 0 if listener.adult or who.find_age(text) else level.wanted(text)
-    if not step:
+def _wished(conn, listener, step, asks):
+    """(listener, what to say) after "Nehezebbet!". asks: the mode is made of questions."""
+    if listener.adult or not step:
         return listener, ""
     harder = replace(listener, level=listener.level + step)
     if harder.band == listener.band:

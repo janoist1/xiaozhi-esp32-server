@@ -458,6 +458,12 @@ def test_the_own_grade_stays_the_speakers(conn, text):
     assert teach(conn, text).grade == 6 and conn.lesson.child == "Anna" and conn.kids_person.grade == 6
 
 
+def test_the_material_is_nobodys_mother(conn):
+    family(conn, Anna=None)
+    ask(conn, "Anna vagyok!")
+    assert teach(conn, "Tanuljunk matekot a hatodikos anyagból!").grade == 6 and conn.lesson.child == "Anna"
+
+
 def test_a_pet_name_of_somebody_else(conn):
     family(conn, András=41)
     plan = ask(conn, "Andi vagyok, hét éves. Mondj egy találós kérdést!")
@@ -628,6 +634,27 @@ def test_harder_stays_after_the_question_about_the_age(conn):
     ask(conn, RIDDLE)
     plan = ask(conn, "Nyolc.")
     assert plan.move.action == "get_riddle" and plan.listener.level == 1
+
+
+@pytest.mark.parametrize("request_, action, step", [
+    ("Mondj egy nehéz találós kérdést!", "get_riddle", 1), ("Mondj egy könnyű találós kérdést!", "get_riddle", -1), ("Mondj egy találós kérdést!", "get_riddle", 0)])
+@pytest.mark.parametrize("replies", [("Lili.",), ("Panni.", "Nyolc.")])
+def test_a_wish_in_the_request_survives_our_questions(conn, request_, action, step, replies):
+    family(conn, Lili=8)
+    ask(conn, request_)
+    for reply in replies:
+        plan = ask(conn, reply)
+    assert plan.move.action == action and plan.listener.level == step
+    assert is_line(plan.note, "level.up.asks", "level.down.asks") if step else not plan.note
+    assert ask(conn, "Mondj egy találós kérdést!").listener.level == step
+
+
+def test_a_wish_for_a_harder_game_survives_the_question(conn):
+    family(conn, Lili=8)
+    plan = enter(conn, "Memóriázzunk, de valami nehezebbet kérek!", kind="memory")
+    modes.settle(conn, plan), modes.when_heard(conn, plan)()
+    plan = ask(conn, "Lili.")
+    assert plan.move.game.band["id"] == "10-13" and is_line(plan.note, "level.up")
 
 
 def test_the_running_round_stays_open_after_a_bare_introduction(live, robot):  # noqa: F811
@@ -924,7 +951,17 @@ def test_an_adult_age_from_the_model_is_not_the_childs(conn):
     family(conn, Bence=None)
     ask(conn, FOR_CHILD), ask(conn, "Bence.")
     plan = through_the_model(conn, "Hetven, de fáj egy kicsit a hátam.", "tale", age=70)
-    assert is_line(plan.move.text, "who.age.other", name="Bence") and _ages(conn) == {"Bence": None}
+    assert is_line(plan.move.text, "who.age.other", name="Bence")
+    assert ask(conn, "Hat.").listener.age == 6 and _ages(conn) == {"Bence": 6}  # The child's name and age were both said plainly.
+
+
+def test_a_name_from_the_model_beside_an_adult_age_is_not_stored(conn):
+    family(conn, Bence=None)
+    ask(conn, FOR_CHILD)
+    plan = through_the_model(conn, "Hetven, de fáj a hátam, a Bence már nagy, a kicsinek kérem.", "tale", who="Bence", age=70)
+    assert is_line(plan.move.text, "who.age.other", name="Bence")
+    plan = ask(conn, "Hat.")
+    assert plan.story and plan.listener.age == 6 and _ages(conn) == {"Bence": None}
 
 
 def test_an_adult_who_plays_keeps_the_own_age(conn):

@@ -60,11 +60,6 @@ def _moment(conn, query, tale_goes_on):
     return "filler.learn" if lesson and lesson.teaching and not lesson.ending else "filler"
 
 
-def alone(texts):
-    """Whether these spoken segments of a turn are nothing but the filler."""
-    return bool(texts) and {fold(text) for text in texts if text} <= {fold(phrase) for phrase in PHRASES}
-
-
 def alone(conn, sid, texts):
     """Whether these spoken segments of a turn are nothing but its phrase, or the start of it: the voice may split it at a comma."""
     st, said = getattr(conn, "_robot_filler", None) or {}, fold(" ".join(texts))

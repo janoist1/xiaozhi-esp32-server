@@ -26,7 +26,7 @@ _LONG_NUMBERS = _NUMBERS | {"masodik": 2, "kett": 2, "harm": 3, "szaz": 100, "ez
 _NUMBER = r"(?:\d{1,2}|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + ")"
 _AGE = re.compile(rf"\b({_NUMBER})(?: es fel)? ?eves(?:ek)?\b")
 _OWN_AFTER = re.compile(r"^ (?:is |mar |meg |csak )?(?:vagyok|lettem|multam|leszek)\b")
-_OTHER = re.compile(r"\b(?:teso|testver|baty|ocs|hug|nover|barat|unokate|osztalytars|any(?:a|u|ci)|ap(?:a|u|ci)|kisteso|nagy(?:i|mama|papa|mam|pap)"
+_OTHER = re.compile(r"\b(?:teso|testver|baty|ocs|hug|nover|barat|unokate|osztalytars|any(?:a(?!g)|u|ci)|ap(?:a|u|ci)|kisteso|nagy(?:i|mama|papa|mam|pap)"
                     r"|mama|papa|kutya|macska|cica)\w*")
 _NEGATED = re.compile(r"\b(?:nem|sem)(?: vagyok)?(?: meg| mar)?$")
 _NURSERY = ((re.compile(r"\bkiscsoport\w*"), 4), (re.compile(r"\bnagycsoport\w*"), 6),
@@ -130,6 +130,7 @@ class Question:
     maybe: str = field(default="", repr=False)  # the person it asked about
     asked: float = field(default_factory=time.monotonic)
     turns: int = 0  # of ordinary talk since
+    wish: int = 0  # 1 or -1: harder or easier, said in the request
     again: bool = False  # the same step for the second time: there is no third
 
     @property
