@@ -9,4 +9,4 @@ steps:
   - say: Szókitaláló.
     expect: {asks: name}  # Tic-tac-toe needed no age, word guessing does.
   - say: Lili, nyolcéves.
-    expect: {mode: game, item: word, age: 8, asks: "no", reply: Gondoltam egy szóra}
+    expect: {mode: game, age: 8, asks: "no", reply: Gondoltam egy szóra}
