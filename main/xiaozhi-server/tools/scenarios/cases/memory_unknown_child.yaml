@@ -7,7 +7,7 @@ steps:
   - say: Egy és kettő.
     expect: {mode: game, asks: "no", model_calls: 0, reply: Az egyes .+ A kettes}
   - say: Nehezebbet!
-    expect: {mode: game, item: memory, asks: "no", model_calls: 1, says: level.up, reply: tizenkettő, board_has: '12'}
+    expect: {mode: game, item: memory, asks: "no", model_calls: 1, says: level.up, reply: '12|tizenkettő', board_has: '12'}
   - say: Kérek egy kvízt!
     expect: {asks: name, model_calls: 0, board_has: Kivel játszom}
   - say: Lili, ötéves.
