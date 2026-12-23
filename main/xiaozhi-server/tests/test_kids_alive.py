@@ -1432,11 +1432,14 @@ def test_a_failed_or_silent_model_leaves_the_result_to_the_server(talk, answer, 
     assert said[0] not in [getattr(m, "content_detail", None) for m in real.queued]
 
 
-def test_a_language_round_keeps_its_prepared_voice():
-    game = language()
-    text = f"{game.asked.item['answer']}! Miért kék az ég?"
-    move = humor.current_move(player(game), text)
-    assert move.action in remarks.JUDGED and not state.answers_remark(player(game), move, text)
+def test_a_question_beside_an_answer_in_a_language_round_is_answered_in_the_prepared_voice(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = game = replace(language(), last_move=time.monotonic())
+    say(f"{game.asked.item['answer']}! És a cica farka hogy van angolul?", "Ez az! A cica farka tail.")
+    assert real.said == [] and "judged the move already" in state.block(real)
+    assert real.foreign_speech == (real.sentence_id, *languages.speech(real.active_riddle)) and "cat" in real.foreign_speech[2]
 
 
 def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811

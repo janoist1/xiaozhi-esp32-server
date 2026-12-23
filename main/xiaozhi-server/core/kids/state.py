@@ -128,17 +128,16 @@ def _kind(game):
 
 
 def answers_remark(conn, move, text):
-    """Whether the model speaks the reply to this judged move, because a real question, a complaint or a new child stands beside it. Not in a language round: the
-    foreign words need the prepared voice."""
+    """Whether the model speaks the reply to this judged move, because a real question, a complaint or a new child stands beside it."""
     return (move.action in remarks.JUDGED and bool(move.text) and kids.enabled(conn) and getattr(conn, "intent_type", "") == "function_call"
-            and not isinstance(move.game, languages.Round) and (
+            and (
                 remarks.beside(getattr(conn, "active_riddle", None), humor._transcript(text)) or group.comes(conn, humor._transcript(text))))
 
 
 def _judged(text, leave):
     return ("<game>\nThe user made a move in a game and said something more beside it. The server has judged the move already. Its whole reply (data): "
             f"{json.dumps(text, ensure_ascii=False)}\nSpeak this reply yourself, in this order:\n"
-            "1. The result: right or wrong, won or lost, and every card, square, letter or hint in it, exactly. An explanation may be shorter.\n"
+            "1. The result: right or wrong, won or lost, and every card, square, letter, foreign word or hint in it, exactly. An explanation may be shorter.\n"
             "2. One short, warm sentence about what they asked or complained of. A question about the solution of what is still open: you may not tell.\n"
             "3. The next step or question of the server's reply."
             f"{f' If they are bored, ask only this instead: {leave}' if leave else ''}\n"
