@@ -27,8 +27,8 @@ DESC = {
                 "kind": {
                     "type": "string", "enum": list(entry.KINDS),
                     "description": (
-                        "quiz: kvíz, always mixed questions, there are no topics to offer; riddle: találós kérdés; tic_tac_toe: amőba; memory: memória, párkereső; word_guessing: szókitaláló, "
-                        "akasztófa; language: English or German words; tale: mese; lesson: practising a school subject or homework; "
+                        "quiz: kvíz, mixed questions, no topics; riddle: találós kérdés; tic_tac_toe: amőba; memory: memória, párkereső; word_guessing: szókitaláló, "
+                        "akasztófa, by letters and clues (not barkochba with yes-or-no questions: that you play yourself); language: English or German words; tale: mese; lesson: practising a school subject or homework; "
                         "timer: időzítő, szünet; menu: they want to play but not what; "
                         "move: only while a <game> is open, their move or answer goes to it; stop: they want to end the open game, quiz or riddle."
                     ),
