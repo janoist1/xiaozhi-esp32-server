@@ -125,8 +125,8 @@ level of the youngest. A change of the group counts from the first sound of the 
   "Nekem is mondj egy könnyűt!" is kept for the next player, who is told so by name.
 - **Memory:** a pair keeps the turn, a miss passes it. The board title names the player.
 - **Joining and leaving:** a newcomer comes after the current player. Who leaves is asked first, unless they say it with their own name. The last one goes on alone.
-- **A child who is no player** ("Marci vagyok, kvízezzünk!") is kept in `Group.guest`, and the model asks once whether that child joins; `start_mode` starts nothing
-  before that. A move beside the name counts. Until a yes, a "nem", a player's own name or the next round, no reply names a player. A tale is for everybody.
+- **A child who is no player** ("Marci vagyok, kvízezzünk!") is kept in `Group.guest` and asked whether to join: by the server when the name comes with a plain wish to
+  play, else by the model, for which `start_mode` starts nothing before that. A move beside the name counts. Until a yes, a "nem", a player's own name or the next round, no reply names a player. A tale is for everybody.
 - **Goodbye:** at most one fact the server has counted itself: pairs (from two) or a question solved after help.
   The group is over even when the goodbye is cut off. Only a memory of the names stays (`Group.past`), for "Játsszunk megint együtt!" or "Ketten játszunk!".
   Any other start of a game, tale or lesson, a name, an age, "egyedül" or a new conversation deletes it for good. Plain talk does not.

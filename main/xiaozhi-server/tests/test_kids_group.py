@@ -1053,7 +1053,43 @@ def prompt(party):
     return str(party.real.llm.response_with_functions.call_args)
 
 
-@pytest.mark.parametrize("text", ["Marci vagyok, kvízezzünk!", "Marci vagyok, játsszunk szókitalálót!", "De én Marci vagyok!", "Marci vagyok."])
+@pytest.mark.parametrize("text", ["Marci vagyok, kvízezzünk!", "Marci vagyok, játsszunk szókitalálót!"])
+@pytest.mark.parametrize("answer, players", [("Igen!", ["Panni", "Marci", "Zsombi"]), ("Nem!", ["Panni", "Zsombi"])])
+def test_the_server_asks_a_child_with_a_wish_whether_to_join(party, text, answer, players):
+    party.say(TWO)
+    before = party.game.item
+    said = party.say(text)
+    assert said in [line.format(name="Marci") for line in lines.catalog()["group.join.ask"]] and party.calls == 0 and party.game.item == before
+    party.say(answer)
+    assert names(party) == players and not party.group.guest and party.calls == 0 and party.game.item == before
+
+
+@pytest.mark.parametrize("start", ["Lili és Bence vagyunk, kvízezzünk!", "Panni és Zsombi vagyunk!"])
+def test_the_server_asks_before_the_first_question_too(party, start):
+    party.say(start)
+    assert has(party.say("Marci vagyok, kvízezzünk!"), "group.join.ask") and party.calls == 0 and party.group.asked == group.GUEST
+
+
+def test_the_question_whether_to_join_counts_only_when_it_was_heard(party):
+    party.say(TWO)
+    party.say("Marci vagyok, kvízezzünk!", heard=False)
+    assert party.group.guest == "" and state.open_game(party.real)
+    assert has(party.say("Marci vagyok, kvízezzünk!"), "group.join.ask")
+
+
+def test_a_newcomer_gets_a_turn(party):
+    """The steps of the scenario group_newcomer."""
+    party.say(TWO)
+    assert not re.search("Panni|Zsombi", party.say("Marci vagyok, kvízezzünk!"))
+    said = party.say(party.right())
+    assert has(said, "group.right.team") and not re.search("Panni|Zsombi", said) and party.game.item["band"] == "7-9"
+    assert has(party.say("Marci vagyok, kvízezzünk!"), "group.join.ask")
+    assert has(party.say("Igen!"), "group.joined")
+    assert re.search("Zsombi.+Marci", party.say(party.right())) and party.game.item["band"] == "10-13"
+    assert re.search("Marci.+Panni", party.say(party.right())) and party.game.item["band"] == "4-6" and party.calls == 0
+
+
+@pytest.mark.parametrize("text", ["De én Marci vagyok!", "Marci vagyok."])
 def test_a_child_who_does_not_play_is_asked_whether_to_join(party, text):
     party.say(TWO)
     before = party.game.item
@@ -1067,7 +1103,7 @@ def test_a_child_who_does_not_play_is_asked_whether_to_join(party, text):
 def test_the_model_cannot_go_on_over_the_head_of_that_child(party, arguments):
     party.say(TWO)
     before = party.game.item
-    assert party.say("Marci vagyok, kvízezzünk!", [("start_mode", arguments)], "Szia, Marci! Beszállsz?") == "" and party.calls == 2
+    assert party.say("De én Marci vagyok, és kvízeznék ám!", [("start_mode", arguments)], "Szia, Marci! Beszállsz?") == "" and party.calls == 2
     assert party.game.item == before and party.group.asked == group.GUEST
 
 
@@ -1132,7 +1168,7 @@ def test_a_pet_the_model_passes_on_is_no_player(party):
 def test_who_would_rather_play_alone_can_end_the_group_first(party):
     party.say(TWO)
     party.say(party.right() + " Miért?", "Mert úszik. Jöhet a következő?")
-    party.say("Marci vagyok, kvízezzünk!", "Szia, Marci! Beszállsz?")
+    party.say("Marci vagyok, kvízezzünk!")
     party.say("Egyedül kvízeznék!", "Akkor előbb fejezzük be ezt a játékot. Jó?")
     assert has(party.say("Hagyjuk abba!"), "group.end")
     party.say("Marci vagyok, kvízezzünk!")

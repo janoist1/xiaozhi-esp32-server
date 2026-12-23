@@ -549,7 +549,7 @@ def comes(conn, text):
 
 
 def _somebody_else(conn, services, group, text, known):
-    """The model asks whether that child joins. A move beside the name counts all the same."""
+    """"Marci vagyok, kvízezzünk!" is asked whether to join; without a plain wish the model does that. A move beside the name counts all the same."""
     from core.kids import state
 
     name = _stranger(group, text, known)
@@ -561,7 +561,9 @@ def _somebody_else(conn, services, group, text, known):
     if move and move.action in _SOLVED | _WRONG | {"game_move"}:
         plan = _judge(conn, services, group, _plan(move, None), text)
         return replace(plan, group=replace(plan.group, asked=GUEST)) if new and state.answers_remark(conn, plan.move, text) else plan
-    if not new and not _heard_wish(text):
+    if _heard_wish(text):
+        return _still(conn, lines.of(conn).say("group.join.ask", name=name), replace(group, asked=GUEST, turns=0))
+    if not new:
         return None
     game = state.open_game(conn)
     return _plan(humor.RiddleMove("game_talk", "", game) if game else humor.RiddleMove("ordinary"), replace(group, asked=GUEST, turns=0))

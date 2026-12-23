@@ -636,6 +636,11 @@
    "Szia, {name}, van még hely! {after} után te következel.",
    "Örülök neked, {name}! Te leszel a következő {after} után."
   ],
+  "group.join.ask": [
+   "Szia, {name}! Beszállsz te is?",
+   "De jó, hogy itt vagy, {name}! Játszol velünk?",
+   "Szia, {name}, épp játszunk! Van kedved beszállni?"
+  ],
   "group.leave.ask": [
    "{name}, tényleg kiszállsz?",
    "{name}, abbahagyod a játékot?",
