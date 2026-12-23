@@ -50,7 +50,8 @@ _BESIDE_DELETE = _ARTICLES | _DRAWING | frozenset("ki le akkor most mar".split()
 _NO = frozenset("nem ne se sem nehogy dehogy dehogyis megse megsem hagyd".split())
 _DOUBT = _NO | {"inkabb", "vagy", "de"}
 _ASKS_TO_DELETE = re.compile(r"\b(?:(?:ki|le)?torol(?:jem|juk|hetem|hetjuk|ni)|kidob(?:jam|juk|hatom|hatjuk|ni)|dob(?:jam|juk|hatom|hatjuk) ki)\b")
-_ASKS_ELSE = re.compile(r"\b(?:nem?|vagy|inkabb|melyik\w*|masik\w*|meg egy\w*)\b")
+_ASKS_ELSE = re.compile(r"\b(?:nem?|vagy|inkabb|melyik\w*|masik\w*|meg egy\w*"
+                        r"|tabla\w*|osszes\w*|mind(?:et|en|ent|egyik\w*|ketto\w*)?|vissza\w*)\b")
 _ALL = frozenset("osszes osszeset mind mindet minden mindent mindegyik mindegyiket".split())
 
 
@@ -91,10 +92,12 @@ def _exchange(conn):
 def _asked(reply, title, others):
     """Whether the last question was plainly whether to delete this drawing. "Ne töröljem?" and "Töröljek egy másikat?" are none."""
     # The title may hold a "ne" or an exclamation mark of its own.
-    question = (re.findall(r"[^.!?…]*\?", re.sub(re.escape(title), " ", reply, flags=re.I)) or [""])[-1]
+    question = re.sub(re.escape(title), " ", reply, flags=re.I)
+    question = re.sub(r"[?,\s]*\bigen,? vagy nem\s*\?", "?", question, flags=re.I)  # "Biztosan töröljem? Igen vagy nem?"
+    question = (re.findall(r"[^.!?…]*\?", question) or [""])[-1]
     question = re.sub(r"\bbiztos vagy\b", "", fold(question))
     return bool(_ASKS_TO_DELETE.search(question)) and not _ASKS_ELSE.search(question) and not any(
-        fold(other) in fold(reply) and fold(other) not in fold(title) for other in others)
+        kept.matches(other, reply, strict=True) and not kept.matches(other, title) for other in others)
 
 
 def _agrees(text, title, others):

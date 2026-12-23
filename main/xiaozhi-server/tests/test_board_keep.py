@@ -352,7 +352,10 @@ def test_a_yes_with_the_short_name(robot):
     ("Melyiket töröljem?", False), ("Törlöm.", False), ("Biztos vagy benne, hogy töröljem?", True), ("Szeretnéd kitörölni?", True),
     ("Akkor inkább ne töröljem?", False), ("Ne töröljem?", False), ("Szeretnéd, hogy ne töröljem?", False), ("Nem törlöm, jó?", False),
     ("Töröljem vagy maradjon?", False), ("Rajzoljak még egy törölközőt?", False), ("Nézzük meg a Kidobott szék rajzot?", False),
-    ("Töröljek egy másikat?", False), ("Töröljem a másikat?", False)])
+    ("Töröljek egy másikat?", False), ("Töröljem a másikat?", False),
+    ("Töröljem a táblát?", False), ("Letöröljem a tábláról?", False), ("Töröljem az összeset?", False), ("Töröljem mindet?", False), ("Töröljem mind?", False),
+    ("Visszahozzam, amit törölni akartál?", False), ("Biztosan töröljem? Igen vagy nem?", True), ("Biztosan töröljem, igen vagy nem?", True),
+    ("Rajzoljak egy kutyát? Igen vagy nem?", False), ("Töröljem? Rajzoljak egy kutyát? Igen vagy nem?", False)])
 def test_only_a_question_about_deleting_counts(robot, reply, asks):
     robot.keep(CAT)
     ask(robot)
@@ -372,6 +375,21 @@ def test_a_title_with_a_no_can_be_deleted_and_the_question_is_about_this_one(rob
         assert robot.call("delete", title="cica").startswith(status)
         robot.answer("Jó.")
     assert [row["title"] for row in robot.rows] == ["Kutya az udvaron"]
+
+
+@pytest.mark.parametrize("other, question, gone", [
+    ("Tó", "Biztosan töröljem a Cica a kertben rajzot?", True), ("Ló", "Valóban töröljem?", True), ("Ég", "Végleg töröljem?", True),
+    ("Ős", "Biztosan töröljem?", True), ("Cica", "Töröljem a kertes cicát?", True), ("Kép", "Töröljem?", True),
+    ("Kutya", "Töröljem a kutyás rajzot?", False), ("Tó", "Töröljem a tavat?", False),
+    ("Kiscica", "Van egy kiscicás. Azt töröljem?", False), ("Cica a kertben alszik", "Töröljem a Cica a kertben alszik rajzot?", False)])
+def test_only_a_whole_word_is_the_name_of_another_drawing(robot, other, question, gone):
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt=other))
+    robot.say("Töröld a cicás rajzot!")
+    robot.call("delete", id=robot.rows[0]["id"])
+    robot.answer(question)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
 
 
 def test_an_unknown_owner_is_said(robot):
@@ -473,18 +491,35 @@ def test_the_owner_sees_and_deletes_drawings(services):
 
     async def check(client):
         seen = await client.json("/api/drawings")
-        assert [d["title"] for d in seen["home"]] == ["Kutya az udvaron", "Cica a kertben"] and len(seen["other"]) == 1
-        assert seen["home"][1] == dict(id=cat["id"], title="Cica a kertben", date="2027-03-09", child="Zsófi", emojis="🐱")
+        assert [d["title"] for d in seen["home"]["drawings"]] == ["Kutya az udvaron", "Cica a kertben"] and len(seen["other"]["drawings"]) == 1
+        assert seen["home"]["drawings"][1] == dict(id=cat["id"], title="Cica a kertben", date="2027-03-09", child="Zsófi", emojis="🐱")
         one = {"household": "home", "id": cat["id"]}
         assert (await client.delete("/api/drawings", json=one)).status == 403
         for body in ({"household": "home"}, {"household": "home", "id": "none"}, {"household": "other", "id": cat["id"]},
                      {"household": "home", "id": None}, {"confirm": "TÖRLÉS"}):
             assert (await client.delete("/api/drawings", headers=GUARD, json=body)).status == 400
         assert (await client.delete("/api/drawings", headers=GUARD, json=one)).status == 200
-        assert len((await client.json("/api/drawings"))["home"]) == 1
+        assert len((await client.json("/api/drawings"))["home"]["drawings"]) == 1
         assert (await client.delete("/api/drawings", headers=GUARD, json={"household": "home", "confirm": "TÖRLÉS"})).status == 200
         seen = await client.json("/api/drawings")
-        assert "home" not in seen and len(seen["other"]) == 1
+        assert "home" not in seen and len(seen["other"]["drawings"]) == 1
         client.peer = "192.0.2.1"
         assert (await client.get("/api/drawings")).status == 403
     run(services, check)
+
+
+def test_the_owner_is_told_when_there_is_nothing_to_delete(services, tmp_path):
+    services.families = lambda: {"home": []}
+    store = services.drawings
+    assert services.kept_drawings() == {"home": {"empty": True, "drawings": []}}
+    _, row = store.keep("home", CAT)
+    assert not services.kept_drawings()["home"]["empty"]
+    file, = files(tmp_path)
+    file.write_text(json.dumps({"household": "home", "drawings": [dict(row, op=dict(CAT, back="gone"))]}))
+    assert services.kept_drawings()["home"] == {"empty": False, "drawings": []}  # Skipped, but still in the file.
+    file.write_text("{")
+    assert services.kept_drawings()["home"] == {"empty": False, "drawings": []}  # Set aside.
+    services.forget_drawings({"household": "home", "confirm": "TÖRLÉS"})
+    _, row = store.keep("home", CAT)
+    store.delete("home", row["id"])
+    assert services.kept_drawings()["home"]["empty"]

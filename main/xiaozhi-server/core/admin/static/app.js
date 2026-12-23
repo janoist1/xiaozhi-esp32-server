@@ -144,15 +144,25 @@ async function boards(view) {
 async function drawings(view) {
   const groups = await api("drawings");
   view.append(small("Mikrobi csak akkor tesz el egy rajzot, ha megkérik rá. Háztartásonként 50 rajz fér el. Ha betelt, megkérdezi, melyik régit törölje."));
+  const erase = (label, question, body) => button(label, async () => {
+    if (!confirm(question)) return;
+    const current = generation;
+    try {
+      await change("drawings", "DELETE", body);
+    } catch (error) {  // Perhaps it is gone already: show what is there now.
+      if (current === generation) await refresh();
+      showError(error);
+    }
+  }, "danger");
   householdPicker(view, Object.keys(groups), (content, household) => {
-    const kept = groups[household];
+    const {drawings: kept, empty: nothing} = groups[household];
     if (!kept.length) content.append(small("Nincs eltett rajz."));
     for (const d of kept) {
       content.append(card(title(d.title), el("div", "", d.emojis), small([d.date, d.child].filter(Boolean).join(" · ")),
-        row(remove("Törlés", "Végleg törlöd ezt a rajzot: „" + d.title + "”?", "drawings", {household, id: d.id}))));
+        row(erase("Törlés", "Végleg törlöd ezt a rajzot: „" + d.title + "”?", {household, id: d.id}))));
     }
-    content.append(row(remove("Minden rajz törlése", "Végleg törlöd a háztartás összes eltett rajzát?",
-      "drawings", {household, confirm: "TÖRLÉS"})));
+    if (!nothing) content.append(row(erase("Minden rajz törlése", "Végleg törlöd a háztartás összes eltett rajzát?",
+      {household, confirm: "TÖRLÉS"})));
   });
 }
 

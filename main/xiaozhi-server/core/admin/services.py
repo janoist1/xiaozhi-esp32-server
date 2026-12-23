@@ -150,8 +150,9 @@ class Services:
             self.family.replace_member(household, body.get("original"), body)
 
     def kept_drawings(self):
-        return {household: [dict(id=row["id"], title=row["title"], date=row["date"], child=row["child"],
-                                 emojis=" ".join(part.split()[0] for part in row["op"]["parts"])) for row in reversed(rows)]
+        return {household: dict(empty=self.drawings.empty(household), drawings=[
+                    dict(id=row["id"], title=row["title"], date=row["date"], child=row["child"],
+                         emojis=" ".join(part.split()[0] for part in row["op"]["parts"])) for row in reversed(rows)])
                 for household, rows in (dict.fromkeys(self.families(), []) | self.drawings.households()).items()}
 
     def forget_drawings(self, body):

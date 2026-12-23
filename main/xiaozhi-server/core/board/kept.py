@@ -114,6 +114,12 @@ class DrawingStore:
             for file in path.parent.glob(path.name + "*"):
                 file.unlink()
 
+    def empty(self, household):
+        """Whether there is nothing to delete, not even an entry that is skipped or a file that was set aside."""
+        path = self._path(household)
+        with _lock_for(path):
+            return not self._rows(path) and not any(path.parent.glob(path.name + ".damaged-*"))
+
     def households(self):
         """Household -> its drawings, for the owner. A household that is no longer configured is still in here."""
         found = {}
