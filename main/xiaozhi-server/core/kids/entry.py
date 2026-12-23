@@ -51,6 +51,16 @@ def model_decides(conn, text):
             and allowed(conn, "server_plugin", "start_mode") and languages.undecided(conn, text))
 
 
+def only_to_play(conn):
+    """Whether the people in the sentence of this turn were named for a game: it holds a plain wish, answers our question to a group, or the model passes
+    on players."""
+    if not available(conn):
+        return False
+    message = next((m for m in reversed(conn.dialogue.dialogue) if m.role == "user" and isinstance(m.content, str)), None)
+    asked = getattr(group.current(conn), "asked", "") in (group.NAMES, group.AGE)
+    return bool(message) and group.only_to_play(message.content, asked or getattr(conn, "kids_players_sid", None) == conn.sentence_id)
+
+
 def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None):
     """The checked arguments of the tool; ValueError tells the model what is wrong."""
     if kind not in KINDS:

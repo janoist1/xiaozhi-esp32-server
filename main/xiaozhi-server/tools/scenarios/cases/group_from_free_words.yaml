@@ -1,9 +1,9 @@
-about: A longer introduction reaches the model, which passes on the players, and only what the children said counts
+about: A child introduces itself and a friend and wants to play, the server starts the group by itself, and nobody is stored
 owner: kids-modes
 steps:
   - say: Szia, én Panni vagyok, ő meg a barátom, Marci, ő már hét, és kvízt szeretnénk játszani!
-    expect: {tools: start_mode, model_calls: 2, reply: Panni.+éves, family_lacks: [Panni, Marci]}
+    expect: {model_calls: 0, says: [group.hello, group.age], reply: Panni, family_lacks: [Panni, Marci]}
   - say: Öt.
     expect: {mode: quiz, age: 5, model_calls: 0}
   - say: "{answer}!"
-    expect: {mode: quiz, age: 7, model_calls: 0, reply: Marci}
+    expect: {mode: quiz, age: 7, model_calls: 0, reply: Marci, family_lacks: [Panni, Marci]}

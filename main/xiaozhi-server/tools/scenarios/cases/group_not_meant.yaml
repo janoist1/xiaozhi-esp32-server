@@ -6,4 +6,4 @@ steps:
   - say: Anyával voltunk ketten a boltban.
     expect: {mode: none, tools_not: start_mode, words: 45, reply_not: hívnak titeket|sziasztok}
   - say: "{answer}!"
-    expect: {mode: quiz, model_calls: 0, reply: következő|még egyet|tovább}
+    expect: {mode: quiz, model_calls: 0, says: quiz.next}

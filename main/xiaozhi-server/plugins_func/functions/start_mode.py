@@ -38,7 +38,7 @@ DESC = {
                 "who": {"type": "string", "description": "Only with <waiting>: the first name in this sentence of the child who will listen or play."},
                 "age": {"type": "integer", "description": "Only with <waiting>: that child's age, if this sentence says it."},
                 "players": {
-                    "type": "array", "description": "Only if several children play together: who they are, as this sentence says.",
+                    "type": "array", "description": "Only if several children play together: every name, and age if said, of this sentence (\"Panni vagyok, ő meg Marci, ő hét, kvízeznénk\").",
                     "items": {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer"}}, "required": ["name"]},
                 },
             },

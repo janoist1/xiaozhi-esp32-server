@@ -206,6 +206,73 @@ def _wish(text):
     return ("story", text.strip()) if modes.wants_tale(text) else None
 
 
+_HE = re.compile(r"o(?: (?:meg|pedig|is))?(?: (.+))?")  # Folded: "ő meg a barátom", "ő már hét".
+_PRESENTS = re.compile(r"\bvagyok\b.*\b[őöo]\b", re.I)
+_GROWN = re.compile(r"\b(?:any[au]|ap[au]|nagy|mama|papa|szul)")
+_MODES = (("quiz", "", r"kviz\w*"), ("game", games.MEMORY, r"memori\w*"), ("game", games.WORD, r"szokital\w*"), ("riddle", "", r"talalos kerdes\w*"))
+_WANTING = (r"(?:(?:most|egy|mi|jo|valami) )*(?:(?:szeretnenk|szeretnek|akarunk|akarok|kerunk|kerek|jatsszunk|jatszanank) )*(?:egy )?{}"
+            r"(?: (?:szeretnenk|szeretnek|akarunk|akarok|kerunk|kerek|jatsszunk|jatszanank|jatszani))*")
+
+
+def _wants(part):
+    """The (mode, request) of a part of a sentence that only wishes for a game or a tale, such as "kvízt szeretnénk játszani", or None."""
+    words = fold(part)
+    return _wish(part) or next(((mode, request) for mode, request, named in _MODES if " " in words and words != "talalos kerdes"
+                                and re.fullmatch(_WANTING.format(named), words)), None)
+
+
+def _presented(text, known):
+    """([(name, age or None)], wish) of "Én Panni vagyok, ő meg a barátom, Marci, ő már hét, és kvízt szeretnénk játszani!", or None."""
+    if "?" in text or humor._QUOTES.search(text):
+        return None
+    told, wish, unnamed = [], None, False
+    for said, words in _clauses(re.sub(r"\b[eé]s\b", ",", text, flags=re.I)):
+        if told and re.search(r"\bhat(?: eves)?(?: vagyok)?$", fold(said)):
+            words = fold(said)  # The number, not "hát".
+        he = _HE.fullmatch(words) if told else None
+        rest = he[1] or "" if he else words
+        if (age := _years(rest)) and told and not unnamed and (len(told) > 1 or not he):
+            whose = 0 if rest.startswith("en ") else -1
+            if told[whose][1]:
+                return None
+            told[whose] = told[whose][0], age
+        elif me := None if told else _I_AM.fullmatch(words):
+            told.append((_name_in(said, me[1], known), None))
+        elif not he and not wish and (wanted := _wants(said)):
+            wish = wanted
+        elif not told or he and unnamed:
+            return None
+        else:
+            named = [word for word in rest.split() if not who._OTHER.fullmatch(word)]
+            if _GROWN.search(rest) or not named and len(rest.split()) != 1 or named and not (he or unnamed):
+                return None  # A grown-up who is only there, or something else.
+            if named:
+                told.append((_name_in(said, " ".join(named), known), None))
+            unnamed = not named and (he is not None or unnamed)
+        if told and not told[-1][0]:
+            return None
+    return (told, wish) if len(told) > 1 and wish and not unnamed else None
+
+
+def _years(words):
+    """The age in "már hét", "én öt éves vagyok" or "hatéves", or None."""
+    rest = [word for word in words.split() if word not in ("en", "mar", "meg", "csak", "is", "vagyok", "eves")]
+    return (who.number(rest[0]) or who.find_age(rest[0]) if len(rest) == 1 else None) or None
+
+
+def _name_in(said, words, known):
+    return who._called([word for word in re.findall(r"[^\W_]+", said) if fold(word) in words.split()], known)
+
+
+def only_to_play(text, played=False):
+    """Whether the names in this sentence were said for a game or a tale, so that nobody of them is remembered for it. played: the model says so."""
+    text = humor._transcript(text)
+    return not _REMEMBER.search(fold(text)) and (played or any(_wants(part) for part in re.split(r"[.,!;:…]+|\b[eé]s\b", text) if fold(part)))
+
+
+_REMEMBER = re.compile(r"\b(?:jegyez\w*|megjegy\w*|emlekez\w*|ne felejts\w*)\b")
+
+
 def _introduced(text, known):
     """((count, names), wish or None) of "Ketten játszunk", "Zsófi és Bence vagyunk" or either with one request, or None."""
     if "?" in text or humor._QUOTES.search(text):
@@ -411,7 +478,7 @@ def hear(conn, services, query):
     text, group = humor.without_hesitation(humor._transcript(query)), current(conn)
     if not text or getattr(conn, "lesson", None):
         return None
-    if not group and not getattr(conn, "kids_question", None) and not _WE.search(text) and not _COUNT.search(text):
+    if not group and not getattr(conn, "kids_question", None) and not _WE.search(text) and not _COUNT.search(text) and not _PRESENTS.search(text):
         return None  # Nearly every turn of every child: no file is read for it.
     known = who.known_names(conn, services)
     if group and group.asked and (plan := _reply(conn, services, group, text, known)):
@@ -429,13 +496,16 @@ def hear(conn, services, query):
         move = humor.current_move(conn, rest)
         if move.action in _SOLVED | _WRONG | {"game_move"}:
             return _judge(conn, services, group, _plan(move, None), text)
-    found = _introduced(text, known)
-    if found and len(found[0][1]) > 1 and {fold(name) for name in found[0][1]} != {fold(player.name) for player in group.players}:
+    found, presented = _introduced(text, known), _presented(text, known)
+    called = [name for name, _ in presented[0]] if presented else found[0][1] if found else ()
+    if len(called) > 1 and set(map(fold, called)) != {fold(player.name) for player in group.players}:
         return _start(conn, services, text, known)  # Other children.
     return None
 
 
 def _start(conn, services, text, known):
+    if presented := _presented(text, known):
+        return _begin(conn, services, *presented)
     question = getattr(conn, "kids_question", None)
     question = question if question and not question.expired else None
     found = _introduced(text, known)

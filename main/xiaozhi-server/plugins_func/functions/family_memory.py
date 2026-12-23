@@ -9,6 +9,7 @@ successful save (Action.RESPONSE, one LLM round); on failure it speaks the statu
 
 from config.logger import setup_logging
 from core import households
+from core.kids import entry
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
 from . import family_core as core
@@ -25,7 +26,7 @@ DESC = {
             "Long-term memory about the people of this home. action=remember: save or update one person "
             "(name, who they are in the family, age, one fact worth remembering such as a favourite thing, "
             "a pet or a birthday), only when it was said clearly; source tells whether they were introduced or only talked about. action=forget: forget one fact (fact given) or the whole person (no fact). "
-            "One person per call."
+            "One person per call. Names said together with a wish to play or for a tale are not for this tool: call start_mode instead."
         ),
         "parameters": {
             "type": "object",
@@ -95,6 +96,9 @@ def _arm_follow_up(conn, config, question):
 def family_memory(conn, action: str = "remember", name: str = "", relation: str = "", age=None,
                   fact: str = "", reply: str = "", follow_up: str = "", source: str = "heard",
                   about_speaker: bool = False, _voice=None):
+    if action != "forget" and entry.only_to_play(conn):
+        return ActionResponse(Action.REQLLM, "Not saved: these names were said only to play or for a tale. If no mode has started yet, call start_mode now with what "
+                                             "they asked for, and with players if several children play. Do not mention this.")
     config = _config(conn)
     try:
         household = (conn.voice_household if hasattr(conn, "voice_household")

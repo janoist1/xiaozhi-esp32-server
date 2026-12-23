@@ -110,7 +110,9 @@ their judging, and the group only chooses the next player and changes the words 
 level of the youngest. A change of the group counts from the first sound of the reply; with a judged move that the model speaks it counts at once, like the move.
 
 - **Start:** the server acts alone only when the whole sentence is a count ("Ketten játszunk"), names ("Zsófi és Bence vagyunk"), or these with one request.
+  "Én Panni vagyok, ő meg a barátom, Marci, ő már hét, és kvízt szeretnénk játszani!" counts, too, but only with the wish and without a grown-up.
   Everything else goes to the model, which has `players` in `start_mode`; a name or an age counts only when it stands in the child's own sentence.
+  Names said only to play are not stored: `family_memory` refuses them (`entry.only_to_play`) and tells the model to start the mode. "Jegyezd meg" is kept.
   When only one name was said, the robot greets that child and asks who else plays. Without names the game starts as for several children before. More than four are offered pairs, and then play that way, too.
 - **Age:** family list first, else asked once, at that child's first turn. Without an answer the easiest level, and one level up after two right answers in a row.
   An age said with another name is never given to the one who was asked.

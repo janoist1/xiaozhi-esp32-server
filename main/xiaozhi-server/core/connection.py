@@ -311,6 +311,7 @@ class ConnectionHandler:
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
+        self.kids_players_sid = None  # the turn in which the model has named players
         self.kids_group = None  # several children playing in turn (core/kids/group.py)
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
@@ -2114,6 +2115,7 @@ class ConnectionHandler:
                 self.logger.bind(tag=TAG).debug(
                     f"检测到 {len(tool_calls_list)} 个工具调用"
                 )
+                self._note_players(tool_calls_list, current_sentence_id)
 
                 # Text already spoken during streaming.
                 streamed_text = ""
@@ -2461,6 +2463,7 @@ class ConnectionHandler:
                 self.logger.bind(tag=TAG).debug(
                     f"检测到 {len(tool_calls_list)} 个工具调用"
                 )
+                self._note_players(tool_calls_list, current_sentence_id)
 
                 # LLM 流式阶段已播报过的文本
                 streamed_text = ""
@@ -3126,6 +3129,11 @@ class ConnectionHandler:
         # 清理末尾残留的 JSON 闭合符号
         result = re.sub(r'["\'}\]]+$', '', result.rstrip()).rstrip()
         return result
+
+    def _note_players(self, tool_calls, sid):
+        """Before any tool runs: with players in start_mode, family_memory in the same answer stores none of them (kids_entry.only_to_play)."""
+        if any(call["name"] == "start_mode" and re.search(r'"players"\s*:\s*\[\s*[^\s\]]', call.get("arguments") or "") for call in tool_calls):
+            self.kids_players_sid = sid
 
     def _merge_tool_calls(self, tool_calls_list, tools_call):
         """合并工具调用列表

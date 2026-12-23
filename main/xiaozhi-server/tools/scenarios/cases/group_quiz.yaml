@@ -4,7 +4,7 @@ seed:
   family: [{name: Panni, age: 5}, {name: Zsombi, age: 8}]
 steps:
   - say: Ketten játszunk, kvízezzünk!
-    expect: {model_calls: 0, asks: "no", reply: hív|nev|kikkel}
+    expect: {model_calls: 0, says: group.names}
   - say: Panni és Zsombi.
     expect: {mode: quiz, age: 5, model_calls: 0, reply: Panni.+Zsombi.+Panni}
   - say: "{answer}!"

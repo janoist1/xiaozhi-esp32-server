@@ -1,5 +1,6 @@
 """Group mode: two to four children playing in turn. No provider, robot or network; invented names only."""
 import asyncio
+import importlib
 import json
 import logging
 import re
@@ -105,6 +106,42 @@ def test_a_whole_sentence_starts_a_group(text, count, called, wish):
     "Ketten játszunk a kutyámmal a kertben.", "Hárman vagyunk, mi az a hold?"])
 def test_anything_more_is_left_to_the_model(text):
     assert group._introduced(text, KNOWN) is None
+
+
+@pytest.mark.parametrize("text, told, wish", [
+    ("Szia, én Panni vagyok, ő meg a barátom, Marci, ő már hét, és kvízt szeretnénk játszani!", [("Panni", None), ("Marci", 7)], ("quiz", "")),
+    ("Panni vagyok, ő Zsombi, kvízezzünk!", [("Panni", None), ("Zsombi", None)], ("quiz", "")),
+    ("Kvízezzünk! Panni vagyok, ő meg Zsombi, a bátyám.", [("Panni", None), ("Zsombi", None)], ("quiz", "")),
+    ("Panni vagyok, öt éves, ő meg Lili, és ő hatéves. Játsszunk memóriát!", [("Panni", 5), ("Lili", 6)], ("game", "memory")),
+    ("Panni vagyok, ő meg Lili, én öt vagyok, ő meg hat. Találós kérdést kérünk!", [("Panni", 5), ("Lili", 6)], ("riddle", "")),
+    ("Szia! Panni vagyok és ő a húgom, Lili. Mesélj egy mesét!", [("Panni", None), ("Lili", None)], ("story", "Mesélj egy mesét"))])
+def test_who_introduces_a_friend_and_wants_to_play_starts_a_group(text, told, wish):
+    assert group._presented(text, KNOWN) == (told, wish)
+
+
+@pytest.mark.parametrize("text", [
+    "Panni vagyok, ő meg Zsombi.", "Panni vagyok, ő meg Zsombi, kvízezzünk?", "Panni vagyok, ő meg a barátom, kvízezzünk!", "Panni vagyok, öt éves, kvízezzünk!",
+    "Panni vagyok, ő meg Zsombi, de ő nem játszik, kvízezzünk!", "Panni vagyok, ő meg az anyukám, Kati, kvízezzünk!", "Panni vagyok, ő meg elment, kvízezzünk!",
+    "Panni vagyok, ő meg Zsombi, nem akarunk kvízt!", "Éhes vagyok, ő meg szomjas, kvízezzünk!", "Panni vagyok, ő hét, kvízezzünk!",
+    "Panni vagyok, ő meg Zsombi, ő hét, ő nyolc, kvízezzünk!", "Panni vagyok, ő meg Zsombi, és tegnap kvízt játszottunk."])
+def test_another_introduction_is_left_to_the_model(text):
+    assert group._presented(text, KNOWN) is None
+
+
+def test_the_introduced_friend_plays_with_the_age_that_was_said(party):
+    said = party.say("Szia, én Lili vagyok, ő meg a barátom, Bence, ő már hét, és kvízt szeretnénk játszani!")
+    assert has(said, "group.hello") and has(said, "group.age") and party.calls == 0 and names(party) == ["Lili", "Bence"]
+    party.say("Öt.")
+    assert party.game.item["band"] == "4-6"
+    party.say(party.right())
+    assert party.turn == "Bence" and party.game.item["band"] == "7-9"
+    assert {m["name"] for m in party.real.services.family.members(HOME)} == {"Panni", "Zsombi", "Marci"}
+
+
+def test_other_children_take_over_with_an_introduction(party):
+    party.say(TWO)
+    party.say("Lili vagyok, ő meg Bence, kvízezzünk!")
+    assert names(party) == ["Lili", "Bence"] and party.calls == 0
 
 
 def test_plain_talk_makes_no_group_of_a_game_for_one(party):
@@ -584,6 +621,48 @@ def test_the_model_passes_on_the_players(party):
     text = "Szia, én Panni vagyok, ő meg a barátom, Lili, ő hét, és kvízt szeretnénk!"
     party.say(text, [("start_mode", dict(kind="quiz", players=[dict(name="Panni"), dict(name="Lili", age=7), dict(name="Bence", age=9)]))])
     assert names(party) == ["Panni", "Lili"] and party.group.players[1].age == 7 and isinstance(party.game, quiz.Quiz)
+
+
+@pytest.fixture
+def memory(party):
+    """family_memory for the model; the names it has stored."""
+    plugin = importlib.import_module("plugins_func.functions.family_memory")
+    stored, real = [], party.real
+    before = real.func_handler.handle_llm_function_call
+
+    async def handle(conn, data, **more):
+        return plugin.family_memory(conn, **json.loads(data["arguments"])) if data["name"] == "family_memory" else await before(conn, data, **more)
+    store = NS(remember=lambda home, name, *rest: (stored.append(name), (True, "Megjegyeztem."))[1])
+    with patch.object(real.func_handler, "handle_llm_function_call", handle), patch.object(plugin, "_store", return_value=store):
+        yield stored
+
+
+SAVE = ("family_memory", dict(action="remember", name="Lili", source="introduced", reply="Szia, Lili! Mindjárt kezdjük."))
+
+
+def test_a_wish_to_play_wins_over_the_memory(party, memory):
+    said = party.say("Képzeld, itt van velem Bence is, én meg Lili vagyok, és kvízt szeretnénk játszani!", [SAVE],
+                     [("start_mode", dict(kind="quiz", players=[dict(name="Lili"), dict(name="Bence")]))])
+    assert memory == [] and "Mindjárt" not in said and names(party) == ["Lili", "Bence"] and has(said, "group.hello")
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_players_are_not_stored_in_the_same_answer(party, memory, first):
+    start = ("start_mode", dict(kind="quiz", players=[dict(name="Lili"), dict(name="Bence")]))
+    said = party.say("Lili meg a Bence olyan kvízeset szeretne ám!", [SAVE, start] if first else [start, SAVE])
+    assert memory == [] and "Mindjárt" not in said and names(party) == ["Lili", "Bence"] and party.calls == 1
+
+
+@pytest.mark.parametrize("text", ["Ő itt Lili, az új barátnőm.", "Jegyezd meg, hogy ő Lili! És kvízezzünk!", "Lili nagyon szereti a kvízt."])
+def test_other_introductions_are_still_stored(party, memory, text):
+    party.say(text, [SAVE])
+    assert memory == ["Lili"]
+
+
+def test_names_given_for_the_group_are_not_stored(party, memory):
+    party.say("Ketten játszunk, kvízezzünk!")
+    party.say("Hát, ő itt a Lili, tudod, a barátnőm!", [SAVE], [("start_mode", dict(kind="quiz", players=[dict(name="Lili")]))])
+    assert memory == [] and names(party) == ["Lili"]
 
 
 def test_one_name_makes_no_group_and_an_invented_age_does_not_count(conn):  # noqa: F811

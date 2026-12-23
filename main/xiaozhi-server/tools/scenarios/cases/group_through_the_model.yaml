@@ -1,0 +1,5 @@
+about: A looser introduction reaches the model, which passes on the players and stores nobody, and only what the children said counts
+owner: kids-modes
+steps:
+  - say: Képzeld, átjött hozzám a barátom, Marci, aki már hét, én meg Panni vagyok, és nagyon szeretnénk veled együtt kvízezni!
+    expect: {tools: start_mode, tools_not: family_memory, model_calls: 2, says: group.hello, family_lacks: [Panni, Marci]}
