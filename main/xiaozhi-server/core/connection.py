@@ -1587,7 +1587,9 @@ class ConnectionHandler:
             self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
             self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
             self.kids_left, self.kids_judged, self._refused_move = None, (sid, move.text), sid
-            self._pending_riddle = kids_group.when_heard(self, plan, self._pending_riddle)
+            if plan.group is not None:  # The turn passes at once, like the move itself, whatever is heard of the reply.
+                kids_group.when_heard(self, plan, self._pending_riddle)()
+                self._pending_riddle = None
             if ops:
                 self._pending_board = (sid, ops)
         try:

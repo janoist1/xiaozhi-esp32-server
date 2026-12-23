@@ -1,4 +1,5 @@
 """Group mode: two to four children playing in turn. No provider, robot or network; invented names only."""
+import asyncio
 import json
 import logging
 import re
@@ -12,6 +13,7 @@ import pytest
 from core.kids import boards, entry, games, group, lines, listener as who, quiz, state
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
+from tests.test_kids_alive import packet
 from tests.test_kids_entry import play as voice, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import HOME, conn, live, shown  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
@@ -588,3 +590,117 @@ def test_every_line_of_the_group_is_used():
     source = Path(group.__file__).read_text(encoding="utf-8")
     used = set(re.findall(r"\"(group\.[a-z._]+)\"", source))
     assert used == {key for key in lines.catalog() if key.startswith("group.")}
+
+
+# --- What stands beside a move: the same as for one player ------------------------------------------------------------------
+
+@pytest.mark.parametrize("start", ["Panni vagyok, kvízezzünk!", TWO])
+@pytest.mark.parametrize("beside, counts", [("Miért kék az ég?", True), ("Unom.", True), ("Mégse!", False), ("Hagyjuk abba!", False), ("Felhívod anyát?", False)])
+def test_what_stands_beside_an_answer_counts_as_for_one_player(party, start, beside, counts):
+    party.say(start)
+    asked = party.game.item
+    party.say(f"{party.right()} {beside}", "Értem.")
+    assert party.calls == 1 and party.game.item == asked and party.game.solved is counts
+    assert party.group is None or party.turn == "Panni" and party.group.done is counts
+
+
+@pytest.mark.parametrize("text", ["Unom.", "Mégse!", "Unom ezt az egészet."])
+def test_boredom_alone_leaves_the_game_to_the_model(party, text):
+    party.say(TWO)
+    asked = party.game.item
+    party.say(text, "Játsszunk valami mást?")
+    assert party.calls == 1 and party.game.item == asked and not party.game.solved and party.turn == "Panni" and names(party) == ["Panni", "Zsombi"]
+
+
+def test_a_stop_beside_an_answer_ends_it_through_the_model(party):
+    party.say(TWO)
+    said = party.say(f"{party.right()} Unom, hagyjuk abba!", [("start_mode", dict(kind="stop"))])
+    assert has(said, "group.end") and party.game is None
+
+
+def test_a_miss_with_a_question_beside_it_asks_for_help_through_the_model(party):
+    party.say(TWO)
+    party.say(f"{party.wrong()} Miért kék az ég?", "A fény miatt.")
+    assert has(party.real.kids_judged[1], "group.help") and party.group.asked == group.HELP and party.turn == "Panni"
+    assert has(party.say("Igen!"), "group.help.yes")
+    party.say(f"{party.wrong()} Miért kék az ég?", "A fény miatt.")
+    assert party.game.item["answer"] in party.real.kids_judged[1] and party.group.done and party.turn == "Panni"
+    party.say("Jöhet!")
+    assert party.turn == "Zsombi"
+
+
+@pytest.mark.parametrize("request_", ["mondj egy találós kérdést!", "játsszunk szókitalálót!"])
+def test_a_miss_the_model_passes_on_beside_a_question_asks_for_help_once(party, request_):
+    party.say(f"Panni és Zsombi vagyunk, {request_}")
+    guess = party.wrong()
+    move = [("start_mode", dict(kind="move", topic=guess))]
+    party.say(f"{guess} Miért kék az ég?", move, "A fény miatt.")
+    assert has(party.real.kids_judged[1], "group.help") and party.group.helped and party.group.asked == group.HELP
+    party.say(f"{guess} Miért kék az ég?", move, "A fény miatt.")
+    given = getattr(party.game, "riddle", party.game)
+    assert given.hints_given == 1 and given.item["hints"][0] in party.real.kids_judged[1] and party.turn == "Panni"
+
+
+def memory_miss_with_a_question(party):
+    """A miss passes the turn, and the model speaks the result."""
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    party.say("%d és %d! Miért kék az ég?" % miss(party.game), "A fény miatt.", heard=False)
+    assert party.calls == 1 and party.game.tries == 1 and has(party.real.kids_judged[1], "group.memory.next")
+    return party.real.sentence_id
+
+
+@pytest.mark.parametrize("filler", [True, False])
+def test_the_board_waits_for_the_voice(party, filler):
+    sid = memory_miss_with_a_question(party)
+    assert "Memória – Panni" in shown(party.board)
+    if filler:
+        party.real._robot_filler = dict(sid=sid, phrase="Hmm, gondolkodom...", done=True)
+        packet(party.real, sid, "Hmm, gondolkodom...")
+        assert "Memória – Panni" in shown(party.board)
+    packet(party.real, sid, "A fény miatt.")
+    assert "Memória – Zsombi" in shown(party.board) and party.turn == "Zsombi"
+
+
+@pytest.mark.parametrize("ends", [lambda real: setattr(real, "client_abort", True), lambda real: setattr(real, "sentence_id", "next")])
+def test_a_judged_move_that_is_cut_off_passes_the_turn_like_its_picture(party, ends):
+    memory_miss_with_a_question(party)
+
+    async def cut():
+        party.real.loop = asyncio.get_running_loop()
+        ends(party.real)
+        await asyncio.sleep(0)
+    asyncio.run(cut())
+    assert "Memória – Zsombi" in shown(party.board) and party.turn == "Zsombi" and party.game.tries == 1
+
+
+# --- Names and ages stay together -------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, who_", [("Bence vagyok, és én már hét éves.", "Bence"), ("Bence vagyok, és én már hét éves.", ""), ("Hát ő a Bence, ő hét éves!", "Bence")])
+def test_the_age_of_another_child_is_not_given_to_the_one_who_was_asked(party, text, who_):
+    party.say("Lili és Panni vagyunk, kvízezzünk!")
+    party.say(text, [("start_mode", dict(kind="quiz", who=who_, age=7))], "És Lili?")
+    assert {player.name: player.age for player in party.group.players}.items() >= {"Lili": None, "Panni": 5}.items()
+
+
+def test_the_age_of_another_player_goes_to_that_player(party):
+    party.say("Lili és Bence vagyunk, kvízezzünk!")
+    party.say("Hát, a Bence hét éves, az biztos, de én nem tudom!", [("start_mode", dict(kind="quiz", who="Bence", age=7))], "És te?")
+    assert [player.age for player in party.group.players] == [None, 7]
+
+
+@pytest.mark.parametrize("start", ["Marcsi és Panni vagyunk, kvízezzünk!", "Marcika és Panni vagyunk, kvízezzünk!"])
+def test_a_name_that_only_sounds_alike_brings_no_age(party, start):
+    party.say(start)
+    assert party.group.player.age is None
+
+
+def test_who_introduces_somebody_new_takes_no_players_place(party):
+    party.say(TWO)
+    party.say("Bence vagyok!", "Szia, Bence! Te is játszol?")
+    assert names(party) == ["Panni", "Zsombi"] and party.turn == "Panni" and [player.age for player in party.group.players] == [5, 8]
+
+
+def test_the_easiest_level_is_only_named_to_who_has_just_played(party):
+    party.say("Panni és Zsombi vagyunk!")
+    assert not has(party.say("Kérek egy könnyű kvízt!"), "level.bottom")

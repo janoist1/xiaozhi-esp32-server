@@ -744,7 +744,8 @@ def enter(conn, services, move, mode, text):
     if not same:
         group = replace(group, mode=mode, request=request, finished=0)
     index = _youngest(group) if request == games.MEMORY else _next(group) if group.done else group.turn
-    wished, note = modes._wished(conn, group.players[index].listener, modes._wish(text), asks=request != games.MEMORY)
+    wished, note = modes._wished(conn, group.players[index].listener, modes._wish(text), asks=request != games.MEMORY,
+                                 played=same and group.started)
     return _go(conn, services, group.updated(index, level=wished.level), note=note, named=not running)
 
 
@@ -773,7 +774,8 @@ def passed_on(conn, wanted, text, wish):
         wish = (group.mode, group.request) if group and not wish[0] else wish
         return _begin(conn, services, before + told, wish) if told and len(before + told) > 1 else None
     age = said_by_child.age(wanted.age, text) if group.asked == AGE else None
-    for index, years in [(group.index(name), years) for name, years in told] + [(group.turn, age)]:
+    whose = said_by_child.name(wanted.who, text) or who.introduction(text, who.known_names(conn, services))  # An age belongs to the name it was said with.
+    for index, years in [(group.index(name), years) for name, years in told] + [(group.index(whose) if whose else group.turn, age)]:
         if index is not None and years:
             group, age = group.updated(index, age=years, source=who.EARLIER), years
     new = [(name, years) for name, years in told if group.index(name) is None]
