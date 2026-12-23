@@ -10,8 +10,10 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core import board
+from core.board import kept as _kept  # noqa: F401  Loaded before patch.dict below, which forgets what is first loaded inside it: a second copy would miss the patches.
 from core.board.routes import send
 from core.kids import boards as kids_boards
+from core.voiceid import decide as _decide  # noqa: F401
 from tests.test_llm_guard import make_connection
 from tools.board_demo import FRAMES
 
@@ -471,6 +473,20 @@ def test_a_mode_neither_takes_the_yes_nor_ends(talk):
     conn.drawing_to_delete = (*conn.drawing_to_delete[:-1], True)  # A tale was going on, and send_stt_message has just ended it.
     assert talk.say("Igen, töröld!") == ("Kész, kitöröltem a rajzot.", 0) and talk.left() == 1
     assert conn.active_riddle is playing and conn.lesson is lesson and conn.story_active is True
+
+
+@pytest.mark.parametrize("said, left", [("Igen!", 1), ("Nem!", 2)])
+def test_the_answer_about_the_drawing_is_not_the_guests(talk, said, left):
+    """"Marci vagyok. Töröld a cicás rajzot!": the group waits for Marci, but the drawing was asked about last."""
+    from core.kids import group
+
+    talk.hear(talk.ask())
+    players = group.Group(players=(group.Player("Panni"), group.Player("Zsombi")), guest="Marci", asked=group.GUEST, used=time.monotonic())
+    talk.conn.kids_group = players
+    talk.say(said, ("Rendben.", None))
+    assert talk.left() == left and group.current(talk.conn).players == players.players and group.current(talk.conn).asked == ""
+    talk.say("Igen!", ("Mit játsszunk?", None))  # The next yes does not let him in either.
+    assert group.current(talk.conn).players == players.players
 
 
 def test_a_sure_voice_names_the_drawing_and_the_log_does_not(tool, robot, tmp_path, monkeypatch):

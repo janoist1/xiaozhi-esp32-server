@@ -145,6 +145,12 @@ def new_conversation(conn):
         conn.kids_group = None if group.past else replace(group, guest="", asked="" if group.asked == GUEST else group.asked)
 
 
+def asked_since(conn):
+    """The server has asked about something else since: the next yes or no is not about the guest."""
+    if (group := getattr(conn, "kids_group", None)) and group.asked == GUEST:
+        conn.kids_group = replace(group, asked="")
+
+
 def unask(conn):
     """The button: what waited behind a question is not wanted any more. The players stay."""
     if group := current(conn):

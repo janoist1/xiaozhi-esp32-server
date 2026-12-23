@@ -1721,8 +1721,11 @@ class ConnectionHandler:
         # Finish routing before the ordinary chat entry check. Once story
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
-            if self.drawing_to_delete and query and self._delete_drawing(query, speaker, current_sentence_id):
-                return True
+            if self.drawing_to_delete and query:
+                if self.drawing_to_delete[0] == self.turn_count:
+                    kids_group.asked_since(self)
+                if self._delete_drawing(query, speaker, current_sentence_id):
+                    return True
             move = humor.current_move(self, query)
             if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query):
                 move = humor.RiddleMove("ordinary")
