@@ -1,79 +1,81 @@
 # Parents sign in with the robot's code and the robot's approval
 
-Design, 2026-12-23, for the security review. The portal is off, and going live needs the owner's own yes.
+Design, 2026-12-23, second version after the security review. The portal is off, and going live needs the owner's own yes.
 
-**Goal.** A parent opens the family portal without registering: they type the robot's family code, the page shows a number, and they say that
-number to the robot at home. The code says which robot; hearing the number from somebody at home is the approval.
+**Goal.** A parent opens the family portal without registering. They need two things: the robot's family code (which robot) and a one-time number that
+the robot says at home when somebody there asks for it (the approval).
 
 ## Flow
-1. `/portal/login` asks for the family code. `POST signin/start {code}` answers with a number ("47 83 12"), valid for 3 minutes, and puts a random
-   256-bit key into a `__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict` cookie. The page polls `POST signin/status`.
-2. The parent wakes the robot and says "Szülői belépés" or similar. The server recognises clear wordings; for others the model has a tool that can only
-   open the question. The robot says a fixed sentence: "Mondd a számot, ami a képernyőn van!"
-3. The server takes the next sentence before the model sees it, reads the digits and compares them with this robot's waiting sign-ins.
-4. On a match that one browser may fetch its session, once, within 60 seconds. The robot says: "Beléptettem egy szülőt a családi oldalra. Ha nem ti
-   voltatok, mondd: Léptess ki mindenkit!"
+1. At home the parent says "Szülői belépés". The server recognises clear wordings; for others the model has a tool without parameters that does the same.
+2. The robot says: "A belépő szám: 47, 83, 12, 65. Három percig jó. Csak a családi oldalra írd be, és senkinek ne mondd el!" The number is in the text
+   on its screen, too.
+3. On `/portal/login` the parent types the family code and the number. `POST signin {code, number}` checks both in one step, uses the number up and
+   sets the session cookie: random 256 bits, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`.
+4. If the robot is connected and not busy it says: "Valaki belépett a családi oldalra. Ha nem ti voltatok, mondd: Léptess ki mindenkit!" If it sleeps,
+   it says so at the start of the next conversation. It is never woken for this.
+
+**Why not the other way round** (the page shows a number, the parent says it): then strangers who know the code can fill the waiting places or cause
+wrong tries and lock the family out, a misheard number can approve another browser, and the spoken number passes the recognition logs, the phrase
+learning, the voice archive and the history. Here nothing on the web creates any state at the robot, and speech recognition never reads a number.
 
 ## Family code
-- 8 random characters out of 32 (no 0, O, 1, I), shown as `K7M2-QX9R`; `secrets`; no relation to MAC or serial. Case, spaces and dashes do not matter.
-- One per robot assignment, created on first use. The owner sees and replaces it in the private admin. Replacing it ends the waiting sign-ins, not the
-  sessions. A robot given to another household gets a new one.
-- An identifier, not a secret. It is still never logged, and the robot does not say it.
+- 8 random characters out of 32 (no 0, O, 1, I), shown as `K7M2-QX9R`; from `secrets`, no relation to MAC or serial. Case, spaces and dashes do not matter.
+- One per robot assignment, made when the portal is on and the owner first opens it in the private admin, where it can be replaced. Another household gets a
+  new one. Replacing it ends the live number, not the sessions.
+- An identifier, not a secret; still never logged, and the robot does not say it.
 
-## Waiting sign-ins (in memory only, a restart ends them)
-- A wrong code, a robot that is offline or full, and a right code get the same answer: a number and a key. Only an approval makes a difference.
-- At most 3 live ones per robot. When it is full, a new one from the same source replaces that source's oldest; from another source it gets a number that
-  can never be approved. At most 256 in all, then 429 for everybody, whatever the code.
-- Six digits, spoken as three pairs from 10 to 99. A new number differs in at least 3 digits from the other live ones of the robot, so a misheard number
-  does not approve another browser.
-- Stored as hashes of key and number. The number alone gives nothing: the session goes only to the browser with the key.
+## The number
+- 8 digits, spoken as four pairs from 10 to 99 (65 million). In memory only, as a hash, bound to the robot's present assignment. One live number per robot, valid
+  for 3 minutes, used once. Within that time "Mondd még egyszer!" and a new request repeat the same number (so the plain digits stay in memory until then).
+- At most 10 new numbers an hour per robot. Then the robot says plainly when to try again; the owner can lift this in the private admin.
+- Only on a connection that proved the robot's device key, by a flag of its own taken from the key fingerprint (`ota_verified` also needs the OTA store).
+  Never in the public demo.
+- It never reaches the model, the dialogue, the history, the memories, the turn record, a log or the phrase cache on disk: there the sentence stands without
+  the digits. Azure's speech service gets it, as every sentence.
+- Not while an update question or another question of the server is open.
 
-## The spoken part
-- Only on a connection that proved the robot's device key (`ota_verified`). Knowing a MAC address is not enough. Never in the public demo.
-- The question is open for 30 seconds and one turn. Digits, number words and pairs are read; anything but exactly six digits is not a try, and the robot
-  asks once more. "Mégsem" ends it.
-- A wrong number is a try. After 3 the question closes and every waiting sign-in of the robot ends. After 6 within an hour it refuses for an hour.
-- The number never reaches the model, the dialogue, the history, the memories, the turn record or a log.
-- The robot is never woken and says nothing by itself because of a sign-in that somebody starts on the web.
-- "Léptess ki mindenkit!" ends all portal sessions, waiting sign-ins and unused links at once, without a question. Anybody at home may say it.
+## Checking a sign-in
+- Every failure gets the same answer after the same work: "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!" Nothing tells whether
+  the code exists, the robot is online or a number is live.
+- A wrong try never ends the live number and never blocks the robot; else a stranger could lock the family out.
+- 10 tries in 10 minutes per source (IPv4 address, IPv6 /64), and 60 per IPv6 /48. When the table (4096) is full the oldest entry goes. No limit for all visitors
+  together; that belongs to Cloudflare. Guessing: 1,000 sources with 10 tries each inside the 3 minutes hit a live number with a chance of 1 in 6,500, and they need the
+  code and the moment.
+- The source is the Cloudflare address, and only when the peer is a trusted proxy. `portal.trusted_proxies` is required: without it the sign-in stays off, because
+  all visitors would share one source. The owner's one-time link gets the same limit per source instead of 10 a minute for everybody.
+- The number, the sessions and the one-time links live under one lock with a generation per assignment. "Léptess ki mindenkit!", a new household and a removed robot raise it,
+  and the sign-in checks it again before it writes the session.
 
 ## Sessions
-- End after 2 hours without use and after 24 hours at the latest (30 days before). At most 5 per robot; the oldest gives way.
-- Stored: hash of the key, assignment, coarse name ("Telefon, Chrome"), start, last use, last approval. No address, no full User-Agent.
-- The portal lists them and ends one or all. A new sign-in is a new key; nothing from before the approval is kept.
-- **Fresh approval:** deleting history, memories, children or progress, changing memories, replacing the board link and changing the PIN need an
-  approval by the robot not older than 10 minutes. Otherwise the server answers 403 `approval`, and the page shows a new number for the same spoken flow.
-  Signing out never needs it. Reading needs only the short session.
-- The owner's one-time link from the private admin stays. It gives the same short session, with a fresh approval at the start.
+- End after 2 hours without use (written at most once a minute) and after 24 hours at the latest (30 days before). At most 5 per robot; the oldest gives way.
+- Stored: hash of the key, assignment, coarse name ("Telefon, Chrome"), start, last use, last approval. No address, no User-Agent. The old format is not carried over:
+  a file with it is read as "nobody is signed in".
+- The portal shows the robot's name first, lists the sessions, and ends one or all.
+- "Léptess ki mindenkit!" ends all sessions, the live number and unused one-time links at once. Same proof of the device key; anybody at home may say it.
+- The owner's one-time link stays, with the same short session and a fresh approval at the start.
 
-## Parent PIN (built, off: `portal.parent_pin: off | optional | required`; the owner decides before go-live)
-- Closes the gap that an older child at home can say the number. Set by the first parent, 6 to 12 digits, stored as scrypt with its own salt.
-- Asked on the page after the robot's approval and before the session exists, and with every fresh approval.
-- 5 wrong PINs end the sign-in; 10 in an hour block PIN entry for that robot for an hour. Only the owner can clear a forgotten PIN, in the private admin.
-- Whoever signs in first sets it. The robot's announcement and the owner's reset are the answer to a child who is first.
+**Fresh approval.** These need an approval not older than 10 minutes: deleting history, memories, children or progress; changing memories or a child's profile;
+showing, making or replacing the board link and its QR code (the link outlives the session). Otherwise the answer is 403 `approval`; the page asks for a number,
+the parent says "Szülői belépés" again and types it. `POST approve {number}` marks only this session. Signing out never needs it.
 
-## Limits and the public surface
-| What | Limit |
-|---|---|
-| `signin/start` | 10 in 10 minutes per source, 60 a minute for the server |
-| `signin/status` | one in a second per key, 5 minutes at most |
-| Body | 1 KB, the portal's Origin, header and JSON checks |
+## Parent PIN (built, off: `portal.parent_pin: false`; the owner decides before go-live)
+- Closes the gap that an older child, or a child talked into it on the telephone, passes the number on. 6 to 12 digits, scrypt with its own salt.
+- Set, changed and cleared only in the private admin. So nobody who signs in first can lock the others out. Turning it on or changing it ends all sessions.
+- When on, the page always shows a third field, also in `approve`. A wrong PIN gets the same answer as every failure. Three wrong PINs with a right number end that number.
 
-- The source is the Cloudflare address only when the request comes from a trusted proxy, as in the demo. Kept as a keyed hash, in memory.
-- `GET` changes nothing any more: `GET board` and `board/qr` only read; `POST board/create` makes a link.
-- Spoken character totals are left out of the portal until they carry the household.
-- `Cache-Control: no-store`, no third-party content, private logs, as today.
+## The three open portal items
+Sessions and fresh approval as above. `GET` changes nothing any more: `board` and `board/qr` only read, `POST board/create` makes a link. Spoken character totals are left out until
+they carry the household.
 
 ## What is left
 | Case | Result |
 |---|---|
-| A stranger knows the code | They get numbers nobody at home sees. They can fill the 3 places for some minutes; the owner replaces the code |
-| A stranger rings and has a child say their number | Works without a PIN. The robot's sentence warns; the session ends within 24 hours; the PIN closes it |
-| A false page passes the parent's code on and shows the stranger's number | Works, as with every code that is read out. The address is on the robot's paper; the PIN does not help if it is typed there, too |
-| Somebody at home reads the number from the parent's screen | They approve the parent's browser, not their own |
-| A child signs in | Possible without a PIN: the owner's decision |
-| Speech recognition mishears | No match, up to 3 tries |
+| A stranger knows the code | Useless without a number that somebody at home asks for |
+| A stranger rings and has a child ask for the number and read it out | Works without a PIN if they know the code, too. The robot's sentence warns; the session ends within 24 hours |
+| A false page collects the code and the number | Works, as with every code that is typed. The address stands on the owner's paper |
+| A child signs in | Possible without a PIN if they know the code: the owner's decision |
+| Somebody hears the number through the wall | Needs the code, and must be faster than the parent |
 
 ## Not part of this
-Accounts, e-mail, passkeys, several parents with different rights, a QR code on the robot, firmware changes, the address on mikrobi.istvan.io
-(`/szulo` that leads to `/portal/login` on the portal's own origin; needs a change of the site or the tunnel and the owner's yes).
+Accounts, e-mail, passkeys, parents with different rights, a QR code on the robot, firmware changes, the address on mikrobi.istvan.io (`/szulo`, leading to `/portal/login` on
+the portal's own origin; needs a change of the site or the tunnel and the owner's yes).
