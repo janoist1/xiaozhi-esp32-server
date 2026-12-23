@@ -394,27 +394,50 @@ def change(tmp_path, *changes):
 
 
 @pytest.mark.parametrize("title, child, day, question", [
-    ("Cica a kertben", "Bence", TODAY - timedelta(1), "Biztosan töröljem Bence tegnapi rajzát, a Cica a kertben címűt?"),
-    ("Cica a kertben", "", TODAY - timedelta(1), "Biztosan töröljem a tegnapi rajzot, a Cica a kertben címűt?"),
-    ("Alma és körte", "", TODAY, "Biztosan töröljem a mai rajzot, az Alma és körte címűt?"),
-    ("Ló", "Zsófi", date(2027, 2, 9), "Biztosan töröljem Zsófi február 9-i rajzát, a Ló címűt?"),
-    ("5 cica", "", date(2026, 4, 9), "Biztosan töröljem a 2026. április 9-i rajzot, az 5 cica címűt?"),
-    ("A kis cica", "", date(2027, 1, 31), "Biztosan töröljem a január 31-i rajzot, a kis cica címűt?"),
-    ("Ne félj, cica!", "Bence", date(2026, 3, 9), "Biztosan töröljem Bence 2026. március 9-i rajzát, a Ne félj, cica címűt?"),
-    ("Ki az? 🐱 Jaj… (Cirmos)", "", TODAY, "Biztosan töröljem a mai rajzot, a Ki az Jaj Cirmos címűt?"),
-    ("?!", "", TODAY, "Biztosan töröljem a mai rajzot?")])
+    ("Cica a kertben", "Bence", TODAY - timedelta(1), "Bence tegnapi rajzának ez a címe: Cica a kertben. Biztosan töröljem?"),
+    ("Alma és körte", "", TODAY, "A mai rajznak ez a címe: Alma és körte. Biztosan töröljem?"),
+    ("Ne félj, cica!", "", TODAY, "A mai rajznak ez a címe: Ne félj, cica! Biztosan töröljem?"),
+    ("Ki az?", "Zsófi", date(2027, 2, 9), "Zsófi február kilencedikei rajzának ez a címe: Ki az? Biztosan töröljem?"),
+    ("5 cica", "", date(2026, 4, 9), "Az április kilencedikei rajznak ez a címe: 5 cica. Biztosan töröljem?"),
+    ("Ház.", "", date(2027, 1, 1), "A január elsejei rajznak ez a címe: Ház. Biztosan töröljem?"),
+    ("Tó", "", date(2026, 8, 23), "Az augusztus huszonharmadikai rajznak ez a címe: Tó. Biztosan töröljem?"),
+    ("Tó", "", date(2026, 10, 2), "Az október másodikai rajznak ez a címe: Tó. Biztosan töröljem?"),
+    ("Ki az? 🐱 Jaj… (Cirmos)", "", TODAY, "A mai rajznak ez a címe: Ki az? Jaj Cirmos. Biztosan töröljem?"),
+    ("?!", "", TODAY, "Biztosan töröljem a mai rajzot?"), ("🐱", "Bence", TODAY, "Biztosan töröljem Bence mai rajzát?")])
 def test_the_question_is_the_servers_own(robot, monkeypatch, title, child, day, question):
     monkeypatch.setattr(robot.tool, "date", Mock(wraps=date, today=lambda: TODAY))
     row = dict(title=title, child=child, date=day.isoformat())
     assert robot.tool._question(row) == question
-    assert robot.tool._question(dict(row, date="2027-04-09")).startswith(f"Biztosan töröljem {child or 'az'} április 9-i")
+
+
+@pytest.mark.parametrize("child, days, said, gone", [
+    ("", 1, "Igen, a tegnapit!", True), ("", 1, "Igen, a tegnapi rajzot!", True), ("", 1, "Igen, a tegnapit töröld ki!", True), ("", 0, "Igen, a mait!", True),
+    ("Bence", 1, "Igen, Bencéét!", True), ("Bence", 1, "Igen, Bence rajzát!", True), ("Bence", 1, "Igen, Bence tegnapi rajzát!", True),
+    ("", 1, "Igen, a mait!", False), ("", 0, "Igen, a tegnapit!", False), ("", 1, "Igen, a tegnapelőttit!", False), ("Bence", 1, "Igen, Zsófiét!", False),
+    ("", 1, "Igen, Bencéét!", False), ("Bence", 1, "Igen, Zsófi tegnapi rajzát!", False), ("Bence", 1, "Igen, Bence mai rajzát!", False),
+    ("", 1, "Igen, a tegnapi...", False), ("", 1, "Jó a tegnapi rajz!", False), ("", 0, "Igen, a mai nap jó volt!", False),
+    ("", 1, "Nem a tegnapit!", False), ("Bence", 1, "Igen, Bence, játsszunk!", False)])
+def test_a_yes_with_the_day_or_the_child(robot, tmp_path, child, days, said, gone):
+    robot.keep(CAT)
+    robot.keep(DOG)
+    change(tmp_path, {"child": child, "date": (date.today() - timedelta(days=days)).isoformat()}, {"child": "Zsófi"})
+    robot.ask()
+    robot.say(said)
+    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
+
+
+def test_a_yes_with_the_date(robot, monkeypatch):
+    entry = dict(title="Cica", child="", date="2027-02-09")
+    monkeypatch.setattr(robot.tool, "date", Mock(wraps=date, today=lambda: TODAY))
+    for said, yes in (("február kilencedikeit", True), ("február kilencedikei rajzot", True), ("március kilencedikeit", False), ("februárit", False)):
+        assert robot.tool._agrees(f"Igen, a {said}!", entry, []) == yes, said
 
 
 @pytest.mark.parametrize("title", ["Ne félj, cica!", "Ki az? Cica... Miau!", "Nem alszik a cica", "Törölt cica"])
 def test_any_title_can_be_deleted(robot, title):
     robot.keep(dict(CAT, alt=title))
     robot.keep(dict(DOG, alt="Tó"))
-    first, second = robot.question(title="cica").split(", ", 1)
+    first, second = robot.question(title="cica").split(": ", 1)
     robot.answer("Hmm, gondolkodom", first, second)  # In segments, behind a filler.
     robot.say("Igen!")
     assert robot.call("delete").startswith("deleted") and [row["title"] for row in robot.rows] == ["Tó"]
@@ -422,7 +445,7 @@ def test_any_title_can_be_deleted(robot, title):
 
 @pytest.mark.parametrize("asked", [
     "Töröljem a cicás rajzot?", "Töröljem a tegnapi cicás rajzot?", "Biztosan töröljem?", "Töröljem Zsófi rajzát?", "Töröljem az ébresztőt?",
-    "Töröljem mindkettőt?", "Biztosan töröljem a mai rajzot, a Cica az erdőben címűt?"])
+    "Töröljem mindkettőt?", "A mai rajznak ez a címe: Cica az erdőben. Biztosan töröljem?"])
 @pytest.mark.parametrize("after", [True, False])
 def test_a_question_of_the_model_never_counts(robot, asked, after):
     robot.keep(CAT)
@@ -535,7 +558,9 @@ def test_two_that_nobody_can_tell_apart_stay(robot, tmp_path):
     robot.say("Töröld a cicás rajzot!")
     assert "parents" in robot.call("delete", id=robot.rows[0]["id"]) and not robot.conn.drawing_to_delete
     change(tmp_path, {"date": "2025-03-09"}, {"date": "2024-03-09"})
-    assert "2025. március 9-i" in robot.question(id=robot.rows[0]["id"])
+    assert robot.question(id=robot.rows[0]["id"]).startswith("A kétezer-huszonöt március kilencedikei rajznak")
+    change(tmp_path, {"date": "2025-03-09"}, {"date": "2024-03-10"})
+    assert robot.question(id=robot.rows[0]["id"]).startswith("A március kilencedikei rajznak")
 
 
 def test_an_unknown_owner_is_said(robot):

@@ -2646,7 +2646,7 @@ class ConnectionHandler:
             ]:
                 text = voiceid.output(self, result.response or result.result)
                 # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
-                if streamed_text:
+                if streamed_text and tool_call_data["name"] != board.KEEP:  # Its question is said whole, or no yes counts.
                     from core.utils.spoken_dedupe import unspoken_part
 
                     text = unspoken_part(text, streamed_text)

@@ -334,10 +334,10 @@ def test_a_kept_drawing_goes_through_the_whole_turn(tool, robot, tmp_path, monke
         assert [row["op"] for row in DrawingStore({}).list("default")] == [CAT]
 
         # The server's question is spoken as it is, and its sentence IDs say what was heard last.
-        question = "Biztosan töröljem a mai rajzot, a Macska címűt?".replace("Macska", CAT["alt"])
+        question = f"A mai rajznak ez a címe: {CAT['alt']}. Biztosan töröljem?"
         call.function.arguments = '{"action": "delete"}'
         for heard in (False, True):
-            conn.llm.response_with_functions.side_effect = [iter([(None, [call])])]
+            conn.llm.response_with_functions.side_effect = [iter([("Biztosan töröljem? ", None), (None, [call])])]  # Said by the model too.
             conn.tts.tts_one_sentence.reset_mock()
             await asyncio.to_thread(conn.chat, "Töröld a rajzot!" if not heard else "Igen!")
             assert conn.tts.tts_one_sentence.call_args.kwargs["content_detail"] == question == conn.dialogue.dialogue[-1].content

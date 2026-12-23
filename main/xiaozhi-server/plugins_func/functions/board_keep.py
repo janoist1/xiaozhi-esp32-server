@@ -8,7 +8,7 @@ from datetime import date
 from core import board, voiceid
 from core.board import kept
 from core.kids import boards as kids_boards, listener
-from core.utils import spoken_history, turn_record
+from core.utils import hu_normalize, spoken_history, turn_record
 from core.utils.stop_phrases import fold
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
@@ -47,11 +47,10 @@ _YES = frozenset("igen igenis persze hogyne jo oke ok okes rendben mehet biztos 
 _DELETE = frozenset("torold toroljed toroljuk torolheted torolhetjuk kitorold kitoroljuk kitorolheted letorolheted kidobhatod dobd".split())
 _POLITE = frozenset("nyugodtan kerlek kerem koszonom legyszi legyszives robi mikrobi hat na".split())
 _ARTICLES = frozenset("a az azt ezt".split())
-_DRAWING = frozenset("rajz rajzot rajzom rajzomat kepet".split())
+_DRAWING = frozenset("rajz rajzot rajzat rajzom rajzomat kepet".split())
 _BESIDE_DELETE = _ARTICLES | _DRAWING | frozenset("ki le akkor most mar".split())
 _NO = frozenset("nem ne se sem nehogy dehogy dehogyis megse megsem hagyd".split())
 _DOUBT = _NO | {"inkabb", "vagy", "de"}
-_MONTHS = "január február március április május június július augusztus szeptember október november december".split()
 _ALL = frozenset("osszes osszeset mind mindet minden mindent mindegyik mindegyiket".split())
 
 
@@ -82,30 +81,38 @@ def _said(conn):
     return next((voiceid.clean(m.content or "") for m in reversed(conn.dialogue.dialogue) if m.role == "user" and not getattr(m, "is_temporary", False)), "")
 
 
-def _question(row):
-    """The server asks in its own words, with everything that tells the drawing apart."""
-    day, today = date.fromisoformat(row["date"]), date.today()
-    when = {0: "mai", 1: "tegnapi"}.get((today - day).days) or f"{_MONTHS[day.month - 1]} {day.day}-i"
-    if day.year != today.year and when[-2:] == "-i":
-        when = f"{day.year}. {when}"
-    what = f"{row['child']} {when} rajzát" if row["child"] else f"{_the(when)} rajzot"
-    title = " ".join(re.sub(r"[^\w\s,'’-]|_", " ", row["title"]).split()).strip(" ,-")  # One sentence, whatever the title holds.
-    return f"Biztosan töröljem {what}, {_the(title)} címűt?" if title else f"Biztosan töröljem {what}?"
+def _when(row, year=False):
+    """"mai", "tegnapi", "április kilencedikei", in words because it is spoken."""
+    day = date.fromisoformat(row["date"])
+    near = {0: "mai", 1: "tegnapi"}.get((date.today() - day).days)
+    return near or f"{hu_normalize.number_words(day.year) + ' ' if year else ''}{hu_normalize._MONTHS[day.month - 1]} {hu_normalize.day_words(day.day)}i"
 
 
-def _the(words):
-    if own := re.match(r"az? (?=\w)", words, re.I):  # "A kis cica" has its article.
-        return own[0].lower() + words[own.end():]
-    return f"{'az' if re.match('[aáeéiíoóöőuúüű5]|1(?![0-9])', words, re.I) else 'a'} {words}"
+def _question(row, year=False):
+    """The server asks in its own words: first which drawing, then whether it may go."""
+    when = _when(row, year)
+    whose = row["child"] or ("az" if when[0] in "aáo" else "a")
+    title = " ".join(re.sub(r"[^\w\s,.!?'’-]|_", " ", row["title"]).split()).strip(" ,.-")
+    if not re.search(r"\w", title):
+        return f"Biztosan töröljem {whose} {when} {'rajzát' if row['child'] else 'rajzot'}?"
+    return (f"{whose[0].upper()}{whose[1:]} {when} {'rajzának' if row['child'] else 'rajznak'} ez a címe: "
+            f"{title}{'' if title[-1] in '!?' else '.'} Biztosan töröljem?")
 
 
-def _agrees(text, title, others):
-    """Whether the whole sentence is a yes: "Igen!", "Jó, törölheted.", "Igen, a cicásat!". With any doubt it is none, and the robot asks again."""
+def _agrees(text, entry, others):
+    """Whether the whole sentence is a yes: "Igen!", "Jó, törölheted.", "Igen, a cicásat!", "Igen, a tegnapit!", "Igen, Bencéét!". With any doubt it is none, and the robot asks again."""
     said = [word for word in re.findall(r"[^\W_]+", text) if fold(word) not in _POLITE]
     known = {fold(word) for word in said}
     if "?" in text or known & _DOUBT or not known & (_YES | _DELETE):  # First: a title may hold these words too.
         return False
     if known <= _YES:
+        return True
+    *month, day = fold(_when(entry)).split()
+    children = {row["child"] for row in others} - {entry["child"], ""}
+    own = known & {day + "t", *([day] if known & _DRAWING else [])} | {
+        fold(word) for word in said if entry["child"] and kept.words(word) and kept.matches(word, entry["child"], strict=True)
+        and not any(kept.matches(word, child) for child in children)}
+    if own and known - own - {*month} <= _ARTICLES | _DRAWING | _DELETE | {"igen", "igenis", "ki"}:
         return True
     names = [word for word in said if fold(word) not in _YES | _DELETE | _BESIDE_DELETE]
     if not known & _DELETE:  # "Igen, a cicásat!", "Igen, azt a rajzot!", but not "Jó az a cica!", "Igen, akkor...", "Igen, a..."
@@ -114,8 +121,8 @@ def _agrees(text, title, others):
                 or fold(said[-1]) in ("a", "az")):
             return False
     # The drawing it names is this one, and could be no other.
-    return all(kept.words(word) and kept.matches(word, title, strict=True)
-               and not any(kept.matches(word, other, compounds=True) for other in others) for word in names)
+    return all(kept.words(word) and kept.matches(word, entry["title"], strict=True)
+               and not any(kept.matches(word, row["title"], compounds=True) for row in others) for word in names)
 
 
 def _named(rows):
@@ -180,15 +187,18 @@ async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
     if entry and turn == conn.turn_count - 1 and (not chosen or entry in found):
         if _NO & set(fold(said).split()):
             return "not deleted: the user said no. The drawing stays."
-        if spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry["title"], [row["title"] for row in rows if row is not entry]):
+        if spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry, [row for row in rows if row is not entry]):
             gone = await asyncio.to_thread(store.delete, home, key)
             return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
         found = [entry]  # No clear yes: ask again.
     if len(found) != 1:
         return _which(found, rows, near)
-    question = _question(found[0])
-    same = [row for row in rows if fold(_question(row)) == fold(question)]
-    if len(same) > 1:
+    for year in (False, True):  # The year only if two would sound the same.
+        question = _question(found[0], year)
+        same = [row for row in rows if fold(_question(row, year)) == fold(question)]
+        if len(same) == 1:
+            break
+    else:
         return (f"not deleted: these have the same title, day and child, so nobody can say which one is meant: {_named(same[:NAMED])} "
                 "Say that the parents can delete it on their own page, where they see both.")
     conn.drawing_to_delete = (conn.turn_count, sid, found[0]["id"], question)
