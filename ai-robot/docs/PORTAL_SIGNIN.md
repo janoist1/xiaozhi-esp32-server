@@ -7,7 +7,7 @@ the robot says at home when somebody there asks for it (the approval).
 
 ## Flow
 1. At home the parent says "Szülői belépés". The server recognises clear wordings; for others the model has a tool without parameters that does the same.
-2. The robot says: "A belépő szám: 47, 83, 12, 65. Három percig jó. Csak a családi oldalra írd be, és senkinek ne mondd el!" The number is in the text
+2. The robot says: "A belépő szám: 47, 83, 12, 65, 90. Három percig jó. Csak a családi oldalra írd be, és senkinek ne mondd el!" The number is in the text
    on its screen, too.
 3. On `/portal/login` the parent types the family code and the number. `POST signin {code, number}` checks both in one step, uses the number up and
    sets the session cookie: random 256 bits, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`.
@@ -25,7 +25,7 @@ learning, the voice archive and the history. Here nothing on the web creates any
 - An identifier, not a secret; still never logged, and the robot does not say it.
 
 ## The number
-- 8 digits, spoken as four pairs from 10 to 99 (65 million). In memory only, as a hash, bound to the robot's present assignment. One live number per robot, valid
+- 10 digits, spoken as five pairs from 10 to 99 (5.9 billion). In memory only, as a hash, bound to the robot's present assignment. One live number per robot, valid
   for 3 minutes, used once. Within that time "Mondd még egyszer!" and a new request repeat the same number (so the plain digits stay in memory until then).
 - At most 10 new numbers an hour per robot. Then the robot says plainly when to try again; the owner can lift this in the private admin.
 - Only on a connection that proved the robot's device key, by a flag of its own taken from the key fingerprint (`ota_verified` also needs the OTA store).
@@ -39,8 +39,10 @@ learning, the voice archive and the history. Here nothing on the web creates any
   the code exists, the robot is online or a number is live.
 - A wrong try never ends the live number and never blocks the robot; else a stranger could lock the family out.
 - 10 tries in 10 minutes per source (IPv4 address, IPv6 /64), and 60 per IPv6 /48. When the table (4096) is full the oldest entry goes. No limit for all visitors
-  together; that belongs to Cloudflare. Guessing: 1,000 sources with 10 tries each inside the 3 minutes hit a live number with a chance of 1 in 6,500, and they need the
-  code and the moment.
+  together; that belongs to Cloudflare.
+- **Guessing, worst case:** the attacker knows the code, has more addresses than the limits can hold back, and tries without a break while the family asks for ten numbers in
+  an hour (30 minutes with a live number). At 200 tries a second the chance is 1 in 16,000 for that hour and 1 in 160,000 for one number; at 1,000 a second, more
+  than the Pi is expected to answer, 1 in 3,300 and 1 in 33,000. With 8 digits the first would have been 1 in 180, so the number has 10.
 - The source is the Cloudflare address, and only when the peer is a trusted proxy. `portal.trusted_proxies` is required: without it the sign-in stays off, because
   all visitors would share one source. The owner's one-time link gets the same limit per source instead of 10 a minute for everybody.
 - The number, the sessions and the one-time links live under one lock with a generation per assignment. "Léptess ki mindenkit!", a new household and a removed robot raise it,
