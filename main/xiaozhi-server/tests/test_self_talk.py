@@ -82,6 +82,15 @@ def test_a_tool_call_written_as_text_is_never_spoken(call):
         assert " ".join(said.split()) == "Szia! Jól vagyok. És te?" and talk.dropped and not talk.lost, (sizes, said)
 
 
+@pytest.mark.parametrize("text", [
+    "<think>I use </invoke> now. Titkos terv.</think> Jó!", '<think>a <invoke name="x"></invoke> b titok</think> Jó!', "<think>titok</thinking> Jó!",
+    '<invoke\nname="x">a</invoke> Jó!', '<my_ns:invoke name="x">a</my_ns:invoke> Jó!', '<invoke name="x"/> Jó!', "<INVOKE name='x'>a</Invoke> Jó!",
+    '<invoke name="a"><parameter name="k">quiz</parameter> titok </invoke> Jó!'])
+def test_only_its_own_end_closes_a_tag(text):
+    for sizes in ((1,), (2, 5), (7,), (10000,)):
+        assert run(text, sizes)[0].strip() == "Jó!", sizes
+
+
 def test_a_call_that_never_ends_is_dropped_and_other_angles_stay():
     assert run('Szia! <invoke name="x">{"a": 1', (3,))[0].strip() == "Szia!"
     for text in ("Ez <i>dőlt</i>.", "Az <invokel> nem szó.", "3 <5 és a:b <c:d", "Írd le: <parameters> és <tool>!", "<" + "a" * 400, "<invoke " + "a " * 200):

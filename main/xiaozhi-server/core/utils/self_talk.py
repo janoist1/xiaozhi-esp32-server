@@ -21,9 +21,7 @@ FALLBACK = "Hoppá, most belezavarodtam. Mondd el még egyszer, kérlek!"
 
 _NAMES = ("think", "thinking", "thought", "reasoning")
 _CALLS = ("function_calls", "function_call", "tool_calls", "tool_call", "tool_use", "tool_result", "invoke", "parameter")
-_ANY = rf"(?:{'|'.join(_NAMES)}|(?:\w{{1,12}}:)?(?:{'|'.join(_CALLS)})(?:\s[^<>]{{0,200}})?)"
-_TAG = re.compile(rf"<(/?){_ANY}>", re.I)
-_CLOSE = re.compile(rf"</{_ANY}>", re.I)
+_TAG = re.compile(rf"<(/?)(?:({'|'.join(_NAMES)})|(?:\w{{1,12}}:)?({'|'.join(_CALLS)})(?:\s[^<>]{{0,200}}|/)?)>", re.I)
 _LONGEST = 240  # Characters of a tag.
 _END = re.compile(r"[.!?…\n]+[\"”»)]*\s*")
 _LEAD = re.compile(r"[^\w<]+")
@@ -37,17 +35,21 @@ _INSIDE = re.compile(
     r"|\bprevious (?:draft|reply|response)\b|\b(?:reply|respond|answer)(?: \w+){0,3} in hungarian\b", re.I)
 
 
+def _kind(tag):
+    return "think" if tag[2] else tag[3].lower()
+
+
 def _may_be_tag(text):
     """Whether text, which begins with "<" and has no ">" yet, may still become one of the tags."""
     if len(text) > _LONGEST or ">" in text:
         return False
-    name, space, _ = text[1:].removeprefix("/").lower().partition(" ")
-    prefix, colon, rest = name.partition(":")
-    if space:
+    name = re.match(r"\S*", text[1:].removeprefix("/").lower())[0]
+    _, colon, rest = name.partition(":")
+    if len(name) < len(text[1:].removeprefix("/")):  # Attributes follow.
         return (rest if colon else name) in _CALLS
     if colon:
         return any(call.startswith(rest) for call in _CALLS)
-    return any(tag.startswith(name) for tag in _NAMES + _CALLS) or name.isalnum() and len(name) <= 12  # Or a prefix, as in "<ns:invoke>".
+    return any(tag.startswith(name) for tag in _NAMES + _CALLS) or re.fullmatch(r"\w{1,12}", name) is not None  # Or a prefix, as in "<ns:invoke>".
 
 
 def _opening(sentence):
@@ -76,7 +78,7 @@ class SelfTalk:
         self.held = ""
         self.said = ""
         self.dropped = 0  # Characters. Above 0 the reply had a leak.
-        self.thinking = False  # Inside a tag whose end has not come: finish() is needed, also when nothing is held.
+        self.thinking = ""  # The tag that is open: finish() is needed, also when nothing is held.
         self._start = True  # At the beginning of a sentence.
         self._leaking = False  # The sentence before was self-talk.
         self._heard = ""  # What was said before the last leak. Only this may come again.
@@ -87,7 +89,7 @@ class SelfTalk:
 
     def finish(self):
         text = self._take(True)
-        self.thinking, self._start = False, True
+        self.thinking, self._start = "", True
         return text
 
     @property
@@ -120,28 +122,30 @@ class SelfTalk:
 
         while self.held:
             if self.thinking:
-                end = _CLOSE.search(self.held)
+                # Only its own end closes it: "<think>I use </invoke> now.</think>". Reasoning may end under another name.
+                end = next((tag for tag in _TAG.finditer(self.held) if tag[1] and _kind(tag) == self.thinking), None)
                 if end:
                     self._drop(end.end())
-                    self.thinking, self._start = False, True
+                    self.thinking, self._start = "", True
                     continue
                 angle = self.held.rfind("<")
                 self._drop(angle if not last and angle >= 0 and _may_be_tag(self.held[angle:]) else len(self.held))
                 break
             tag, end = _TAG.search(self.held), _END.search(self.held)
             if tag and tag.start() == 0:
-                self.thinking = not tag[1]
+                self.thinking = "" if tag[1] or tag[0].endswith("/>") else _kind(tag)
                 self._leak(tag.end())
                 continue
             stop = min([m for m in (tag and tag.start(), end and end.end()) if m is not None], default=None)
+            angle = self.held.rfind("<")
+            unfinished = not last and angle >= 0 and _may_be_tag(self.held[angle:])
+            if unfinished and stop is not None and stop > angle:
+                stop = None  # That line or sentence ends inside a tag.
             whole = stop is not None or last
             if stop is None:
-                stop = len(self.held)
-                angle = self.held.rfind("<")
-                if not last and angle >= 0 and _may_be_tag(self.held[angle:]):
-                    stop = angle
-                    if not stop:
-                        break
+                stop = angle if unfinished else len(self.held)
+                if not stop:
+                    break
             sentence = self.held[:stop]
             if self._start:
                 if self._heard:
