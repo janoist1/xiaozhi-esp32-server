@@ -10,7 +10,7 @@ from aiohttp import web
 from core import households
 from core.device_scope import private_logs
 from core.admin import audio, diagnostics, kids, tts, voices
-from core.admin.services import Services, household_name
+from core.admin.services import DrawingGone, Services, household_name
 from core.utils import turn_record
 from core.board.kept import Unreadable
 from core.board.links import CONFIG_HINT, links, public_base, qr_svg
@@ -272,6 +272,8 @@ def create_app(services, scopes=None, *, ota=None):
             await asyncio.to_thread(request[SERVICE].forget_drawings, request[BODY])
         except Unreadable:
             return web.json_response({"error": "A rajzok most nem olvashatók, ezért nem törölhetők."}, status=503)
+        except DrawingGone:
+            return web.json_response({"error": "Ez a rajz már nincs meg."}, status=404)
         return web.json_response({"ok": True})
 
     async def memory(request):

@@ -709,8 +709,10 @@ def test_the_owner_sees_and_deletes_drawings(services):
         assert seen["home"]["drawings"][1] == dict(id=cat["id"], title="Cica a kertben", date="2027-03-09", child="Zsófi", emojis="🐱")
         one = {"household": "home", "id": cat["id"]}
         assert (await client.delete("/api/drawings", json=one)).status == 403
-        for body in ({"household": "home"}, {"household": "home", "id": "none"}, {"household": "other", "id": cat["id"]},
-                     {"household": "home", "id": None}, {"confirm": "TÖRLÉS"}):
+        for body in ({"household": "home", "id": "none"}, {"household": "other", "id": cat["id"]}):
+            response = await client.delete("/api/drawings", headers=GUARD, json=body)
+            assert response.status == 404 and json.loads(response.text)["error"] == "Ez a rajz már nincs meg."
+        for body in ({"household": "home"}, {"household": "home", "id": None}, {"confirm": "TÖRLÉS"}):
             assert (await client.delete("/api/drawings", headers=GUARD, json=body)).status == 400
         assert (await client.delete("/api/drawings", headers=GUARD, json=one)).status == 200
         assert len((await client.json("/api/drawings"))["home"]["drawings"]) == 1

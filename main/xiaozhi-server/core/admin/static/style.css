@@ -35,7 +35,7 @@ nav button[aria-current], .primary, .badge { background: var(--tint); color: var
 main { padding: 1.6rem 0 4rem; overflow-wrap: anywhere }
 h1 { font-size: 1.6rem; letter-spacing: -.03em }
 h2 { font-size: 1.12rem }
-#status:not(:empty) { margin-top: 1rem }
+#status:not(:empty) { margin-top: 1rem; position: sticky; top: 0; z-index: 1; padding: .5rem 0; background: var(--bg) }
 #page, .stack, article { display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr) }
 #page { margin-top: 1rem; gap: 1rem }
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)) }
