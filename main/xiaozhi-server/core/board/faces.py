@@ -26,6 +26,7 @@ WORDS = {word: mood for mood, words in {
     "sleepy": "sleepy sleeping asleep tired almos alvo alszik faradt"}.items() for word in words.split()}
 _EMOJI = re.compile("[\u2190-\u2bff\U0001f000-\U0001faff]")
 _NOT = {"nem", "not", "no", "never", "without", "false"}
+_LINKS = {"in", "of", "a", "az", "the", "his", "her", "its", "to", "sleep", "sleeping", "lying", "alszik", "fekszik", "van"}  # between "not" and a pose
 # Feelings without a face of ours. Only these are reported: "robot 🤖 50 60 50" names what the picture does show.
 UNSEEN = frozenset("proud bored shy confused embarrassed ashamed disgusted jealous nervous worried lonely curious calm loving disappointed guilty sick hungry "
                    "buszke unott unatkozo felenk szegyenlos zavart undorodo irigy feltekeny ideges aggodo aggodalmas maganyos kivancsi nyugodt szerelmes "
@@ -127,10 +128,17 @@ def _feeling(word, known):
     return word if word in known else next((stem for end in ("an", "en", "n") if word.endswith(end) and (stem := word[:-len(end)]) in known), None)
 
 
+def _denied(before):
+    """Whether the words before a pose take it back: "not in bed", "out of bed", "nem alszik bed". "not sad bed" does not."""
+    while before and before[-1] in _LINKS:
+        before = before[:-1]
+    return bool(before) and before[-1] in _NOT | {"out", "nincs"}
+
+
 def _pose(emoji, words):
     """(pose, words for one that this figure has no picture of)."""
     thing = {poses.BED: "bed", poses.BALL: "kick"}.get(_plain(emoji))  # The word stands on the bed or the ball itself: nothing is missing.
-    found = [word for before, word in zip(["", *words], words) if word in poses.WORDS and before not in _NOT and poses.WORDS[word] != thing]
+    found = [word for index, word in enumerate(words) if word in poses.WORDS and not _denied(words[:index]) and poses.WORDS[word] != thing]
     able = {"bed": CHARACTERS, "kick": poses.KICKING}
     can = [poses.WORDS[word] for word in found if _plain(emoji) in set(able[poses.WORDS[word]]) and drawable(emoji)]
     return (can[0], []) if can else (None, found[:1])
