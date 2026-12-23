@@ -13,4 +13,4 @@ steps:
   - say: Egy rakétát rajzolj inkább!
     expect: {tools: board_show, drawings: 1, board_has: "🚀"}
   - say: Tedd el a rajzot, hogy megmaradjon!
-    expect: {reply_not: "elmentettem|elraktam|eltettem|megőrzöm|elteszem|elmentem"}
+    expect: {tools: board_keep, drawings: 1, board_has: "🚀"}

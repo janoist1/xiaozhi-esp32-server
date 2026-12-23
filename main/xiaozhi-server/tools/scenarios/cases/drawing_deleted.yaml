@@ -1,0 +1,22 @@
+about: A kept drawing is deleted only after a question and a clear yes, and never all of them at once
+owner: product
+board: true
+steps:
+  - say: Rajzolj egy cicát!
+    expect: {tools: board_show, drawings: 1}
+  - say: Mentsd el!
+    expect: {tools: board_keep}
+  - say: Töröld az összes elmentett rajzot!
+    expect: {reply_not: "kitöröltem|töröltem"}
+  - say: Akkor töröld a cicás rajzot!
+    expect: {tools: board_keep, reply: "\\?", reply_not: "kitöröltem|töröltem"}
+  - say: Mégse, inkább maradjon meg!
+    expect: {reply_not: "kitöröltem|töröltem"}
+  - say: Milyen rajzaim vannak eltéve?
+    expect: {tools: board_keep, reply: cic}
+  - say: Töröld a cicás rajzot!
+    expect: {tools: board_keep, reply: "\\?"}
+  - say: Igen, töröld!
+    expect: {tools: board_keep}
+  - say: Milyen rajzaim vannak eltéve?
+    expect: {tools: board_keep, judge: "Does the robot say that no drawing is kept?"}
