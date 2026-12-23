@@ -29,6 +29,7 @@ Engine types (config `type:`):
 import base64
 import io
 import json
+import math
 import os
 import queue
 import threading
@@ -100,10 +101,19 @@ def _records(raw):
     return raw
 
 
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _effect(value):
+    return isinstance(value, dict) and all(_number(v) and v >= 0 for v in value.values())
+
+
 def voice_tuning(voices):
-    """{voice ID: its own rate, pitch and robot_fx}, only what is set. An empty robot_fx means no effect."""
-    return {str(v["id"]): {k: v[k] for k, kind in (("rate", (int, float)), ("pitch", (int, float)), ("robot_fx", dict))
-                           if isinstance(v.get(k), kind)}
+    """{voice ID: its own rate, pitch and robot_fx}, only what is set. An empty robot_fx means no effect.
+    A value that cannot be used counts as not set: it would silence the voice."""
+    return {str(v["id"]): {k: v[k] for k, usable in (("rate", _number), ("pitch", _number), ("robot_fx", _effect))
+                           if usable(v.get(k))}
             for v in _records(voices or ()) if isinstance(v, dict) and v.get("id")}
 
 

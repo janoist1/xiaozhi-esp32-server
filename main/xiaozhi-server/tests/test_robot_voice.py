@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import wave
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -66,6 +66,13 @@ def test_an_additional_robot_keeps_the_values_of_the_default_voice():
     projected = _multi_tts_defaults(section({AVA: NEW[AVA]}))
     engine = E.create("azure", projected["engines"]["azure"])
     assert engine.default_voice() == AVA and engine.prosody(AVA, {}) == (0, 6)
+
+
+@pytest.mark.parametrize("bad", [{"rate": float("inf")}, {"pitch": float("nan")}, {"rate": True}, {"robot_fx": {"comb_fb": None}},
+                                 {"robot_fx": {"comb_ms": "8"}}, {"robot_fx": {"comb_ms": -8}}])
+def test_a_value_that_would_silence_the_voice_is_not_used(bad):
+    engine = azure({AVA: {"name": "Éva", **bad}})
+    assert engine.prosody(AVA, {}) == (8, 22) and engine.robot_fx(AVA, FX) == FX
 
 
 # ---------------------------------------------------------------- the robot and the preview
@@ -266,4 +273,9 @@ def test_voice_list_tool_prints_no_secrets(monkeypatch, capsys, failure):
     assert err == "" and out == ("RuntimeError\n" if failure else
                                  f"{AVA}  Female  Neural  GA\nhu-HU-NoemiNeural  Female  Neural  GA\n")
     if not failure:
+        section_without_key = section()
+        section_without_key["engines"]["azure"]["api_key"] = ""
+        monkeypatch.delenv("AZURE_SPEECH_KEY", raising=False)
+        monkeypatch.setattr(config_loader, "load_config", AsyncMock(return_value={"selected_module": {"TTS": "M"}, "TTS": {"M": section_without_key}}))
+        assert azure_voices.main() == 1 and capsys.readouterr().out == "no Azure key\n"
         assert "very-secret" not in get.call_args.args[0] and "testregion" in get.call_args.args[0]

@@ -1,7 +1,9 @@
 """List the Azure voices that speak Hungarian in the server's own region: name, gender, type and status.
 
 Run from main/xiaozhi-server: python tools/azure_voices.py
-The key and the region come from the selected TTS entry, as for the robot. Neither they nor any other
+In the add-on, whose key is in a file that only the server process reads (nothing of it is printed):
+docker exec CONTAINER sh -c 'set -a; . /config/azure.env; set +a; exec python tools/azure_voices.py'
+The key and the region come from the selected TTS entry or the environment, as for the robot. Neither they nor any other
 setting is printed, and a failure shows only the exception type.
 """
 import asyncio
@@ -36,9 +38,13 @@ def main():
         # The loader and what it imports may log. Only the list below may reach the terminal.
         with open(os.devnull, "w") as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
             from config.config_loader import load_config
-            found = voices(azure_engine(asyncio.run(load_config())))
+            engine = azure_engine(asyncio.run(load_config()))
+            found = voices(engine) if engine.api_key else None
     except Exception as exc:
         print(type(exc).__name__)
+        return 1
+    if found is None:
+        print("no Azure key")
         return 1
     for voice in found:
         print("  ".join(voice))

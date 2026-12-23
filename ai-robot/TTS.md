@@ -68,7 +68,11 @@ of its own voice, the web demo with those of its voice. Keep Andrew first: the f
 
 `python tools/azure_voices.py` (from `main/xiaozhi-server`, on the server) lists the voices that speak Hungarian in
 the server's region: name, gender, type, status. It prints no key or setting, and only the exception type on
-failure. Run it before adding a voice.
+failure. Run it before adding a voice. In the add-on the key is in `/config/azure.env`, which `docker exec` does not load:
+
+```
+docker exec CONTAINER sh -c 'set -a; . /config/azure.env; set +a; exec python tools/azure_voices.py'
+```
 
 `config.example.yaml` has six multilingual voices next to Andrew, Noémi and Tamás. Checked on 2026-12-23:
 
