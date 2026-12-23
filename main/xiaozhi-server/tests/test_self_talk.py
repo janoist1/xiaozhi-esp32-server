@@ -71,6 +71,33 @@ def test_a_tag_split_anywhere_and_text_before_it():
         assert talk.push(text[:i]) + talk.push(text[i:]) + talk.finish() == "Szia! Jól vagyok és te?"
 
 
+@pytest.mark.parametrize("call", [
+    '<invoke name="x"></invoke></invoke>', '<function_calls>\n<invoke name="board_show">\n<parameter name="ops">[{"op": "clear"}]</parameter>\n</invoke>\n</function_calls>',
+    '<ns:invoke name="start_mode"><ns:parameter name="kind">quiz</ns:parameter></ns:invoke>', "<tool_call>{\"name\": \"start_mode\"}</tool_call>", "</invoke>"])
+def test_a_tool_call_written_as_text_is_never_spoken(call):
+    for sizes in ((1,), (2, 5), (7,), (10000,)):
+        said, talk = run(call, sizes)
+        assert not said.strip() and talk.lost, (sizes, said)
+        said, talk = run(f"Szia! Jól vagyok. {call} És te?", sizes)
+        assert " ".join(said.split()) == "Szia! Jól vagyok. És te?" and talk.dropped and not talk.lost, (sizes, said)
+
+
+@pytest.mark.parametrize("text", [
+    "<think>I use </invoke> now. Titkos terv.</think> Jó!", '<think>a <invoke name="x"></invoke> b titok</think> Jó!', "<think>titok</thinking> Jó!",
+    '<invoke\nname="x">a</invoke> Jó!', '<my_ns:invoke name="x">a</my_ns:invoke> Jó!', '<invoke name="x"/> Jó!', "<INVOKE name='x'>a</Invoke> Jó!",
+    '<invoke name="a"><parameter name="k">quiz</parameter> titok </invoke> Jó!', "<tool_calls>titok</tool_call> Jó!"])
+def test_only_its_own_end_closes_a_tag(text):
+    for sizes in ((1,), (2, 5), (7,), (10000,)):
+        assert run(text, sizes)[0].strip() == "Jó!", sizes
+
+
+def test_a_call_that_never_ends_is_dropped_and_other_angles_stay():
+    assert run('Szia! <invoke name="x">{"a": 1', (3,))[0].strip() == "Szia!"
+    for text in ("Ez <i>dőlt</i>.", "Az <invokel> nem szó.", "3 <5 és a:b <c:d", "Írd le: <parameters> és <tool>!", "<" + "a" * 400, "<invoke " + "a " * 200):
+        for sizes in ((1,), (4,), (10000,)):
+            assert run(text, sizes)[0] == text
+
+
 def test_random_pieces_give_the_same_text():
     rng = random.Random(7)
     for _ in range(300):
