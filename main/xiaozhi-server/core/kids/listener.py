@@ -40,7 +40,12 @@ _NAME = f"({_WORD})"
 _DATIVE = re.compile(rf"\b{_NAME[:-1]}n[ae]k)(?: is)? h[ií]vnak\b")
 _FINAL_E = frozenset(("Zoé", "Noé", "Chloé", "Kloé", "Salomé", "Máté"))  # Other names end in "e" before the dative: Bencének, Bence.
 _ADULTS = frozenset("anya anyu anyuka anyuci apa apu apuka apuci mama papa nagymama nagypapa nagyi nagyanya nagyapa felnott".split())
-_NO_NAMES = _ADULTS | {"robi", "mikrobi", "kicsi", "nagyi", "ovis", "kesz", "alig", "mindig"}  # near to a name of the household, or the robot itself
+# Never a name, however much they look like one of the household ("mi" and Mia), and whoever says so.
+ORDINARY = frozenset("a az ez azt ezt o en te mi ti ok is es de ha hat hogy mert na no jo ja aha oke igen nem ne se sem mar meg most ma majd csak akkor inkabb is itt ott ide oda "
+                     "ki kit mit mi miert hol egy egyet ket ketto nagy kis kicsi szep uj ugye persze talan valami valamit minden nekem neked velem engem teged "
+                     "kerek kerlek kerem legyszi legyszives kerdezz kerdezzel mondj mondd mondjad meselj jatsszunk kezdjuk kezdd johet mehet gyere varj var vagy vagyok van volt lesz "
+                     "tovabb megint ujra gyorsan robot szia hello hali koszi bocsi eves nehez nehezet nehezebb konnyu konnyut konnyebb".split())
+_NO_NAMES = ORDINARY | _ADULTS | {"robi", "mikrobi", "kicsi", "nagyi", "ovis", "kesz", "alig", "mindig"}  # near to a name of the household, or the robot itself
 _ADULT = re.compile(r"\b(?:apa|apu|apja|anya|anyu|anyja|edes\w+|nagy(?:mama|papa|anya|apa|szulo)\w*|nagy(?:anyja|apja)|mama|papa"
                     r"|ferj\w*|feleseg\w*|szulo\w*|hazigazda|tulajdonos\w*|gazda\w*)\b")
 
@@ -471,6 +476,8 @@ def resolve(conn, services, text="", speaker=None, *, request=False, lesson=Fals
             person, told = Person(introduced=True), (kids.data()["adult_age"], None)
         if person.name:
             means, maybe = ("", "") if sure else first_names.match(person.name, known)
+            if not means and before.introduced and before.name and first_names.same(person.name, before.name):
+                means, maybe = before.name, ""  # "Marcika vagyok" after "Marci".
             person = replace(person, name=means or person.name, sure=not maybe)
             if person.key == before.key:
                 person = replace(person, sure=person.sure or before.sure)

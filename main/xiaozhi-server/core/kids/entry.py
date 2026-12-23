@@ -165,8 +165,11 @@ def _understood(conn, services, asked, wanted, text):
     """Only a name and an age that stand in the child's own sentence count."""
     introduced = who.introduction(text, who.known_names(conn, services))
     name, age = passed_on.name(wanted.who, text) or introduced, passed_on.age(wanted.age, text)
-    told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
     before = getattr(conn, "kids_person", None)
+    if before and before.introduced and before.name and not before.other and not introduced and fold(name) not in ("", fold(asked.maybe)) \
+            and not passed_on.renames(name, text, before.name):
+        name = ""  # "Hét éves vagyok, a tesóm Bence": Marci stays Marci.
+    told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
     if before and before.other and (adult := who.grown_up(conn, services, text)) is not None and fold(name) in ("", fold(adult)):
         if not any(told) or who.grown_age(told[0]):
             return who.child_again(conn, services, asked, adult)
