@@ -210,7 +210,7 @@ robot offers another round.
   (`core/kids/passed_on.py`), so the model cannot solve anything for the child. A refused move takes the tool away for the rest of the turn.
   With a question beside it, also in a language round, the model speaks the result together with an answer (`state.answers_remark`).
   After a turn of the model a bare "igen" or "nem" goes to the model again, since it answers its question. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
-  or another mode replaces the open game. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
+  or another mode replaces the open game. A right answer beside that wish (its `topic`) is confirmed before the new riddle, quiz or game begins. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
 - **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
   few words after two drawings in a row. Not for tales.
 - **Waiting for the model:** the eyes think as soon as a turn goes to the model (`core/utils/thinking_look.py`), until the reply's own emotion, its

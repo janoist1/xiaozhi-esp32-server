@@ -1740,7 +1740,7 @@ class ConnectionHandler:
                 if self._delete_drawing(query, speaker, current_sentence_id):
                     return True
             move = humor.current_move(self, query)
-            if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query):
+            if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query) and not kids_entry.model_decides(self, query):
                 move = humor.RiddleMove("ordinary")
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move

@@ -864,6 +864,28 @@ def test_the_board_games_praise_everybody_alike():
     assert not re.search(r"ügyes|szépen figyel|kitartott", said)
 
 
+MAMA, WASHING = (next(r for r in library.everything("riddle") if r["id"] == rid) for rid in ("r0147", "r0281"))  # Also while a check is waiting.
+
+
+@pytest.mark.parametrize("said, right", [("Ma, ma, a mamát", True), ("Ma-ma, az mama", True), ("a nagymamát, a mamát", False), ("ma", False)])
+def test_the_way_to_the_answer_is_no_second_guess(said, right):
+    """The model passes on the child's own words; the riddle's own words beside the answer are no other guess."""
+    game = humor.Riddle(MAMA, time.monotonic())
+    assert (humor.judge_guess(player(game), said).action == "correct") is right
+
+
+@pytest.mark.parametrize("rest, action", [("A mosófa!", "correct"), ("A mosófa? Vagy a mosódeszka?", "game_talk"), ("", "repeat"), ("Mi az?", "repeat")])
+def test_a_guess_after_the_repeated_riddle_is_a_guess(rest, action):
+    text = f"Hmm, erdőn vágták, patakparton csattogott... {rest}"
+    assert humor.current_move(player(humor.Riddle(WASHING, time.monotonic())), text).action == action
+
+
+@pytest.mark.parametrize("text, action", [("Nem tudom... súgjál egy kicsit!", "hint"), ("Súgjál!", "hint"), ("Segítsél egy kicsit!", "hint"), ("Hát, nem tudom, mi lehet ez...", "unclear"),
+                                          ("Nem tudom... adsz valami segítséget?", "game_talk")])
+def test_a_plea_for_a_hint_is_never_answered_with_the_offer_of_one(text, action):
+    assert humor.current_move(player(riddle()), text).action == action
+
+
 def test_line_breaks_are_not_spoken():
     with patch.dict(sys.modules, {"config.logger": Mock(), "core.utils.util": Mock(check_emoji=lambda text: text)}):
         from core.utils.tts import MarkdownCleaner
@@ -1440,6 +1462,27 @@ def test_a_question_beside_an_answer_in_a_language_round_is_answered_in_the_prep
     say(f"{game.asked.item['answer']}! És a cica farka hogy van angolul?", "Ez az! A cica farka tail.")
     assert real.said == [] and "judged the move already" in state.block(real)
     assert real.foreign_speech == (real.sentence_id, *languages.speech(real.active_riddle)) and "cat" in real.foreign_speech[2]
+
+
+@pytest.mark.parametrize("open_, said, answer, kind", [
+    (lambda: question(), "Nyolc, ez alap. Adsz most egy találós kérdést?", "nyolc", "riddle"), (lambda: riddle(), "Csiga! Kérek egy kvízt!", "csiga", "quiz"),
+    (lambda: riddle(), "Ja, a csiga! Mondj még egy talányt!", "csiga", "riddle")])
+def test_an_answer_beside_another_wish_is_judged_before_it(talk, open_, said, answer, kind):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle, right = open_(), "quiz.right" if kind == "riddle" and "Nyolc" in said else "riddle.right"
+    say(said, [("start_mode", dict(kind=kind, topic=answer))])
+    explains = (LEGS if right == "quiz.right" else SNAIL)["explanation"]
+    assert has(real.said[0], right) and explains in real.said[0] and not has(real.said[0], "quiz.next")
+    assert len(real.said[0]) > real.said[0].index(explains) + len(explains) + 10  # and then the new one
+
+
+def test_a_wrong_answer_beside_another_wish_only_starts_it(talk):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = question()
+    say("Négy! Adsz most egy találós kérdést?", [("start_mode", dict(kind="riddle", topic="négy"))])
+    assert real.said and LEGS["explanation"] not in real.said[0] and not has(real.said[0], "quiz.wrong")
 
 
 def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811

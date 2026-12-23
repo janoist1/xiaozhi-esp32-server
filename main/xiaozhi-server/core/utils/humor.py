@@ -63,7 +63,7 @@ _GIVE_UP = re.compile(
     r"(?:(?:feladom|nem tudom) )?(?:mondd meg|aruld el)(?: a (?:megfejtest|valaszt))?"
 )
 _HINT = re.compile(
-    r"(?:sugj|segits)(?: egy kicsit)?|segitseg|(?:kerek|adj) (?:egy )?(?:kis )?(?:tippet|segitseget)|"
+    r"(?:sugj(?:al)?|segits(?:el)?)(?: egy kicsit)?|segitseg|(?:kerek|adj) (?:egy )?(?:kis )?(?:tippet|segitseget)|"
     r"(?:egy )?(?:kis )?(?:tippet|segitseget) kerek"
 )
 _REPEAT = re.compile(
@@ -522,6 +522,24 @@ class RiddleMove:
     talk: bool = False  # Not understood, or no answer at all: the model may take it, and the game stays open.
 
 
+def _own_words(item):
+    """The riddle's own words and the small ones around a guess: neither is another guess."""
+    return _GUESS_FILLERS | _QUESTION | _WAIT_FILLERS | set(fold(" ".join((item["question"], *item["hints"]))).split())
+
+
+def _only_answer(item, text):
+    """The answer after its own beginning or the riddle's words: "Ma, ma, a mamát!"."""
+    begins = tuple(fold(answer).split()[-1] for answer in (item["answer"], *item["accept"]))
+    others = [word for part in re.split(r"[.,!?…]+", text) if not _answers(item, part) for word in fold(part).split()]
+    return bool(_answer_beside(item, text)) and all(word in _own_words(item) or any(answer.startswith(word) for answer in begins) for word in others)
+
+
+def _more_than_clue(item, text):
+    """Whether something of its own stands beside the repeated clue: "Erdőn vágták... A mosófa? Vagy a mosódeszka?"."""
+    parts = [part for part in re.split(r"(?<=[.!?…])\s+", text) if not _repeats_clue(item["question"], part)]
+    return bool(parts) and not _own_words(item).issuperset(fold(" ".join(parts)).split())
+
+
 def riddle_reveal(item):
     answer = item["answer"]
     end = "" if answer.endswith((".", "!", "?")) else "."
@@ -558,9 +576,11 @@ def riddle_reminder(game):
     return game.lines.say("riddle.remind") if game.hints_given < len(game.item["hints"]) else LAST_REMINDER
 
 
-def _ask_again(game, unclear, unsure, lines=None):
-    """Not understood. Without lines the wording of robots without the children's modes."""
-    game, talk = replace(game, unclear=unclear + 1), not unsure
+def _ask_again(game, unclear, words, lines=None):
+    """Not understood. Without lines the wording of robots without the children's modes. "Nem tudom" with more beside it is for the model, too."""
+    unsure = bool(_UNSURE.search(words))
+    talk = not unsure or not _GUESS_FILLERS.issuperset(_UNSURE.sub(" ", words).split())
+    game = replace(game, unclear=unclear + 1)
     if (unclear or unsure) and game.hints_given < len(game.item["hints"]):
         lead = "Semmi baj!" if unsure else lines.say("game.unclear") if lines else "Ezt sem értettem."
         return RiddleMove("unclear", f"{lead} {HINT_OFFER}", replace(game, asked_hint=True), talk)
@@ -609,7 +629,7 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
     again = _REPEAT.match(words)
     if (_REPEAT.fullmatch(words) or _repeats_clue(item["question"], text)
             or (again and _repeats_clue(item["question"], words[again.end():]))) and words != "segitseg":
-        return RiddleMove("repeat", item["question"], game)
+        return RiddleMove("repeat", item["question"], game, talk=numbers and not _REPEAT.match(words) and _more_than_clue(item, text))
     for hint in item["hints"][:game.hints_given]:
         # "Miért habzik a víz?" asks about the hint instead of repeating it.
         asks = _QUESTION.intersection(fold(text).split()) - set(fold(hint).split())
@@ -633,18 +653,20 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
         return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
 
     number = _number_guess(item, words) if numbers else None
+    if sure and _only_answer(item, text):
+        text = item["answer"]
     if number or _answers(item, text) or numbers and any(sounds_like(v, text) for v in (item["answer"], *item["accept"])):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{lines.say("riddle.right") if lines else praise[variant % len(praise)]} {item["explanation"]}')
     if sure and _sure_guess(words):
         if _near_answer(item, text, 0.8):  # Most likely the answer, misheard.
-            return _ask_again(game, unclear, False, lines)
+            return _ask_again(game, unclear, "", lines)
     elif number is None and (not _short_guess(text) or _near_answer(item, text)):
         if _leaves_game(item, text):
             return RiddleMove("ordinary", talk=True)
         if _RIDDLE_TALK.search(words):  # An answer may stand beside it: "Jég? Ez jobb, mint a babás találós kérdések."
             return RiddleMove("repeat", item["question"], game, talk=True)
-        return _ask_again(game, unclear, bool(_UNSURE.search(words)), lines)
+        return _ask_again(game, unclear, words, lines)
     missed = replace(game, misses=game.misses + 1)
     if lines:
         remind = lines.teach("riddle.remind") or paused(game)

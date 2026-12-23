@@ -10,7 +10,7 @@ from core.utils import humor
 from core.utils.stop_phrases import fold
 
 _RULES = (
-    "The server runs this game by itself and judges every move. The user's last words were no move it understood. "
+    "The server runs this game by itself and judges every move. It understood no move in the user's last words. "
     "Never make, confirm or judge a move, never say or hint whether an answer is right or what the solution is, not even when asked, and do not start "
     "the game again. Choose what fits the words:\n"
     "- There is a move or an answer in them, among other words or badly recognised: call start_mode with kind \"move\" and only that move as topic, "
@@ -24,8 +24,8 @@ _RULES = (
     "- Tired of it, or it is too hard: ask once, with one question that a yes answers clearly, never \"this or that?\": \"{leave}\" "
     "Only if your last reply asked that, do not ask again: help, or stop if they want to. "
     "A bare \"igen\" to such a question means yes to exactly that: call start_mode with kind \"menu\". A bare \"nem\" means that the game goes on: then ask for the next move.\n"
-    "- They want something else, or ask what else there is: call start_mode with that kind, or with kind \"menu\".\n"
-    "- They want it harder or easier: call start_mode with kind \"{kind}\", and the server brings another one.\n"
+    "- They want something else, or another, harder or easier one (kind \"{kind}\"), also beside an answer: call start_mode with that kind, and with "
+    "their answer as topic (not for a tale). They ask what else there is: kind \"menu\".\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
     "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
 )

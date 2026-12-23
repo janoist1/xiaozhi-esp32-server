@@ -112,7 +112,20 @@ def _wish(wanted, text):
     return {QUIZ: ("quiz", ""), RIDDLE: ("riddle", ""), MENU: ("", "")}.get(wanted.kind)
 
 
+def _answered(conn, wanted, text):
+    """What the server says to a right answer beside a wish for another mode: "Nyolc, ez alap. Adsz most egy találós kérdést?", else ""."""
+    game = state.open_game(conn)
+    if wanted.kind not in (RIDDLE, QUIZ, languages.KIND, *_GAMES) or not wanted.topic or not isinstance(game, (humor.Riddle, quiz.Quiz)) \
+            or not passed_on.supported(game, wanted.topic, text):
+        return ""
+    step = humor.judge_guess(conn, wanted.topic) if isinstance(game, humor.Riddle) else humor.current_move(conn, wanted.topic)
+    return step.text.removesuffix(game.lines.last("quiz.next")).strip() if step.action in ("correct", "quiz_right") else ""
+
+
 def _plan(conn, wanted, text, speaker):
+    if lead := _answered(conn, wanted, text):
+        plan = _plan(conn, replace(wanted, topic=""), text, speaker)
+        return plan and replace(plan, lead=f"{lead} {plan.lead}".strip())
     services, move = turn_record.bound(conn), humor.RiddleMove
     if wanted.kind == STOP:
         game = state.open_game(conn)
