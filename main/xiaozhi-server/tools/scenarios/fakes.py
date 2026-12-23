@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-MODEL = "claude-sonnet-5-5"  # The robot's model. Results with another one say little about the robot.
+MODEL = "claude-sonnet-5-6"  # The robot's model. Results with another one say little about the robot.
 # The Pi's own gateway code turns a request into the prompt, so the model sees exactly what it gets from the robot.
 # It is in another, private repository; this is a copy of the add-on's folder.
 GATEWAY = Path(os.environ.get("MIKROBI_GATEWAY_DIR") or Path.home() / ".config/mikrobi/ai_gateway")

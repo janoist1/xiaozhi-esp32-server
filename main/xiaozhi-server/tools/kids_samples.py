@@ -17,7 +17,7 @@ from core.kids import library, listener as who, modes  # noqa: E402
 from core.learning import lesson  # noqa: E402
 from core.learning.catalog import grade_for_age  # noqa: E402
 
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-sonnet-5-6"
 AGES = {"4-6": 5, "7-9": 8, "10-13": 12, "14-16": 15}
 TALES = {"4-6": "t003", "7-9": "t013", "10-13": "t021", "14-16": "t028"}  # prepared outlines
 FREE = {"4-6": "Mesélj egy mesét egy elveszett kiskutyáról!", "10-13": "Mesélj egy mesét egy fiúról, aki a Holdon lakik!"}
