@@ -43,7 +43,7 @@ class Compatibility(f.Case):
         stubs.update({
             "core": NS(households=self.known), "core.auth": auth,
             "core.ota.workers": workers,
-            "core.utils": NS(turn_record=self.observer),
+            "core.utils": NS(turn_record=self.observer, llm_select=Mock()),
             "core.utils.util": Mock(get_local_ip=lambda: "192.0.2.1",
                                     get_vision_url=lambda cfg: "https://example.invalid/mcp/vision/explain"),
             "core.api.base_handler": NS(BaseHandler=Base),

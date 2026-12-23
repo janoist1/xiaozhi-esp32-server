@@ -84,7 +84,10 @@ class LLMProvider(LLMProviderBase):
         model_key_msg = check_model_key("LLM", self.api_key)
         if model_key_msg:
             logger.bind(tag=TAG).error(model_key_msg)
-        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout)
+        # ai-robot: set by core/utils/llm_select.py, not a config key
+        headers = {"X-Gateway-Keep-Warm": "1"} if config.get("_keep_warm") else None
+        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout,
+                                    default_headers=headers)
 
     @staticmethod
     def normalize_dialogue(dialogue):

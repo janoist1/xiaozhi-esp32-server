@@ -94,6 +94,7 @@ _MAP = {
     "llm_guard": "core/utils/llm_guard.py",
     "turn_timing": "core/utils/turn_timing.py",
     "vad_silero": "core/providers/vad/silero.py",
+    "llm_openai": "core/providers/llm/openai/openai.py",
     "vllm_openai": "core/providers/vllm/openai.py",
     "vision_handler": "core/api/vision_handler.py",
     "departures_core": "plugins_func/functions/departures_core.py",
