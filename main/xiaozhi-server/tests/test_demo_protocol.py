@@ -574,10 +574,14 @@ class Protocol(f.Case):
         self.addAsyncCleanup(self.service.release, lease)
         session.media = self.media
         self.media.deltas = ["🙂 Szia!"]
-        for time in ("01:59", "03:00"):
+        later = f.session.FIRST_REPLY.sub("", prompt)
+        self.assertIn("<first_reply>", prompt)
+        self.assertNotIn("first_reply", later)
+        # Only the first free reply is told to introduce the demo.
+        for time, sent in (("01:59", prompt), ("03:00", later)):
             await session._reply(await self.service.begin_turn(lease), f.Recognition(self.media))
             await self.service.end_turn(lease)
-            expected = (f"{prompt}\n\n<context>\n- Current time: {time}\n"
+            expected = (f"{sent}\n\n<context>\n- Current time: {time}\n"
                         "- Today: 2026-03-29 (vasárnap)\n- Location: Hungary\n</context>")
             messages = self.media.messages[-1]
             self.assertEqual(messages[0], {"role": "system", "content": expected})
