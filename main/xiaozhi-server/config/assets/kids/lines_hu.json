@@ -531,6 +531,40 @@
   ],
   "level.bottom": [
    "Ennél könnyebbet nem tudok, de jön egy másik!"
+  ],
+  "filler.game": [
+   "Na, lássuk csak...",
+   "Nézem a játékot...",
+   "Nézzük csak, hol tartunk...",
+   "Várj csak, nézem...",
+   "Hadd nézzem meg jobban..."
+  ],
+  "filler.tale": [
+   "Hmm, mesék, mesék...",
+   "Lapozok egyet gondolatban...",
+   "Hadd gondolkozzam egy kicsit...",
+   "Hogy is van ez...",
+   "Jár az agyam..."
+  ],
+  "filler.draw": [
+   "Elképzelem magamban...",
+   "Hmm, vonalak, formák...",
+   "Hogy is nézhet ez ki...",
+   "Próbálom magam elé képzelni...",
+   "Milyen is lehet ez..."
+  ],
+  "filler.learn": [
+   "Ezt végiggondolom...",
+   "Nézzük csak szép sorban...",
+   "Átfutom magamban...",
+   "Egy kis fejtörés...",
+   "Ezt alaposan megnézem..."
+  ],
+  "filler": [
+   "Hmm, gondolkodom...",
+   "Hadd gondoljam át...",
+   "Egy pillanat...",
+   "Ezen gondolkodom egy kicsit..."
   ]
  }
 }

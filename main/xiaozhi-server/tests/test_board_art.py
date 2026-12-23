@@ -102,7 +102,16 @@ def test_words_the_picture_does_not_show():
     (["🛏️ 50 65 60", "🐻 45 50 40 sleepy"], ["🐻 50 62 66 sleepy bed"]),
     (["🛏️ 50 80 60", "🐻 45 60 40 sleepy", "💤 45 40 30"], ["🐻 50 64 66 sleepy bed", "💤 78 36 20"]),
     (["🧸 50 60 70 bed"], ["🧸 50 60 70 bed"]), (["🧸 20 80 25 bed"], ["🧸 20 80 25 bed"]), (["🛏 50 60 60", "🧸 50 60 40 bed sad"], ["🧸 50 57 66 sad bed"]), (["🐱 50 40 60 bed"], ["🐱 50 57 66 bed"]),
-    (["🛏 50 60 70", "🧸 40 50 40 sleepy", "👧🏽 60 50 40 sleepy"], ["🧸 27 60 60 sleepy bed", "👧🏽 73 60 60 sleepy bed"]),
+    (["🛏 50 60 70", "🧸 40 50 40 sleepy", "👧🏽 60 50 40 sleepy"], ["🧸 27 65 60 sleepy bed", "👧🏽 73 65 60 sleepy bed"]),
+    (["👧 40 65 50 sleepy bed", "👦 60 65 50 sleepy bed"], ["👧 30 65 50 sleepy bed", "👦 70 65 50 sleepy bed"]),
+    (["👧 90 65 50 bed", "👦 95 65 50 bed", "🧸 99 70 40 bed"], ["👧 23 70 40 bed", "👦 54 70 40 bed", "🧸 85 70 40 bed"]),
+    # A bed elsewhere was meant for the sleeper.
+    (["🛏 20 60 40", "🐱 75 60 50 sleepy bed"], ["🐱 75 57 66 sleepy bed"]), (["🛏 25 60 40", "🐱 80 70 30 bed", "🛏 50 60 40"], ["🛏 36 65 40", "🐱 68 65 40 bed"]),
+    # The three bears: the beds nobody sleeps in stay.
+    (["🛏 20 65 40", "🛏 50 65 40", "🛏 80 65 40", "👧 52 55 30 sleepy"], ["🛏 19 65 40", "👧 50 65 40 sleepy bed", "🛏 81 65 40"]), (["🛏 20 65 50", "🛏 50 65 50", "🛏 80 65 50", "👧 50 60 40 bed", "🐻 82 60 40 bed"], ["🛏 19 70 40", "👧 50 70 40 bed", "🐻 81 70 40 bed"]),
+    (["🛏 20 65 40", "🛏 50 65 40", "🛏 80 65 40", "🐻 20 60 30 bed", "🧸 50 60 30 bed", "👧 80 60 30 bed"], ["🐻 20 65 40 bed", "🧸 50 65 40 bed", "👧 80 65 40 bed"]),
+    # A large rain cloud stays inside.
+    (["🌧️ 50 22 60"], ["🌧️ 50 25 60"]), (["🌧️ 50 5 40"], ["🌧️ 50 17 40"]),
     (["🛏 20 60 40", "🐱 80 70 40 sleepy"], ["🛏 20 60 40", "🐱 80 70 40 sleepy"]), (["🛏 50 60 50", "🐱 50 40 30 happy"], ["🛏 50 60 50", "🐱 50 40 30 happy"]),
     (["🛏 50 60 50", "🐢 50 60 40 sleepy"], ["🛏 50 60 50", "🐢 50 60 40 sleepy"]),
     (["🐰 50 70 40", "🌧️ 50 40 40"], ["🌧️ 50 22 40", "🐰 50 70 40"]),
@@ -120,7 +129,7 @@ def test_words_the_picture_does_not_show():
     # The ball flies from the foot, to the side where the model put it.
     (["👦 40 65 50 kick", "⚽ 70 85 15"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["⚽ 10 85 15", "👧 50 65 50 happy kick"], ["⚽ 31 74 11", "👧 50 65 50 flip happy kick"]),
     (["👦 40 65 50 kick"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["👦 95 65 60 kick", "⚽ 99 85 15"], ["👦 72 65 60 kick", "⚽ 94 76 13"]),
-    (["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"], ["👦 20 65 40 kick", "👧 80 65 40 flip kick", "⚽ 65 73 9"]),
+    (["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"], ["👦 20 65 40", "👧 80 65 40 flip kick", "⚽ 65 73 9"]),
     (["🤖 50 60 50 focizó"], ["🤖 50 60 50 kick", "⚽ 65 77 11"]),
     (["🐱 50 60 50 kick", "⚽ 70 85 15"], ["🐱 50 60 50", "⚽ 70 85 15"]), (["👦 40 65 50", "⚽ 70 85 15"], ["👦 40 65 50", "⚽ 70 85 15"])])
 def test_a_pose_brings_its_bed_or_ball(parts, arranged):
@@ -155,6 +164,8 @@ def test_poses():
     for pose in poses.POSES:
         assert f'"{pose}"' in board.DRAWING
     assert faces.undrawn([dict(DRAW, parts=["🐱 50 60 50 kick", "👸 50 60 50 kick", "🦁 5 60 50 bed", "👦 50 60 50 not kick"])]) == ["kick", "bed"]
+    two = ["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"]  # One ball: one of them stands.
+    assert faces.undrawn([dict(DRAW, parts=two)]) == ["a second kick"] and faces.undrawn([dict(DRAW, parts=[*two, "⚽ 30 85 15"])]) == []
     assert faces.undrawn([dict(DRAW, parts=["🛏️ 50 60 60 bed", "⚽ 70 85 15 kick"])]) == [] and faces.undrawn([dict(DRAW, parts=["⚽ 70 85 15 bed"])]) == ["bed"]
     assert faces.faceless([dict(DRAW, parts=["🐻 50 60 50 sad bed", "🦁 50 60 50 bed", "🤖 50 60 50 kick"])]) == []
 
@@ -168,6 +179,12 @@ def test_no_sun_in_the_rain():
     assert set(re.findall(r'"(\w+)"', re.search(r"const sunny = new Set\((.*?)\)", (STATIC / "board.js").read_text())[1])) == set(poses.SUNNY)
     assert all("part-sun" not in MADE[f"story-{back}-sunless"] for back in poses.SUNNY)
     assert sum("part-sun" in ART["story-" + back].read_text(encoding="utf-8") for back in poses.WET) == 4
+
+
+def test_a_pose_that_is_taken_back():
+    for words in ("not in bed", "out of bed", "nem alszik bed", "not bed", "nem kick", "nincs az ágyban"):
+        assert faces.tidy("👧 50 60 50 " + words) == "👧 50 60 50" and faces.undrawn([dict(DRAW, parts=["👧 50 60 50 " + words])]) == []
+    assert faces.tidy("👧 50 60 50 sleeping in bed") == "👧 50 60 50 sleepy bed" and faces.tidy("👧 50 60 50 not sad bed") == "👧 50 60 50 bed"
 
 
 def test_a_skin_tone_with_something_the_picture_does_not_show():

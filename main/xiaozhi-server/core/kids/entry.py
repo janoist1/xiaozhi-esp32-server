@@ -191,6 +191,7 @@ def begin_tale(conn, tale, sid):
     """Under the turn lock: the model tells it in its next answer."""
     modes.settle(conn, tale)
     conn.active_riddle, conn.last_humor, conn.story_active = None, None, story_mode.enabled(conn)
+    conn.tale_turn = conn.turn_count  # The next part of it shows no thinking look.
     modes.begin_story(conn, tale, sid)
 
 

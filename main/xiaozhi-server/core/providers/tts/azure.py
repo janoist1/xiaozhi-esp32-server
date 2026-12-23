@@ -82,6 +82,7 @@ def _install_emotion_hook():
             emoji = emotions.pop(key, None) if emotions else None
             current = not conn.client_abort and (sentence_id is None or sentence_id == getattr(conn, "sentence_id", None))
             if emoji and current and (getattr(conn, "features", None) or {}).get("emoji", True):
+                conn.thinking_look = False
                 try:
                     await conn.websocket.send(json.dumps({
                         "type": "llm", "text": emoji, "emotion": textUtils.EMOJI_MAP[emoji],
