@@ -74,7 +74,7 @@ class Group:
     def plays(self, index, request):
         """The listener of this player for this game."""
         found = self.players[index].listener
-        return who.for_board(found, self.board) if request in games.NEEDS_BOARD else found
+        return who.for_board(found, self.board) if request in games.UNASKED else found
 
     def index(self, name):
         return next((i for i, player in enumerate(self.players) if fold(player.name) == fold(name)), None)

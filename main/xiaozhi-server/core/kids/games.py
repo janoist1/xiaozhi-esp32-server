@@ -14,6 +14,7 @@ from core.utils.stop_phrases import fold
 
 WORD, MEMORY, TICTACTOE = "word", "memory", "tictactoe"
 NAMES = {WORD: "szókitaláló", MEMORY: "memória", TICTACTOE: "amőba"}
+UNASKED = (MEMORY, TICTACTOE)  # They start without the question about name and age, and have three strengths.
 ANOTHER_TIME = "Rendben, akkor máskor játszunk."
 IDLE_SECONDS = 300
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.

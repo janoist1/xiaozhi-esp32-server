@@ -203,7 +203,7 @@ def test_an_open_question_left_for_a_board_game_is_over(live, kind, viewer):  # 
     play(real)
     assert real.kids_question is None and "Kivel játszom?" not in shown(b)
     if not viewer:  # It says at once what it needs.
-        assert isinstance(real.active_riddle, games.Offer) and "táblával" in said[-1]
+        assert isinstance(real.active_riddle, games.Offer) and real.active_riddle.waits.wanted == kind and "tábl" in said[-1].lower()
         return
     real.chat("B2" if kind == "tictactoe" else "Öt")
     assert real.active_riddle.kind == kind and (real.active_riddle.cells[4] == "X" if kind == "tictactoe" else real.active_riddle.shown == (4,))

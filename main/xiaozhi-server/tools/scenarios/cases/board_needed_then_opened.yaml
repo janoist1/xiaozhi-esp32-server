@@ -1,7 +1,7 @@
 about: Memory waits for the board and begins by itself when it opens
 owner: kids-modes
 steps:
-  - say: Nyolc éves vagyok, játsszunk memóriát!
+  - say: Játsszunk memóriát!
     expect: {model_calls: 0, says: [board.need.memory, board.open, board.instead.word]}
   - say: Játsszunk memóriát!
     expect: {model_calls: 0, says: board.need.again, words: 12}

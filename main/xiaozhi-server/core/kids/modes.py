@@ -217,12 +217,12 @@ def _leveled(conn, listener, game=""):
     """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh.
     A wish in a board game with an unknown age counts only there: it says nothing about an age that is told later."""
     same = not who.changes(conn, listener)
-    if game in games.NEEDS_BOARD and not listener.known:
+    if game in games.UNASKED and not listener.known:
         return who.for_board(listener, same and getattr(conn, "kids_board_level", 0) or 0)
     band, steps = same and getattr(conn, "kids_level", None) or (None, 0)
     if steps and band == replace(listener, board=False).band["id"] and not listener.adult:
         listener = replace(listener, level=steps)
-    return who.for_board(listener) if game in games.NEEDS_BOARD else listener
+    return who.for_board(listener) if game in games.UNASKED else listener
 
 
 def _wish(text):
