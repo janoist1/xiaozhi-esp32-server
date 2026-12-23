@@ -66,7 +66,8 @@ async def waiting(here):
     (dict(story_active=True, tale_turn=0), "Folytasd!", "filler.tale"), (dict(story_active=True, tale_turn=0), "Folytasd a mesét!", "filler.tale"),
     (dict(story_active=True), "Folytasd!", "filler"), (dict(story_active=True, tale_turn=0), "Mesélek még valamit: meghalt a kutyám.", "filler"),
     (dict(story_active=True, tale_turn=0), "Ne folytasd a mesét!", "filler"),
-    (dict(), "Mesélj a Holdról!", "filler.tale"), (dict(), "Mondj egy mesét!", "filler.tale"), (dict(), "Mesélnél nekem?", "filler.tale"),
+    (dict(), "Mesélj a Holdról!", "filler"), (dict(), "Mesélj magadról!", "filler"), (dict(), "Mesélj!", "filler.tale"),
+    (dict(story_active=True, tale_turn=0), "Mesélj még!", "filler.tale"), (dict(), "Mondj egy mesét!", "filler.tale"), (dict(), "Mesélnél nekem?", "filler.tale"),
     (dict(), "Rajzolnál egy házat?", "filler.draw"), (dict(), "Kérek egy szép rajzot!", "filler.draw"),
     (dict(), "Rajzolj egy kutyát!", "filler.draw"), (dict(lesson=NS(teaching=True, ending=False)), "Kész vagyok", "filler.learn"),
     (dict(lesson=NS(teaching=True, ending=False)), "Rajzold le!", "filler.draw"), (dict(lesson=NS(teaching=True, ending=True)), "Kész vagyok", "filler")])
@@ -77,7 +78,8 @@ def test_the_phrase_fits_the_moment(known, query, key):
 @pytest.mark.parametrize("active", [False, True])
 @pytest.mark.parametrize("query", [
     "Nem kérek mesét!", "Nem szeretem a meséket.", "Elég a meséből!", "Mesélek neked valamit: meghalt a kutyám.", "Ne rajzolj többet!",
-    "Nem akarok rajzolni.", "Rajzoltam egy kutyát, de elszakadt."])
+    "Nem akarok rajzolni.", "Rajzoltam egy kutyát, de elszakadt.", "Mesélj, miért halt meg a nagypapa?", "Rajzold le, hogy meghalt a cicám!",
+    "Mesélj egy mesét, mert szomorú vagyok!", "Rajzolj egy beteg nagymamát!", "Mesélj egy mesét a nagypapáról, aki meghalt!"])
 def test_only_a_clear_request_is_playful(query, active):
     assert fire(player(story_active=active), query) in lines.catalog()["filler"]
 
