@@ -1,0 +1,23 @@
+about: The shortest wishes, without a hint, still get a sleeper in bed, rain without a sun, a kick, a shark and an empty school (look at the pictures with --shots)
+owner: board-visuals
+board: true
+steps:
+  - say: "Rajzolj egy álmos macit!"
+    expect: {tools: board_show, drawings: 1, board_has: "(🧸|🐻) .*sleepy bed", board_not: "[🧑👨👩👮👦👧🧒]"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj esőt!"
+    expect: {tools: board_show, drawings: 1, board_has: "🌧|⛈", board_not: "[☀🌞🌤🌦🌈🧑👨👩👮👦👧🧒]"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy focizó gyereket!"
+    expect: {tools: board_show, drawings: 1, board_has: ["(👦|🧒|👧)\\S* .*kick", "⚽"]}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy cápát!"
+    expect: {tools: board_show, drawings: 1, board_has: "🦈", board_not: "[🧑👨👩👮👦👧🧒🏊🏄]"}
+    shot: true
+  - reconnect: true
+  - say: "Rajzolj egy iskolát!"
+    expect: {tools: board_show, drawings: 1, board_has: "🏫", board_not: "[🧑👨👩👮👦👧🧒]"}
+    shot: true

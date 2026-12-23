@@ -139,6 +139,17 @@ def test_a_pose_brings_its_bed_or_ball(parts, arranged):
     assert faces.tidied(ops) == ops  # The model repeats what it reads in its prompt when it adds something.
 
 
+def test_a_sleepy_figure_goes_to_bed():
+    def drawn(back, *parts):
+        return faces.tidied([dict(DRAW, back=back, parts=list(parts))])[0]["parts"]
+    assert drawn("night", "🐻 50 65 55 sleepy", "💤 68 40 20") == ["🐻 50 59 66 sleepy bed", "💤 78 31 20"]
+    assert drawn("room", "🧸 50 65 55 sleepy") == ["🧸 50 59 66 sleepy bed"] and drawn("night", "🐻 50 65 55") == ["🐻 50 65 55"]
+    assert drawn("night", "🤖 25 65 50 sleepy", "🐱 75 70 40 happy")[1] == "🐱 75 70 40 happy"
+    for back, *parts in (("forest", "🦊 50 65 55 sleepy", "💤 68 40 20"), ("night", "🐻 50 65 55 sleepy", "🌳 20 50 60"), ("room", "👦 50 65 55 sleepy", "📖 60 70 15")):
+        assert drawn(back, *parts) == parts
+    assert boards._scene("night | 🐻 50 65 55 sleepy | A maci elaludt a réten")["parts"] == ["🐻 50 65 55 sleepy"]
+
+
 def test_the_backdrop_does_not_repeat_the_house():
     def back(name, *parts):
         return faces.tidied([dict(DRAW, back=name, parts=list(parts))])[0]["back"]

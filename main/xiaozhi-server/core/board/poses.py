@@ -23,6 +23,8 @@ WET = ("meadow", "sky", "yard", "town", "city", "castle", "mountain", "sea")  # 
 SWIMMERS, SEABED = tuple("🦈🐟🐠🐡🐙🦑🐳🐋🐬"), tuple("🦀🦐🦞🐚🪸🪼🫧")
 SHOWN = {"yard": ("🏠", "🏡"), "castle": ("🏰",)}  # what a backdrop shows large
 INDOORS = ("room", "hall")
+BEDTIME = ("night", "room")  # where a sleepy figure goes to bed
+NIGHT_SKY = ("🌙", "🌛", "🌜", "🌕", "⭐", "🌟", "✨")
 SUNNY = ("meadow", "city", "castle", "sea")
 
 
@@ -117,6 +119,17 @@ class _Part:
         """Whether two clouds or a cloud and a sun touch. They are wider than high; x is in percent of the width, y of the height."""
         both = (self.size + other.size) / 2
         return abs(self.x - other.x) / .75 < both * .85 and abs(self.y - other.y) < both * .6
+
+
+def tucked(parts, characters, back):
+    """A sleepy figure at night or in a room lies in a bed, unless something in the picture may be where it sleeps or what it does (a tree, a tent, a book).
+    Not for tales, which say themselves where somebody sleeps. Parts must be valid and tidy."""
+    parts = [_Part(part) for part in parts]
+    if back in BEDTIME and all(_base(part) in characters or part.plain in (SNORE, *NIGHT_SKY) for part in parts):
+        for part in parts:
+            if "sleepy" in part.words and not set(POSES) & set(part.words):
+                part.words.append("bed")
+    return [str(part) for part in parts]
 
 
 def arrange(parts, characters, back):
