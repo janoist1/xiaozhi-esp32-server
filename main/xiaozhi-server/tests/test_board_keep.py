@@ -380,6 +380,8 @@ def test_a_title_with_a_no_can_be_deleted_and_the_question_is_about_this_one(rob
 @pytest.mark.parametrize("other, question, gone", [
     ("Tó", "Biztosan töröljem a Cica a kertben rajzot?", True), ("Ló", "Valóban töröljem?", True), ("Ég", "Végleg töröljem?", True),
     ("Ős", "Biztosan töröljem?", True), ("Cica", "Töröljem a kertes cicát?", True), ("Kép", "Töröljem?", True),
+    ("Cica", "Töröljem a Cica a kertben rajzot?", True), ("Cica", "Töröljem a Cica rajzot?", False), ("Cica", "Töröljem a cicás rajzot?", False),
+    ("Cica", "Van egy Cica. Töröljem?", False), ("Kert", "Töröljem a Kert rajzot?", False), ("Kert", "Töröljem a kertes cicát?", True),
     ("Kutya", "Töröljem a kutyás rajzot?", False), ("Tó", "Töröljem a tavat?", False),
     ("Kiscica", "Van egy kiscicás. Azt töröljem?", False), ("Cica a kertben alszik", "Töröljem a Cica a kertben alszik rajzot?", False)])
 def test_only_a_whole_word_is_the_name_of_another_drawing(robot, other, question, gone):
@@ -390,6 +392,57 @@ def test_only_a_whole_word_is_the_name_of_another_drawing(robot, other, question
     robot.answer(question)
     robot.say("Igen!")
     assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
+
+
+def twins(robot, tmp_path, *changes):
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt="Cica a kertben"))
+    file, = files(tmp_path)
+    data = json.loads(file.read_text())
+    for row, change in zip(data["drawings"], changes):
+        row.update(change)
+    file.write_text(json.dumps(data))
+    robot.say("Töröld a cicás rajzot!")
+    result = robot.call("delete", title="cica")
+    assert result.startswith("2 fit") and all(row["id"] in result and row["date"] in result for row in robot.rows)
+    robot.answer("Melyiket töröljem, a mait vagy a tegnapit?")
+    robot.say("A tegnapit!")
+
+
+@pytest.mark.parametrize("question, gone", [
+    ("Töröljem a tegnapi rajzot, a Cica a kertben címűt?", True), ("Biztosan töröljem a tegnapi cicásat?", True), ("Biztosan töröljem?", False),
+    ("Töröljem a Cica a kertben rajzot?", False), ("Töröljem a mai cicásat?", False), ("Töröljem a tegnapelőtti cicásat?", False)])
+def test_two_with_the_same_title_are_told_apart_by_the_day(robot, tmp_path, question, gone):
+    twins(robot, tmp_path, {"date": (date.today() - timedelta(days=1)).isoformat()})
+    result = robot.call("delete", title="cica", day="yesterday")
+    assert result.startswith("not deleted yet") and "same title" in result
+    robot.answer(question)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") == gone
+    assert [row["op"]["back"] for row in robot.rows] == ["yard"] if gone else len(robot.rows) == 2
+
+
+@pytest.mark.parametrize("question, gone", [("Töröljem Bence cicás rajzát?", True), ("Töröljem Zsófi cicás rajzát?", False), ("Töröljem a cicásat?", False)])
+def test_two_with_the_same_title_are_told_apart_by_the_child(robot, tmp_path, question, gone):
+    twins(robot, tmp_path, {"child": "Bence"}, {"child": "Zsófi"})
+    assert robot.call("delete", title="cica", child="Bence").startswith("not deleted yet")
+    robot.answer(question)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
+
+
+def test_two_that_nobody_can_tell_apart_stay(robot, tmp_path):
+    twins(robot, tmp_path)
+    assert "parents" in robot.call("delete", id=robot.rows[0]["id"])
+    robot.answer("Töröljem a mai cicás rajzot?")
+    robot.say("Igen!")
+    assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
+
+
+@pytest.mark.parametrize("said, fits", [("a március 9-i rajzot", True), ("a március kilencedikei rajzot", True), ("a március 10-i rajzot", False),
+                                        ("az április 9-i rajzot", False), ("a tegnapit", False)])
+def test_a_day_in_words(robot, said, fits):
+    assert robot.tool._says_day(said, date(2026, 3, 9)) == fits
 
 
 def test_an_unknown_owner_is_said(robot):

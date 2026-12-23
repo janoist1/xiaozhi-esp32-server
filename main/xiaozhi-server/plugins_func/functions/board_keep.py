@@ -52,6 +52,7 @@ _DOUBT = _NO | {"inkabb", "vagy", "de"}
 _ASKS_TO_DELETE = re.compile(r"\b(?:(?:ki|le)?torol(?:jem|juk|hetem|hetjuk|ni)|kidob(?:jam|juk|hatom|hatjuk|ni)|dob(?:jam|juk|hatom|hatjuk) ki)\b")
 _ASKS_ELSE = re.compile(r"\b(?:nem?|vagy|inkabb|melyik\w*|masik\w*|meg egy\w*"
                         r"|tabla\w*|osszes\w*|mind(?:et|en|ent|egyik\w*|ketto\w*)?|vissza\w*)\b")
+_MONTHS = "januar februar marcius aprilis majus junius julius augusztus szeptember oktober november december".split()
 _ALL = frozenset("osszes osszeset mind mindet minden mindent mindegyik mindegyiket".split())
 
 
@@ -89,15 +90,42 @@ def _exchange(conn):
     return voiceid.clean(messages[users[-1]].content or ""), reply
 
 
-def _asked(reply, title, others):
+def _twins(entry, others):
+    return [row for row in others if fold(row["title"]) == fold(entry["title"])]
+
+
+def _differs(entry, twin):
+    """Whether words can tell a drawing from another one with the same title."""
+    return entry["date"] != twin["date"] or bool(entry["child"]) and fold(entry["child"]) != fold(twin["child"])
+
+
+def _says_day(reply, day):
+    """"a mai", "a tegnapi", "a december 20-i", "a december huszadikai"."""
+    words = fold(reply).split()
+    if (near := {0: ("ma", "mai", "mait"), 1: ("tegnap", "tegnapi", "tegnapit")}.get((date.today() - day).days)) and set(near) & set(words):
+        return True
+    return any(word.startswith(_MONTHS[day.month - 1]) and listener.numeral(re.sub("dik[ae]i$", "dik", after)) == day.day
+               for word, after in zip(words, words[1:]))
+
+
+def _is_meant(reply, entry, others):
+    """Whether the reply names no other drawing. Of several titles in it the longest counts: "Cica a kertben" holds "Cica" too."""
+    size = len(kept.words(entry["title"])) if kept.matches(entry["title"], reply, strict=True) else 0
+    twins = _twins(entry, others)
+    if any(len(kept.words(row["title"])) >= max(size, 1) and kept.matches(row["title"], reply, strict=True) for row in others if row not in twins):
+        return False
+    return all(entry["date"] != twin["date"] and _says_day(reply, date.fromisoformat(entry["date"]))
+               or entry["child"] and fold(entry["child"]) != fold(twin["child"]) and kept.matches(entry["child"], reply) for twin in twins)
+
+
+def _asked(reply, entry, others):
     """Whether the last question was plainly whether to delete this drawing. "Ne töröljem?" and "Töröljek egy másikat?" are none."""
     # The title may hold a "ne" or an exclamation mark of its own.
-    question = re.sub(re.escape(title), " ", reply, flags=re.I)
+    question = re.sub(re.escape(entry["title"]), " ", reply, flags=re.I)
     question = re.sub(r"[?,\s]*\bigen,? vagy nem\s*\?", "?", question, flags=re.I)  # "Biztosan töröljem? Igen vagy nem?"
     question = (re.findall(r"[^.!?…]*\?", question) or [""])[-1]
     question = re.sub(r"\bbiztos vagy\b", "", fold(question))
-    return bool(_ASKS_TO_DELETE.search(question)) and not _ASKS_ELSE.search(question) and not any(
-        kept.matches(other, reply, strict=True) and not kept.matches(other, title) for other in others)
+    return bool(_ASKS_TO_DELETE.search(question)) and not _ASKS_ELSE.search(question) and _is_meant(reply, entry, others)
 
 
 def _agrees(text, title, others):
@@ -176,17 +204,22 @@ async def _delete(conn, store, home, found, rows, near, said, reply, chosen):
         return "not deleted: only one drawing at a time. Ask about the first one now."
     conn.drawing_to_delete = None
     entry = next((row for row in rows if row["id"] == key), None)
-    others = [row["title"] for row in rows if row is not entry]
-    if entry and turn == conn.turn_count - 1 and (not chosen or entry in found) and _asked(reply, entry["title"], others):
-        if _agrees(said, entry["title"], others):
+    others = [row for row in rows if row is not entry]
+    if entry and turn == conn.turn_count - 1 and (not chosen or entry in found) and _asked(reply, entry, others):
+        if _agrees(said, entry["title"], [row["title"] for row in others]):
             gone = await asyncio.to_thread(store.delete, home, key)
             return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
         if _NO & set(fold(said).split()):
             return "not deleted: the user said no. The drawing stays."
     if len(found) != 1:
         return _which(found, rows, near)
+    twins = _twins(found[0], [row for row in rows if row is not found[0]])
+    if not all(_differs(found[0], twin) for twin in twins):
+        return (f"not deleted: another drawing has the same title and day, so nobody can say which one is meant: {_named([found[0], *twins][:NAMED])} "
+                "Say that the parents can delete it on their own page, where they see both.")
     conn.drawing_to_delete = (conn.turn_count, found[0]["id"])
-    return (f'not deleted yet: {_named(found)} Ask one short question with "töröljem" in it, and nothing else. '
+    apart = "There is another one with the same title: the question must say the day (a mai, a tegnapi, a március 9-i) or the child of this one. " if twins else ""
+    return (f'not deleted yet: {_named(found)} Ask one short question with "töröljem" and the whole title in it, and nothing else. {apart}'
             "Call delete again only when the answer is yes.")
 
 
