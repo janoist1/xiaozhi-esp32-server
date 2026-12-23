@@ -15,6 +15,7 @@ from core import board
 from core.admin.services import Services
 from core.agent_policy import AgentPolicy
 from core.board import kept
+from core.utils import spoken_history
 from tests.test_admin_api import GUARD, run
 
 CAT = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["🐱 50 70 50"], "alt": "Cica a kertben"}
@@ -197,18 +198,36 @@ class Robot:
     def __init__(self, tool, device="a", home="home"):
         self.tool = tool
         self.messages = []
-        self.conn = SimpleNamespace(device_id=device, voice_household=home, sentence_id="0", turn_count=0, config={},
+        self.conn = SimpleNamespace(device_id=device, voice_household=home, sentence_id="0", turn_count=0, client_abort=False, config={},
                                     dialogue=SimpleNamespace(dialogue=self.messages), session_id=None, services=None)
         self.board = board.hub.board(device)
         self.board.subscribe()
 
     def say(self, text):
         self.conn.turn_count += 1
-        self.conn.sentence_id = str(self.conn.turn_count)
+        self.turn()
         self.messages.append(SimpleNamespace(role="user", content=text, tool_calls=None))
 
-    def answer(self, text):
-        self.messages.append(SimpleNamespace(role="assistant", content=text, tool_calls=None))
+    def turn(self):
+        self.conn.previous_sentence_id, self.conn.sentence_id = self.conn.sentence_id, str(int(self.conn.sentence_id) + 1)
+
+    def answer(self, *parts, whole=True):
+        """The reply goes out in parts, as the voice sends it."""
+        self.messages.append(SimpleNamespace(role="assistant", content=" ".join(parts), tool_calls=None))
+        for part in parts:
+            spoken_history.spoken(self.conn, part)
+        if whole:
+            spoken_history.finished(self.conn, self.conn.sentence_id)
+
+    def question(self, **wanted):
+        """What the server asks before it deletes."""
+        self.say("Töröld azt a rajzot!")
+        told = asyncio.run(self.tool.board_keep(self.conn, action="delete", **wanted))
+        assert told.action == self.tool.Action.RESPONSE and told.result.startswith("not deleted yet"), told.result
+        return told.response
+
+    def ask(self, **wanted):
+        self.answer(self.question(**(wanted or {"title": "cicás"})))
 
     def call(self, action, **wanted):
         return asyncio.run(self.tool.board_keep(self.conn, action=action, **wanted)).result
@@ -274,8 +293,7 @@ def test_the_kitten_is_found_but_not_deleted_by_half_its_name(robot):
     robot.say("Töröld a cicás rajzot!")
     result = robot.call("delete", title="cicás")
     assert result.startswith("no kept drawing fits") and "Kiscica" in result
-    assert robot.call("delete", id=robot.rows[0]["id"]).startswith("not deleted yet")
-    robot.answer("Biztosan töröljem a kiscicás rajzot?")
+    robot.ask(id=robot.rows[0]["id"])
     robot.say("Igen, a cicásat!")
     assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
 
@@ -283,8 +301,7 @@ def test_the_kitten_is_found_but_not_deleted_by_half_its_name(robot):
 def test_a_yes_that_could_mean_the_kitten(robot):
     robot.keep(CAT)
     robot.keep(dict(DOG, alt="Kiscica"))
-    ask(robot)
-    robot.answer("Biztosan töröljem?")
+    robot.ask()
     robot.say("Igen, a cicásat!")
     assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
 
@@ -318,11 +335,6 @@ def test_a_full_store_names_the_oldest(robot, monkeypatch):
     assert result.startswith("not kept: all 4") and all(f"Cica {n}" in result for n in range(3)) and "Cica 3" not in result
 
 
-def ask(robot, title="cicás"):
-    robot.say("Töröld a cicás rajzot!")
-    assert robot.call("delete", title=title).startswith("not deleted yet")
-
-
 @pytest.mark.parametrize("yes", ["Igen!", "Igen, töröld!", "Igen, töröld ki!", "Persze, nyugodtan.", "Jó.", "Oké!", "Rendben!", "Na jó.", "Jó, törölheted.",
                                  "Aha!", "Ja!", "Ühüm!", "Okés!", "Igenis!", "Igen, kérem!", "Igen, köszönöm!", "Igen, légyszíves!", "Töröljük!",
                                  "Igen, azt!", "Igen, ezt!", "Igen, azt a rajzot!", "Igen, a cicás rajzot!",
@@ -330,8 +342,7 @@ def ask(robot, title="cicás"):
 def test_a_yes_to_the_question_deletes(robot, yes):
     robot.keep(CAT)
     robot.keep(DOG)
-    ask(robot)
-    robot.answer("Biztosan töröljem a cicás rajzot?")
+    robot.ask()
     robot.say(yes)
     assert robot.call("delete", title="cica").startswith("deleted")
     assert [row["op"] for row in robot.rows] == [DOG]
@@ -345,8 +356,7 @@ def test_a_yes_to_the_question_deletes(robot, yes):
                                   "Igen, azt a kutyás rajzot!", "Dehogy!", "Inkább ne!", "Persze, hogy ne!", "Igen, de ne!", "Aha, mégse!", "Igen, a másikat!"])
 def test_anything_else_deletes_nothing(robot, said):
     robot.keep(CAT)
-    ask(robot)
-    robot.answer("Biztosan töröljem?")
+    robot.ask()
     robot.say(said)
     assert robot.call("delete", title="cica").startswith("not deleted") and len(robot.rows) == 1
 
@@ -361,9 +371,7 @@ def test_a_yes_that_may_mean_something_else_deletes_nothing(robot, title, said, 
     robot.keep(dict(CAT, alt=title))
     if other:
         robot.keep(dict(DOG, alt=other))
-    robot.say("Töröld!")
-    assert robot.call("delete", title=title).startswith("not deleted yet")
-    robot.answer("Biztosan töröljem?")
+    robot.ask(title=title)
     robot.say(said)
     assert not robot.call("delete", **({"title": title} if named else {})).startswith("deleted")
     assert len(robot.rows) == 1 + bool(other)
@@ -372,175 +380,170 @@ def test_a_yes_that_may_mean_something_else_deletes_nothing(robot, title, said, 
 def test_a_yes_with_the_short_name(robot):
     robot.keep(dict(CAT, alt="Ló"))
     robot.keep(dict(DOG, alt="Lovag"))
-    robot.say("Töröld a lovat!")
-    robot.call("delete", title="ló")
-    robot.answer("Biztosan töröljem a ló rajzát?")
+    robot.ask(title="ló")
     robot.say("Igen, a lovat!")
     assert robot.call("delete").startswith("deleted") and [row["title"] for row in robot.rows] == ["Lovag"]
 
 
-@pytest.mark.parametrize("reply, asks", [
-    ("Biztosan töröljem?", True), ("Letöröljem a cicát?", True), ("Kitörölhetem?", True), ("Tényleg kidobjam?", True), ("Dobjam ki?", True),
-    ("Rajzoljak inkább egy kutyát?", False), ("Még nem töröltem ki. Rajzoljak egy kutyát?", False), ("Töröljem? Vagy játsszunk inkább?", False),
-    ("Melyiket töröljem?", False), ("Törlöm.", False), ("Biztos vagy benne, hogy töröljem?", True), ("Szeretnéd kitörölni?", True),
-    ("Akkor inkább ne töröljem?", False), ("Ne töröljem?", False), ("Szeretnéd, hogy ne töröljem?", False), ("Nem törlöm, jó?", False),
-    ("Töröljem vagy maradjon?", False), ("Rajzoljak még egy törölközőt?", False), ("Nézzük meg a Kidobott szék rajzot?", False),
-    ("Töröljek egy másikat?", False), ("Töröljem a másikat?", False),
-    ("Töröljem a táblát?", False), ("Letöröljem a tábláról?", False), ("Töröljem az összeset?", False), ("Töröljem mindet?", False), ("Töröljem mind?", False),
-    ("Visszahozzam, amit törölni akartál?", False), ("Biztosan töröljem? Igen vagy nem?", True), ("Biztosan töröljem, igen vagy nem?", True),
-    ("Rajzoljak egy kutyát? Igen vagy nem?", False), ("Töröljem? Rajzoljak egy kutyát? Igen vagy nem?", False)])
-def test_only_a_question_about_deleting_counts(robot, reply, asks):
-    robot.keep(CAT)
-    ask(robot)
-    robot.answer(reply)
-    robot.say("Igen!")
-    assert robot.call("delete", title="cica").startswith("deleted") == asks
-
-
-def test_a_title_with_a_no_can_be_deleted_and_the_question_is_about_this_one(robot):
-    robot.keep(dict(CAT, alt="Ne félj, cica!"))
-    robot.keep(dict(DOG, alt="Kutya az udvaron"))
-    for question, status in (("Töröljem a Kutya az udvaron rajzot?", "not deleted yet"), ("Biztosan töröljem a Ne félj, cica! rajzot?", "deleted:")):
-        robot.say("Töröld a cicás rajzot!")
-        robot.call("delete", title="cica")
-        robot.answer(question)
-        robot.say("Igen!")
-        assert robot.call("delete", title="cica").startswith(status)
-        robot.answer("Jó.")
-    assert [row["title"] for row in robot.rows] == ["Kutya az udvaron"]
-
-
-@pytest.mark.parametrize("other, question, gone", [
-    ("Tó", "Biztosan töröljem a Cica a kertben rajzot?", True), ("Ló", "Valóban töröljem?", True), ("Ég", "Végleg töröljem?", True),
-    ("Ős", "Biztosan töröljem?", True), ("Cica", "Töröljem a kertes cicát?", True), ("Kép", "Töröljem?", True),
-    ("Cica", "Töröljem a Cica a kertben rajzot?", True), ("Cica", "Töröljem a Cica rajzot?", False), ("Cica", "Töröljem a cicás rajzot?", False),
-    ("Cica", "Van egy Cica. Töröljem?", False), ("Kert", "Töröljem a Kert rajzot?", False), ("Kert", "Töröljem a kertes cicát?", True),
-    ("Kutya", "Töröljem a kutyás rajzot?", False), ("Tó", "Töröljem a tavat?", False),
-    ("Kiscica", "Van egy kiscicás. Azt töröljem?", False), ("Cica a kertben alszik", "Töröljem a Cica a kertben alszik rajzot?", False)])
-def test_only_a_whole_word_is_the_name_of_another_drawing(robot, other, question, gone):
-    robot.keep(CAT)
-    robot.keep(dict(DOG, alt=other))
-    robot.say("Töröld a cicás rajzot!")
-    robot.call("delete", id=robot.rows[0]["id"])
-    robot.answer(question)
-    robot.say("Igen!")
-    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
-
-
-@pytest.mark.parametrize("title, other, question, gone", [
-    ("Cica", "Kutya", "A Cica marad. A kutyásat töröljem?", False), ("Cica", "Kutya az udvaron", "A Cica marad. A kutyásat töröljem?", False),
-    ("Cica a kertben", "Kutya", "A Cica a kertben marad. A kutyásat töröljem?", False),
-    ("Cica a kertben", "Kutya", "A Cica a kertben marad, a kutyásat töröljem?", False),
-    ("Cica", "Kutya", "A Kutya marad. A cicásat töröljem?", True), ("Cica", "Kutya", "Van egy Kutya. Azt töröljem?", False),
-    ("Cica", "Jó reggelt, kutya!", "Jó! Biztosan töröljem a Cica rajzot?", True), ("Ne félj, cica!", "Kutya", "A Kutya marad. A Ne félj, cica! rajzot töröljem?", True)])
-def test_only_the_last_question_says_which_drawing(robot, title, other, question, gone):
-    robot.keep(dict(CAT, alt=title))
-    robot.keep(dict(DOG, alt=other))
-    robot.say("Töröld a cicás rajzot!")
-    robot.call("delete", id=robot.rows[0]["id"])
-    robot.answer(question)
-    robot.say("Igen!")
-    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
-
-
-def twins(robot, tmp_path, *changes):
-    robot.keep(CAT)
-    robot.keep(dict(DOG, alt="Cica a kertben"))
+def change(tmp_path, *changes):
     file, = files(tmp_path)
     data = json.loads(file.read_text())
-    for row, change in zip(data["drawings"], changes):
-        row.update(change)
+    for row, new in zip(data["drawings"], changes):
+        row.update(new)
     file.write_text(json.dumps(data))
-    robot.say("Töröld a cicás rajzot!")
-    result = robot.call("delete", title="cica")
-    assert result.startswith("2 fit") and all(row["id"] in result and row["date"] in result for row in robot.rows)
-    robot.answer("Melyiket töröljem, a mait vagy a tegnapit?")
-    robot.say("A tegnapit!")
 
 
-@pytest.mark.parametrize("question, gone", [
-    ("Töröljem a tegnapi rajzot, a Cica a kertben címűt?", True), ("Biztosan töröljem a tegnapi cicásat?", True), ("Biztosan töröljem?", False),
-    ("Töröljem a Cica a kertben rajzot?", False), ("Töröljem a mai cicásat?", False), ("Töröljem a tegnapelőtti cicásat?", False),
-    ("A tegnapi marad. A mait töröljem?", False), ("A tegnapi marad, a mait töröljem?", False), ("A mai marad. A tegnapit töröljem?", True)])
-def test_two_with_the_same_title_are_told_apart_by_the_day(robot, tmp_path, question, gone):
-    twins(robot, tmp_path, {"date": (date.today() - timedelta(days=1)).isoformat()})
-    result = robot.call("delete", title="cica", day="yesterday")
-    assert result.startswith("not deleted yet") and "same title" in result
+@pytest.mark.parametrize("title, child, day, question", [
+    ("Cica a kertben", "Bence", TODAY - timedelta(1), "Biztosan töröljem Bence tegnapi rajzát, a Cica a kertben címűt?"),
+    ("Cica a kertben", "", TODAY - timedelta(1), "Biztosan töröljem a tegnapi rajzot, a Cica a kertben címűt?"),
+    ("Alma és körte", "", TODAY, "Biztosan töröljem a mai rajzot, az Alma és körte címűt?"),
+    ("Ló", "Zsófi", date(2027, 2, 9), "Biztosan töröljem Zsófi február 9-i rajzát, a Ló címűt?"),
+    ("5 cica", "", date(2026, 4, 9), "Biztosan töröljem a 2026. április 9-i rajzot, az 5 cica címűt?"),
+    ("A kis cica", "", date(2027, 1, 31), "Biztosan töröljem a január 31-i rajzot, a kis cica címűt?"),
+    ("Ne félj, cica!", "Bence", date(2026, 3, 9), "Biztosan töröljem Bence 2026. március 9-i rajzát, a Ne félj, cica címűt?"),
+    ("Ki az? 🐱 Jaj… (Cirmos)", "", TODAY, "Biztosan töröljem a mai rajzot, a Ki az Jaj Cirmos címűt?"),
+    ("?!", "", TODAY, "Biztosan töröljem a mai rajzot?")])
+def test_the_question_is_the_servers_own(robot, monkeypatch, title, child, day, question):
+    monkeypatch.setattr(robot.tool, "date", Mock(wraps=date, today=lambda: TODAY))
+    row = dict(title=title, child=child, date=day.isoformat())
+    assert robot.tool._question(row) == question
+    assert robot.tool._question(dict(row, date="2027-04-09")).startswith(f"Biztosan töröljem {child or 'az'} április 9-i")
+
+
+@pytest.mark.parametrize("title", ["Ne félj, cica!", "Ki az? Cica... Miau!", "Nem alszik a cica", "Törölt cica"])
+def test_any_title_can_be_deleted(robot, title):
+    robot.keep(dict(CAT, alt=title))
+    robot.keep(dict(DOG, alt="Tó"))
+    first, second = robot.question(title="cica").split(", ", 1)
+    robot.answer("Hmm, gondolkodom", first, second)  # In segments, behind a filler.
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") and [row["title"] for row in robot.rows] == ["Tó"]
+
+
+@pytest.mark.parametrize("asked", [
+    "Töröljem a cicás rajzot?", "Töröljem a tegnapi cicás rajzot?", "Biztosan töröljem?", "Töröljem Zsófi rajzát?", "Töröljem az ébresztőt?",
+    "Töröljem mindkettőt?", "Biztosan töröljem a mai rajzot, a Cica az erdőben címűt?"])
+@pytest.mark.parametrize("after", [True, False])
+def test_a_question_of_the_model_never_counts(robot, asked, after):
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt="Cica az erdőben"))
+    question = robot.question(id=robot.rows[0]["id"])
+    robot.answer(*([question] if after else []), asked)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("not deleted yet") and len(robot.rows) == 2
+
+
+def test_text_behind_the_question_ends_it(robot):
+    robot.keep(CAT)
+    robot.answer(robot.question(title="cica"), "Jó, akkor nem törlöm.")
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("not deleted yet") and len(robot.rows) == 1
+
+
+def test_a_question_that_was_not_heard_to_its_end(robot):
+    robot.keep(CAT)
+    question = robot.question(title="cica")
+    assert robot.call("delete", title="cica").startswith("not deleted: only one")  # Again in the same reply.
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("not deleted yet")  # Not a word of it was said.
+    robot.answer(question, whole=False)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("not deleted yet")  # Said, but not to the end.
     robot.answer(question)
     robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted")
+
+
+def other_turn(robot):
+    robot.say("Mennyi az idő?")
+    robot.answer("Három óra. Mit játsszunk?")
+
+
+def unasked(robot):
+    robot.turn()  # An announcement that a new sentence cut off, or a wake word.
+
+
+def abort(robot):
+    robot.conn.client_is_speaking = False
+    spoken_history.on_abort(robot.conn)
+
+
+def reconnect(robot):
+    robot.conn = Robot(robot.tool).conn
+    robot.conn.dialogue.dialogue = robot.messages
+
+
+@pytest.mark.parametrize("between", [other_turn, unasked, abort, reconnect])
+def test_anything_in_between_ends_the_question(robot, between):
+    robot.keep(CAT)
+    robot.ask()
+    between(robot)
+    robot.say("Igen!")
+    assert robot.call("delete", title="cica").startswith("not deleted yet") and len(robot.rows) == 1
+
+
+@pytest.mark.parametrize("seconds, gone", [(55, True), (65, False)])
+def test_a_late_yes(robot, monkeypatch, seconds, gone):
+    robot.keep(CAT)
+    robot.ask()
+    robot.say("Igen!")
+    now = spoken_history.time.monotonic() + seconds
+    monkeypatch.setattr(spoken_history, "time", SimpleNamespace(monotonic=lambda: now))
     assert robot.call("delete").startswith("deleted") == gone
-    assert [row["op"]["back"] for row in robot.rows] == ["yard"] if gone else len(robot.rows) == 2
 
 
-@pytest.mark.parametrize("question, gone", [("Töröljem Bence cicás rajzát?", True), ("Töröljem Zsófi cicás rajzát?", False), ("Töröljem a cicásat?", False),
-                                            ("Bence rajza marad. Zsófiét töröljem?", False), ("Bence rajza marad, Zsófiét töröljem?", False),
-                                            ("Zsófi rajza marad. Bencéét töröljem?", True)])
-def test_two_with_the_same_title_are_told_apart_by_the_child(robot, tmp_path, question, gone):
-    twins(robot, tmp_path, {"child": "Bence"}, {"child": "Zsófi"})
-    assert robot.call("delete", title="cica", child="Bence").startswith("not deleted yet")
-    robot.answer(question)
+@pytest.mark.parametrize("change_it", [lambda conn: setattr(conn, "sentence_id", "newer"), lambda conn: setattr(conn, "client_abort", True)])
+def test_an_abort_while_the_list_is_read_stops_the_deletion(robot, monkeypatch, change_it):
+    robot.keep(CAT)
+    robot.ask()
     robot.say("Igen!")
-    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
+    listed = kept.DrawingStore.list
+
+    def slow(self, home):
+        change_it(robot.conn)
+        return listed(self, home)
+    with monkeypatch.context() as patched:
+        patched.setattr(kept.DrawingStore, "list", slow)
+        assert robot.call("delete").startswith("stale")
+    assert len(robot.rows) == 1
+
+
+def test_a_yes_to_another_drawing(robot):
+    robot.keep(CAT)
+    robot.ask()
+    robot.say("Igen!")
+    assert robot.call("delete", title="kutya").startswith("no kept drawing fits") and len(robot.rows) == 1
+
+
+def test_only_the_drawing_in_the_question_goes(robot, tmp_path):
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt="Cica a kertben"))
+    change(tmp_path, {"child": "Bence", "date": (date.today() - timedelta(days=1)).isoformat()}, {"child": "Zsófi"})
+    robot.say("Töröld a cicás rajzot!")
+    assert robot.call("delete", title="cica").startswith("2 fit") and not robot.conn.drawing_to_delete
+    robot.answer("Bencéét töröljem?")
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("2 fit")  # A yes to the model's question.
+    robot.ask(title="cica", day="yesterday")
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") and [row["child"] for row in robot.rows] == ["Zsófi"]
 
 
 def test_two_that_nobody_can_tell_apart_stay(robot, tmp_path):
-    twins(robot, tmp_path)
-    assert "parents" in robot.call("delete", id=robot.rows[0]["id"])
-    robot.answer("Töröljem a mai cicás rajzot?")
-    robot.say("Igen!")
-    assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
-
-
-def test_a_day_without_the_year_fits_two(robot, tmp_path):
-    twins(robot, tmp_path, {"date": "2025-03-09"}, {"date": "2026-03-09"})
-    assert "parents" in robot.call("delete", id=robot.rows[0]["id"])
-    robot.answer("Töröljem a március 9-i rajzot?")
-    robot.say("Igen!")
-    assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
-
-
-def test_the_question_fits_the_other_one_too(robot):
-    """The same title, one from today and one from this day a year ago."""
-    today = date.today()
-    entry, twin = (dict(title="Cica", child=child, date=day) for child, day in (("Bence", today.isoformat()), ("Zsófi", f"{today.year - 1}{today.isoformat()[4:]}")))
-    day = f"{'január február március április május június július augusztus szeptember október november december'.split()[today.month - 1]} {today.day}-i"
-    for question, fits in (("a mait", True), (f"a {day} rajzot", False), (f"Zsófi {day} rajzát", False), ("Zsófi mai rajzát", False), ("Bence mai rajzát", True)):
-        assert robot.tool._asked(f"Töröljem {question}?", entry, [twin]) == fits, question
-
-
-@pytest.mark.parametrize("said, fits", [("a március 9-i rajzot", True), ("a március kilencedikei rajzot", True), ("a március 10-i rajzot", False),
-                                        ("az április 9-i rajzot", False), ("a tegnapit", False)])
-def test_a_day_in_words(robot, said, fits):
-    assert robot.tool._says_day(said, date(2026, 3, 9)) == fits
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt="Cica a kertben"))
+    robot.say("Töröld a cicás rajzot!")
+    assert "parents" in robot.call("delete", id=robot.rows[0]["id"]) and not robot.conn.drawing_to_delete
+    change(tmp_path, {"date": "2025-03-09"}, {"date": "2024-03-09"})
+    assert "2025. március 9-i" in robot.question(id=robot.rows[0]["id"])
 
 
 def test_an_unknown_owner_is_said(robot):
     robot.keep(CAT)
     robot.say("Mutasd Bence rajzát!")
-    for action in ("show", "list", "delete"):
+    for action in ("show", "list"):
         assert "Nobody noted whose" in robot.call(action, child="Bence")
         assert "Nobody noted whose" not in robot.call(action, title="cica")
-
-
-def test_no_deletion_without_a_heard_question_or_a_new_sentence(robot):
-    robot.keep(CAT)
-    ask(robot)
-    assert robot.call("delete", title="cica").startswith("not deleted: only one")  # Again in the same reply.
-    robot.say("Igen!")
-    assert robot.call("delete").startswith("not deleted yet")  # The question was never heard.
-    ask(robot)
-    robot.answer("Biztosan [félbeszakítva]")
-    robot.say("Igen!")
-    assert robot.call("delete", title="cica").startswith("not deleted yet")
-    robot.answer("Biztosan töröljem?")
-    robot.say("Mennyi az idő?")
-    robot.answer("Három óra. Mit játsszunk?")
-    robot.say("Igen!")
-    assert robot.call("delete", title="cica").startswith("not deleted yet")
-    robot.answer("Biztosan töröljem?")
-    robot.say("Igen!")
-    assert robot.call("delete", title="kutya").startswith("no kept drawing fits")  # A yes to another drawing.
-    assert len(robot.rows) == 1
 
 
 def test_never_all_by_voice(robot):
@@ -551,7 +554,7 @@ def test_never_all_by_voice(robot):
 
 def test_the_yes_of_another_robot_counts_for_nothing(robot):
     robot.keep(CAT)
-    ask(robot)
+    robot.ask()
     other = Robot(robot.tool, device="b")
     other.answer("Kérsz egy mesét?")
     other.say("Igen!")
@@ -573,8 +576,7 @@ def test_drawings_that_cannot_be_read_are_not_called_none(robot, tmp_path, monke
     robot.draw(DOG)
     file, = files(tmp_path)
     key = robot.rows[0]["id"]
-    ask(robot)
-    robot.answer("Biztosan töröljem?")
+    robot.ask()
     robot.say("Igen!")
     with monkeypatch.context() as patched:
         before = lock(patched, file)

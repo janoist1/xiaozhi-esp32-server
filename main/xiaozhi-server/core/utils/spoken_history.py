@@ -11,6 +11,8 @@ no accents, letters/digits only) text of the turn's assistant messages, in order
 are not in the history (thinking fillers) are skipped. Tool-call and tool messages are kept.
 """
 
+import time
+
 from core.utils.stop_phrases import fold
 
 INTERRUPTED = "[félbeszakítva]"
@@ -42,8 +44,22 @@ def began(conn, sid, text):
     return _compact(text)[:_OPENING] in _compact(" ".join(spoken_texts(conn, sid)))
 
 
+def finished(conn, sid):
+    """Called when the last audio of turn sid was played: conn.heard_reply is what was said, and when."""
+    if not getattr(conn, "client_abort", False):
+        conn.heard_reply = (sid, " ".join(spoken_texts(conn, sid)), time.monotonic())
+
+
+def heard_last(conn, sid, text, seconds):
+    """Whether text ended the reply of turn sid, which was heard to its end just now, with nothing between it and the current turn."""
+    heard, said, at = getattr(conn, "heard_reply", None) or (None, "", 0)
+    return (heard == sid == getattr(conn, "previous_sentence_id", None) and _compact(said).endswith(_compact(text))
+            and time.monotonic() - at <= seconds)
+
+
 def on_abort(conn):
     """Called from handleAbortMessage, before the speaking state is cleared."""
+    conn.heard_reply = None
     sid = getattr(conn, "sentence_id", None)
     if sid is None:
         return

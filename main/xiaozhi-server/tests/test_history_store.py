@@ -124,12 +124,15 @@ def test_playback_stop_and_abort_hooks(monkeypatch, store):
         await audio.send_tts_message(conn, "sentence_start", "Első.")
         await audio.send_tts_message(conn, "sentence_start", "Második.")
         await audio.send_tts_message(conn, "stop")
+        assert conn.heard_reply[:2] == ("one", "Első. Második.")  # A yes may count now.
         conn.sentence_id = "two"
         turn_record.begin(conn, "two", "Még egy")
+        await audio.send_tts_message(conn, "sentence_start", "Biztosan?")
         await abort.handleAbortMessage(conn)
         await audio.send_tts_message(conn, "stop")
+        assert conn.heard_reply is None  # Cut off.
 
     asyncio.run(simulate())
     first, second = store.read(store.days()[0]["date"])
     assert first["assistant"] == "Első. Második." and not first["flags"]["aborted"]
-    assert second["flags"]["aborted"] and not second["assistant"]
+    assert second["flags"]["aborted"] and second["assistant"] == "Biztosan?"

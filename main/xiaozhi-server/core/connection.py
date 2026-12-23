@@ -185,7 +185,7 @@ class ConnectionHandler:
     @sentence_id.setter
     def sentence_id(self, value):
         with self._turn_lock:
-            self._sentence_id = value
+            self.previous_sentence_id, self._sentence_id = getattr(self, "_sentence_id", None), value
             self._humor_cancelled = False
             self._humor_starter = False
             self.drop_pending()

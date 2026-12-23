@@ -311,6 +311,7 @@ def test_isolated_prompt_and_cached_tools_follow_viewers(tool, tmp_path, granted
 
 def test_a_kept_drawing_goes_through_the_whole_turn(tool, robot, tmp_path, monkeypatch):
     from core.board.kept import DrawingStore
+    from core.utils import spoken_history
 
     monkeypatch.chdir(tmp_path)
     plugin, _ = tool
@@ -331,6 +332,22 @@ def test_a_kept_drawing_goes_through_the_whole_turn(tool, robot, tmp_path, monke
         told = [m.content for m in conn.dialogue.dialogue if m.role == "tool"]
         assert len(told) == 1 and told[0].startswith("kept:")
         assert [row["op"] for row in DrawingStore({}).list("default")] == [CAT]
+
+        # The server's question is spoken as it is, and its sentence IDs say what was heard last.
+        question = "Biztosan töröljem a mai rajzot, a Macska címűt?".replace("Macska", CAT["alt"])
+        call.function.arguments = '{"action": "delete"}'
+        for heard in (False, True):
+            conn.llm.response_with_functions.side_effect = [iter([(None, [call])])]
+            conn.tts.tts_one_sentence.reset_mock()
+            await asyncio.to_thread(conn.chat, "Töröld a rajzot!" if not heard else "Igen!")
+            assert conn.tts.tts_one_sentence.call_args.kwargs["content_detail"] == question == conn.dialogue.dialogue[-1].content
+            spoken_history.spoken(conn, question)
+            if heard:
+                spoken_history.finished(conn, conn.sentence_id)
+        assert len(DrawingStore({}).list("default")) == 1
+        conn.llm.response_with_functions.side_effect = [iter([(None, [call])]), iter([("Töröltem!", None)])]
+        await asyncio.to_thread(conn.chat, "Igen!")
+        assert DrawingStore({}).list("default") == [] and conn.dialogue.dialogue[-1].content == "Töröltem!"
 
     asyncio.run(check())
 

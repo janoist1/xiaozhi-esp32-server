@@ -8,7 +8,7 @@ from datetime import date
 from core import board, voiceid
 from core.board import kept
 from core.kids import boards as kids_boards, listener
-from core.utils import turn_record
+from core.utils import spoken_history, turn_record
 from core.utils.stop_phrases import fold
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
@@ -17,6 +17,7 @@ from .family_memory import household_of
 
 log = logging.getLogger(__name__)
 NAMED = 3  # drawings the robot names in one reply
+WAIT = 60  # seconds a yes may take
 
 DESC = {
     "type": "function",
@@ -24,7 +25,8 @@ DESC = {
         "name": "board_keep",
         "description": (
             "Kept drawings of this home, only when the user asks. keep: the drawing on the board now (\"Tedd el a rajzot!\", \"Őrizd meg!\", "
-            "\"Mentsd el!\"). show: put a kept one on the board again. list: what is kept. delete: one of them. "
+            "\"Mentsd el!\"). show: put a kept one on the board again. list: what is kept. delete: one of them, the server asks the user back itself. "
+            "When the user answers \"Biztosan töröljem ...?\", call delete again without a title. "
             "Call it before you speak, and claim only what the result says."
         ),
         "parameters": {
@@ -49,10 +51,7 @@ _DRAWING = frozenset("rajz rajzot rajzom rajzomat kepet".split())
 _BESIDE_DELETE = _ARTICLES | _DRAWING | frozenset("ki le akkor most mar".split())
 _NO = frozenset("nem ne se sem nehogy dehogy dehogyis megse megsem hagyd".split())
 _DOUBT = _NO | {"inkabb", "vagy", "de"}
-_ASKS_TO_DELETE = re.compile(r"\b(?:(?:ki|le)?torol(?:jem|juk|hetem|hetjuk|ni)|kidob(?:jam|juk|hatom|hatjuk|ni)|dob(?:jam|juk|hatom|hatjuk) ki)\b")
-_ASKS_ELSE = re.compile(r"\b(?:nem?|vagy|inkabb|melyik\w*|masik\w*|meg egy\w*"
-                        r"|tabla\w*|osszes\w*|mind(?:et|en|ent|egyik\w*|ketto\w*)?|vissza\w*)\b")
-_MONTHS = "januar februar marcius aprilis majus junius julius augusztus szeptember oktober november december".split()
+_MONTHS = "január február március április május június július augusztus szeptember október november december".split()
 _ALL = frozenset("osszes osszeset mind mindet minden mindent mindegyik mindegyiket".split())
 
 
@@ -78,71 +77,26 @@ def _child(conn, text, speaker):
         return ""
 
 
-def _exchange(conn):
-    """(what the user has just said, the robot's reply before it)."""
-    messages = [m for m in conn.dialogue.dialogue if not getattr(m, "is_temporary", False)]
-    users = [index for index, m in enumerate(messages) if m.role == "user"]
-    if not users:
-        return "", ""
-    # An interrupted reply holds only what was heard of it.
-    before = messages[users[-2] + 1 if len(users) > 1 else 0:users[-1]]
-    reply = " ".join(m.content or "" for m in before if m.role == "assistant" and not getattr(m, "tool_calls", None))
-    return voiceid.clean(messages[users[-1]].content or ""), reply
+def _said(conn):
+    """What the user has just said."""
+    return next((voiceid.clean(m.content or "") for m in reversed(conn.dialogue.dialogue) if m.role == "user" and not getattr(m, "is_temporary", False)), "")
 
 
-def _twins(entry, others):
-    return [row for row in others if fold(row["title"]) == fold(entry["title"])]
+def _question(row):
+    """The server asks in its own words, with everything that tells the drawing apart."""
+    day, today = date.fromisoformat(row["date"]), date.today()
+    when = {0: "mai", 1: "tegnapi"}.get((today - day).days) or f"{_MONTHS[day.month - 1]} {day.day}-i"
+    if day.year != today.year and when[-2:] == "-i":
+        when = f"{day.year}. {when}"
+    what = f"{row['child']} {when} rajzát" if row["child"] else f"{_the(when)} rajzot"
+    title = " ".join(re.sub(r"[^\w\s,'’-]|_", " ", row["title"]).split()).strip(" ,-")  # One sentence, whatever the title holds.
+    return f"Biztosan töröljem {what}, {_the(title)} címűt?" if title else f"Biztosan töröljem {what}?"
 
 
-def _differs(entry, twin):
-    """Whether words can tell a drawing from another one with the same title. "A március 9-i" is said without the year."""
-    recent = (date.today() - date.fromisoformat(entry["date"])).days in (0, 1)
-    return (entry["date"] != twin["date"] and (recent or entry["date"][5:] != twin["date"][5:])
-            or bool(entry["child"]) and fold(entry["child"]) != fold(twin["child"]))
-
-
-def _says_day(reply, day):
-    """"a mai", "a tegnapi", "a december 20-i", "a december huszadikai"."""
-    words = fold(reply).split()
-    if (near := {0: ("ma", "mai", "mait"), 1: ("tegnap", "tegnapi", "tegnapit")}.get((date.today() - day).days)) and set(near) & set(words):
-        return True
-    return any(word.startswith(_MONTHS[day.month - 1]) and listener.numeral(re.sub("dik[ae]i$", "dik", after)) == day.day
-               for word, after in zip(words, words[1:]))
-
-
-def _names_other(text, title, other):
-    """Whether the text names the other drawing, wholly or by a word that is not in this title. Of two whole titles the longer counts:
-    "Cica a kertben" holds "Cica" too."""
-    size = len(kept.words(title)) if kept.matches(title, text, strict=True) else 0
-    if len(kept.words(other)) >= max(size, 1) and kept.matches(other, text, strict=True):
-        return True
-    return any(fold(word) not in _YES | _POLITE | _BESIDE_DELETE and kept.matches(word, other, strict=True) and not kept.matches(word, title, strict=True)
-               for word in kept.words(text))
-
-
-def _tells_apart(question, entry, twin):
-    """Whether the day or the child in the question is that of this drawing, and nothing in it fits the other one with the same title."""
-    def said(row, other):
-        return (row["date"] != other["date"] and _says_day(question, date.fromisoformat(row["date"]))
-                or bool(row["child"]) and fold(row["child"]) != fold(other["child"]) and kept.matches(row["child"], question))
-    return said(entry, twin) and not said(twin, entry)
-
-
-def _asked(reply, entry, others):
-    """Whether the last question was plainly whether to delete this drawing. "Ne töröljem?" and "Töröljek egy másikat?" are none."""
-    title = re.sub(r"[.!?…]", " ", entry["title"])  # It may hold an exclamation mark of its own.
-    reply = re.sub(re.escape(entry["title"]), lambda _: title, reply, flags=re.I)
-    reply = re.sub(r"[?,\s]*\bigen,? vagy nem\s*\?", "?", reply, flags=re.I)  # "Biztosan töröljem? Igen vagy nem?"
-    question = (re.findall(r"[^.!?…]*\?", reply) or [""])[-1]
-    rest = re.sub(re.escape(title), " ", question, flags=re.I)  # A title may also hold a "ne", a day or a name.
-    plain = re.sub(r"\bbiztos vagy\b", "", fold(rest))
-    if not _ASKS_TO_DELETE.search(plain) or _ASKS_ELSE.search(plain):
-        return False
-    twins = _twins(entry, others)
-    # "Van egy Cica. Töröljem?": a question without a name is about what was said before it.
-    named = any(kept.matches(word, title, strict=True) for word in kept.words(question))
-    return (not any(_names_other(question if named else reply, title, row["title"]) for row in others if row not in twins)
-            and all(_tells_apart(rest, entry, twin) for twin in twins))
+def _the(words):
+    if own := re.match(r"az? (?=\w)", words, re.I):  # "A kis cica" has its article.
+        return own[0].lower() + words[own.end():]
+    return f"{'az' if re.match('[aáeéiíoóöőuúüű5]|1(?![0-9])', words, re.I) else 'a'} {words}"
 
 
 def _agrees(text, title, others):
@@ -214,37 +168,38 @@ async def _show(conn, target, found, rows, near, sid):
     return f"queued: on the board: {_named(found)} Say so in a few words."
 
 
-async def _delete(conn, store, home, found, rows, near, said, reply, chosen):
-    """The first call only makes the robot ask. The drawing goes when the very next sentence is a yes to that question."""
-    turn, key = getattr(conn, "drawing_to_delete", None) or (0, "")
-    if turn == conn.turn_count:
-        return "not deleted: only one drawing at a time. Ask about the first one now."
+async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
+    """The first call makes the server ask. The drawing goes when the very next sentence is a yes to that question, and it was heard."""
+    if conn.sentence_id != sid or conn.client_abort:
+        return "stale: the user has moved on."
+    turn, asked, key, question = getattr(conn, "drawing_to_delete", None) or (0, None, "", "")
+    if asked == sid:
+        return ActionResponse(Action.NONE, "not deleted: only one drawing at a time, and the user is asked about the first one now.")
     conn.drawing_to_delete = None
     entry = next((row for row in rows if row["id"] == key), None)
-    others = [row for row in rows if row is not entry]
-    if entry and turn == conn.turn_count - 1 and (not chosen or entry in found) and _asked(reply, entry, others):
-        if _agrees(said, entry["title"], [row["title"] for row in others]):
-            gone = await asyncio.to_thread(store.delete, home, key)
-            return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
+    if entry and turn == conn.turn_count - 1 and (not chosen or entry in found):
         if _NO & set(fold(said).split()):
             return "not deleted: the user said no. The drawing stays."
+        if spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry["title"], [row["title"] for row in rows if row is not entry]):
+            gone = await asyncio.to_thread(store.delete, home, key)
+            return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
+        found = [entry]  # No clear yes: ask again.
     if len(found) != 1:
         return _which(found, rows, near)
-    twins = _twins(found[0], [row for row in rows if row is not found[0]])
-    if not all(_differs(found[0], twin) for twin in twins):
-        return (f"not deleted: another drawing has the same title and day, so nobody can say which one is meant: {_named([found[0], *twins][:NAMED])} "
+    question = _question(found[0])
+    same = [row for row in rows if fold(_question(row)) == fold(question)]
+    if len(same) > 1:
+        return (f"not deleted: these have the same title, day and child, so nobody can say which one is meant: {_named(same[:NAMED])} "
                 "Say that the parents can delete it on their own page, where they see both.")
-    conn.drawing_to_delete = (conn.turn_count, found[0]["id"])
-    apart = "There is another one with the same title: the question must say the day (a mai, a tegnapi, a március 9-i) or the child of this one. " if twins else ""
-    return (f'not deleted yet: {_named(found)} Ask one short question with "töröljem" and the whole title in it, and nothing else. {apart}'
-            "Call delete again only when the answer is yes.")
+    conn.drawing_to_delete = (conn.turn_count, sid, found[0]["id"], question)
+    return ActionResponse(Action.RESPONSE, f"not deleted yet, the user is asked: {_named(found)}", question)
 
 
 async def _do(conn, action, title, child, day, key, speaker):
     target = board.hub.board(conn.device_id)
     if target.binding != board.assignment(getattr(conn, "scope", None)):
         return "stale: not possible now. Say so."
-    said, reply = _exchange(conn)
+    said = _said(conn)
     if action == "delete" and _ALL & set(fold(said).split()):
         conn.drawing_to_delete = None
         return ("not deleted: by voice only one drawing at a time. Say kindly that the parents can delete all of them on their own page, "
@@ -262,12 +217,12 @@ async def _do(conn, action, title, child, day, key, speaker):
     if action == "show":
         result = await _show(conn, target, found, rows, near, sid)
     elif action == "delete":
-        result = await _delete(conn, store, home, found, rows, near, said, reply, bool(key.strip() or title.strip() or child.strip() or day))
+        result = await _delete(conn, store, home, found, rows, near, said, bool(key.strip() or title.strip() or child.strip() or day), sid)
     elif not found:
         result = _which(found, rows, near)
     else:
         result = f"{len(found)} kept, the newest ones: {_named(found[:NAMED])} Name at most these {NAMED}."
-    if child.strip() and (found or near) and not (found or near)[0]["child"]:
+    if isinstance(result, str) and child.strip() and (found or near) and not (found or near)[0]["child"]:
         result += " Nobody noted whose drawing this is: say that you do not know it, and do not call it this child's."
     return result
 
@@ -285,4 +240,4 @@ async def board_keep(conn, /, action="", title="", child="", day="", id="", _voi
     except Exception as exc:
         log.warning("Kept drawings: %s failed (%s)", action, type(exc).__name__)
         result = "failed: nothing was changed. Say that it did not work now."
-    return ActionResponse(Action.REQLLM, result)
+    return result if isinstance(result, ActionResponse) else ActionResponse(Action.REQLLM, result)
