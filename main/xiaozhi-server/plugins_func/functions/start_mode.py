@@ -25,13 +25,14 @@ DESC = {
                 "kind": {
                     "type": "string", "enum": list(entry.KINDS),
                     "description": (
-                        "quiz: kvíz; riddle: találós kérdés; tic_tac_toe: amőba; memory: memória, párkereső; word_guessing: szókitaláló, "
+                        "quiz: kvíz, always mixed questions, there are no topics to offer; riddle: találós kérdés; tic_tac_toe: amőba; memory: memória, párkereső; word_guessing: szókitaláló, "
                         "akasztófa; language: English or German words; tale: mese; lesson: practising a school subject or homework; "
-                        "timer: időzítő, szünet; menu: they want to play but not what."
+                        "timer: időzítő, szünet; menu: they want to play but not what; "
+                        "move: only while a <game> is open, their move or answer goes to it; stop: they want to end the open game, quiz or riddle."
                     ),
                 },
                 "language": {"type": "string", "enum": list(entry.LANGUAGES), "description": "Only for language, only if they said it."},
-                "topic": {"type": "string", "description": "Only for tale or lesson: the subject they named, in Hungarian."},
+                "topic": {"type": "string", "description": "For tale, lesson or quiz: the subject they named, in Hungarian. For move: the move alone, as they said it."},
                 "minutes": {"type": "number", "description": "Only for timer: the time they said."},
             },
             "required": ["kind"],

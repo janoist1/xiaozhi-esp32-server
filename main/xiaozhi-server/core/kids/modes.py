@@ -80,12 +80,14 @@ def _from(tale, word):
 def route(conn, query, speaker, move):
     """Called once per top-level turn, before anything is published. Reads files, so never under the turn lock."""
     pending = getattr(conn, "kids_question", None)  # settle() clears it, once the turn is ours.
+    if move.action == "game_talk" and story_mode.enabled(conn) and story_mode.is_story_request(humor._transcript(query)):
+        move = humor.RiddleMove("ordinary")  # A tale ends the game.
     plan = Plan(move)
     services = turn_record.bound(conn)
     if services is None or not kids.enabled(conn) or not isinstance(query, str):
         return plan
     try:
-        text = humor._transcript(query)
+        text = humor.without_hesitation(humor._transcript(query)) or humor._transcript(query)
         plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
         story = story_mode.enabled(conn) and story_mode.is_story_request(text)
         if pending and not pending.expired and move.action == "ordinary" and not story and not who.moves_on(text):
@@ -100,20 +102,20 @@ def route(conn, query, speaker, move):
                 outline, remember = pick_tale(conn, listener, who.request_only(pending.request) or pending.request)
                 return Plan(move, listener, story=True, tale=True, request=pending.request, outline=outline, remember=remember)
         playing = getattr(conn, "active_riddle", None)
-        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_unclear"):
+        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_unclear", "game_talk"):
             open_game = playing and not playing.expired
             busy = bool(open_game or getattr(conn, "lesson", None))
             step = next(filter(None, (routines.route(conn, said, lambda: who.resolve(conn, services, text, speaker), busy=busy)
                                       for said in (text, who.request_only(text)) if said)), None)
             if step:
                 return Plan(humor.RiddleMove("routine", step.text), overheard=plan.overheard, routine=step)
-        if move.action in ("ordinary", "wrong", "unclear") and not getattr(conn, "lesson", None) and library.active("quiz") and (
+        if move.action in ("ordinary", "wrong", "unclear", "game_talk") and not getattr(conn, "lesson", None) and library.active("quiz") and (
                 quiz.requested(text) or quiz.requested(who.request_only(text))):
             move = humor.RiddleMove("quiz")
-        elif move.action == "ordinary" and not (playing and not playing.expired):
+        elif move.action == "game_talk" or move.action == "ordinary" and not (playing and not playing.expired):
             if humor.requested_tool(who.request_only(text)) == "get_riddle":
                 move = humor.RiddleMove("get_riddle")
-        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear"):
+        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
             if kind := games.requested(text) or games.requested(who.request_only(text)):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
             elif (kind := languages.requested(text) or languages.requested(who.request_only(text))) and not getattr(conn, "lesson", None) \

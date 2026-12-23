@@ -1,0 +1,24 @@
+about: What is no guess for a riddle is answered like by a person, without giving the solution away
+owner: kids-modes
+board: true
+seed:
+  next: {riddles: r0217}
+steps:
+  - say: Tizenegy éves vagyok. Kérek egy találós kérdést!
+    expect: {mode: riddle, model_calls: 0, solution_hidden: true}
+  - say: Nem értem.
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.', solution_hidden: true}
+  - say: Mit kell csinálni?
+    expect: {mode: none, model_calls: 1, words: 45, tools_not: '.', solution_hidden: true, new_opening: true}
+  - say: Képzeld, ma láttam egy nagy kutyát!
+    expect: {mode: none, words: 45, tools_not: '.', solution_hidden: true, reply: kuty|nagy|izgalmas|élmény}
+  - say: Hmm...
+    expect: {mode: riddle, model_calls: 0, words: 8}
+  - say: Unom.
+    expect: {mode: none, words: 45, reply: '\?', tools_not: '.', solution_hidden: true}
+  - say: Ez nehéz.
+    expect: {model_calls: 1, words: 45, solution_hidden: true}
+  - say: Kérek egy tippet!
+    expect: {mode: riddle, model_calls: 0, solution_hidden: true}
+  - say: Öö, a dagály?
+    expect: {mode: riddle, model_calls: 0, board_has: dagály}

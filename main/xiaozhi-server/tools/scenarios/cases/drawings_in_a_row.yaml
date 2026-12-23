@@ -1,0 +1,16 @@
+about: Six drawings in a row do not all begin with the same announcement, and the talk about them gets short
+owner: product
+board: true
+steps:
+  - say: Rajzolj egy kutyát!
+    expect: {tools: board_show, drawings: 1}
+  - say: Most rajzolj egy cicát!
+    expect: {tools: board_show, drawings: 1, new_opening: true}
+  - say: Rajzolj egy autót!
+    expect: {tools: board_show, drawings: 1, new_opening: true, words: 15}
+  - say: Most egy házat!
+    expect: {tools: board_show, drawings: 1, new_opening: true, words: 15}
+  - say: Rajzolj egy virágot is!
+    expect: {tools: board_show, new_opening: true, words: 15}
+  - say: Kérek egy hajót!
+    expect: {tools: board_show, drawings: 1, new_opening: true, words: 15}

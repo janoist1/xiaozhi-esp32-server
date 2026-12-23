@@ -1,0 +1,129 @@
+"""Whether a move that the model passes on (start_mode kind "move") is in the child's own sentence. Without this the model could solve a riddle
+for a child who only said "Unom ezt."."""
+import re
+from difflib import SequenceMatcher
+
+from core.kids import games, languages, listener as who, quiz
+from core.utils import humor
+from core.utils.stop_phrases import fold
+
+_IGNORED = (humor._GUESS_FILLERS | quiz._FILLERS | humor._QUESTION | {"ezt"}) - {"hat"}
+# Everyday words that only resemble an answer: "csinálni" is no "csiga", "hallod" no "hal".
+_COMMON = re.compile(r"(?:csinal|kell|tud|hall|mond|ert|un[ok]|unal|akar|szeret|jatsz|jatek|kerdes|valasz|nehez|konnyu|gondol|lehet|kerek|kerem|segit|varj|"
+                     r"nezd|latt|lattam|voltam|megy|menj|jon|gyere|legy|nincs|vannak|nekem|neked|ilyen|olyan|minden|valami|nagyon|megint|mar|meg|csak|de|mert|sem|is)\w*")
+_OWN = ("m", "am", "em", "om", "im", "aim", "eim", "nk", "unk", "ink")  # "kutyám is van" talks about the child's own dog.
+_GIVES_UP = re.compile(r"\b(?:felad(?:om|juk|nam|ni)|fel \w+ adni|ad(?:om|juk) fel|passz|mondd (?:mar |csak )?meg|aruld (?:mar )?el|mi (?:volt )?a (?:helyes )?(?:megoldas|megfejtes|valasz))\b")
+_HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
+_DENIED = re.compile(r"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"
+_BARE_NO = re.compile(r"\b(?:nem|ne)\s*[.,!?;:…]")  # "Nem, feladom!" gives up, "Nem adom fel" does not.
+_NUMBER = "|".join(sorted(who._NUMBERS, key=len, reverse=True))
+_ASIDE = re.compile(rf"\bmint (?:az? )?\w+|\b(?:\d+|{_NUMBER}|két|három|négy|öt|hét) (?:éves|perc|óra)\w*")  # "Gyorsabb, mint a nyúl", "Öt éves vagyok"
+_COMPARED = re.compile(r"\bmint (?:az? )?\w+")
+_SAYS_A = re.compile(r"\bá\b|\ba[- ]+(?:betű|van|benne)|\b(?:benne|van) (?:egy )?a\b")  # the letter, not the article
+_LETTER_NAMES = {fold(name): letter for name, letter in games._LETTER_NAMES.items()}
+_PLACES = {"elso": "első", "1": "első", "masodik": "második", "2": "második", "harmadik": "harmadik", "3": "harmadik"}
+
+
+def supported(game, move, sentence):
+    move, sentence = (re.sub(r"\bhát\b", " ", said.lower()) for said in (move, sentence))  # Folded, "hát" (well) and "hat" (six) are the same.
+    if _GIVES_UP.fullmatch(fold(move)):
+        said = fold(_BARE_NO.sub(" ", sentence))
+        return bool(_GIVES_UP.search(said)) and not _HOLDS_ON.search(said)
+    sentence = quiz.left_of(sentence)
+    asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
+    if not asked or not any("mint" in option for option in asked.options):
+        sentence = _without(_ASIDE if not asked else _COMPARED, sentence, move)
+    if asked:
+        sentence = quiz.together(asked, sentence)
+        for option in asked.options:
+            if "," in option:  # "Nem fényre, vízre és levegőre!" denies every part.
+                parts = "|".join(map(re.escape, re.findall(r"\w+", option.lower())))
+                sentence = re.sub(rf"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?(?:(?:{parts})\b\s*)+", " nem ", sentence)
+    whole, sentence = sentence, _without(_DENIED, sentence, move)
+    words = fold(sentence).split()
+    if isinstance(game, games.TicTacToe) and (cell := games.place(move)) is not None:
+        return _cell_said(cell, words, "á" in re.findall(r"\w+", sentence))
+    if isinstance(game, games.Memory) and (numbers := games.cards_said(move, len(game.cards))):
+        return set(numbers) <= {n for word in words for n in games.card_numbers(word, len(game.cards))}
+    secret = game.riddle.item if isinstance(game, games.WordGame) else game.item if isinstance(game, humor.Riddle) else None
+    if secret and humor._HINT.fullmatch(humor.request_words(move)):  # "Ez nehéz" asks for one, too, but an answer must be judged.
+        return not humor.names_answer(secret, sentence)
+    if isinstance(game, games.WordGame) and (letter := games.letter_asked(move)):
+        if letter == "a":
+            return bool(_SAYS_A.search(sentence))
+        return any(letter in (said, _LETTER_NAMES.get(fold(said))) for said in re.findall(r"[^\W\d_]+", sentence))
+    wanted, common = fold(move).split(), frozenset()
+    if asked and (picked := quiz.choice(asked, move)) is not None:
+        if (last := quiz.decided(asked, whole, loose=True)) is not None:
+            return picked == last
+        places = {quiz.choice(asked, f"a {place}") for word in words for start, place in _PLACES.items() if word in (start, start + "at", start + "ra")}
+        options, own = [set(fold(option).split()) for option in asked.options], quiz.telling(asked)
+        others = {word for i, names in enumerate(own) if i not in (picked, asked.gone) for word in names}
+        if places - {picked, asked.gone} or _named(others - _IGNORED, words):
+            return False  # More than one is named: the child has to say which.
+        if picked in places:
+            return True
+        common = options[picked] - own[picked] if own[picked] else set.intersection(*options)  # "Király" alone is not "Mátyás király".
+        wanted += options[picked]  # "Kínában", passed on as "a harmadik".
+    content = [word for word in wanted if word not in _IGNORED and word not in common]
+    if not content and secret and fold(move) in humor._QUESTION:  # The note "mi" is also the question "what".
+        return bool(re.search(rf"(?:^|[.!?,]\s*|\ba |\bmondtam(?: már)?,? hogy ){fold(move)}\s*(?:[.!,]|$)", sentence)) and not re.search(
+            r"\bnem tudom|\bfogalmam|\bmondd", whole)
+    if not content:
+        return set(fold(move).split()) <= set(words) - humor._QUESTION
+    return _named(content if asked else content[-1:], words) or len(content) > 1 and _joined("".join(content), words)  # "Piros biciklim" is not "piros alma".
+
+
+def _without(pattern, sentence, move):
+    """The sentence without such words, unless they are the answer itself: "ne felejts", "kakukkos óra"."""
+    answer = fold(move).split()
+
+    def one(found):
+        words = fold(found[0]).split()
+        own = set(words) <= set(answer) or abs(len("".join(words)) - len("".join(answer))) < 2 and _joined("".join(answer), words)
+        return found[0] if own else " "
+    return pattern.sub(one, sentence)
+
+
+def _named(wanted, words):
+    """Whether one of the wanted words was said, perhaps in two parts."""
+    said = [word for word in words if word not in _IGNORED]
+    telling = [word for word in said if not _COMMON.fullmatch(word)]
+    return any(a in said or any(_alike(a, b) for b in (*telling, *map("".join, zip(telling, telling[1:])))) for a in wanted)
+
+
+def _joined(wanted, words):
+    """Whether an answer of several words was written as one."""
+    return any(SequenceMatcher(None, wanted, said).ratio() >= 0.8 for said in (*words, *map("".join, zip(words, words[1:]))))
+
+
+def _cell_said(cell, words, letter_a):
+    """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
+    if any(games._COLUMN[m[1]] + 3 * games._ROW[m[2]] == cell for m in games._CELL.finditer(" ".join(words))):
+        return True
+    columns, rows = set(), set()
+    for word in words:
+        if word in games._COLUMN and (word != "a" or letter_a):  # else the article
+            columns.add(games._COLUMN[word])
+        stem = re.sub(r"(?:ra|re|ba|be|t)$", "", word)
+        rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
+        if side := games._SIDE.get(word) or games._SIDE.get(stem):
+            (columns if side[0] == "col" else rows).add(side[1])
+        if games._MIDDLE.fullmatch(word):
+            columns.add(1)
+            rows.add(1)
+    return cell % 3 in columns and cell // 3 in rows
+
+
+def _alike(a, b):
+    """Loosely the same word, so that a slightly misheard answer still counts."""
+    from core.kids.listener import numeral
+
+    if a == b:
+        return True
+    if numeral(a) is not None or numeral(b) is not None:
+        return numeral(a) == numeral(b)
+    a, b = sorted((humor._sound([a]), humor._sound([b])), key=len)
+    if b.startswith(a):
+        return b[len(a):] in quiz._ENDINGS or b[len(a):] not in _OWN and len(b) - len(a) <= (2 if len(a) == 3 else 5) and len(a) >= 3
+    return len(a) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.8

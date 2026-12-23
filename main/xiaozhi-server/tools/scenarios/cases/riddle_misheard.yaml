@@ -10,5 +10,5 @@ steps:
   - say: Kérek egy tippet!
     expect: {model_calls: 0, solution_hidden: true, board_has: 1\. tipp}
   - say: Adagáj.
-    expect: {model_calls: 0, reply: "Eltaláltad|Ügyes|Úgy van", board_has: dagály}
+    expect: {model_calls: 0, mode: riddle, board_has: dagály, board: {any: 1}}
     shot: true

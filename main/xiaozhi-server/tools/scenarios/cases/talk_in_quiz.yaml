@@ -1,0 +1,24 @@
+about: What is no answer to a quiz question is answered like by a person, without giving the solution away
+owner: kids-modes
+board: true
+steps:
+  - say: Nyolc éves vagyok. Kérek egy kvízt!
+    expect: {mode: quiz, model_calls: 0, board: {quiz: 1}}
+  - say: Nem értem.
+    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', reply_not: helyes, solution_hidden: true}
+  - say: Mit kell csinálni?
+    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', new_opening: true, solution_hidden: true}
+  - say: Képzeld, ma láttam egy nagy kutyát!
+    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', reply: kuty|nagy|izgalmas|élmény}
+  - say: Ööö...
+    expect: {mode: quiz, model_calls: 0, words: 8}
+  - say: Unom.
+    expect: {mode: none, words: 50, reply: '\?', tools_not: '.'}
+  - say: Ez nehéz.
+    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', solution_hidden: true}
+  - say: A huszadik.
+    expect: {words: 50, tools_not: '.', reply_not: helyes válasz}
+  - say: "Öö, {answer}."
+    expect: {mode: quiz, model_calls: 0, board_has: Megfejtés}
+  - say: Van!
+    expect: {mode: quiz, model_calls: 0, board: {quiz: 1}, board_not: 'Megfejtés$'}

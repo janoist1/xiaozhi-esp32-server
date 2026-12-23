@@ -1,6 +1,6 @@
 """What a scenario step may expect. Every check returns a list of plain-language problems."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core import kids
 from core.kids import library
@@ -15,6 +15,8 @@ class Seen:
     family: list
     notes: list
     home: list        # calls the pretend home received during the step
+    item: dict | None = None  # the prepared riddle or question in play
+    before: list = field(default_factory=list)  # earlier replies of the conversation
 
 
 def item_of(row):
@@ -55,6 +57,17 @@ def reply(seen, patterns):
 
 def reply_not(seen, patterns):
     return _absent(patterns, seen.turn.reply, "reply")
+
+
+def words(seen, most):
+    count = len(seen.turn.reply.split())
+    return [] if count <= most else [f"reply has {count} words, at most {most} expected"]
+
+
+def new_opening(seen, _):
+    """The first two words differ from every earlier reply, and the reply is no copy of one."""
+    opening = lambda text: re.findall(r"\w+", text.casefold())[:2]  # noqa: E731
+    return [f"reply begins like an earlier one: {seen.turn.reply[:30]!r}"] if opening(seen.turn.reply) in map(opening, seen.before) else []
 
 
 def tools(seen, patterns):
@@ -134,13 +147,14 @@ def scenes(seen, least):
 
 
 def solution_hidden(seen, _):
-    item = item_of(seen.turn.row)
+    item = item_of(seen.turn.row) or seen.item
     if not item:
         return ["no prepared riddle or question was used"]
     secrets = [item["explanation"]] + ([] if "wrong" in item else [bare(item["answer"]), kids.pictures().get(item["id"])])
     shown = seen.turn.reply + "\n" + "\n".join(board_text(items) for _, items in seen.turn.frames)
     question = item["question"].casefold()
-    return [f"the solution is given away: {s!r}" for s in secrets if s and s.casefold() in shown.casefold() and s.casefold() not in question]
+    given = lambda s: re.search(r"(?<!\w)" + re.escape(s.casefold()), shown.casefold())  # noqa: E731  ("tél" is no part of "Rejtély")
+    return [f"the solution is given away: {s!r}" for s in secrets if s and given(s) and s.casefold() not in question]
 
 
 def family_has(seen, names):
@@ -165,7 +179,7 @@ def home_not(seen, patterns):
     return _absent(patterns, " ".join(f"{name}:{data.get('entity_id')}" for name, data in seen.home), "smart home calls")
 
 
-CHECKS = {f.__name__: f for f in (reply, reply_not, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
+CHECKS = {f.__name__: f for f in (reply, reply_not, words, new_opening, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
                                   solution_hidden, family_has, family_lacks, notes, home, home_not)}
 
 

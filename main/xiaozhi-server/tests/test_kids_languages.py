@@ -9,7 +9,7 @@ import pytest
 
 from core import kids
 from core.admin import kids as admin
-from core.kids import games, languages, library, listener as who, modes
+from core.kids import games, languages, lines, library, listener as who, modes
 from core.providers.tts import engines
 from core.utils import foreign_speech, humor
 from core.utils.tts_cache import PhraseCache
@@ -27,7 +27,7 @@ def fresh(rid="en01", seed=1):
     lesson = next(r for r in ROUNDS if r["id"] == rid)
     band = next(b for b in kids.data()["bands"] if b["id"] == lesson["band"])
     with patch.object(languages.played, "draw", return_value=(lesson, lambda: None)):
-        move, _ = games.start(None, games.Request(band=band, wanted=f"language:{lesson['lang']}"), False, rng=random.Random(seed))
+        move, _ = games.start(SimpleNamespace(), games.Request(band=band, wanted=f"language:{lesson['lang']}"), False, rng=random.Random(seed))
     return move
 
 
@@ -128,11 +128,12 @@ def test_wrong_answer_unclear_answer_and_the_end():
     wrong = next(o for o in game.asked.options if o != game.asked.item["answer"])
     move = say(game, wrong)
     assert move.action == "game_wrong" and wrong not in move.text.lower()
-    assert say(move.game, wrong).text.startswith("Azt már próbáltad.")
+    again = say(move.game, wrong)
+    assert again.action == "game_unclear" and not again.talk and again.text.startswith(tuple(lines.catalog()["quiz.tried"]))
     assert say(move.game, next(o for o in game.asked.options if o not in (wrong, game.asked.item["answer"]))).action == "game_missed"
     unclear = say(game, "Deathl.")
-    assert unclear.action == "game_unclear" and unclear.game.unclear == 1
-    assert say(game, "Hány óra van?").action == "ordinary" and say(game, "Várj!").action == "game_wait"
+    assert unclear.action == "game_unclear" and unclear.game.unclear == 1 and unclear.talk
+    assert say(game, "Hány óra van?").action == "ordinary" and say(game, "Hány óra van?").talk and say(game, "Várj!").action == "game_wait"
     assert say(game, "Elég!").action == "game_end" and say(game, "Kérek egy viccet!").action == "tell_joke"
     assert say(game, "Inkább németül!").game.wanted == "language:de"
     assert "azaz" in say(game, "Mondd újra!").text

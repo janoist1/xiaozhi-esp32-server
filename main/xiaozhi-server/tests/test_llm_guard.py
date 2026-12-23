@@ -113,7 +113,7 @@ def make_connection():
     conn.sentence_id = "parent"
     conn.client_abort = False
     conn.intent_type = "nointent"
-    conn.dialogue = Mock()
+    conn.dialogue = Mock(dialogue=[])
     conn.dialogue.get_llm_dialogue_with_memory.return_value = []
     conn.memory = None
     conn.llm = Mock()

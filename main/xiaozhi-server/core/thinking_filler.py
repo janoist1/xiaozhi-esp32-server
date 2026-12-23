@@ -12,10 +12,10 @@ hook (tts_azure.py) turns it into the "thinking" emotion, so the eyes keep the t
 Off per household / device with features.thinking_filler = false.
 """
 
-import random
 from contextvars import copy_context
 import threading
 
+from core.kids import lines
 from core.utils import turn_record  # ai-robot: local turn observation
 from config.logger import setup_logging
 from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
@@ -80,9 +80,7 @@ def _fire(conn, st):
         if st["done"] or getattr(conn, "client_abort", False) or getattr(conn, "sentence_id", None) != st["sid"]:
             return
         st["done"] = True
-        last = getattr(conn, "_robot_filler_last", None)
-        phrase = random.choice([p for p in PHRASES if p != last] or PHRASES)
-        conn._robot_filler_last = phrase
+        phrase = lines.of(conn).draw("filler", PHRASES)
         turn_record.flag(conn, st["sid"], "filler")  # ai-robot: include interrupted fillers
         logger.bind(tag=TAG).info(f"thinking filler: {phrase}")
         st["filler_end"] = len("🤔 " + phrase)  # raw TTS buffer offset, before the trailing space
