@@ -4,6 +4,7 @@ import json
 import sys
 import threading
 import time
+from dataclasses import replace
 from queue import Queue
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
@@ -73,6 +74,8 @@ async def waiting(here):
     (dict(), "Rajzolj egy kutyát!", "filler.draw"), (dict(lesson=NS(teaching=True, ending=False)), "Kész vagyok", "filler.learn"),
     (dict(lesson=NS(teaching=True, ending=False)), "Rajzold le!", "filler.draw"), (dict(lesson=NS(teaching=True, ending=True)), "Kész vagyok", "filler")])
 def test_the_phrase_fits_the_moment(known, query, key):
+    if riddle := known.get("active_riddle"):  # Made when the tests were collected: in a long run it has expired by now.
+        known = {**known, "active_riddle": replace(riddle, started=time.monotonic())}
     assert fire(player(**known), query) in lines.catalog()[key]
 
 

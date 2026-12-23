@@ -540,10 +540,10 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         handler.ota.next_observation.side_effect = range(1, 10)
         release = threading.Event()
         handler.ota.legacy_post.side_effect = lambda *args, **kwargs: release.wait(5) and None
-        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 0.2):
+        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 0.6):  # Above a pause of the whole test process: 0.22 s on the Pi.
             try:
                 for _ in range(4):
-                    response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 1)
+                    response, body = await asyncio.wait_for(self.retry(await self.ota_challenge()), 3)
                     self.assertEqual(response.status, 200)
                     self.assertIn("websocket", body)
                 self.assertEqual(handler.ota.legacy_post.call_count, 2)
