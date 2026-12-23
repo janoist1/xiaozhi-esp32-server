@@ -1183,12 +1183,33 @@ def test_a_wish_to_learn_beside_the_game_keeps_its_lesson(talk, text, kind):  # 
     assert real.lesson is not None
 
 
-@pytest.mark.parametrize("text", ["Szia robot! tévézezzünk! Csinálj nekem egy kvízt, légyszi!", "Voltam ma az oviban! Kvízezzünk!"])
+@pytest.mark.parametrize("text", ["Szia robot! tévézezzünk! Csinálj nekem egy kvízt, légyszi!", "Voltam ma az oviban! Kvízezzünk!", "Van egy házinyulam! Kvízezzünk!",
+                                  "Nem akarok tanulni! Kvízezzünk!"])
 def test_a_quiz_without_a_topic_opens_no_lesson(talk, text):  # noqa: F811
     real, _, say = talk
     real.kids_asked = True
     say(text, "Jó, mindjárt!")
     assert real.llm.response_with_functions.called and real.lesson is None
+
+
+@pytest.mark.parametrize("text, subject", [
+    ("Matekot kell tanulnom. Kérek egy kvízt!", "matematika"), ("Holnap dolgozatom lesz matekból. Kvízezzünk!", "matematika"), ("Holnap felelek töriből! Csinálj egy kvízt!", "tortenelem"),
+    ("Kvízezzünk! Matekból kérdezz!", "matematika"), ("A szorzótáblát tanuljuk. Kvízezzünk!", None), ("Holnap dolgozatot írunk. Kvízezzünk!", None), ("Van házim! Kvízezzünk!", None),
+    ("Felelni fogok holnap. Kérek egy kvízt!", None)])
+def test_a_wish_to_learn_in_its_own_sentence_opens_the_lesson(talk, text, subject):  # noqa: F811
+    real, _, say = talk
+    real.kids_asked = True
+    say(text, "Jó, kezdjük!")
+    assert real.lesson is not None and (subject is None or real.lesson.subject == subject)
+
+
+@pytest.mark.parametrize("text", ["Kérek egy kvízt!", "Kvízezzünk!", "Csinálj egy kvízt!"])
+def test_a_plain_quiz_request_needs_no_model(talk, text):  # noqa: F811
+    real, _, say = talk
+    ask(real, "Marci vagyok, hét éves!")
+    say(text)
+    play_inside(real)
+    assert not real.llm.response_with_functions.called and real.lesson is None and isinstance(real.active_riddle, quiz.Quiz)
 
 
 def test_a_lesson_that_was_on_before_goes_on_after_a_quiz(talk):  # noqa: F811

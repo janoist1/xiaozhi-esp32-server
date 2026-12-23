@@ -48,7 +48,7 @@ def available(conn):
 def _just_a_quiz(conn, text):
     """ "Szia robot! Csinálj nekem egy kvízt!": no topic and nothing to learn, so it opens no lesson."""
     asks = [said for said, _ in remarks.parts(text) if phrases.starts(said)]
-    return (bool(asks) and not getattr(conn, "lesson", None) and not getattr(conn, "story_active", False) and library.active("quiz")
+    return (bool(asks) and not phrases.learns(text) and not getattr(conn, "lesson", None) and not getattr(conn, "story_active", False) and library.active("quiz")
             and all(quiz.requested(said) or quiz.requested(who.request_only(said)) for said in asks))
 
 
