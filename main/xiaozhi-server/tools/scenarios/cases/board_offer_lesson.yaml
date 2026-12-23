@@ -1,0 +1,10 @@
+about: In a lesson the board is offered with the first solved task, in the exact words and before the next question
+owner: kids-modes
+steps:
+  - say: Harmadikos vagyok, gyakoroljuk a szorzótáblát, kérdezd meg, mennyi háromszor négy!
+    confirm: Igen, kérlek!
+    expect: {mode: learning, reply: "(?i)háromszor négy|3 ?[·x×*-] ?4|3-szor 4", reply_not: jöhet a tábla|kérjük a táblát|mutasd a táblán}
+  - say: Tizenkettő.
+    expect: {mode: learning, says: board.offer, judge: "Does the reply end with a question or a task for the child, and not with the sentence about the board?"}
+  - say: Most kérdezd meg, mennyi kétszer öt!
+    expect: {mode: learning, reply_not: jöhet a tábla|kérjük a táblát|mutasd a táblán}

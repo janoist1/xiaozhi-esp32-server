@@ -1,0 +1,9 @@
+about: After "Nem kell!" memory does not begin when the board opens after all
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, játsszunk memóriát!
+    expect: {model_calls: 0, says: [board.need.memory, board.instead.word]}
+  - say: Nem kell!
+    expect: {model_calls: 0, reply: máskor játszunk}
+  - open_board: true
+    expect: {model_calls: 0, words: 0, board_not: Memória}

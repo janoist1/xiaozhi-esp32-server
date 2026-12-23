@@ -1,0 +1,6 @@
+about: After the end of a tale one sentence says that the next one can have pictures
+owner: kids-modes
+speed: 4
+steps:
+  - say: Nyolc éves vagyok, kérek egy mesét!
+    expect: {mode: story, says: board.offer.tale, judge: "Is the sentence about the board the very last one, after the end of the tale?"}

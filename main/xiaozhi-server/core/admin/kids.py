@@ -157,7 +157,7 @@ def _session(row, known, found):
         unknown = UNKNOWN_LESSON if used["mode"] == "learning" else SOURCES[who.UNKNOWN]
         if used["mode"] == "story" and not used.get("band"):
             unknown = "nem ismert"
-        elif used["mode"] == "game" and used.get("item") in games.NEEDS_BOARD:  # Until 2026-12-23 these began with the easiest level.
+        elif used["mode"] == "game" and used.get("item") in games.UNASKED:  # Until 2026-12-23 these began with the easiest level.
             unknown = "nem ismert" if used.get("band") == "4-6" else UNKNOWN_BOARD
         source = unknown if used["source"] == who.UNKNOWN else SOURCES.get(used["source"], "")
         age = dict(age=used.get("age"), band=used.get("band") or "", child=used.get("child") or "",

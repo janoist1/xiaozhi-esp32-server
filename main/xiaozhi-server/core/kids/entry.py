@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import first_names, games, group, languages, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
+from core.kids import board_offer, first_names, games, group, languages, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
@@ -116,6 +116,7 @@ def _plan(conn, wanted, text, speaker):
     services, move = turn_record.bound(conn), humor.RiddleMove
     if wanted.kind == STOP:
         game = state.open_game(conn)
+        board_offer.unask(conn)
         action = "end" if isinstance(game, humor.Riddle) else "quiz_end" if isinstance(game, quiz.Quiz) else "game_end"
         return modes.Plan(move(action, lines.of(conn).say("game.end"))) if game else None
     if wanted.kind == MOVE:  # The words of the child without the chatter around them, judged like any other move.

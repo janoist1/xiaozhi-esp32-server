@@ -52,7 +52,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import boards as kids_boards, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
+from core.kids import board_offer, boards as kids_boards, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -314,6 +314,7 @@ class ConnectionHandler:
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
         self.kids_players_sid = None  # the turn in which the model has named players
         self.kids_group = None  # several children playing in turn (core/kids/group.py)
+        self.kids_board = None  # what this conversation knows about the board (core/kids/board_offer.py)
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_board_level = 0  # the steps in tic-tac-toe and memory while the age is unknown
@@ -1511,11 +1512,13 @@ class ConnectionHandler:
             move, commit = kids_games.start(self, move.game, kids_boards.connected(self))
             text = move.text
 
+        viewer = not joke and kids_boards.connected(self)
+        text, made = (text, None) if joke else board_offer.reply(self, sid, move, commit, text, viewer, before=previous)
         if commit and plan.note:
             text = f"{plan.note} {text}"
         text = voiceid.output(self, f"{plan.lead} {text}" if plan.lead else text)
         item = commit.item if commit and not joke else None
-        ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.connected(self) else None
+        ops = kids_boards.riddle_step(previous, move, item) if viewer else None
         ops = kids_group.titled(self, plan, ops) or kids_boards.unask(self)
         # Publish state and the entire playback turn under one ownership check.
         with self._turn_lock:
@@ -1524,6 +1527,7 @@ class ConnectionHandler:
             self.story_active = False
             self.told_own_name = getattr(self, "told_own_name", False) or variety.introduces(text)
             kids_modes.settle(self, plan)
+            board_offer.arm(self, made, shown=bool(ops))
             if not plan.routine:
                 self.kids_left = None
             # "Rendben, két perc." is a segment of its own and confirms the timer. Other modes begin with a question, and
@@ -1553,7 +1557,7 @@ class ConnectionHandler:
             elif plan.routine:  # A timer leaves an open riddle or game alone.
                 if plan.routine.apply:
                     self._pending_riddle = plan.routine.apply
-                    self._pending_board = (sid, plan.routine.scene) if kids_boards.connected(self) else None
+                    self._pending_board = (sid, plan.routine.scene) if plan.routine.scene and kids_boards.connected(self) else None
             elif not commit:
                 offer = replace(move.game, last_move=time.monotonic()) if move.game else None
                 goes_on = not inside or type(offer) is type(kids_state.open_game(self))  # A move the model passed on.
@@ -1561,6 +1565,7 @@ class ConnectionHandler:
                 if offer and not goes_on:  # The offer may still wait behind a filler.
                     self._pending_riddle = lambda: setattr(self, "active_riddle", offer)
                 self.last_humor = "get_riddle" if move.text and not plan.question and not move.action.startswith(("quiz", "game")) else None
+                self._pending_riddle = board_offer.when_heard(self, move, self._pending_riddle)
             self._pending_riddle = kids_modes.when_heard(self, plan, self._pending_riddle)
             if in_dialogue:
                 if not inside:
@@ -1582,12 +1587,14 @@ class ConnectionHandler:
 
     def _take_move(self, move, sid, plan):
         """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
-        previous = self.active_riddle
-        ops = kids_group.titled(self, plan, kids_boards.riddle_step(previous, move)) if kids_boards.connected(self) else None
+        previous, viewer = self.active_riddle, kids_boards.connected(self)
+        ops = kids_group.titled(self, plan, kids_boards.riddle_step(previous, move)) if viewer else None
+        _, made = board_offer.reply(self, sid, move, None, move.text, viewer, before=previous, by_model=True)
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
                 return False
             kids_modes.settle(self, plan)  # First: somebody new starts a score of their own, and this move already counts in it.
+            board_offer.arm(self, made, shown=bool(ops))
             now = time.monotonic()
             self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
             self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
@@ -1675,6 +1682,7 @@ class ConnectionHandler:
                     if not lesson.commit(self, turn, sid, message):
                         return None, kids_entry.UNAVAILABLE
                     self.active_riddle = self.last_humor = None
+                    board_offer.unask(self)
                 lesson.save_notes(self, turn)
                 lesson.record(self, sid)
                 return None, "Learning mode is on. Follow the <lesson> rules and begin now."
@@ -1910,6 +1918,8 @@ class ConnectionHandler:
             else:
                 lesson.with_lesson(self, messages, "board_show" in advertised_tools)
                 kids_modes.with_story(self, messages)
+                if offered := board_offer.instruction(self, current_sentence_id):
+                    board.with_instruction(messages, offered)
             if "start_mode" in advertised_tools and (waiting := kids_entry.waiting(self)):
                 board.with_instruction(messages, waiting)
             if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, getattr(self, "told_own_name", False))):
@@ -2876,7 +2886,7 @@ class ConnectionHandler:
             self._humor_closed = True
             self.drop_pending()
             self.kids_question = None
-            self.active_riddle = self.last_humor = self.kids_left = self.kids_group = None
+            self.active_riddle = self.last_humor = self.kids_left = self.kids_group = self.kids_board = None
         if unask := kids_boards.unask(self):
             kids_boards.publish(self, unask)
         thinking_filler.cancel(self)  # ai-robot

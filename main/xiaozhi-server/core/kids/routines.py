@@ -242,9 +242,10 @@ def set_timer(conn, timer):
         return Step("Legfeljebb egy órát tudok mérni.", note="timer_no")
     if timer.seconds < 10:
         return Step("Ez nagyon kevés idő. Legalább tíz másodperc legyen!", note="timer_no")
-    viewer = boards.connected(conn)
-    if timer.seconds > SHORT and not viewer:
-        return Step(f"{_count(SHORT // 60).capitalize()} percnél hosszabb időt csak nyitott táblával tudok mérni, mert közben elalszom.", note="timer_no")
+    if timer.seconds > SHORT and not boards.connected(conn):
+        from core.kids import board_offer  # It builds on this module.
+
+        return board_offer.timer_needs(conn, timer)
     start = f"Rendben, {spell(timer.seconds)}{' szünet' if timer.label else ''}."
     said = f"{start} Szólok, ha letelt." if timer.seconds <= SHORT else \
         f"{start} A táblán látod, mennyi van hátra. Ha elalszom közben, a tábla jelez." if lines.of(conn).teach("timer.board", times=1) else start
@@ -380,6 +381,34 @@ def _give_up(desk):
         desk.ends = 0.0  # Wait at this step for the child's "kész".
 
 
+def stay_awake(conn):
+    """The robot must not hang up in the silence."""
+    t = now() * 1000
+    if t - (getattr(conn, "last_activity_time", 0) or 0) > KEEP_AWAKE and not getattr(conn, "close_after_chat", False):
+        conn.last_activity_time = t
+
+
+def busy(conn, have_voice):
+    """Whether an unasked sentence would speak into something."""
+    return bool(have_voice or getattr(conn, "client_have_voice", False) or getattr(conn, "client_is_speaking", False) or getattr(conn, "close_after_chat", False)
+                or not getattr(conn, "tts", None) or getattr(conn, "_pending_riddle", None))
+
+
+async def unasked(conn, text, heard, scene=None, begins=None):
+    """Say it without a question of the child. heard() runs with the first sound, begins(sid) before it; both under the turn lock."""
+    def prepare(sid):
+        with conn._turn_lock:
+            if conn.sentence_id != sid:
+                return
+            conn.foreign_speech, conn._playback_only_sid = None, sid
+            conn._pending_riddle = heard
+            if begins:
+                begins(sid)
+            if scene and boards.connected(conn):
+                conn._pending_board = (sid, scene)
+    await follow_up.speak(conn, text, prepare)
+
+
 async def _check(conn, have_voice):
     if not (desk := desk_of(conn)):
         return
@@ -389,14 +418,12 @@ async def _check(conn, have_voice):
         _give_up(desk)
     # Only while something is really running, so that a stuck announcement cannot keep the line open.
     ends = max(desk.ends, desk.timer.ends if desk.timer and desk.timer.seconds <= SHORT else 0.0)
-    if t < ends + LATE and t * 1000 - (getattr(conn, "last_activity_time", 0) or 0) > KEEP_AWAKE and not getattr(conn, "close_after_chat", False):
-        conn.last_activity_time = t * 1000
+    if t < ends + LATE:
+        stay_awake(conn)
     if t < desk.hold or not (step := _due(conn, desk)):
         return
     waited = t - (desk.timer.ends if desk.timer and t >= desk.timer.ends else desk.ends or t)
-    if (have_voice or getattr(conn, "client_have_voice", False) or getattr(conn, "client_is_speaking", False) or getattr(conn, "close_after_chat", False)
-            or not getattr(conn, "tts", None) or getattr(conn, "_pending_riddle", None)
-            or getattr(conn, "_history_turn", None) and waited < TURN_LIMIT):
+    if busy(conn, have_voice) or getattr(conn, "_history_turn", None) and waited < TURN_LIMIT:
         return
     desk.hold, desk.tries = t + 10, desk.tries + 1
 
@@ -404,15 +431,7 @@ async def _check(conn, have_voice):
         desk.said, desk.tries = None, 0
         step.apply()
 
-    def prepare(sid):
-        with conn._turn_lock:
-            if conn.sentence_id != sid:
-                return
-            conn.foreign_speech, conn._playback_only_sid = None, sid
-            conn._pending_riddle, desk.said = heard, sid
-            if step.scene and boards.connected(conn):
-                conn._pending_board = (sid, step.scene)
-    await follow_up.speak(conn, step.text, prepare)
+    await unasked(conn, step.text, heard, step.scene, lambda sid: setattr(desk, "said", sid))
 
 
 # --- Board -------------------------------------------------------------------------------------------------------------

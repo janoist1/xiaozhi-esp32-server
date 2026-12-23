@@ -1,0 +1,9 @@
+about: A board that opens in the middle of a quiz shows the open question at once, without the solution and without a word
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz}
+  - open_board: true
+    expect: {model_calls: 0, words: 0, board: {quiz: 1, choices: 3}, board_not: Megfejtés}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, board_has: Megfejtés}

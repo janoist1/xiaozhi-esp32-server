@@ -550,9 +550,12 @@ def _repeats_clue(question, text):
     return longest >= 6 or (longest >= 4 and sum(b.size for b in blocks) >= len(clue) / 2)
 
 
+HINT_OFFER, LAST_REMINDER = "Kérsz egy tippet?", "Ha feladod, mondd azt, hogy feladom!"
+
+
 def riddle_reminder(game):
     """How to go on. After the last hint no more help may be offered."""
-    return game.lines.say("riddle.remind") if game.hints_given < len(game.item["hints"]) else "Ha feladod, mondd azt, hogy feladom!"
+    return game.lines.say("riddle.remind") if game.hints_given < len(game.item["hints"]) else LAST_REMINDER
 
 
 def _ask_again(game, unclear, unsure, lines=None):
@@ -560,7 +563,7 @@ def _ask_again(game, unclear, unsure, lines=None):
     game, talk = replace(game, unclear=unclear + 1), not unsure
     if (unclear or unsure) and game.hints_given < len(game.item["hints"]):
         lead = "Semmi baj!" if unsure else lines.say("game.unclear") if lines else "Ezt sem értettem."
-        return RiddleMove("unclear", f"{lead} Kérsz egy tippet?", replace(game, asked_hint=True), talk)
+        return RiddleMove("unclear", f"{lead} {HINT_OFFER}", replace(game, asked_hint=True), talk)
     text = f"{lines.say('game.unclear')} {riddle_reminder(game)}" if lines else "Ezt nem értettem. Tippelj újra, vagy mondd, hogy feladom!"
     return RiddleMove("unclear", text, game, talk)
 
@@ -766,7 +769,7 @@ def retire(conn):
             drop()
         conn._pending_riddle = conn._pending_board = None
         conn.active_riddle = conn.last_humor = conn.kids_left = None
-        conn.kids_question = None
+        conn.kids_question = conn.kids_board = None
         if getattr(conn, "kids_group", None):
             from core.kids import group
 

@@ -1,0 +1,13 @@
+about: Without a board the quiz starts by voice as always; the board is offered once, when a question is solved and never while it is still open
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, kérek egy kvízkérdést!
+    expect: {mode: quiz, model_calls: 0, reply_not: tábl}
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0, reply_not: tábl, solution_hidden: true}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, says: [board.offer, quiz.next]}
+  - say: Igen!
+    expect: {mode: quiz, model_calls: 0, reply_not: tábl}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0, reply_not: tábl}

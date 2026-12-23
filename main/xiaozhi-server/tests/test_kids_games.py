@@ -76,9 +76,9 @@ def test_game_asks_the_age_once_and_uses_it(conn):  # noqa: F811
 
 
 def test_board_games_need_a_viewer():
-    for kind in games.NEEDS_BOARD:
+    for kind in (games.MEMORY, games.TICTACTOE):
         move, commit = games.start(SimpleNamespace(), games.Request(band=SMALL, wanted=kind), False)
-        assert commit is None and "táblával" in move.text
+        assert commit is None and any(line in move.text for line in lines.catalog()[f"board.need.{kind}"])
         assert games.route(move.game, "Jó, játsszuk azt!").action in ("game", "ordinary")
         assert games.route(move.game, "Igen!").game.wanted == "word"
 
@@ -203,7 +203,7 @@ def test_an_open_question_left_for_a_board_game_is_over(live, kind, viewer):  # 
     play(real)
     assert real.kids_question is None and "Kivel játszom?" not in shown(b)
     if not viewer:  # It says at once what it needs.
-        assert isinstance(real.active_riddle, games.Offer) and "táblával" in said[-1]
+        assert isinstance(real.active_riddle, games.Offer) and real.active_riddle.waits.wanted == kind and "tábl" in said[-1].lower()
         return
     real.chat("B2" if kind == "tictactoe" else "Öt")
     assert real.active_riddle.kind == kind and (real.active_riddle.cells[4] == "X" if kind == "tictactoe" else real.active_riddle.shown == (4,))
