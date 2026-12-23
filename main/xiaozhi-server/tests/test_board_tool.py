@@ -152,7 +152,7 @@ def test_no_board_history_preserves_stored_dialogue(robot, functions):
     respond.return_value = iter([("OK", None) if functions else "OK"])
     move = {"id": "m", "function": {"name": "move", "arguments": "{}"}}
     for i in ("1", "2"):
-        calls = [{"id": i, "function": {"name": "board_show", "arguments": "{}"}}]
+        calls = [{"id": i, "function": {"name": "board_show" if i == "2" else "board_keep", "arguments": "{}"}}]
         if i == "2":
             calls.append(move)
         conn.dialogue.put(Message(role="assistant", tool_calls=calls))
@@ -333,6 +333,30 @@ def test_a_kept_drawing_goes_through_the_whole_turn(tool, robot, tmp_path, monke
         assert [row["op"] for row in DrawingStore({}).list("default")] == [CAT]
 
     asyncio.run(check())
+
+
+def test_a_sure_voice_names_the_drawing_and_the_log_does_not(tool, robot, tmp_path, monkeypatch):
+    from core.board.kept import DrawingStore
+    from core.voiceid import VoiceTurn
+    from core.voiceid.decide import VoiceDecision
+
+    monkeypatch.chdir(tmp_path)
+    plugin, _ = tool
+    _, conn, b = robot
+    b.subscribe()
+    b.redraw(1, [CAT])
+    b.publish(1, [CAT], owner=conn.session_id)
+    b.showed()
+    conn.dialogue.dialogue = [SimpleNamespace(role="user", content="Tedd el!", tool_calls=None)]
+    conn.config["voiceprint_local"] = {"enabled": True}
+    conn.services = SimpleNamespace(config=conn.config, family=SimpleNamespace(members=lambda home: []))
+    speaker = VoiceTurn({}, VoiceDecision("sure", "Zsófi"), None, 0, "")
+    manager = conn.func_handler.tool_manager
+    result = asyncio.run(manager.execute_tool("board_keep", {"action": "keep", "child": "Zsófi", "title": "Cica"}, speaker=speaker))
+    assert result.result.startswith("kept:")
+    assert [row["child"] for row in DrawingStore({}).list("default")] == ["Zsófi"]
+    logged = str(manager.logger.mock_calls)
+    assert "Executing tool board_keep with keep" in logged and "Zsófi" not in logged and "Cica" not in logged
 
 
 def test_report_queue_and_persisted_history_contain_only_metadata(tmp_path):

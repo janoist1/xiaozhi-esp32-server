@@ -143,13 +143,13 @@ async function boards(view) {
 
 async function drawings(view) {
   const groups = await api("drawings");
-  view.append(small("Mikrobi csak azt a rajzot teszi el, amelyiket kérik tőle. Háztartásonként 50 fér el."));
+  view.append(small("Mikrobi csak akkor tesz el egy rajzot, ha megkérik rá. Háztartásonként 50 rajz fér el. Ha betelt, megkérdezi, melyik régit törölje."));
   householdPicker(view, Object.keys(groups), (content, household) => {
     const kept = groups[household];
     if (!kept.length) content.append(small("Nincs eltett rajz."));
     for (const d of kept) {
       content.append(card(title(d.title), el("div", "", d.emojis), small([d.date, d.child].filter(Boolean).join(" · ")),
-        row(remove("Törlés", "Törlöd ezt a rajzot: " + d.title + "?", "drawings", {household, id: d.id}))));
+        row(remove("Törlés", "Végleg törlöd ezt a rajzot: „" + d.title + "”?", "drawings", {household, id: d.id}))));
     }
     content.append(row(remove("Minden rajz törlése", "Végleg törlöd a háztartás összes eltett rajzát?",
       "drawings", {household, confirm: "TÖRLÉS"})));

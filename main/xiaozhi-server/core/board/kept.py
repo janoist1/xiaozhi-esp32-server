@@ -9,8 +9,10 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
+import unicodedata
 import uuid
 from datetime import date, timedelta
 from pathlib import Path
@@ -125,21 +127,49 @@ class DrawingStore:
         return found
 
 
-def _same_word(said, written):
-    """"cicás" and "cicát" mean "cica", "kertes" and "kertben" a "kert": the same first four letters, or all of a shorter word."""
-    return len(os.path.commonprefix((said, written))) >= min(len(said), len(written), 4)
+_SHORT = str.maketrans("áéíóőúű", "aeioöuü")  # "madár", "madarat": only the length of a vowel changes with an ending.
+_STEMS = {"lo": "lov", "ko": "kov", "kö": "köv", "fü": "füv", "to": "tav", "ho": "hav"}
+_CASE = "[aeoö]?[tn]|b[ae]n?|b[oö]l|r[ae]|r[oö]l|n[ae]l|h[oeö]z|t[oö]l|n[ae]k|v[ae]l|ig|ert|kent"
+_PLAIN_ENDING = re.compile(f"(?:[aeoö]?k)?(?:{_CASE})?")
+_ENDING = re.compile(f"(?:[aeoö]?s|i|[aeoö]?csk[ae])?(?:[aeoö]?k|j?[ae]i?|[aeoöu]?[md]|[uü]?nk)?(?:{_CASE})?")
+
+
+def _ends(stem, word, strict):
+    """Whether word is stem with a Hungarian ending: "lovagosat" is a "lovag", "farkas" is no "fa"."""
+    if not word.startswith(stem):
+        return False
+    rest = word[len(stem):]
+    if not rest:
+        return True
+    if stem[-1] not in "aeioöuü" and rest[0] in "skmdn" and not re.match("n[ae][kl]|kent", rest):
+        return False  # These need a vowel before them: "labdát" is no "láb".
+    # "kerttel" and "cicákkal" have the ending -val, -vel too.
+    rest = re.sub(r"([^aeioöuü])\1([ae]l)$", r"\1v\2", stem[-1] + rest)[1:]
+    return bool((_PLAIN_ENDING if len(stem) < 3 + strict else _ENDING).fullmatch(rest)
+                or len(stem) == 2 and not strict and _PLAIN_ENDING.fullmatch(rest.removeprefix("s")))
+
+
+def _same_word(one, other, strict):
+    for stem, word in ((one, other), (other, one)):
+        if _ends(stem, word, strict) or stem in _STEMS and _ends(_STEMS[stem], word, strict):
+            return True
+        if not strict and len(stem) >= 5 and word.startswith(stem):  # "tűzoltó" is in "tűzoltóautó"
+            return True
+    return any(_ends(one[:length], one, strict) and _ends(one[:length], other, strict)
+               for length in range(3 + strict, min(len(one), len(other))))
 
 
 _SMALL = frozenset("a az egy es meg is rajz rajzot rajzom rajzomat rajza rajzat kep kepet".split())
 
 
 def words(text):
-    return [word for word in fold(text).split() if word not in _SMALL]
+    return [word for word in re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text).lower().translate(_SHORT)) if word not in _SMALL]
 
 
-def matches(text, title):
-    """Whether every word that counts in text is in the title, in any form."""
-    return all(any(_same_word(word, other) for other in words(title)) for word in words(text))
+def matches(text, title, *, strict=False):
+    """Whether every word that counts in text is in the title, in any form. strict: no guess, for a word that decides about a deletion.
+    "Város" could be a "vár" with an ending, so a short word gets only the plainest ones there."""
+    return all(any(_same_word(word, other, strict) for other in words(title)) for word in words(text))
 
 
 def day_of(text, today=None):

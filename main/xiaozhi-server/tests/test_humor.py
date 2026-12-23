@@ -1349,6 +1349,16 @@ class HumorTests(unittest.TestCase):
         provider.history_count = 4
         return conn
 
+    def test_board_tools_never_come_from_the_intent_model(self):
+        for name in ("board_show", "board_keep"):
+            conn = self.legacy_connection()
+            conn.intent.promot = "prompt"
+            conn.intent.llm.response_no_stream.return_value = json.dumps({"function_call": {"name": name, "arguments": {"action": "keep"}}})
+            with patch.dict(self.provider.detect_intent.__globals__, initialize_music_handler=lambda conn: {"music_file_names": ""}):
+                found = asyncio.run(conn.intent.detect_intent(conn, [], "Tedd el a rajzot!"))
+            self.assertEqual(json.loads(found)["function_call"]["name"], "continue_chat")
+            conn.intent.cache_manager.set.assert_not_called()
+
     def legacy_call(self, conn, name, text, result):
         request = json.dumps({"function_call": {"name": name}})
 
