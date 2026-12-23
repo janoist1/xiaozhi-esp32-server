@@ -684,7 +684,7 @@ def ops(game):
     head = [{"op": "clear"}, {"op": "text", "id": "title", "text": NAMES[game.kind].capitalize()}]
     if isinstance(game, TicTacToe):
         return head + [{"op": "grid", "id": "cells", "columns": 3, "cells": [c or cell_name(i) for i, c in enumerate(game.cells)],
-                        "marked": [i for i, c in enumerate(game.cells) if c]}]
+                        "marked": [i for i, c in enumerate(game.cells) if c], "headers": True}]  # A page from before the headers shows the names in the cells.
     if isinstance(game, Memory):
         up = game.found | set(game.shown)
         return head + [{"op": "grid", "id": "cells", "columns": 3 if len(game.cards) == 6 else 4,

@@ -181,6 +181,7 @@ robot offers another round.
 - **Tic-tac-toe and memory start at once,** without the question about name and age. What is known is used; an unknown age plays at the middle level
   (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.unasked`, `level.from_middle`). That level and such a wish
   (`conn.kids_board_level`) count only in these two games: for a quiz or a tale the age stays unknown, and the one question is still free.
+- The tic-tac-toe board has the letters A to C above and the numbers 1 to 3 on the left; empty cells are empty.
 
 ## Sounding alive
 

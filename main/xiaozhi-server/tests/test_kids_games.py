@@ -200,6 +200,12 @@ def test_place(text, cell):
     assert (None if index is None else games.cell_name(index)) == cell
 
 
+def test_the_page_gets_the_names_and_the_word_to_draw_headers():
+    grid = games.ops(games.TicTacToe(cells=("X",) + (None,) * 7 + ("O",)))[-1]
+    assert grid["headers"] is True and grid["cells"] == ["X", "B1", "C1", "A2", "B2", "C2", "A3", "B3", "O"] and grid["marked"] == [0, 8]
+    assert "headers" not in games.ops(fresh("memory").game)[-1]
+
+
 def test_tictactoe_ends_and_counts_right():
     game = games.TicTacToe(band=TEEN, cells=("X", "X", None, "O", "O", None, None, None, None))
     won = games.route(game, "C1")
