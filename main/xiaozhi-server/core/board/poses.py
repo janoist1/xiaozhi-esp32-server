@@ -140,11 +140,24 @@ def _rain(parts, back):
     if row & {"☀", "🌞"} and row & {"☁", "⛅", "🌤", "🌥"}:
         return parts  # Signs of the weather side by side.
     for cloud in clouds:
-        cloud.y = min(cloud.y, 22)
+        cloud.y = max(min(cloud.y, 22), round(cloud.size * .42))  # A large one stays inside the picture.
     for sun in others:
         if back == "meadow" and sun.plain in ("☀", "🌞") and sun.size <= 45 and sun.x < 50 and sun.y < 45:  # On the tree. The sky is free beside it.
             sun.x, sun.y = max((52, 84), key=lambda x: min(abs(x - cloud.x) for cloud in clouds)), max(16, sun.size // 2)
     return clouds + [part for part in others if part.plain != "☁" or not any(part.covers(cloud) for cloud in clouds)]
+
+
+def _side_by_side(sleepers):
+    """Beds that would cover each other stand in a row, all as large as fits."""
+    row = sorted(sleepers, key=lambda part: part.x)
+    if all(right.x - left.x >= max(left.size, right.size) * .75 for left, right in zip(row, row[1:])):
+        return
+    size = min(max(part.size for part in row), 90 // len(row) * 4 // 3)
+    low, step = min(97, max(part.y + part.size / 2 for part in row)), size * .78
+    half = (step * (len(row) - 1) + size * .75) / 2
+    middle = _clamp(sum(part.x for part in row) / len(row), half, 100 - half)
+    for index, part in enumerate(row):
+        part.x, part.y, part.size = round(middle + (index - (len(row) - 1) / 2) * step), round(low - size / 2), size
 
 
 def _beds(parts, characters):
@@ -152,18 +165,18 @@ def _beds(parts, characters):
         sleepers = [part for part in parts if _base(part) in characters and part.on(bed) and "kick" not in part.words and ("bed" in part.words or "sleepy" in part.words)]
         if not sleepers:
             continue
-        size = max(bed.size, max(part.size for part in sleepers))
-        size = min(size, 90 // len(sleepers) * 4 // 3 if len(sleepers) > 1 else 90)
-        for index, part in enumerate(sleepers):
-            part.size = size
-            part.x = _clamp(bed.x + (index - (len(sleepers) - 1) / 2) * size * .78, 0, 100)
-            part.y = _clamp(bed.y, 0, 97 - size / 2)
+        size = min(90, max(bed.size, *(part.size for part in sleepers)))
+        for part in sleepers:
+            part.x, part.y, part.size = bed.x, _clamp(bed.y, 0, 97 - size / 2), size
             if "bed" not in part.words:
                 part.words.append("bed")
             parts.remove(part)
         at = parts.index(bed)  # What was drawn after the bed stays on top of it.
         parts[at:at + 1] = sleepers
     sleepers = [part for part in parts if "bed" in part.words]
+    if sleepers:  # Their pictures have beds of their own: another one was meant for them.
+        parts[:] = [part for part in parts if part.plain != BED]
+    _side_by_side(sleepers)
     if len(sleepers) == 1 and sleepers[0].size >= 40:  # The figure is only half as large as its bed. The bed stands on the floor.
         part = sleepers[0]
         low = _clamp(part.y + part.size / 2, 90, 97)
@@ -181,26 +194,26 @@ def _beds(parts, characters):
 
 
 def _balls(parts):
+    """Every ball flies from the foot of the kicker next to it, who turns towards it. Who has no ball stands."""
     kickers = [part for part in parts if "kick" in part.words]
-    if not kickers:
+    balls = [part for part in parts if part.plain == BALL] or [part for part in parts if part.plain in OTHER_BALLS]
+    if not kickers or not balls and len(parts) >= MOST:
         return
-    ball = next((part for part in parts if part.plain == BALL), None) or next((part for part in parts if part.plain in OTHER_BALLS), None)
-    for part in kickers:  # They kick towards the ball.
-        if ball and ball.x != part.x:
-            part.words = [word for word in part.words if word != "flip"]
-            if ball.x < part.x:
-                part.words.insert(0, "flip")
-    if not ball and len(parts) >= MOST:
-        return
-    if not ball:
-        ball = _Part(f"{BALL} {kickers[0].x} 50 20")
-        parts.append(ball)
-    part = min(kickers, key=lambda kicker: abs(kicker.x - ball.x))
-    ball.size = max(3, round(part.size * .22))
-    _, across, down = KICKERS["robot" if _base(part) == "🤖" else "child"]
-    side, reach = -1 if "flip" in part.words else 1, part.size * .75 * across
-    part.x = _clamp(part.x, 0, 95 - reach) if side > 0 else _clamp(part.x, 5 + reach, 100)
-    ball.x, ball.y = _clamp(part.x + side * reach, 0, 100), _clamp(part.y + part.size * down, 0, 100)
+    if not balls:
+        balls = [_Part(f"{BALL} {kickers[0].x} 50 20")]
+        parts += balls
+    for ball in balls[:len(kickers)]:
+        part = min(kickers, key=lambda kicker: abs(kicker.x - ball.x))
+        kickers.remove(part)
+        if ball.x != part.x:
+            part.words = ["flip"] * (ball.x < part.x) + [word for word in part.words if word != "flip"]
+        ball.size = max(3, round(part.size * .22))
+        _, across, down = KICKERS["robot" if _base(part) == "🤖" else "child"]
+        side, reach = -1 if "flip" in part.words else 1, part.size * .75 * across
+        part.x = _clamp(part.x, 0, 95 - reach) if side > 0 else _clamp(part.x, 5 + reach, 100)
+        ball.x, ball.y = _clamp(part.x + side * reach, 0, 100), _clamp(part.y + part.size * down, 0, 100)
+    for part in kickers:
+        part.words.remove("kick")
 
 
 def _base(part):
