@@ -147,10 +147,11 @@ def _rain(parts, back):
     return clouds + [part for part in others if part.plain != "☁" or not any(part.covers(cloud) for cloud in clouds)]
 
 
-def _side_by_side(sleepers):
-    """Beds that would cover each other stand in a row, all as large as fits."""
-    row = sorted(sleepers, key=lambda part: part.x)
-    if all(right.x - left.x >= max(left.size, right.size) * .75 for left, right in zip(row, row[1:])):
+def _side_by_side(row):
+    """Beds that would cover each other, or stand empty beside a sleeper, stand in a row, all as large as fits."""
+    row = sorted(row, key=lambda part: part.x)
+    empty = any(part.plain == BED for part in row)
+    if _in_row(row) or not empty and all(right.x - left.x >= max(left.size, right.size) * .75 for left, right in zip(row, row[1:])):
         return
     size = min(max(part.size for part in row), 90 // len(row) * 4 // 3)
     low, step = min(97, max(part.y + part.size / 2 for part in row)), size * .78
@@ -160,9 +161,23 @@ def _side_by_side(sleepers):
         part.x, part.y, part.size = round(middle + (index - (len(row) - 1) / 2) * step), round(low - size / 2), size
 
 
+def _in_row(row):
+    """Whether these beds stand as _side_by_side() puts them: the model repeats the finished picture when it adds something."""
+    row = sorted(row, key=lambda part: part.x)
+    return len({(part.y, part.size) for part in row}) == 1 and all(abs(right.x - left.x - left.size * .78) <= 1 for left, right in zip(row, row[1:]))
+
+
+def _nearest(part, beds):
+    return min(beds, key=lambda bed: abs(bed.x - part.x) + abs(bed.y - part.y), default=None)
+
+
 def _beds(parts, characters):
-    for bed in [part for part in parts if part.plain == BED]:
-        sleepers = [part for part in parts if _base(part) in characters and part.on(bed) and "kick" not in part.words and ("bed" in part.words or "sleepy" in part.words)]
+    empty = [part for part in parts if part.plain == BED]
+    tired = [part for part in parts if _base(part) in characters and "kick" not in part.words and ("bed" in part.words or "sleepy" in part.words)]
+    chosen = [(part, _nearest(part, [bed for bed in empty if part.on(bed)])) for part in tired]
+    homeless = [part for part, bed in chosen if not bed and "bed" in part.words]
+    for bed in list(empty):
+        sleepers = [part for part, its in chosen if its is bed]
         if not sleepers:
             continue
         size = min(90, max(bed.size, *(part.size for part in sleepers)))
@@ -173,11 +188,18 @@ def _beds(parts, characters):
             parts.remove(part)
         at = parts.index(bed)  # What was drawn after the bed stays on top of it.
         parts[at:at + 1] = sleepers
+        empty.remove(bed)
+        homeless += sleepers[1:]
     sleepers = [part for part in parts if "bed" in part.words]
-    if sleepers:  # Their pictures have beds of their own: another one was meant for them.
-        parts[:] = [part for part in parts if part.plain != BED]
-    _side_by_side(sleepers)
-    if len(sleepers) == 1 and sleepers[0].size >= 40:  # The figure is only half as large as its bed. The bed stands on the floor.
+    if not sleepers:
+        return
+    if not _in_row(sleepers + empty):
+        for part in homeless[:len(empty)]:  # Its picture has a bed of its own: the empty one was meant for it.
+            bed = _nearest(part, empty)
+            empty.remove(bed)
+            parts.remove(bed)
+    _side_by_side(sleepers + empty)
+    if len(sleepers) == 1 and not empty and sleepers[0].size >= 40:  # The figure is only half as large as its bed. The bed stands on the floor.
         part = sleepers[0]
         low = _clamp(part.y + part.size / 2, 90, 97)
         part.size = max(part.size, 66)

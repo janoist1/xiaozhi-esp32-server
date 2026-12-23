@@ -106,7 +106,10 @@ def test_words_the_picture_does_not_show():
     (["👧 40 65 50 sleepy bed", "👦 60 65 50 sleepy bed"], ["👧 30 65 50 sleepy bed", "👦 70 65 50 sleepy bed"]),
     (["👧 90 65 50 bed", "👦 95 65 50 bed", "🧸 99 70 40 bed"], ["👧 23 70 40 bed", "👦 54 70 40 bed", "🧸 85 70 40 bed"]),
     # A bed elsewhere was meant for the sleeper.
-    (["🛏 20 60 40", "🐱 75 60 50 sleepy bed"], ["🐱 75 57 66 sleepy bed"]), (["🛏 25 60 40", "🐱 80 70 30 bed", "🛏 50 60 40"], ["🐱 80 70 30 bed"]),
+    (["🛏 20 60 40", "🐱 75 60 50 sleepy bed"], ["🐱 75 57 66 sleepy bed"]), (["🛏 25 60 40", "🐱 80 70 30 bed", "🛏 50 60 40"], ["🛏 36 65 40", "🐱 68 65 40 bed"]),
+    # The three bears: the beds nobody sleeps in stay.
+    (["🛏 20 65 40", "🛏 50 65 40", "🛏 80 65 40", "👧 52 55 30 sleepy"], ["🛏 19 65 40", "👧 50 65 40 sleepy bed", "🛏 81 65 40"]), (["🛏 20 65 50", "🛏 50 65 50", "🛏 80 65 50", "👧 50 60 40 bed", "🐻 82 60 40 bed"], ["🛏 19 70 40", "👧 50 70 40 bed", "🐻 81 70 40 bed"]),
+    (["🛏 20 65 40", "🛏 50 65 40", "🛏 80 65 40", "🐻 20 60 30 bed", "🧸 50 60 30 bed", "👧 80 60 30 bed"], ["🐻 20 65 40 bed", "🧸 50 65 40 bed", "👧 80 65 40 bed"]),
     # A large rain cloud stays inside.
     (["🌧️ 50 22 60"], ["🌧️ 50 25 60"]), (["🌧️ 50 5 40"], ["🌧️ 50 17 40"]),
     (["🛏 20 60 40", "🐱 80 70 40 sleepy"], ["🛏 20 60 40", "🐱 80 70 40 sleepy"]), (["🛏 50 60 50", "🐱 50 40 30 happy"], ["🛏 50 60 50", "🐱 50 40 30 happy"]),
@@ -161,6 +164,8 @@ def test_poses():
     for pose in poses.POSES:
         assert f'"{pose}"' in board.DRAWING
     assert faces.undrawn([dict(DRAW, parts=["🐱 50 60 50 kick", "👸 50 60 50 kick", "🦁 5 60 50 bed", "👦 50 60 50 not kick"])]) == ["kick", "bed"]
+    two = ["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"]  # One ball: one of them stands.
+    assert faces.undrawn([dict(DRAW, parts=two)]) == ["a second kick"] and faces.undrawn([dict(DRAW, parts=[*two, "⚽ 30 85 15"])]) == []
     assert faces.undrawn([dict(DRAW, parts=["🛏️ 50 60 60 bed", "⚽ 70 85 15 kick"])]) == [] and faces.undrawn([dict(DRAW, parts=["⚽ 70 85 15 bed"])]) == ["bed"]
     assert faces.faceless([dict(DRAW, parts=["🐻 50 60 50 sad bed", "🦁 50 60 50 bed", "🤖 50 60 50 kick"])]) == []
 
