@@ -14,6 +14,7 @@ _RULES = (
     "- There is a move or an answer in them, among other words or badly recognised: call start_mode with kind \"move\" and only that move as topic, "
     "in the form given above; of several, the last one they decided on. Say nothing yourself. Pass on what they said, also when it is wrong: never "
     "improve, complete or guess it.\n"
+    "- A number or a place that is not among the choices above is no move: ask again, without a tool.\n"
     "- A move that was cut off, or that could mean two things: ask them to say it again, never as a yes or no question.\n"
     "- They do not understand or ask what to do: explain only the next step, simpler than before, in your own words.\n"
     "- Something else: answer it briefly, then lead back to the open question.\n"

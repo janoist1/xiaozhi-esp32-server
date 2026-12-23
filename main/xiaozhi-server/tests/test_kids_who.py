@@ -615,7 +615,8 @@ def test_a_second_child_with_a_question_beside_the_answer_keeps_the_point(talk):
     assert game.solved and game.right == game.streak == game.asked == 1 and real.kids_person.name == "Zsombor"
 
 
-@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok.", "Zsombor vagyok! Nyolc!", "Nyolc! Zsombor vagyok, öt éves."])
+@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok.", "Zsombor vagyok! Nyolc!", "Nyolc! Zsombor vagyok, öt éves.", "Nyolc! Zsombor vagyok. Köszönöm!",
+                                  "Zsombor vagyok. Nem tudom, talán a nyolc.", "Nyolc, mert sok lába van! Zsombor vagyok."])
 def test_an_introduction_beside_the_answer_needs_no_model(talk, text):  # noqa: F811
     real, _, say = talk
     family(real, Zsombor=5)
@@ -626,7 +627,7 @@ def test_an_introduction_beside_the_answer_needs_no_model(talk, text):  # noqa: 
     assert game.solved and game.right == game.streak == game.asked == 1
 
 
-@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok. Fáj a hasam!", "Zsombor vagyok. Nyolc! Nem, várj, mégse!"])
+@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok. Fáj a hasam!", "Zsombor vagyok. Nyolc! Nem, várj, mégse!", "Nyolc! Dehogy, vicceltem! Zsombor vagyok."])
 def test_what_the_game_does_not_understand_beside_an_introduction_is_for_the_model(talk, text):  # noqa: F811
     real, _, say = talk
     family(real, Zsombor=5)

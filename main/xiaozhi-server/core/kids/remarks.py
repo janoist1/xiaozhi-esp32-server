@@ -16,9 +16,14 @@ _BORED = re.compile(r"(?:unom|unalmas\w*|uncsi\w*|unatkoz\w*)")
 _ASKS = humor._QUESTION - {"hogy", "ugye"} | frozenset("miert tudsz tudod tudtad szereted szoktal".split())
 _SMALL = quiz._FILLERS | quiz._ASIDES | quiz._TURN_FILLERS | humor._GUESS_FILLERS | frozenset("is de mint te en mi vagy varj robot nem hogy ugye".split())
 _TURNS = frozenset("nem ne se sem vagy inkabb megis hanem varj varjal".split())  # They may take the move back.
-_PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | frozenset("is de mert na legjobb ugye".split())) - _TURNS
+_PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | frozenset(
+    "is de mert na legjobb ugye koszonom koszonjuk koszi kerlek legyszi legyszives remelem szerencset kesz mondtam valasztom valasztok "  # manners
+    "jossz jovok kovetkezel mindjart most nyerek nyersz nyerj nehogy legyozlek figyelek".split())) - _TURNS  # talk about the game
 _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\w*|ismet\w*)\b")  # "Mit mondtál?" asks for the words again.
 _TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|baj|felek)\b")
+
+
+_LOST = re.compile(rf"(?:{humor._UNSURE.pattern}|\bnem jut (?:az )?eszembe(?: semmi)?)")
 
 
 def parts(text, ends=".!?…"):
@@ -55,6 +60,8 @@ def _move(game, said):
     item = getattr(game, "riddle", game).item
     if humor._answers(item, said) or any(humor.sounds_like(form, said) for form in (item["answer"], *item["accept"])):
         return item["answer"]
+    if fold(said).startswith("mert "):  # A reason, whatever noun is in it.
+        return None
     core = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
     if core and (humor._number_guess(item, fold(said)) is not None or humor._short_guess(said)):
         return humor._guess_words(said)
@@ -71,6 +78,9 @@ def _rest(said, mark, known, plain=_PLAIN):
     folded = " ".join(words)
     if humor._FEELING.search(folded) or _TROUBLE.search(folded):
         return OTHER
+    # "Csiga! Mert háza van!": a reason for the answer, when it denies and wishes nothing.
+    if words[:1] == ["mert"] and len(words) < 8 and "?" not in mark and not _TURNS.intersection(words) and not humor.ended(folded) and not quiz.asks_else(folded):
+        return ALONE
     asks = "?" in mark and bool((humor._QUESTION - {"hogy", "ugye"}).intersection(words))
     if "?" in mark and folded in ("nem", "vagy nem", "ugye nem"):  # "A gepárd! Nem?"
         return ALONE
@@ -111,8 +121,9 @@ def _parts(game, text):
                 kind = OTHER  # "C1! Az jó lesz?" is not decided yet.
             found.append((kind, None, mark))
             continue
-        for piece, step in pieces:
-            found.append((ALONE if step is not None else _rest(piece, mark, known, plain), step, mark))
+        for i, (piece, step) in enumerate(pieces):
+            unsure = _LOST.fullmatch(fold(piece)) and any(later is not None for _, later in pieces[i + 1:])  # "Nem tudom, talán az elefánt."
+            found.append((ALONE if step is not None or unsure else _rest(piece, mark, known, plain), step, mark))
     return found, corrected
 
 
@@ -122,8 +133,9 @@ def verdict(game, text):
     said = parts(text)
     if not said:  # "Csiga! Mégse!"
         return OTHER
-    if any(humor._HINT.fullmatch(humor.request_words(one)) for one, _ in said):
-        return _help(game, said)
+    pieces = parts(text, ".,;:!?…")
+    if any(humor._HINT.fullmatch(humor.request_words(one)) for one, _ in pieces):
+        return _help(game, pieces)
     if len(said) > 1 and not isinstance(getattr(game, "riddle", game), humor.Riddle) and _move(game, text) is not None:
         return ALONE  # "Talán a hármas? Meg a négyes?", "Bé... kettő!"
     found, corrected = _parts(game, text)
@@ -147,7 +159,7 @@ def _help(game, said):
     explicit = any(re.search(r"\b(?:tippet|segitseget)\b", fold(one)) for one, _ in said)
     for one, mark in rest:
         guess = explicit and "?" in mark and _move(game, one) is not None  # "Piac? Kérek egy segítséget!"
-        if not guess and not humor._UNSURE.fullmatch(fold(one)) and _rest(one, mark, known) != ALONE:
+        if not guess and not _LOST.fullmatch(fold(one)) and _rest(one, mark, known) != ALONE:
             return OTHER
     return ALONE
 
