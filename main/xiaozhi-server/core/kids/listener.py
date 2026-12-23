@@ -81,7 +81,7 @@ class Person:
     grade: int | None = None
     sure: bool = False        # the name was understood exactly or confirmed; without it nothing is stored
     introduced: bool = False  # by words, so no voice result replaces them
-    relayed: bool = False     # name or age came through the model, so neither is ever stored
+    relayed: bool = False     # the name or age came through the model, or the name is a pet name of several: nothing of it is ever stored
     other: bool = False       # the child somebody asks for, not the one who speaks
     group: bool = False       # several children: neither a name nor an age is asked
 
@@ -476,7 +476,8 @@ def resolve(conn, services, text="", speaker=None, *, request=False, lesson=Fals
             person, told = Person(introduced=True), (kids.data()["adult_age"], None)
         if person.name:
             means, maybe = ("", "") if sure else first_names.match(person.name, known)
-            person = replace(person, name=means or person.name, sure=not maybe)
+            unsure = means and not first_names.same(person.name, means)  # A visiting Panni is perhaps not the Anna of this home.
+            person = replace(person, name=means or person.name, sure=not maybe, relayed=bool(unsure))
             if person.key == before.key:
                 person = replace(person, sure=person.sure or before.sure)
                 maybe = "" if before.sure else maybe

@@ -160,6 +160,11 @@ def _help(game, said):
     return ALONE
 
 
+def wants_answer(words):
+    """Whether folded words tell of pain, fear or another trouble."""
+    return bool(humor._FEELING.search(words) or _TROUBLE.search(words))
+
+
 def beside(game, text):
     """Whether something in the sentence of this move wants an answer: a real question, boredom, or trouble."""
     text = humor.without_hesitation(text) or text

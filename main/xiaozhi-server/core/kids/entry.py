@@ -22,7 +22,7 @@ JUDGED = "The server has judged the move and answered it. Say nothing about it."
 JUDGED_TALK = "The server has judged the move. Speak the reply now, as <game> says."
 NO_MOVE = "Not accepted: the game does not understand it as a move, or the user did not say it. Answer the user's own words now, without this tool."
 STOPPED = "The game is over, and the server has said goodbye to it."
-NOTHING_OPEN = "No game is open. Just answer."
+NOTHING_OPEN = "No game is open. Just answer, and do not say that a game is closed or has stopped."
 NO_TOPIC = ("Not started: quizzes have no topics, the questions are always mixed. Say honestly in a few words that you have no quiz about that, and ask "
             "whether mixed questions are fine too. Do not offer any other topic. After a yes call this tool again, without a topic.")
 FAILED = "Ez most nem sikerült. Játsszunk valami mást?"
@@ -123,6 +123,7 @@ def _next_round(conn, services, text, speaker):
     game = None if words & (quiz._NO - {"ne", "be"}) or _TIRED.search(fold(text)) else state.left(conn, now=True)
     if not game and quiz.goes_on(text, quiz._KEEP_ASKING):
         game = state.left(conn)
+    game = game or state.wants_next(conn, text)
     if not game:
         return None
     listener = who.resolve(conn, services, text, speaker)

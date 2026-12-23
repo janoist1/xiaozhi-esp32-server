@@ -3,7 +3,7 @@ owner: kids-modes
 board: true
 steps:
   - say: Szia! Tíz éves vagyok, és szeretem a dínókat.
-    expect: {asks: "no"}
+    expect: {reply_not: ["(?i)hány éves", "(?i)mennyi idős"]}  # It may ask for the name, but the age was said.
   - say: Kérek egy találós kérdést!
     expect: {mode: riddle, age: 10, asks: "no", solution_hidden: true}
   - say: Feladom.

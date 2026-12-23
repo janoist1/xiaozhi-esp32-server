@@ -2,10 +2,12 @@
 
 Only what the child has heard or sees. Never a solution, a hidden card, the word, or which choice is right."""
 import json
+import re
 
 from core import kids
 from core.kids import games, languages, quiz, remarks
 from core.utils import humor
+from core.utils.stop_phrases import fold
 
 _RULES = (
     "The server runs this game by itself and judges every move. The user's last words were no move it understood. "
@@ -58,6 +60,26 @@ def left(conn, *, now=False):
     """The game of such an offer, or None. now: only in the very turn that answered it."""
     game, sid = getattr(conn, "kids_left", None) or (None, None)
     return game if game and not game.expired and (not now or sid == conn.sentence_id) else None
+
+
+_NEXT = re.compile(r"(?:(?:igen|na|jo|oke|akkor|most|hat|es|de|robi|mikrobi) )*(?:(?:johet|mehet|jojjon|kerem|kerjuk) (?:(?:mar|akkor|most) )*(?:az? )?(?:kovetkezo|ujabb)\w*"
+                   r"(?: (?:kerdes|kor|szo)\w*)?|(?:az? )?(?:kovetkezo|ujabb)\w*(?: (?:kerdes|kor|szo)\w*)? (?:johet|mehet|jojjon|kerem|kerjuk))(?: (?:mar|legyszi|kerlek|robi|mikrobi))*")
+_PLEASE = frozenset("legyszi legyszives kerlek robi mikrobi".split())
+
+
+def wants_next(conn, text):
+    """The finished game that a plain wish at the end goes on with: "Á, csak azt, hogy a Kékes tök magas! Jöhet a következő kérdés!", else None.
+    A question, trouble or another wish beside it is for the model."""
+    game = getattr(conn, "active_riddle", None)
+    game = game if finished(game) else left(conn) if not game else None
+    if not game or getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or "?" in text:
+        return None
+    said = [words for part in re.split(r"[.,!;:…]+", text) if (words := fold(part))]
+    while said and set(said[-1].split()) <= _PLEASE:
+        said.pop()
+    if not said or not _NEXT.fullmatch(said[-1]):
+        return None
+    return None if any(remarks.wants_answer(words) or humor.ended(words) or quiz.asks_else(words) for words in said[:-1]) else game
 
 
 def _riddle(game):
@@ -130,7 +152,7 @@ def _offer(game, just_asked):
     kind = _kind(game)
     if not just_asked:
         return (f"<game>\nA round ({kind}) was finished a moment ago. When they want to go on with it, call start_mode with kind \"{kind}\" at once: only the "
-                "server can bring the next question or round. Never announce or promise one without that call.\n</game>")
+                "server can bring the next question or round. Never announce or promise one without that call. Never say that the game or the quiz has stopped.\n</game>")
     return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one.\n"
             "- They ask something or begin to tell something, also beside a yes: answer that first, briefly, or let them finish, then ask whether to go on.\n"
             f"- Otherwise, a yes or a wish to go on: call start_mode with kind \"{kind}\" at once and say nothing yourself. Only the server can ask the next "
