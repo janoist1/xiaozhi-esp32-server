@@ -4,7 +4,7 @@ import asyncio
 import functools
 from copy import deepcopy
 from contextvars import copy_context
-from core import kids
+from core import board, kids
 from core.agent_policy import allowed
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
@@ -44,7 +44,7 @@ class ServerPluginExecutor(ToolExecutor):
             func_type = getattr(func_item, "type", None)
             if func_type is not None and func_type.code in [3, 4, 5]:
                 # CHANGE_SYS_PROMPT, SYSTEM_CTL, IOT_CTL (需要conn参数)
-                if tool_name in ("family_memory", "voice_profile"):
+                if tool_name in ("family_memory", "voice_profile", board.KEEP):
                     from core.voiceid import VoiceTurn
                     arguments = dict(arguments, _voice=speaker if isinstance(speaker, VoiceTurn) else None)
                 call = functools.partial(func_item.func, conn, **arguments)
@@ -127,9 +127,9 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 合并所有需要的函数
         # Adding a set element can reorder unrelated tools and change the cached prompt.
-        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n != "board_show"]))
+        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n not in board.TOOLS]))
         if getattr(self.conn, "intent_type", self.config["selected_module"]["Intent"]) == "function_call":
-            all_required_functions.append("board_show")
+            all_required_functions += board.TOOLS
             if kids.enabled(self.conn):
                 all_required_functions.append("start_mode")  # ai-robot: the model's way into the prepared modes
 

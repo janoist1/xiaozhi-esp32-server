@@ -15,6 +15,8 @@ from core.kids import boards as kids_boards
 from tests.test_llm_guard import make_connection
 from tools.board_demo import FRAMES
 
+CAT = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["🐱 50 70 50"], "alt": "Cica a kertben"}
+
 
 @pytest.fixture
 def tool(monkeypatch):
@@ -24,6 +26,7 @@ def tool(monkeypatch):
         stubs["core.providers.tools." + module] = Mock()
     with patch.dict(sys.modules, stubs):
         plugin = importlib.import_module("plugins_func.functions.board_show")
+        plugin.keep = importlib.import_module("plugins_func.functions.board_keep")
         from core.providers.tools.unified_tool_handler import UnifiedToolHandler
         from plugins_func.register import all_function_registry
         assert all_function_registry["board_show"].type == plugin.ToolType.SYSTEM_CTL
@@ -129,7 +132,7 @@ def test_memory_wait_freezes_ordinary_tools_but_not_viewers(tool, robot, joins):
         conn.llm.response_with_functions.return_value = iter([("OK", None)])
         await asyncio.to_thread(conn.chat, "Hello")
         request = conn.llm.response_with_functions.call_args
-        assert request.kwargs["functions"] == expected + ([plugin.DESC] if joins else [])
+        assert request.kwargs["functions"] == expected + ([plugin.DESC, plugin.keep.DESC] if joins else [])
         assert request.args[1][-1]["content"] == "dynamic" + ("\n" + board.INSTRUCTION if joins else "")
         assert handler.get_functions() == ordinary + [mcp.get_tools.return_value["replacement"].description]
 
@@ -262,7 +265,7 @@ def test_real_chat_dispatch(tool, robot, speech, envelope):
         await asyncio.to_thread(conn.chat, "Mi az egy negyed?")
         last = conn.llm.response_with_functions.call_args
         assert last.args[1] == [{"role":"system", "content":"static"}, {"role":"system", "content":"dynamic"}]
-        assert last.kwargs["functions"] == [f for f in requests[0].kwargs["functions"] if f != plugin.DESC]
+        assert last.kwargs["functions"] == [f for f in requests[0].kwargs["functions"] if f not in (plugin.DESC, plugin.keep.DESC)]
     asyncio.run(check())
 
 
@@ -293,7 +296,7 @@ def test_isolated_prompt_and_cached_tools_follow_viewers(tool, tmp_path, granted
     conn.dialogue.get_llm_dialogue_with_memory.side_effect = lambda *a: [{"role":"system", "content":prompt}]
     conn.llm.response_with_functions.side_effect = lambda *a, **k: iter([("Rendben.", None)])
     target = board.hub.board("b", board.assignment(conn.scope))
-    original = [f for f in conn.func_handler.tool_manager.get_function_descriptions() if f != plugin.DESC]
+    original = [f for f in conn.func_handler.tool_manager.get_function_descriptions() if f not in (plugin.DESC, plugin.keep.DESC)]
     for connected in (False, True, False):
         viewer = target.subscribe() if connected else None
         conn.chat("Mutasd meg!")
@@ -301,9 +304,35 @@ def test_isolated_prompt_and_cached_tools_follow_viewers(tool, tmp_path, granted
         enabled = connected and granted
         expected = prompt + ("\n" + board.INSTRUCTION if enabled else "")
         assert call.args[1] == [{"role":"system", "content":expected}]
-        assert call.kwargs["functions"] == original + ([plugin.DESC] if enabled else [])
+        assert call.kwargs["functions"] == original + ([plugin.DESC, plugin.keep.DESC] if enabled else [])
         if viewer:
             target.disconnect(viewer)
+
+
+def test_a_kept_drawing_goes_through_the_whole_turn(tool, robot, tmp_path, monkeypatch):
+    from core.board.kept import DrawingStore
+
+    monkeypatch.chdir(tmp_path)
+    plugin, _ = tool
+    module, conn, b = robot
+    b.subscribe()
+    b.redraw(1, [CAT])
+    assert b.publish(1, [CAT], owner=conn.session_id) == "queued"
+    b.showed()
+    conn.dialogue.dialogue = []
+    conn.dialogue.put = conn.dialogue.dialogue.append
+    module.Message = lambda role, content=None, tool_calls=None, **_: SimpleNamespace(role=role, content=content, tool_calls=tool_calls)
+
+    async def check():
+        conn.loop = asyncio.get_running_loop()
+        call = SimpleNamespace(index=0, id="k", function=SimpleNamespace(name="board_keep", arguments='{"action": "keep"}'))
+        conn.llm.response_with_functions.side_effect = [iter([(None, [call])]), iter([("Eltettem!", None)])]
+        await asyncio.to_thread(conn.chat, "Tedd el a rajzot!")
+        told = [m.content for m in conn.dialogue.dialogue if m.role == "tool"]
+        assert len(told) == 1 and told[0].startswith("kept:")
+        assert [row["op"] for row in DrawingStore({}).list("default")] == [CAT]
+
+    asyncio.run(check())
 
 
 def test_report_queue_and_persisted_history_contain_only_metadata(tmp_path):

@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from core import households
+from core.board.kept import DrawingStore
 from core.device_scope import private_logs, store_path
 from core.learning.store import LearningStore
 from core.utils.device_status import DeviceStatus
@@ -28,6 +29,7 @@ class Services:
         self.worker = threading.Thread(target=self._hourly, name="robi-housekeeping", daemon=True)
         self.voice = None
         self.learning = LearningStore(store_path(config, "learning.json"), scoped=bool(config.get("_scope_root")))
+        self.drawings = DrawingStore(config)
         self.history = HistoryStore(config, self.devices)
         try:
             self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
@@ -146,6 +148,21 @@ class Services:
                 raise KeyError("member")
         else:
             self.family.replace_member(household, body.get("original"), body)
+
+    def kept_drawings(self):
+        return {household: [dict(id=row["id"], title=row["title"], date=row["date"], child=row["child"],
+                                 emojis=" ".join(part.split()[0] for part in row["op"]["parts"])) for row in reversed(rows)]
+                for household, rows in (dict.fromkeys(self.families(), []) | self.drawings.households()).items()}
+
+    def forget_drawings(self, body):
+        household = household_name(body)
+        if "id" in body:
+            if not isinstance(body["id"], str) or not self.drawings.delete(household, body["id"]):
+                raise KeyError("drawing")
+        elif body.get("confirm") == "TÖRLÉS":
+            self.drawings.delete_household(household)
+        else:
+            raise ValueError("Missing confirmation")
 
     def memory(self, action, body):
         household = household_name(body)

@@ -1770,9 +1770,7 @@ class ConnectionHandler:
             if functions is not None and board.hub.connected(
                 getattr(self, "device_id", None), getattr(self, "scope", None)
             ):
-                board_tool = self.func_handler.get_board_function()
-                if board_tool is not None:
-                    functions.append(board_tool)
+                functions += self.func_handler.get_board_functions()
             advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
             if "board_show" in advertised_tools:
                 telling = kids_boards.telling(self)

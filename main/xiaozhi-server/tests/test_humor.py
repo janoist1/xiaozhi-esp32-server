@@ -480,7 +480,7 @@ class HumorTests(unittest.TestCase):
             manager.executors = {self.tools.ToolType.SERVER_PLUGIN: conn.func_handler.server_plugin_executor}
             manager.register_executor(source, external)
             self.assertIn("mérési adat", list(extract_tool_phrases(conn.func_handler.get_functions())))
-            conn.func_handler.get_board_function = Mock(return_value={"function": {"name": "board_show"}})
+            conn.func_handler.get_board_functions = Mock(return_value=[{"function": {"name": "board_show"}}])
             llm = conn.llm.response_with_functions
             llm.return_value = iter([(None, [tool(name, '{"id":7}')])])
             with patch.object(board.hub, "connected", return_value=viewer):
@@ -1207,7 +1207,7 @@ class HumorTests(unittest.TestCase):
                     conn = self.chat_connection()
                     conn.scope.legacy = True
                     conn.memory = Mock()
-                    conn.func_handler.get_board_function.return_value = {"function": {"name": "board_show"}}
+                    conn.func_handler.get_board_functions.return_value = [{"function": {"name": "board_show"}}]
                     conn.llm.response_with_functions.return_value = iter([
                         ("Mi zöld? A fű!", None), (None, [tool(name)]),
                     ])

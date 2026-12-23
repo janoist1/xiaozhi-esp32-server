@@ -1,0 +1,353 @@
+"""Keeping drawings: the store, the tool with its question before a deletion, and the owner's page."""
+import asyncio
+import importlib
+import json
+import stat
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
+
+from core import board
+from core.admin.services import Services
+from core.agent_policy import AgentPolicy
+from core.board import kept
+from tests.test_admin_api import GUARD, run
+
+CAT = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["🐱 50 70 50"], "alt": "Cica a kertben"}
+DOG = {"op": "draw", "id": "pic", "back": "yard", "parts": ["🐶 50 70 50"], "alt": "Kutya az udvaron"}
+TODAY = date(2027, 3, 9)
+
+
+def numbered(number):
+    return dict(CAT, parts=[f"🐱 {number} 70 50"], alt=f"Cica {number}")
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    return kept.DrawingStore({})
+
+
+def files(tmp_path):
+    return sorted((tmp_path / "data/drawings").iterdir())
+
+
+def test_an_entry_holds_the_drawing_and_nothing_else(store, tmp_path):
+    status, row = store.keep("home", CAT, "Zsófi", TODAY)
+    assert status == "kept" and store.list("home") == [row]
+    assert row == dict(id=row["id"], title="Cica a kertben", date="2027-03-09", child="Zsófi", op=CAT)
+    file, = files(tmp_path)
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+
+
+def test_the_same_drawing_is_kept_once(store):
+    _, first = store.keep("home", CAT)
+    assert store.keep("home", dict(CAT, id="other", alt="Cirmos")) == ("already", first)
+    assert store.keep("home", dict(CAT, back="night"))[0] == "kept"
+    assert len(store.list("home")) == 2
+
+
+def test_a_full_store_drops_nothing(store):
+    for number in range(kept.LIMIT):
+        assert store.keep("home", numbered(number))[0] == "kept"
+    status, rows = store.keep("home", DOG)
+    assert status == "full" and [row["title"] for row in rows[:3]] == ["Cica 0", "Cica 1", "Cica 2"]
+    assert store.keep("home", numbered(7))[0] == "already"
+    assert len(store.list("home")) == kept.LIMIT
+    assert store.delete("home", rows[0]["id"]) and not store.delete("home", rows[0]["id"])
+    assert store.keep("home", DOG)[0] == "kept"
+
+
+def test_households_and_robots_are_apart(store, tmp_path):
+    _, row = store.keep("home", CAT)
+    store.keep("../home", DOG)
+    isolated = kept.DrawingStore({"_scope_root": str(tmp_path.resolve() / "data/devices/one")})
+    isolated.keep("home", DOG)
+    assert [r["title"] for r in store.list("home")] == ["Cica a kertben"]
+    assert not store.delete("../home", row["id"])
+    assert [r["title"] for r in isolated.list("home")] == ["Kutya az udvaron"]
+    assert len(files(tmp_path)) == 2
+    store.delete_household("home")
+    assert store.list("home") == [] and len(store.list("../home")) == len(isolated.list("home")) == 1
+
+
+@pytest.mark.parametrize("content", [b"{\"drawings\": [", b"[]", b"\xff\xfe", b"{\"drawings\": 3}"])
+def test_a_damaged_file_is_set_aside(store, tmp_path, content, caplog):
+    store.keep("home", CAT)
+    file, = files(tmp_path)
+    file.write_bytes(content)
+    assert store.list("home") == [] and "set aside" in caplog.text
+    store.keep("home", DOG)
+    assert [f.read_bytes() for f in files(tmp_path) if "damaged" in f.name] == [content]
+    assert [r["title"] for r in store.list("home")] == ["Kutya az udvaron"]
+    store.delete_household("home")
+    assert files(tmp_path) == []
+
+
+def test_an_entry_that_is_not_valid_any_more_is_skipped_but_stays(store, tmp_path, caplog):
+    store.keep("home", CAT, "Zsófi")
+    file, = files(tmp_path)
+    data = json.loads(file.read_text())
+    old = dict(data["drawings"][0], id="old", op=dict(CAT, back="gone"))
+    data["drawings"] += [old, "nonsense", dict(old, date="yesterday", op=CAT)]
+    file.write_text(json.dumps(data))
+    store.keep("home", DOG)
+    assert [r["title"] for r in store.list("home")] == ["Cica a kertben", "Kutya az udvaron"]
+    assert "3" in caplog.text and "Cica" not in caplog.text and "Zsófi" not in caplog.text
+    assert old in json.loads(file.read_text())["drawings"]
+
+
+def test_parallel_writes_lose_nothing(store):
+    with ThreadPoolExecutor(8) as pool:
+        done = list(pool.map(lambda n: kept.DrawingStore({}).keep("home", numbered(n % 20))[0], range(40)))
+    assert done.count("kept") == 20 and len(store.list("home")) == 20
+
+
+@pytest.mark.parametrize("title, fits", [
+    ("cica", True), ("cicás", True), ("Cicát", True), ("cicás rajz", True), ("kertes cica", True), ("kert", True), ("cica kutya", False),
+    ("kutya", False), ("ház", False), ("", True)])
+def test_title_words(title, fits):
+    assert kept.matches(title, "Cica a kertben") == fits
+
+
+def test_find():
+    rows = [dict(id=str(i), title=title, child=child, date=day) for i, (title, child, day) in enumerate([
+        ("Cica", "Zsófi", "2027-03-08"), ("Cica a kertben", "", "2027-03-09"), ("Vár", "Bence", "2027-03-09")])]
+
+    def ids(**wanted):
+        return "".join(row["id"] for row in kept.find(rows, **wanted))
+    assert ids() == "210" and ids(title="cicás") == "10" and ids(title="cica") == "0" and ids(key="1") == "1" and ids(key="9") == "210"
+    assert ids(day=kept.day_of("yesterday", TODAY)) == "0" and ids(day=kept.day_of("2027-03-09")) == "21"
+    assert ids(child="Zsófié") == "0" and ids(child="Bence", title="cicás") == "1"  # Perhaps his: nobody knows whose it is.
+    with pytest.raises(ValueError):
+        kept.day_of("kedd")
+
+
+# --- the tool ---------------------------------------------------------------
+
+@pytest.fixture
+def robot(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(board.hub, "boards", {})
+    with patch.dict(sys.modules, {"config.logger": Mock()}):
+        tool = importlib.import_module("plugins_func.functions.board_keep")
+        yield Robot(tool)
+
+
+class Robot:
+    def __init__(self, tool, device="a", home="home"):
+        self.tool = tool
+        self.messages = []
+        self.conn = SimpleNamespace(device_id=device, voice_household=home, sentence_id="0", turn_count=0, config={},
+                                    dialogue=SimpleNamespace(dialogue=self.messages), session_id=None, services=None)
+        self.board = board.hub.board(device)
+        self.board.subscribe()
+
+    def say(self, text):
+        self.conn.turn_count += 1
+        self.conn.sentence_id = str(self.conn.turn_count)
+        self.messages.append(SimpleNamespace(role="user", content=text, tool_calls=None))
+
+    def answer(self, text):
+        self.messages.append(SimpleNamespace(role="assistant", content=text, tool_calls=None))
+
+    def call(self, action, **wanted):
+        return asyncio.run(self.tool.board_keep(self.conn, action=action, **wanted)).result
+
+    def draw(self, op):
+        self.board.times.clear()
+        self.say("Rajzolj!")
+        assert self.tool.put(self.conn, self.board, [dict(op)])[0] == "queued"
+        self.answer("Tessék!")
+
+    def keep(self, op):
+        self.draw(op)
+        self.say("Tedd el a rajzot!")
+        result = self.call("keep")
+        self.answer("Eltettem!")
+        return result
+
+    @property
+    def rows(self):
+        return kept.DrawingStore({}).list("home")
+
+
+def test_keep_then_show_and_go_on_drawing(robot):
+    assert robot.keep(CAT).startswith("kept:")
+    assert robot.call("keep").startswith("it was kept already")
+    robot.draw(DOG)
+    robot.say("Mutasd a cicás rajzot!")
+    assert robot.call("show", title="cicás", day="today").startswith("queued")
+    assert list(robot.board.scene.items.values()) == [CAT]
+    robot.say("Rajzolj mellé egy kutyát!")
+    both = dict(CAT, parts=[*CAT["parts"], *DOG["parts"]])
+    robot.tool.put(robot.conn, robot.board, [both])
+    assert robot.call("keep").startswith("kept:") and [row["op"] for row in robot.rows] == [CAT, both]
+
+
+def test_nothing_on_the_board_and_nothing_kept(robot):
+    robot.say("Tedd el a rajzot!")
+    assert robot.call("keep").startswith("not kept: there is no drawing")
+    assert robot.call("show", title="cica") == robot.call("list") == "nothing is kept yet. Say so."
+    robot.board.publish(1, [dict(CAT, id="scene")])  # The server's own picture in a tale.
+    assert "tale" in robot.call("keep") and robot.rows == []
+
+
+def test_several_fit_and_none_fits(robot):
+    for number in range(5):
+        robot.keep(numbered(number))
+    robot.say("Mutasd a cicás rajzot!")
+    result = robot.call("show", title="cicás")
+    assert result.startswith("5 fit") and result.count('"id"') == 3 and "Cica 4" in result and "Cica 1" not in result
+    assert "no kept drawing fits" in robot.call("show", title="sárkány")
+    assert robot.call("show", id=robot.rows[1]["id"]).startswith("queued")
+    assert robot.board.scene.items["pic"]["alt"] == "Cica 1"
+    assert robot.call("list").startswith("5 kept")
+    assert robot.call("show", day="kedd").startswith("invalid")
+
+
+def test_a_full_store_names_the_oldest(robot, monkeypatch):
+    monkeypatch.setattr(kept, "LIMIT", 4)
+    for number in range(4):
+        robot.keep(numbered(number))
+    result = robot.keep(DOG)
+    assert result.startswith("not kept: all 4") and all(f"Cica {n}" in result for n in range(3)) and "Cica 3" not in result
+
+
+def ask(robot, title="cicás"):
+    robot.say("Töröld a cicás rajzot!")
+    assert robot.call("delete", title=title).startswith("not deleted yet")
+
+
+@pytest.mark.parametrize("yes", ["Igen!", "Igen, töröld ki!", "Persze, nyugodtan.", "Igen, a cicásat töröld!", "[hang: talán Zsófi] Igen."])
+def test_a_yes_to_the_question_deletes(robot, yes):
+    robot.keep(CAT)
+    robot.keep(DOG)
+    ask(robot)
+    robot.answer("Biztosan töröljem a cicás rajzot?")
+    robot.say(yes)
+    assert robot.call("delete", title="cica").startswith("deleted")
+    assert [row["op"] for row in robot.rows] == [DOG]
+    assert not robot.call("delete", title="kutya").startswith("deleted")  # One yes, one drawing.
+    assert len(robot.rows) == 1
+
+
+@pytest.mark.parametrize("said", ["Nem!", "Ne töröld!", "Igen? Miért?", "Rajzolj egy házat!", "Igen, a kutyásat!", "Ööö...", "Igen, mindet!"])
+def test_anything_else_deletes_nothing(robot, said):
+    robot.keep(CAT)
+    ask(robot)
+    robot.answer("Biztosan töröljem?")
+    robot.say(said)
+    assert robot.call("delete", title="cica").startswith("not deleted") and len(robot.rows) == 1
+
+
+def test_no_deletion_without_a_heard_question_or_a_new_sentence(robot):
+    robot.keep(CAT)
+    ask(robot)
+    assert robot.call("delete", title="cica").startswith("not deleted")  # Again in the same reply.
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("not deleted yet")  # The question was never heard.
+    ask(robot)
+    robot.answer("Biztosan [félbeszakítva]")
+    robot.say("Igen!")
+    assert robot.call("delete", title="cica").startswith("not deleted yet")
+    robot.answer("Biztosan töröljem?")
+    robot.say("Mennyi az idő?")
+    robot.answer("Három óra. Mit játsszunk?")
+    robot.say("Igen!")
+    assert robot.call("delete", title="cica").startswith("not deleted yet")
+    robot.answer("Biztosan töröljem?")
+    robot.say("Igen!")
+    assert robot.call("delete", title="kutya").startswith("no kept drawing fits")  # A yes to another drawing.
+    assert len(robot.rows) == 1
+
+
+def test_never_all_by_voice(robot):
+    robot.keep(CAT)
+    robot.say("Töröld az összeset!")
+    assert "parents" in robot.call("delete") and len(robot.rows) == 1
+
+
+def test_the_yes_of_another_robot_counts_for_nothing(robot):
+    robot.keep(CAT)
+    ask(robot)
+    other = Robot(robot.tool, device="b")
+    other.answer("Kérsz egy mesét?")
+    other.say("Igen!")
+    assert not other.call("delete", title="cica").startswith("deleted") and len(robot.rows) == 1
+    stranger = Robot(robot.tool, device="c", home="other")
+    stranger.say("Mutasd a cicás rajzot!")
+    assert stranger.call("show", title="cica") == "nothing is kept yet. Say so."
+
+
+def test_a_failed_write_is_never_called_kept(robot, monkeypatch, caplog):
+    monkeypatch.setattr(kept, "atomic_json", Mock(side_effect=OSError("Cica a kertben")))
+    assert robot.keep(CAT).startswith("failed") and "Cica" not in caplog.text
+    robot.conn.voice_household = None
+    assert robot.call("list").startswith("failed")
+
+
+def test_a_reply_that_was_overtaken_shows_nothing(robot, monkeypatch):
+    robot.keep(CAT)
+    robot.draw(DOG)
+    listed = kept.DrawingStore.list
+
+    def slow(self, home):
+        robot.conn.sentence_id = "newer"
+        return listed(self, home)
+    monkeypatch.setattr(kept.DrawingStore, "list", slow)
+    assert robot.call("show", title="cica").startswith("stale")
+    assert list(robot.board.scene.items.values()) == [DOG]
+
+
+@pytest.mark.parametrize("named, certain, name", [(True, True, "Zsófi"), (True, False, ""), (False, True, "")])
+def test_only_a_certain_name_is_kept(robot, monkeypatch, named, certain, name):
+    monkeypatch.setattr(robot.tool.listener, "resolve", lambda *a: SimpleNamespace(name="Zsófi", named=named, certain=certain))
+    robot.keep(CAT)
+    assert robot.rows[0]["child"] == name
+
+
+def test_one_grant_for_both_board_tools():
+    for grants in (frozenset(), frozenset({"board_show"})):
+        policy = AgentPolicy(grants=grants)
+        assert policy.allows("server_plugin", "board_keep") == policy.allows("server_plugin", "board_show") == bool(grants)
+    assert not AgentPolicy(demo=True).allows("server_plugin", "board_keep")
+
+
+# --- the owner's page -------------------------------------------------------
+
+@pytest.fixture
+def services(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AI_ROBOT_ADMIN_ALLOW_ANY", raising=False)
+    svc = Services({"plugins": {"family_memory": {"file": str(tmp_path / "family.json")}}})
+    yield svc
+    svc.close()
+
+
+def test_the_owner_sees_and_deletes_drawings(services):
+    _, cat = services.drawings.keep("home", CAT, "Zsófi", TODAY)
+    services.drawings.keep("home", DOG, today=TODAY)
+    services.drawings.keep("other", DOG)
+
+    async def check(client):
+        seen = await client.json("/api/drawings")
+        assert [d["title"] for d in seen["home"]] == ["Kutya az udvaron", "Cica a kertben"] and len(seen["other"]) == 1
+        assert seen["home"][1] == dict(id=cat["id"], title="Cica a kertben", date="2027-03-09", child="Zsófi", emojis="🐱")
+        one = {"household": "home", "id": cat["id"]}
+        assert (await client.delete("/api/drawings", json=one)).status == 403
+        for body in ({"household": "home"}, {"household": "home", "id": "none"}, {"household": "other", "id": cat["id"]},
+                     {"household": "home", "id": None}, {"confirm": "TÖRLÉS"}):
+            assert (await client.delete("/api/drawings", headers=GUARD, json=body)).status == 400
+        assert (await client.delete("/api/drawings", headers=GUARD, json=one)).status == 200
+        assert len((await client.json("/api/drawings"))["home"]) == 1
+        assert (await client.delete("/api/drawings", headers=GUARD, json={"household": "home", "confirm": "TÖRLÉS"})).status == 200
+        seen = await client.json("/api/drawings")
+        assert "home" not in seen and len(seen["other"]) == 1
+        client.peer = "192.0.2.1"
+        assert (await client.get("/api/drawings")).status == 403
+    run(services, check)

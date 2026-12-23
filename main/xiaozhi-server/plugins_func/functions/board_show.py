@@ -39,6 +39,20 @@ DESC = {
 }
 
 
+def put(conn, target, ops):
+    """Bring tidy operations to the board with the first sound of this reply. A new drawing takes the place of the old one.
+    Returns the status and what the board gets."""
+    turn = getattr(conn, "turn_count", 1)
+    ops = target.redraw(turn, ops, held=kids_boards.held(conn), keep=kids_boards.keeps(conn))
+    if kids_boards.hold(conn, target, ops):
+        result = "queued"
+    else:
+        result = target.publish(turn, ops, owner=getattr(conn, "session_id", None), call_id=board.call_id.get())
+    if result == "queued":
+        target.showed()
+    return result, ops
+
+
 @register_function("board_show", DESC, ToolType.SYSTEM_CTL)
 async def board_show(conn, /, ops=None, **extra):
     if kids_boards.telling(conn):
@@ -52,15 +66,8 @@ async def board_show(conn, /, ops=None, **extra):
             result = "stale"
         else:
             board.require(isinstance(ops, list) and 1 <= len(ops) <= 12, "ops: require 1-12 operations")
-            turn = getattr(conn, "turn_count", 1)
             undrawn = faces.undrawn(ops)
-            ops = target.redraw(turn, faces.tidied(ops), held=kids_boards.held(conn), keep=kids_boards.keeps(conn))
-            if kids_boards.hold(conn, target, ops):
-                result = "queued"
-            else:
-                result = target.publish(turn, ops, owner=getattr(conn, "session_id", None), call_id=board.call_id.get())
-            if result == "queued":
-                target.showed()
+            result, ops = put(conn, target, faces.tidied(ops))
     except board.Invalid as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}. Retry once or explain verbally.")
     if result == "queued":

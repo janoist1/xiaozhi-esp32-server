@@ -14,7 +14,7 @@ const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Előzmények", historyPage], ["Emlékek", memories],
   ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
-  ["Tábla", boards], ["Napló", logs], ["Beállítások", settings]
+  ["Tábla", boards], ["Rajzok", drawings], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
 const filters = {};
@@ -139,6 +139,21 @@ async function boards(view) {
     }, "danger")));
     view.append(box);
   }
+}
+
+async function drawings(view) {
+  const groups = await api("drawings");
+  view.append(small("Mikrobi csak azt a rajzot teszi el, amelyiket kérik tőle. Háztartásonként 50 fér el."));
+  householdPicker(view, Object.keys(groups), (content, household) => {
+    const kept = groups[household];
+    if (!kept.length) content.append(small("Nincs eltett rajz."));
+    for (const d of kept) {
+      content.append(card(title(d.title), el("div", "", d.emojis), small([d.date, d.child].filter(Boolean).join(" · ")),
+        row(remove("Törlés", "Törlöd ezt a rajzot: " + d.title + "?", "drawings", {household, id: d.id}))));
+    }
+    content.append(row(remove("Minden rajz törlése", "Végleg törlöd a háztartás összes eltett rajzát?",
+      "drawings", {household, confirm: "TÖRLÉS"})));
+  });
 }
 
 async function portal(view) {

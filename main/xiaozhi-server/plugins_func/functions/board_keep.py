@@ -1,0 +1,195 @@
+"""Keep, find, show again and delete drawings, only when somebody asks. Files are never touched on the event loop."""
+import asyncio
+import json
+import logging
+from datetime import date
+
+from core import board, voiceid
+from core.board import kept
+from core.kids import boards as kids_boards, listener
+from core.utils import turn_record
+from core.utils.stop_phrases import fold
+from plugins_func.register import Action, ActionResponse, ToolType, register_function
+
+from .board_show import put
+from .family_memory import household_of
+
+log = logging.getLogger(__name__)
+NAMED = 3  # drawings the robot names in one reply
+
+DESC = {
+    "type": "function",
+    "function": {
+        "name": "board_keep",
+        "description": (
+            "Kept drawings of this home, only when the user asks. keep: the drawing on the board now (\"Tedd el a rajzot!\", \"Őrizd meg!\", "
+            "\"Mentsd el!\"). show: put a kept one on the board again. list: what is kept. delete: one of them. "
+            "Call it before you speak, and claim only what the result says."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["keep", "list", "show", "delete"]},
+                "title": {"type": "string", "description": "What is on it, nouns in base form: cica"},
+                "child": {"type": "string", "description": "Whose drawing, if said"},
+                "day": {"type": "string", "description": "today, yesterday or YYYY-MM-DD, if said"},
+                "id": {"type": "string", "description": "From an earlier result"},
+            },
+            "required": ["action"],
+        },
+    },
+}
+
+_YES = frozenset("igen persze hogyne jo oke ok rendben mehet biztos biztosan torold toroljed torolheted torolhetjuk".split())
+_BESIDE_YES = frozenset("a az azt ezt ki le nyugodtan kerlek legyszi robi mikrobi hat na akkor most mar".split())
+_NO = frozenset("nem ne megse megsem hagyd".split())
+_ALL = frozenset("osszes osszeset mind mindet minden mindent mindegyik mindegyiket".split())
+
+
+def _household(conn):
+    """The same people as in the family memory."""
+    home = conn.voice_household if hasattr(conn, "voice_household") else household_of(_config(conn), conn.device_id)
+    if not home:
+        raise ValueError("Unresolved household")
+    return home
+
+
+def _config(conn):
+    return getattr(conn, "common_config", None) or conn.config
+
+
+def _child(conn, text, speaker):
+    """Who is asking, only if their voice is sure or they have just said it."""
+    try:
+        who = listener.resolve(conn, turn_record.bound(conn), text, speaker)
+        return who.name if who.named and who.certain else ""
+    except Exception as exc:
+        log.warning("Kept drawing without a name (%s)", type(exc).__name__)
+        return ""
+
+
+def _exchange(conn):
+    """(what the user has just said, whether the robot's reply before it was heard and had a question)."""
+    messages = [m for m in conn.dialogue.dialogue if not getattr(m, "is_temporary", False)]
+    users = [index for index, m in enumerate(messages) if m.role == "user"]
+    if not users:
+        return "", False
+    # An interrupted reply holds only what was heard of it.
+    before = messages[users[-2] + 1 if len(users) > 1 else 0:users[-1]]
+    asked = any("?" in (m.content or "") for m in before if m.role == "assistant" and not getattr(m, "tool_calls", None))
+    return voiceid.clean(messages[users[-1]].content or ""), asked
+
+
+def _agrees(text, title):
+    """A clear yes, perhaps with the name of the drawing: "Igen, töröld a cicásat!"."""
+    said = set(fold(text).split())
+    rest = said - _YES - _BESIDE_YES
+    return bool(said & _YES) and "?" not in text and not said & _NO and all(kept.matches(word, title) for word in rest)
+
+
+def _named(rows):
+    return json.dumps([dict(id=row["id"], title=row["title"], date=row["date"], **({"child": row["child"]} if row["child"] else {}))
+                       for row in rows], ensure_ascii=False)
+
+
+def _drawing(conn, target):
+    """(the newest drawing on the board or in this reply, whether there is only a picture of another kind)."""
+    held = kids_boards.held(conn)
+    scene = target.scene.apply(held) if held else target.scene
+    pictures = [op for op in scene.items.values() if op["op"] == "draw"]
+    drawings = [op for op in pictures if op["id"] in target.drawings]
+    return drawings[-1] if drawings else None, bool(pictures)
+
+
+async def _keep(conn, target, store, home, said, speaker):
+    drawing, other = _drawing(conn, target)
+    if not drawing:
+        return ("not kept: this picture belongs to a tale, and only drawings can be kept. Say so." if other
+                else "not kept: there is no drawing on the board. Say so.")
+
+    def write():
+        return store.keep(home, drawing, _child(conn, said, speaker))
+
+    status, entry = await asyncio.to_thread(write)
+    if status == "full":
+        return (f"not kept: all {kept.LIMIT} places are taken. The oldest ones: {_named(entry[:NAMED])} Name them and ask which kept drawing may go. "
+                "After it is deleted, keep this one.")
+    return f"{'kept' if status == 'kept' else 'it was kept already'}: {_named([entry])} Say so in a few words."
+
+
+def _which(found, rows):
+    if not rows:
+        return "nothing is kept yet. Say so."
+    if not found:
+        return f"no kept drawing fits. {len(rows)} others are kept. Say so."
+    return f"{len(found)} fit, the newest ones: {_named(found[:NAMED])} Name these and ask which one."
+
+
+async def _show(conn, target, found, rows, sid):
+    if len(found) != 1:
+        return _which(found, rows)
+    if conn.sentence_id != sid:
+        return "stale: the user has moved on."
+    result, _ = put(conn, target, [found[0]["op"]])
+    if result != "queued":
+        return f"{result}: it cannot be shown now. Say so."
+    return f"queued: on the board: {_named(found)} Say so in a few words."
+
+
+async def _delete(conn, store, home, found, rows, said, asked, chosen):
+    """The first call only makes the robot ask. The drawing goes when the very next sentence is a yes to that question."""
+    turn, key = getattr(conn, "drawing_to_delete", None) or (0, "")
+    if turn == conn.turn_count:
+        return "not deleted: only one drawing at a time. Ask about the first one now."
+    conn.drawing_to_delete = None
+    entry = next((row for row in rows if row["id"] == key), None)
+    if entry and asked and turn == conn.turn_count - 1 and (not chosen or entry in found):
+        if _agrees(said, entry["title"]):
+            gone = await asyncio.to_thread(store.delete, home, key)
+            return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
+        if _NO & set(fold(said).split()):
+            return "not deleted: the user said no. The drawing stays."
+    if len(found) != 1:
+        return _which(found, rows)
+    conn.drawing_to_delete = (conn.turn_count, found[0]["id"])
+    return (f"not deleted yet: {_named(found)} Ask in one short question whether it should really be deleted. "
+            "Call delete again only when the answer is yes.")
+
+
+async def _do(conn, action, title, child, day, key, speaker):
+    target = board.hub.board(conn.device_id)
+    if target.binding != board.assignment(getattr(conn, "scope", None)):
+        return "stale: not possible now. Say so."
+    said, asked = _exchange(conn)
+    if action == "delete" and _ALL & set(fold(said).split()):
+        conn.drawing_to_delete = None
+        return ("not deleted: by voice only one drawing at a time. Say kindly that the parents can delete all of them on their own page, "
+                "and offer to delete a single one.")
+    try:
+        day = kept.day_of(day, date.today()) if day.strip() else None
+    except ValueError:
+        return "invalid: day is today, yesterday or YYYY-MM-DD. Retry once."
+    store, home, sid = kept.DrawingStore(_config(conn)), _household(conn), conn.sentence_id
+    if action == "keep":
+        return await _keep(conn, target, store, home, said, speaker)
+    rows = await asyncio.to_thread(store.list, home)
+    found = kept.find(rows, key=key.strip(), title=title, child=child, day=day)
+    if action == "show":
+        return await _show(conn, target, found, rows, sid)
+    if action == "delete":
+        return await _delete(conn, store, home, found, rows, said, asked, bool(key.strip() or title.strip() or child.strip() or day))
+    if not found:
+        return _which(found, rows)
+    return f"{len(found)} kept, the newest ones: {_named(found[:NAMED])} Name at most these {NAMED}."
+
+
+@register_function("board_keep", DESC, ToolType.SYSTEM_CTL)
+async def board_keep(conn, /, action="", title="", child="", day="", id="", _voice=None, **extra):
+    if action not in ("keep", "list", "show", "delete"):
+        return ActionResponse(Action.REQLLM, "invalid: action is keep, list, show or delete. Retry once.")
+    try:
+        result = await _do(conn, action, *(str(value or "") for value in (title, child, day, id)), _voice)
+    except Exception as exc:
+        log.warning("Kept drawings: %s failed (%s)", action, type(exc).__name__)
+        result = "failed: nothing was changed. Say that it did not work now."
+    return ActionResponse(Action.REQLLM, result)
