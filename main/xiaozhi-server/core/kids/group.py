@@ -542,17 +542,31 @@ _ALONE = re.compile(r"\begyed[uü]l\b", re.I)
 _PLAYS = re.compile(r"(?:(?:inkabb|csak|mar|is|szeretnek|akarok|jatszani|jatszanek|jatszom|jatszok|jatsszunk) ?)*")
 
 
-def alone(text):
-    """Whether somebody says "egyedül" and means it."""
-    return "?" not in text and not humor._QUOTES.search(text) and any(
-        _ALONE.search(said) and not re.search(r"\b(?:nem|ne|sem|se|nehogy)\b", fold(said)) for said in re.split(r"[.,!;:…]+", text))
+_WISHES = re.compile(r"\b(?:jatsz(?:om|ok|anek|unk)|jatsszunk|kvizez(?:ek|nek|zunk))\b"  # "Egyedül játszom", but not "játszottam"
+                     r"|(?=.*\b(?:szeretnek|akarok|kerek|legyen)\b).*\b(?:jatszani|kviz\w*|memori\w*|szokital\w*|talalos|amob\w*|mese\w*)\b")
+_BARE = frozenset(("egyedul", "inkabb", "csak")) | _NO | _YES | _AROUND
+
+
+def _bare(text):
+    """"Egyedül!" or "Nem, egyedül!" and nothing else."""
+    words = fold(text).split()
+    return "?" not in text and "egyedul" in words and set(words) <= _BARE
+
+
+def alone(text, group=None):
+    """Whether "egyedül" is about playing alone: a wish to play stands in the same clause, or it is the bare answer to "Beszállsz te is?"."""
+    if "?" in text or humor._QUOTES.search(text):
+        return False
+    clauses = [fold(said) for said in re.split(r"[.,!;:…]+|\b(?:[eé]s|de|mert|hogy)\b", text) if _ALONE.search(said)]
+    bare = group is not None and group.asked == GUEST and not group.turns and _bare(text)
+    return any((bare or _WISHES.search(words)) and not re.search(r"\b(?:nem|ne|sem|se|nehogy)\b", words) for words in clauses)
 
 
 def _for_one(conn, services, group, text, known):
     """The Plan of "Egyedül szeretnék játszani!" and nothing else: the group is over, and the game is for one."""
     from core.kids import modes
 
-    if not alone(text):
+    if not alone(text, group):
         return None
     wish = None
     for said, words in _clauses(text):
@@ -560,7 +574,7 @@ def _for_one(conn, services, group, text, known):
         around = " ".join(word for word in fold(rest).split() if word not in _AROUND)
         if _PLAYS.fullmatch(around) or _years(words) or _answered(said) is not None or _I_AM.fullmatch(words) and who.introduction(said, known):
             continue
-        if wish or not (wish := _wants(rest)):
+        if wish or not (wish := ("quiz", "") if re.fullmatch(r"kvizez(?:ek|nek)", around) else _wants(rest)):
             return None
     mode, request = wish or (group.mode, group.request)
     if mode == "story":
@@ -715,6 +729,8 @@ def _reply(conn, services, group, text, known):
         if answer or any(_JOINS.fullmatch(words) for _, words in _clauses(text)):
             return _joined(conn, services, group, [(group.guest, None)])
         return _on(conn, services, group) if answer is False and group.mode else None
+    if group.asked == HELP and _bare(text):  # Not together: the same child tries once more.
+        return _on(conn, services, replace(group, helped=False))
     if group.asked == HELP and answer:
         return _still(conn, say("group.help.yes"), replace(group, asked=""))
     if group.asked == HELP and answer is False:
@@ -833,9 +849,9 @@ def judged(conn, plan, query):
         return plan
     if group is None:  # After the goodbye anything but talk ends the memory of the group, too: a game, a tale, a lesson, a name, an age.
         other = plan.listener or plan.overheard or plan.question or plan.move.action not in ("ordinary", "routine") or getattr(conn, "lesson", None) \
-            or alone(humor._transcript(query))
+            or _ALONE.search(humor._transcript(query))
         return replace(plan, group=GONE) if _past(conn) and other else plan
-    if alone(humor._transcript(query)) and (plan.listener or plan.question):
+    if alone(humor._transcript(query), group) and (plan.listener or plan.question):
         return _one(plan)
     group = _settled(group, humor._transcript(query))
     talk = plan.move.action in ("ordinary", "game_talk")
@@ -973,7 +989,7 @@ def listener(conn, fallback, text):
     group, name = current(conn), fold(fallback.person.name)
     if not group:
         return fallback
-    if alone(text):
+    if alone(text, group):
         return fallback if name or fallback.known else who.Listener(person=who.Person(introduced=True, group=True))  # Asked for nothing.
     if not group.ready and (fallback.source == who.SAID or fallback.person.introduced and (who.changes(conn, fallback) or name and name in fold(text))):
         return fallback  # "Ketten vagyunk." was said before, but this child speaks of himself.
@@ -987,7 +1003,7 @@ def enter(conn, services, move, mode, text):
     from core.kids import level, modes, state
 
     group, request = _settled(_ready(conn), text), move.game.wanted if mode == "game" else ""
-    if not group or alone(text) or group.asked == PAIRS or mode == "story" or mode == "game" and (request not in OURS or request == games.MEMORY and not boards.connected(conn)):
+    if not group or alone(text, group) or group.asked == PAIRS or mode == "story" or mode == "game" and (request not in OURS or request == games.MEMORY and not boards.connected(conn)):
         return None
     same = (mode, request) == (group.mode, group.request)
     running = same and not group.done and state.open_game(conn) is not None
@@ -1017,7 +1033,7 @@ def passed_on(conn, wanted, text, wish):
     for name, age in wanted.players:
         if (name := said_by_child.name(name, text) or group and group.guest and fold(name) == fold(group.guest) and name) and not _is_pet(name, text) and fold(name) not in (fold(other) for other, _ in told):
             told.append((name, said_by_child.age(age, text)))
-    if wish is None or group and alone(text):
+    if wish is None or group and alone(text, group):
         return None
     if not (group and group.ready):
         before = [(player.name, player.age) for player in group.players if fold(player.name) not in (fold(name) for name, _ in told)] if group else []
@@ -1084,7 +1100,7 @@ def over_the_head(conn, wish, wanted, text):
     group = _ready(conn)
     if not group or not group.guest or wish is None or wish[0] == "story" or wanted.players:
         return ""
-    if alone(text) or not _stranger(group, text, who.known_names(conn, turn_record.bound(conn))):
+    if alone(text, group) or not _stranger(group, text, who.known_names(conn, turn_record.bound(conn))):
         return ""
     return " ".join(["Nothing was started.", *about_guest(group)])
 

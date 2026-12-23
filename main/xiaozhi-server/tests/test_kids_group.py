@@ -1165,14 +1165,13 @@ def test_a_pet_the_model_passes_on_is_no_player(party):
     assert party.group is None
 
 
-def test_who_would_rather_play_alone_can_end_the_group_first(party):
+def test_who_would_rather_play_alone_need_not_end_the_group_first(party):
     party.say(TWO)
     party.say(party.right() + " Miért?", "Mert úszik. Jöhet a következő?")
     party.say("Marci vagyok, kvízezzünk!")
-    party.say("Egyedül kvízeznék!", "Akkor előbb fejezzük be ezt a játékot. Jó?")
-    assert has(party.say("Hagyjuk abba!"), "group.end")
-    party.say("Marci vagyok, kvízezzünk!")
-    assert party.group is None and party.game.item["band"] == "10-13"
+    said = party.say("Egyedül kvízeznék!")
+    assert party.calls == 0
+    plays_alone(party, said)
 
 
 @pytest.mark.parametrize("name, text, pet", [
@@ -1192,7 +1191,7 @@ def plays_alone(party, first):
 
 
 @pytest.mark.parametrize("before", [[], ["Marci vagyok, kvízezzünk!"], ["Marci vagyok, kvízezzünk!", "Nem!"]])
-@pytest.mark.parametrize("text", ["Egyedül szeretnék játszani!", "Nem, egyedül szeretnék játszani!", "Egyedül akarok kvízezni!", "Kvízezzünk, de egyedül!"])
+@pytest.mark.parametrize("text", ["Egyedül szeretnék játszani!", "Nem, egyedül szeretnék játszani!", "Egyedül akarok kvízezni!", "Egyedül kvízezek!"])
 def test_a_plain_alone_ends_the_group_and_starts_the_game_for_one(party, before, text):
     party.say(TWO)
     party.say(party.right())
@@ -1277,3 +1276,49 @@ def test_a_guest_does_not_swallow_the_question_for_the_age(party):
     assert has(party.say("Nem!"), "group.age") and party.group.asked == group.AGE
     party.say("Hét.")
     assert party.group.player.age == 7 and party.game.item["band"] == "7-9"
+
+
+@pytest.mark.parametrize("text", ["Egyedül!", "Nem, egyedül!", "Nem, inkább egyedül."])
+def test_a_bare_alone_answers_the_question_whether_to_join(party, text):
+    party.say(TWO)
+    party.say("Marci vagyok, kvízezzünk!")
+    said = party.say(text)
+    assert party.calls == 0
+    plays_alone(party, said)
+
+
+@pytest.mark.parametrize("text", ["Egyedül!", "Nem, egyedül!", "Nem, inkább egyedül."])
+@pytest.mark.parametrize("request_", ["kvízezzünk!", "mondj egy találós kérdést!", "játsszunk szókitalálót!"])
+def test_a_bare_alone_after_the_call_for_help_lets_the_first_child_try(party, request_, text):
+    party.say(f"Panni és Zsombi vagyunk, {request_}")
+    item = getattr(party.game, "riddle", party.game).item
+    assert has(party.say(party.wrong()), "group.help")
+    said = party.say(text)
+    assert party.calls == 0 and item["question"] in said and item["explanation"] not in said and party.turn == "Panni"
+    assert getattr(party.game, "riddle", party.game).item == item and state.open_game(party.real)
+    assert has(party.say(party.right()), "group.right.name") and party.turn == "Zsombi" and not party.group.together
+
+
+NOT_ALONE = ["Egyedül öltöztem fel! Kvízezzünk!", "Egyedül öltöztem fel ma! Jöhet a következő kérdés!", "Ezt egyedül tudtam! Mehet tovább!",
+             "Igen, és most egyedül válaszolok!", "Panni egyedül kitalálta! Kérek egy új kérdést!", "Egyedül szeretném kitalálni!",
+             "Egyedül alszom ma, mesélj egy mesét!", "Egyedül öltöztem fel és kvízezzünk!", "Tegnap egyedül kvízeztem. Kvízezzünk!", "Egyedül!",
+             "Egyedül vagyok itthon.", "Egyedül érzem magam.", "Félek egyedül!"]
+
+
+@pytest.mark.parametrize("before", ["", "right", "wrong"])
+@pytest.mark.parametrize("text", NOT_ALONE)
+def test_any_other_alone_means_nothing_for_the_group(party, before, text):
+    party.say(TWO if before else "Panni és Zsombi vagyunk!")
+    if before:
+        party.say(getattr(party, before)())
+    party.say(text, [("start_mode", dict(kind="quiz"))], "Rendben!")
+    assert names(party) == ["Panni", "Zsombi"]
+
+
+@pytest.mark.parametrize("text, means", [
+    ("Egyedül szeretnék játszani!", True), ("Egyedül kvízezek!", True), ("Egyedül akarok memóriát játszani!", True), ("Most egyedül játszom.", True),
+    ("Én inkább egyedül játszanék veled valamit!", True), ("Egyedül kérek egy találós kérdést!", True), ("Jó volt egyedül játszani, kvízezzünk!", False),
+    ("Egyedül játszottam tegnap, kvízezzünk!", False), ("Nem akarok egyedül játszani!", False), ("Egyedül megnyertem a kvízt!", False),
+    *((text, False) for text in NOT_ALONE)])
+def test_alone_counts_only_with_a_wish_in_its_clause(text, means):
+    assert group.alone(text) is means
