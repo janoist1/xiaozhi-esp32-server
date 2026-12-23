@@ -59,12 +59,13 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
     # 跳过旧句子残留音频
     if sentence_id is not None and sentence_id != conn.sentence_id:
         return
+    sid = conn.sentence_id  # A newer turn may own the connection after any await below.
 
     if consent.enabled(conn) and audios is not None and len(audios):
         _begin_playback(conn)
 
     if conn.tts.tts_audio_first_sentence:
-        conn.logger.bind(tag=TAG).info(f"发送第一段语音: {clean(conn.sentence_id, text)}")
+        conn.logger.bind(tag=TAG).info(f"发送第一段语音: {clean(sid, text)}")
         conn.tts.tts_audio_first_sentence = False
 
     if sentenceType == SentenceType.FIRST:
@@ -73,20 +74,19 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
             hasattr(conn, "audio_rate_controller")
             and conn.audio_rate_controller
             and getattr(conn, "audio_flow_control", {}).get("sentence_id")
-            == conn.sentence_id
+            == sid
         ):
-            sid = conn.sentence_id  # A newer turn may own the connection when the message goes out.
             conn.audio_rate_controller.add_message(
                 lambda: send_tts_message(conn, "sentence_start", text, sid)
             )
         else:
             # 新句子或流控器未初始化，立即发送
-            await send_tts_message(conn, "sentence_start", text)
+            await send_tts_message(conn, "sentence_start", text, sid)
 
     await sendAudio(conn, audios)
     # 发送句子开始消息
     if sentenceType is not SentenceType.MIDDLE:
-        conn.logger.bind(tag=TAG).info(f"发送音频消息: {sentenceType}, {clean(conn.sentence_id, text)}")
+        conn.logger.bind(tag=TAG).info(f"发送音频消息: {sentenceType}, {clean(sid, text)}")
 
     # 发送结束消息（如果是最后一个文本）
     # 通话需要维持speaking状态

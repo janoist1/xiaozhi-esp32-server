@@ -28,9 +28,13 @@ _NUMBER = re.compile(_LEAD + rf"""(?:
     |{_PAGE}ra\ (?:be\ )?(?:szeretnek|szeretnenk|akarok|akarunk)\ (?:be)?lepni
     |(?:kerek|kernek|kerem|szeretnek|mondj|mondd|adj)(?:\ egy|\ a)?(?:\ uj)?\ belepo\ ?szamot(?:\ {_PAGE}hoz)?
     )""".replace("\n", "").replace("    ", "") + _TAIL)
-_AGAIN = re.compile(_LEAD + rf"(?:{_SAY} a (?:belepo ?)?szamot|a (?:belepo ?)?szamot {_SAY})" + _TAIL)
-_REPEAT = re.compile(_LEAD + rf"(?:{_SAY}|meg egyszer)" + _TAIL)  # only straight after the number
-_OUT = re.compile(_LEAD + rf"(?:(?:leptess|jelentkeztess) ki mindenkit|mindenkit (?:leptess|jelentkeztess) ki)(?: {_PAGE}rol)?" + _TAIL)
+_AGAIN = re.compile(_LEAD + rf"(?:{_SAY} a belepo ?szamot|a belepo ?szamot {_SAY})" + _TAIL)
+_REPEAT = re.compile(_LEAD + rf"(?:{_SAY}(?: a szamot)?|a szamot {_SAY}|meg egyszer)" + _TAIL)  # only straight after the number
+# Said in a hurry, often as the answer to NOTICES. The model cannot do it, so more forms than elsewhere.
+_PUT = r"(?:leptess(?:el)?|lepj|jelentkeztess(?:el)?)"
+_OUT = re.compile(r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|leptunk be|leptem be)) )*" + _LEAD
+                  + rf"(?:{_PUT} ki (?:onnan )?mindenkit|mindenkit {_PUT} ki)(?: {_PAGE}rol| onnan)?"
+                  + r"(?: (?:most|azonnal|rogton|gyorsan|legy szives|legyszives|legyszi|kerlek|koszonom|koszi))*")
 
 ASKED = "Előbb válaszolj a kérdésemre, utána kérj belépő számot!"
 SIGNED_OUT = "Kész, mindenkit kiléptettem a családi oldalról."

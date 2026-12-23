@@ -13,6 +13,7 @@ import pytest
 from loguru import logger
 
 from core import portal
+from core.device_scope import project_config
 from core.kids import listener
 from core.ota import consent
 from core.portal import Sessions, voice
@@ -47,7 +48,7 @@ NUMBER = ["Szülői belépés", "Szülői belépést kérek!", "Kérek szülői 
 ORDINARY = ["Kérek egy számot!", "Mondj egy számot tíz és húsz között!", "Be szeretnék lépni a kastélyba.", "A herceg be akart lépni a családi házba.", "Belépő", "Belépő nélkül nem lehet bemenni.",
             "Mi az a belépő szám?", "Nem kérek belépő számot.", "Ne mondd a belépő számot!", "Szülői értekezlet lesz holnap.", "Szülői belépés tilos!", "Mesélj egy mesét a családi oldalról!",
             "Apa azt mondta: „Szülői belépés”", "Hogyan lehet belépni a családi oldalra?", "Tizenkettő", "Mondd még egyszer!", "Mondd még egyszer a számot!", "Lépj ki!", "Léptess ki!",
-            "Mindenkit szeretek.", "Ki léptet ki mindenkit?", "Ne léptess ki mindenkit!", "Kérek jegyet és belépőt az állatkertbe."]
+            "Mindenkit szeretek.", "Ki léptet ki mindenkit?", "Ne léptess ki mindenkit!", "Nem mi voltunk.", "A király azt mondta: léptess ki mindenkit!", "Kérek jegyet és belépőt az állatkertbe."]
 
 
 class Conn:
@@ -128,15 +129,18 @@ async def test_clear_wordings(home):
     conn = await connect(home)
     for text in NUMBER:
         assert voice._wanted(conn, text) == "number", text
-    for text in ("Léptess ki mindenkit!", "Mikrobi, léptess ki mindenkit a családi oldalról!", "Mindenkit léptess ki!", "Jelentkeztess ki mindenkit!"):
+    for text in ("Léptess ki mindenkit!", "Mikrobi, léptess ki mindenkit a családi oldalról!", "Mindenkit léptess ki!", "Jelentkeztess ki mindenkit!",
+                 "Nem mi voltunk, léptess ki mindenkit!", "Jaj, nem én voltam! Léptess ki mindenkit!", "Nem, léptess ki mindenkit!", "Léptess ki mindenkit, légy szíves!",
+                 "Léptess ki mindenkit most azonnal!", "Léptessél ki mindenkit!", "Lépj ki mindenkit!"):
         assert voice._wanted(conn, text) == "out", text
     for text in ORDINARY:
         assert voice._wanted(conn, text) is None, text
     home.sessions.number(home.a.scope)
-    assert voice._wanted(conn, "Mondd még egyszer a számot!") == voice._wanted(conn, "A belépő számot mondd újra!") == "number"
-    assert voice._wanted(conn, "Mondd még egyszer!") is None  # It may belong to a quiz question.
+    assert voice._wanted(conn, "Mondd még egyszer a belépő számot!") == voice._wanted(conn, "A belépő számot mondd újra!") == "number"
+    for text in ("Mondd még egyszer!", "Mondd újra a számot!"):
+        assert voice._wanted(conn, text) is None  # It may belong to a quiz question.
     conn.sentence_id = private_speech.new_sid()
-    assert voice._wanted(conn, "Mondd még egyszer!") == voice._wanted(conn, "Még egyszer!") == "number"
+    assert voice._wanted(conn, "Mondd még egyszer!") == voice._wanted(conn, "Még egyszer!") == voice._wanted(conn, "Mondd újra a számot!") == "number"
     for text in ORDINARY:
         assert "egyszer" in text or voice._wanted(conn, text) is None, text
     conn.stop_event.set()
@@ -151,7 +155,7 @@ async def test_nothing_without_the_key_the_demo_or_the_portal(home):
 
     async def nothing():
         assert not voice.ready(conn) and not voice.holds(conn)
-        for text in (*NUMBER, "Mondd még egyszer a számot!", "Léptess ki mindenkit!"):
+        for text in (*NUMBER, "Mondd még egyszer a belépő számot!", "Léptess ki mindenkit!"):
             assert not await voice.handle(conn, text)
         conn.portal_wish = time.monotonic()
         await silence(conn)
@@ -206,12 +210,19 @@ def assert_no_digits(home, conn, captured, digits):
         assert not any(re.search(rf"\b{word}\b", said) for word in spoken_words(digits)), line
 
 
+def _parts(value):
+    if isinstance(value, (tuple, list)):
+        return [part for item in value for part in _parts(item)]
+    return [value]
+
+
 ENGINES = {
     "streaming": lambda: {"azure": FakeSSML("azure", {})},
     "fallback": lambda: {"azure": Fake("azure", {"mode": "error"}), "piper": Fake("piper", {})},
     "crash": lambda: {"azure": Fake("azure", {"mode": "crash"}), "piper": Fake("piper", {})},
     "broken": lambda: {"azure": Fake("azure", {"mode": "broken"})},
     "failed": lambda: {"azure": Fake("azure", {"mode": "error"})},
+    "empty": lambda: {"azure": Fake("azure", {"mode": "empty"})},
 }
 
 
@@ -224,7 +235,7 @@ async def test_digits_reach_only_the_voice_and_the_robot(home, caplog, way, engi
     sink = logger.add(captured.append, level=0)
     conn = await connect(home, engines=made, default="azure", fallback=["piper"])
     try:
-        with patch.object(barge_in.barge_in_record, "enabled", return_value=True), patch.object(barge_in, "_Session") as recording, \
+        with patch.object(barge_in.barge_in_record, "enabled", return_value=True), patch.object(barge_in, "_Session") as recording, patch.object(barge_in, "sent_audio") as reference, \
                 patch.object(home.a.history, "enabled", True):
             conn.story_active = True
             if way == "wording":
@@ -237,6 +248,7 @@ async def test_digits_reach_only_the_voice_and_the_robot(home, caplog, way, engi
             assert barge_in.intercept(conn, b"\0" * 1920, True) and not recording.called  # The microphone hears the number, too.
             digits = digits_of(home)
             await conn.played()
+        assert not reference.called and not any(isinstance(part, (bytes, bytearray)) for c in conn.report_queue.put.call_args_list for part in _parts(c.args))
         home.a.history.pending.join()
         captured += [r.getMessage() for r in caplog.records]
         assert captured and conn.story_active
@@ -244,10 +256,10 @@ async def test_digits_reach_only_the_voice_and_the_robot(home, caplog, way, engi
         assert not conn.dialogue.dialogue and conn._playback_only_sid == conn.sentence_id
         asked = " ".join(text for engine in made.values() for text, *_ in engine.calls)
         assert spoken_words(digits)[0] in hu_normalize.normalize(asked)  # The service has to get it.
-        if engines != "failed":
+        if engines not in ("failed", "empty"):
             # With soxr (as on the Pi) a stream that breaks at once gives no sound, and a piece without sound is not shown.
             assert re.sub(r"\D", "", conn.shown) == digits or engines == "broken" and not conn.shown
-        if engines not in ("failed", "broken"):
+        if engines not in ("failed", "empty", "broken"):
             assert "Mondom a belépő számot" in conn.shown and "Három percig jó" in conn.shown and "senkinek ne mondd el" in conn.shown
             assert getattr(conn, "_barge_pending_ref", None) in (None, bytearray())
         rows = home.a.history.read(home.a.history.dates()[0]) if way == "wording" else []
@@ -442,21 +454,51 @@ async def test_cut_off_notice_comes_again_but_not_for_ever(home):
         c.stop_event.set()
 
 
+@run
+async def test_a_newer_turn_does_not_unmask_the_number(home):
+    conn = await connect(home)
+    lines = []
+    sink = logger.add(lines.append, level=0)
+    try:
+        for _ in range(2):
+            sid = conn.sentence_id = private_speech.new_sid()
+
+            async def newer(*_):
+                conn.sentence_id = "newer"
+            conn.tts.tts_audio_first_sentence = True
+            with patch.object(send, "send_tts_message", AsyncMock(side_effect=newer)), patch.object(send, "sendAudio", AsyncMock(side_effect=newer)):
+                await send.sendAudioMessage(conn, send.SentenceType.FIRST, None, "A belépő szám: 47, 83, 12", sid)
+        written = "".join(map(str, lines))
+        assert "FIRST" in written and "belépő szám: …" in written and not re.search("47|83", written)
+    finally:
+        logger.remove(sink)
+        conn.stop_event.set()
+
+
 # --- The tool ---------------------------------------------------------------------------------------------------------------------------
 
 @run
 async def test_tool_is_offered_last_and_only_when_ready(home):
+    named = []
     for svc in (home.a, home.b):
         conn = await connect(home, svc)
-        conn.config = {"Intent": {"function_call": {"functions": []}}, "selected_module": {"Intent": "function_call"}, "TTS": {}}
+        # As every robot but the owner's gets it: all local tools are named there.
+        base = {"Intent": {"function_call": {"functions": []}}, "selected_module": {"Intent": "function_call"}, "TTS": {}}
+        conn.config = {**base, **project_config(dict(home.registry.config, **base), svc.scope)}
+        named.append("parent_sign_in" in conn.config["Intent"]["function_call"]["functions"])
         tools = lambda: list(executor.ServerPluginExecutor(conn).get_tools())  # noqa: E731
         with_it = tools()
         assert with_it[-1] == "parent_sign_in"
         conn.device_key_verified = False
         assert tools() == with_it[:-1]
+        with patch.object(home.registry, "portal", None):
+            conn.device_key_verified = True
+            assert tools() == with_it[:-1]
+        conn.device_key_verified = False
         result = await plugin.parent_sign_in(conn)
         assert result.action == plugin.Action.REQLLM and not getattr(conn, "portal_wish", None)
         conn.stop_event.set()
+    assert True in named
     assert plugin.DESC["function"]["parameters"]["properties"] == {} and len(json.dumps(plugin.DESC)) < 420
 
 

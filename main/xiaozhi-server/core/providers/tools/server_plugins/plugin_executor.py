@@ -128,7 +128,7 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 合并所有需要的函数
         # Adding a set element can reorder unrelated tools and change the cached prompt.
-        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n not in board.TOOLS]))
+        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n not in (*board.TOOLS, "parent_sign_in")]))
         if getattr(self.conn, "intent_type", self.config["selected_module"]["Intent"]) == "function_call":
             all_required_functions += board.TOOLS
             if kids.enabled(self.conn):

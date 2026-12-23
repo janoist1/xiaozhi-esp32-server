@@ -482,7 +482,7 @@ function kids(data) {
 }
 
 function usage(data) {
-  const labels = {turns:"forduló", minutes:"perc beszéd", llm_calls:"MI-kérés", characters:"kimondott karakter"};
+  const labels = {turns:"forduló", minutes:"perc beszéd", llm_calls:"MI-kérés"};
   el("month").replaceChildren(...Object.entries(labels).map(([k, label]) => metric(data.month[k], label)));
   el("usageDays").replaceChildren(...data.days.map(row => box("entry", make("strong", day(row.date)),
     ...Object.entries(labels).map(([k, label]) => box("metric", make("span", number(row[k])), make("small", label))))));

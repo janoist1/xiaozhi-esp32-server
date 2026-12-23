@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from multidict import CIMultiDict
 from aiohttp import web
 
 from core import portal
@@ -127,6 +128,40 @@ async def test_invented_cookies_and_links_cost_nothing(home):
                 assert (await home.public.get(API + name, headers=auth)).status == 401
             assert (await post(home, "logout", {}, auth=auth)).status == 401
             assert (await post(home, "login", dict(token=value))).status == 401
+
+
+@run
+async def test_busy_workers_tell_nothing_and_use_up_no_try(site):  # noqa: F811
+    home = mount(site, parent_pin=True)
+    await admin(home, "pin", {"pin": "246810"})
+    live = number(home)
+    good = dict(code=home.codes[0], number=live.digits, pin="246810")
+    with patch.object(routes, "WORKERS", 0):
+        answers = [await post(home, "signin", body, source=f"198.51.100.{i}") for i, body in enumerate([good, dict(good, number="1" * 10)] * 4)]
+    assert {(r.status, r.text) for r in answers} == {(503, answers[0].text)}
+    assert (await post(home, "signin", good)).status == 200
+
+
+@run
+async def test_a_body_that_never_comes(home):
+    async def nothing():
+        await asyncio.Event().wait()
+
+    stream = SimpleNamespace(content_length=100, content_type="application/json", headers=CIMultiDict({**GUARDS, "Content-Type": "application/json"}),
+                             content=SimpleNamespace(readany=nothing))
+    with patch.object(routes, "BODY_WAIT", .01), pytest.raises(web.HTTPRequestTimeout):
+        await routes.read_body(stream, GUARDS["Origin"])
+    with patch.object(routes, "read_body", side_effect=AssertionError("read")):  # Without a session nothing is read.
+        for path in ("logout", "logout-all", "approve", "board/create"):
+            assert (await post(home, path, {})).status == 401
+
+
+@run
+async def test_no_number_before_there_is_a_code(site):  # noqa: F811
+    home = mount(site)
+    assert home.sessions.ready(home.a.scope)
+    home.sessions.robots.pop("unit1")
+    assert not home.sessions.ready(home.a.scope)
 
 
 @run

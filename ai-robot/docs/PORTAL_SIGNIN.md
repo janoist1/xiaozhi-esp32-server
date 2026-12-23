@@ -28,7 +28,7 @@ puts it into the history as any sentence; it is used or expired soon.)
 
 ## The number
 - 10 digits, spoken as five pairs from 10 to 99 (5.9 billion). In memory only, bound to the robot's present assignment. One live number per robot, valid
-  for 3 minutes, used once. Within that time "Mondd még egyszer!" and a new request repeat the same number, with the time that is left ("Egy percig jó.").
+  for 3 minutes, used once. Straight after it "Mondd még egyszer!", and within that time a new request or "Mondd még egyszer a belépő számot!", repeat the same number, with the time that is left ("Egy percig jó.").
 - At most 10 new numbers an hour per robot. Then the robot says plainly when to try again; the owner can lift this in the private admin.
 - Only on a connection that proved the robot's device key, by a flag of its own taken from the key fingerprint (`ota_verified` also needs the OTA store).
   Never in the public demo.

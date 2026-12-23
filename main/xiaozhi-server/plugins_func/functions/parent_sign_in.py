@@ -7,7 +7,8 @@ DESC = {
     "function": {
         "name": "parent_sign_in",
         "description": "A parent wants to sign in to the family web page (\"családi oldal\") or asks for its sign-in number. "
-                       "Say nothing: the robot says the number itself afterwards. Never invent one.",
+                       "Say nothing: the robot says the number itself afterwards. Never invent one. "
+                       "You cannot sign anybody out: for that they say \"Léptess ki mindenkit!\".",
         "parameters": {"type": "object", "properties": {}, "required": []},
     },
 }

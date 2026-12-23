@@ -341,8 +341,9 @@ class Sessions:
     # --- The number ----------------------------------------------------------------------------------------------------
 
     def ready(self, scope):
-        """Whether a number can lead to a sign-in. In memory only."""
-        return bool(self.trusted) and (not self.pin_required or bool((self.robots.get(scope.device_id) or {}).get("pin")))
+        """Whether a number can lead to a sign-in: the owner has opened the admin's page, which makes the code. In memory only."""
+        robot = self.robots.get(scope.device_id)
+        return bool(self.trusted and robot and robot["code"] and (robot.get("pin") or not self.pin_required))
 
     def _live(self, device):
         number = self.numbers.get(device)

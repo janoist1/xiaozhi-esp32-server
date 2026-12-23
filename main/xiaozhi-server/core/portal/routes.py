@@ -19,6 +19,7 @@ STATIC = Path(__file__).parent / "static"
 COOKIE = "__Host-mikrobi_portal"
 BODY_LIMIT = 16 * 1024
 WORKERS = 8
+BODY_WAIT = 10  # seconds
 FAILED = "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!"
 LIMITED = ("login", "signin", "approve")
 SELECTORS = {"scope", "device", "device_id", "device-id", "household", "profile", "session_id"}
@@ -55,10 +56,17 @@ async def read_body(request, base):
     if (request.content_length or 0) > BODY_LIMIT:
         raise web.HTTPRequestEntityTooLarge(max_size=BODY_LIMIT, actual_size=request.content_length)
     raw = bytearray()
-    while chunk := await request.content.readany():
-        if len(raw) + len(chunk) > BODY_LIMIT:
-            raise web.HTTPRequestEntityTooLarge(max_size=BODY_LIMIT, actual_size=len(raw) + len(chunk))
-        raw.extend(chunk)
+
+    async def read():
+        while chunk := await request.content.readany():
+            if len(raw) + len(chunk) > BODY_LIMIT:
+                raise web.HTTPRequestEntityTooLarge(max_size=BODY_LIMIT, actual_size=len(raw) + len(chunk))
+            raw.extend(chunk)
+
+    try:
+        await asyncio.wait_for(read(), BODY_WAIT)
+    except asyncio.TimeoutError:
+        raise web.HTTPRequestTimeout()
     body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
     if not isinstance(body, dict) or SELECTORS.intersection(body):
         raise ValueError()
@@ -115,11 +123,16 @@ def _mount(app, scopes, base, board_base):
 
     app.cleanup_ctx.append(watch)
 
+    # Kept in memory: file work for anonymous visitors would share its threads with the robots.
+    pages = {name: ((STATIC / name).read_bytes(), kind) for name, kind in
+             (("index.html", "text/html"), ("portal.css", "text/css"), ("portal.js", "text/javascript"))}
+
     async def page(request):
         name = request.match_info.get("name", "index.html")
-        if name not in ("index.html", "portal.css", "portal.js"):
+        if name not in pages:
             return error(404)
-        return web.FileResponse(STATIC / name)
+        body, kind = pages[name]
+        return web.Response(body=body, content_type=kind, charset="utf-8")
 
     for path in ("/portal", "/portal/", "/portal/login", "/portal/static/{name}"):
         app.router.add_get(path, page)
@@ -183,18 +196,20 @@ def _mount(app, scopes, base, board_base):
             return response
         if SELECTORS.intersection(request.query):
             return error(400)
-        params = dict(request.query) if request.method == "GET" else await read_body(request, base)
         # All this is in memory, so that a flood of wrong tries, invented cookies or links takes no worker, no lock of the file and no file.
         token, number = request.cookies.get(cookie), None
-        if action[1] != "signin" and not (sessions.known(params.get("token"), "login") if action[1] == "login" else sessions.known(token)):
+        if action[1] not in ("signin", "login") and not sessions.known(token):
             return error(401)
+        params = dict(request.query) if request.method == "GET" else await read_body(request, base)
+        if action[1] == "login" and not sessions.known(params.get("token"), "login"):
+            return error(401)
+        if len(pending) >= WORKERS:  # Before the number: the answer tells nothing about it, and no try is used up.
+            return error(503)
         if action[1] in ("signin", "approve"):
             number = sessions.trusted and (sessions.check(params.get("number"), code=params.get("code")) if action[1] == "signin"
                                            else sessions.check(params.get("number"), token=token))
             if not number:
                 return error(401, FAILED, **({"reason": "number"} if action[1] == "approve" else {}))
-        if len(pending) >= WORKERS:
-            return error(503)
         # Keep counting a cancelled request until its worker actually finishes.
         task = asyncio.create_task(dispatch(request, action, params, number))
         pending.add(task)
