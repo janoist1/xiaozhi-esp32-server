@@ -128,7 +128,7 @@ def _plan(conn, wanted, text, speaker):
         return modes.Plan(step) if step and step.text else None
     asked = getattr(conn, "kids_question", None)
     if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
-        if wanted.kind == TALE and wanted.topic and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
+        if wanted.kind == TALE and _names_topic(wanted.topic) and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
             asked = replace(asked, request=f"Kérek egy mesét! {_tale_words(wanted.topic)}")
         return modes.resume(conn, services, asked, _reply(conn, services, asked, wanted, text))
     listener = who.resolve(conn, services, text, speaker, request=True)
@@ -275,6 +275,11 @@ _TALE_KINDS = dict(mese="mesét", nepmese="népmesét", monda="mondát", legenda
 def _tale_words(topic):
     """The topic in the form a child uses: "magyar népmese" finds a prepared tale like "Kérek egy magyar népmesét!"."""
     return " ".join(_TALE_KINDS.get(fold(word), word) for word in (topic or "").split())
+
+
+def _names_topic(topic):
+    """Not "mese" or "esti mese", which would only replace the dragon the child has asked for."""
+    return not set(fold(_tale_words(topic)).split()) <= story_mode.NOTHING | modes._TALE_WORDS
 
 
 def as_lesson(conn, wanted, text, speaker):

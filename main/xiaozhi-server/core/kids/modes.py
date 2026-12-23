@@ -75,7 +75,7 @@ def route(conn, query, speaker, move):
 
 
 def _route(conn, query, speaker, move, asked):
-    if move.action == "game_talk" and story_mode.enabled(conn) and wants_tale(query):
+    if move.action == "game_talk" and story_mode.enabled(conn) and (wants_tale(query) or story_mode.goes_back(conn, query)):
         move = humor.RiddleMove("ordinary")  # A tale ends the game.
     plan = Plan(move)
     services = turn_record.bound(conn)
@@ -120,19 +120,22 @@ def _route(conn, query, speaker, move, asked):
                 return Plan(games.menu(boards.connected(conn)), overheard=plan.overheard)
         if move.action in ("get_riddle", "quiz", "game"):
             mode = "riddle" if move.action == "get_riddle" else move.action
-        elif move.action == "ordinary" and (story or getattr(conn, "story_active", False)):
+        elif move.action == "ordinary" and (story or getattr(conn, "story_active", False) or story_mode.enabled(conn) and story_mode.goes_back(conn, text)):
             mode = "story"
         else:
             return plan
         listener = who.resolve(conn, services, text, speaker, request=True)
         if mode == "game" and languages.is_request(move.game.wanted) and listener.adult:
             return plan  # Adults keep the free lesson.
+        if story and mode == "story" and asked and asked.mode == "story" and (said := story_mode.beside_telling(text)) is not None:
+            reply = said and who.answer(conn, services, said, asked) or who.reply(conn, listener, asked)
+            return resume(conn, services, asked, reply)  # "Bence vagyok, mesélj!" answers our question.
         if mode != "story" or story:
             plan = enter(conn, services, move, mode, listener, text)
             if not plan.question and not plan.group and listener.name and who.changes(conn, listener):
                 plan = replace(plan, lead=lines.of(conn).say("who.hello", name=listener.name))
             return plan
-        return Plan(move, listener, tale=getattr(conn, "kids_tale", False))  # "Folytasd!"
+        return Plan(move, listener, tale=bool(getattr(conn, "story_told", False)))  # "Folytasd!"
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)
         return plan  # Never cost the child the riddle or the tale.
@@ -278,6 +281,8 @@ def finish(conn, plan):
 def begin_story(conn, plan, sid):
     """Choose the rules for a story turn. Other turns get none."""
     conn.kids_story, conn.kids_tale = None, False
+    if getattr(conn, "story_active", False):
+        conn.story_told = plan.tale  # Kept when the voice changes back, for "Folytasd a mesét!".
     if not getattr(conn, "story_active", False) or not plan.listener:
         return
     conn.kids_tale = plan.tale

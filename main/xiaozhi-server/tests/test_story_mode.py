@@ -15,13 +15,22 @@ TALES = ("Mesélj egy mesét!", "Mondj egy mesét!", "Mondana egy mesét az unok
          "Mesélj nekünk a három kismalacról!", "Mesélj nekünk egy történetet a tengerről!", "Kérek egy esti mesét!", "mondj egy mesét a rókáról", "Robi, mesélj!",
          "Mesélj, Robi!", "Szia Robi! Mesélj!", "Öö, mesélj!", "Hmm... mesélj egy mesét!", "Mesélnél valamit?", "Mesélj egyet!", "Mesélj még egyet!", "Mesét!",
          "Kérlek szépen, mesélj!", "Mesélj az unokámnak!", "Hét éves vagyok, mesélj!", "Zsófi vagyok, mesélj egy mesét!", "Hagyjuk abba, mesélj!",
-         "Nem tudok aludni, mesélj egy mesét!", "Mesélj egy mesét, ami nem ijesztő!", "Mondj egy mesét a Holdról!", "Ne azt! Mesélj egy mesét a rókáról!")
+         "Nem tudok aludni, mesélj egy mesét!", "Mesélj egy mesét, ami nem ijesztő!", "Mondj egy mesét a Holdról!", "Ne azt! Mesélj egy mesét a rókáról!",
+         # Recognised without punctuation.
+         "Nem tudok aludni mesélj egy mesét", "Nem akarok játszani mesélj egy mesét", "Nem ezt mesélj egy mesét a rókáról", "Mesélj egy mesét ami nem ijesztő",
+         "Mesélj egy mesét ne legyen ijesztő", "Mesélj egy mesét mert nem tudok aludni", "Mesélj egy mesét de ne legyen benne farkas",
+         "Nem tudok aludni kérek egy mesét", "Kérek egy mesét ami nem ijesztő", "Nem tudok aludni mesélj nekem egy történetet", "Azt szeretném hogy mesélj egy mesét",
+         "Nem tudom mit csináljak mondj egy mesét", "Elmesélnél egy mesét", "Mesélsz egy mesét")
 TALK = ("Mesélj valamit, mit tudsz csinálni?", "Mesélj valamit mit tud csinálni", "Robi, mesélj valamit, mit tudsz!", "Öö, mesélj valamit, mit tudsz csinálni?",
         "Mesélj magadról!", "Mesélj, milyen napod volt!", "Mesélj a Holdról!", "meselj a holdrol", "Mesélj a dinoszauruszokról!", "Mesélj, hogyan működik a hajó!",
         "Miről szól a mese?", "Szereted a meséket?", "Mondj valamit, szereted a meséket?", "Milyen meséket tudsz?", "Köszönöm a mesét", "Mi újság? Mesélj!",
         "Mesélj egy viccet!", "Mesélj egy találós kérdést!", "Mesélek neked egy mesét!", "Szeretnék mesélni neked egy mesét!", "Mesélj a kistestvéremről!",
         "Mesélj a kisbolygókról!", "Mesélj a kiskutyámról!", "Ne mesélj most", "Nem mondtam, hogy mesélj egy mesét!", "Nem szeretném, ha mesélnél!",
-        "Elég a meséből", "Kérdezz ki a meséből!", "Milyen idő van?")
+        "Elég a meséből", "Kérdezz ki a meséből!", "Milyen idő van?",
+        "Ne mesélj egy mesét!", "Ne is mesélj egy mesét", "Ne most mesélj egy mesét", "Nem kérek mesét", "Nem kérek most mesét", "Nem akarok mesét hallgatni",
+        "Mesét nem kérek", "Nem mondtam hogy mesélj egy mesét", "Nem szeretném ha mesélnél egy mesét", "Nem kérek mesét mondj egy viccet",
+        "Mondj egy viccet ne mesét", "Nem tudom milyen meséket tudsz", "Miért nem mesélsz egy mesét", "Szeretnék mesét írni", "Kérek segítséget egy mesét kell írnom",
+        "Mesélj egy történetet magadról", "Mesélj egy történetet a napodról", "Mesélj a kiskutyáról!")
 OPEN = ("Mesélj a farkasról!", "Mesélj egy sárkányról!", "Mesélj a királylányról!", "Mesélj Annának a kutyájáról!", "Mesélj még!", "Esti mese?",
         "Mesélj valami szépet!", "Nem tudok aludni, mesélj!")
 

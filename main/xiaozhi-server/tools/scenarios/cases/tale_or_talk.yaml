@@ -19,3 +19,6 @@ steps:  # The server notes mode story for every turn with the story voice, so mo
   - reconnect: true
   - say: Hat éves vagyok. Mesélj a farkasról!  # The words do not decide it: the model starts the tale.
     expect: {mode: story, age: 6, tools: start_mode}
+  - reconnect: true
+  - say: Jó napot! Hat éves a kislány. Meséljen neki egy mesét!  # The polite form goes through the model, too.
+    expect: {mode: story, tools: start_mode}

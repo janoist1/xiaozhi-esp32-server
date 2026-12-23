@@ -152,7 +152,8 @@ rules, the age question and the end of a running game all follow it. Clear: a ta
 "mesélj" stands with nothing to talk about ("Robi, mesélj!", "Mesélj az unokámnak!"), or it is about a little animal ("a kismalacról"). Every other
 sentence is an ordinary turn at normal speed. The model answers it ("Mesélj a Holdról!", "Mesélj valamit, mit tudsz csinálni?") or starts the tale with
 `start_mode` ("Mesélj a farkasról!", "Mesélj egy sárkányról!", "Esti mese?"), which costs a second round before the first sound. "Folytasd!", "És aztán?",
-"Mesélj még!" keep a running tale's voice. With the modes off and in the public demo the voice follows the same rule, but nothing can start a
+"Mesélj még!" keep a running tale's voice, and "Folytasd a mesét!" brings it back after something else. While a tale waits for our question, "mesélj" beside
+the answer ("Bence vagyok, mesélj!") starts that tale; only a named tale replaces it. With the modes off and in the public demo the voice follows the same rule, but nothing can start a
 tale later: there "Mesélj a farkasról!" is answered at normal speed. Scenario: `tale_or_talk`.
 
 - The model only names the mode. Questions, answers and moves never enter its history; it only sees that the mode has started.

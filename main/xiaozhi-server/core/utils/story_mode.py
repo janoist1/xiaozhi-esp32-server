@@ -24,20 +24,29 @@ from core.utils.stop_phrases import fold
 _STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
 # asks_tale() works on folded words. Do not grow these lists for new wordings: the model understands the rest.
-_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal)|kerek|kerunk|kernek|(?:szeretnek|szeretnenk|akarok)(?! meselni)|johet|legyen|halljunk|hallgassunk"
+_ASKS = re.compile(r"\b(?:(?:el)?mesel(?:j|nel|jel|hetnel|sz)|mond(?:j|jal|anal)|kerek|kerunk|kernek|(?:szeretnek|szeretnenk|akarok)(?! meselni)|johet|legyen|halljunk|hallgassunk"
                    r"|tudsz|tudnal|olvass|olvasnal)\b")
-_TALE = re.compile(r"\b\w*mese(?:t|ket)\b|\bmeselj\w* (?:\w+ ){0,4}(?:tortenetet|sztorit|legendat|mondat|balladat)\b")
+_NAMED = r"\w*mese(?:t|ket)\b(?! (?:kell )?irn)"  # "Szeretnék mesét írni."
+_STORIES = r"(?:tortenetet|sztorit|legendat|mondat|balladat)\b(?! (?:a )?(?:magadrol|rolad|napodrol))"
+_TALE = re.compile(rf"\b{_NAMED}|\bmeselj\w* (?:\w+ ){{0,4}}{_STORIES}")
+# Recognition often writes no marks, so a "nem" belongs to the request only right before it, or with "hogy" and "ha": "Nem tudok aludni mesélj
+# egy mesét", but "ne is mesélj", "nem mondtam hogy mesélj".
+_NOT = r"\b(?:ne|nem|se|sem|soha)\b"
+_BETWEEN = r"(?: (?:is|en|te|most|ma|mar|meg|inkabb|nekem|nekunk|nagyon|igazan))*"
+_REFUSED = re.compile(rf"{_NOT}(?:.*\b(?:hogy|ha))?{_BETWEEN}$")
+_NEAR = re.compile(rf"\w+(?: (?!{_NOT})\w+){{0,4}} {_NAMED}|meselj\w*(?: (?!{_NOT})\w+){{0,4}} {_STORIES}")
+_GOES_BACK = re.compile(r"\b(?:folytas(?:d|sad|suk)|folytatn\w+) (?:\w+ ){0,2}mese(?:t|d|det)\b")
 _BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mese(?:t|ket)(?: (?:kerlek|legyszi|robi|mikrobi))*")
 NOTHING = frozenset(  # Beside "mesélj" these name nothing to talk about.
     "meselj mesel meselnel meseljel tudsz tudnal meselni szeretnem ha nekem nekunk meg egy egyet valamit most legyszi kerlek robi "
     "mikrobi na akkor jo szepet erdekeset rovidet hosszut izgalmasat vicceset vidamat inkabb is".split())
 _AROUND = NOTHING | frozenset("szia sziasztok hello hallo szepen oke igen hat figyelj koszi koszonom unatkozom nem tudom hagyjuk abba eleg volt".split())
 _FOR_WHOM = re.compile(r"\b(?:az? )?(?!(?:ennek|annak|kinek|minek)\b)\w+n[ae]k(?:em|unk)?\b")  # "az unokámnak", "Annának"
-# A little animal is somebody in a tale, and nobody asks for facts like that. "A Holdról" and "a farkasról" can be either.
-_LITTLE_ANIMAL = re.compile(r"\b(?:(?:az?|egy|ket|harom|het) )*kis ?(?:malac|nyul|nyuszi|roka|kutya|cica|macska|maci|macko|medve|eger|kacsa|liba|kakas"
+# A little animal is somebody in a tale, and nobody asks for facts like that. No kitten or puppy: it may be their own. "A Holdról" and "a farkasról" can be either.
+_LITTLE_ANIMAL = re.compile(r"\b(?:(?:az?|egy|ket|harom|het) )*kis ?(?:malac|nyul|nyuszi|roka|maci|macko|medve|eger|kacsa|liba|kakas"
                             r"|barany|gida|oz|sun|vereb|farkas)r[oe]l\b")
 _WHO_LISTENS = re.compile(r"(?:\w+ ){0,4}(?:vagyok|eves)")  # "Zsófi vagyok", "hét éves"
-_NEGATED = re.compile(r"\b(?:ne|nem|se|sem|soha)\b")
+_NEGATED = re.compile(_NOT)
 _QUESTION = re.compile(r"\b(?:ki|mi|mit|milyen|melyik|hany|mennyi|miert|mikor|hol|hogy|hogyan)\b")
 _PARTS = re.compile(r"[.!?;:…]+|,(?!\s*(?:hogy|ha)\b)", re.IGNORECASE)
 _WHERE = re.compile(r"\b(?:ami|amely)", re.IGNORECASE)  # "Mesélj egy mesét, amiben megtanítasz számolni!" is a tale.
@@ -146,6 +155,11 @@ def asks_tale(text):
 
 
 def _names_tale(words):
+    for asks in _ASKS.finditer(words):
+        before = words[:asks.start()].rstrip()
+        told = asks[0].startswith(("meselj", "mondj"))  # "Nem tudom mit csináljak mondj egy mesét"
+        if _NEAR.match(words, asks.start()) and not _REFUSED.search(before) and (told or not _QUESTION.search(before)):
+            return True
     if _NEGATED.search(words):
         return False
     asks = _ASKS.search(words)
@@ -162,6 +176,29 @@ def _just_tell(words):
 
 def _says_nothing(words):
     return set(words.split()) <= _AROUND or bool(_WHO_LISTENS.fullmatch(words)) and not _QUESTION.search(words)
+
+
+def beside_telling(text):
+    """What else is said in a request that names no tale of its own: "Bence vagyok" of "Bence vagyok, mesélj!", "Bencének" of "Mesélj
+    Bencének!", "" of "Mesélj egy mesét!".
+    None for any other sentence."""
+    from core.utils import humor
+
+    parts = [part.strip() for part in _PARTS.split(humor.without_hesitation(humor._transcript(text))) if fold(part)]
+    telling = [part for part in parts if _just_tell(fold(part)) or _names_tale(fold(part))]
+    if not telling or not all(set(_FOR_WHOM.sub(" ", fold(part)).split()) <= _AROUND | {"mondj", "mondanal", "kerek", "kerunk", "meset"} for part in telling):
+        return None
+    whom = [word for part in telling for word in re.findall(r"\w+", part) if _FOR_WHOM.fullmatch(fold(word))]
+    return ", ".join([part for part in parts if part not in telling] + whom)
+
+
+def goes_back(conn, text):
+    """"Folytasd a mesét!" after something else was talked about: the last tale of this conversation goes on. A bare "Folytasd!" can mean anything."""
+    from core.utils import humor
+
+    words = fold(humor._transcript(text))
+    found = _GOES_BACK.search(words) if getattr(conn, "story_told", None) is not None else None
+    return bool(found) and not _REFUSED.search(words[:found.start()].rstrip()) and not _QUESTION.search(words[:found.start()])
 
 
 def mentions_telling(text):
@@ -181,7 +218,7 @@ def on_user_turn(conn, query):
     was_story = bool(getattr(conn, "story_active", False))
     go_on = bool(_GO_ON.search(query)) or bool(_TEMPO.search(query))
     conn.story_active = enabled(conn) and (
-        asks_tale(query) or (was_story and go_on and not _NOT_STORY.search(query))
+        asks_tale(query) or goes_back(conn, query) or (was_story and go_on and not _NOT_STORY.search(query))
     )
 
 
