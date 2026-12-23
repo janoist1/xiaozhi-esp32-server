@@ -74,7 +74,7 @@ age_4_tale_language:
   turns: 12
 age_4_lesson_timer:
   who: Zente, 4 years old. Talks in two to five words, with small-child grammar, drifts off to his dog, his cars or being hungry. Cannot read, count above ten or name letters. Does not know what a quiz is.
-  wish: You want to practise something from school (as an adult: understand something you always wondered about), then need a timer for a few minutes.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
   arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
   board: true
   faults: 0.3
@@ -109,7 +109,7 @@ age_7_tale_language:
   turns: 12
 age_7_lesson_timer:
   who: Hanna, 7 years old, second grade. Eager and chatty, speaks in broken sentences, often answers with a remark beside the answer, asks why.
-  wish: You want to practise something from school (as an adult: understand something you always wondered about), then need a timer for a few minutes.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
   arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
   board: true
   faults: 0.2
@@ -144,7 +144,7 @@ age_11_tale_language:
   turns: 12
 age_11_lesson_timer:
   who: Ádám, 11 years old. Knows a lot and shows it, wants it harder, gets bored by repeating, jokes with the robot.
-  wish: You want to practise something from school (as an adult: understand something you always wondered about), then need a timer for a few minutes.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
   arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
   board: true
   faults: 0.15
@@ -179,7 +179,7 @@ age_15_tale_language:
   turns: 12
 age_15_lesson_timer:
   who: Nóri, 15 years old. Short, ironic, wants to be spoken to like an adult, switches quickly to something else.
-  wish: You want to practise something from school (as an adult: understand something you always wondered about), then need a timer for a few minutes.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
   arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
   board: true
   faults: 0.1
@@ -214,7 +214,7 @@ adult_tale_language:
   turns: 12
 adult_lesson_timer:
   who: Péter, 40 years old, an ordinary adult alone at home in the evening. Polite and brief, tries what the family's robot can do, also for himself.
-  wish: You want to practise something from school (as an adult: understand something you always wondered about), then need a timer for a few minutes.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
   arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
   board: true
   faults: 0.1
