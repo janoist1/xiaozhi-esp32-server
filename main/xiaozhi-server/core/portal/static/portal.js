@@ -6,7 +6,7 @@ const nav = document.querySelector("nav");
 const channel = typeof BroadcastChannel === "function" && new BroadcastChannel("mikrobi-portal");
 const day = value => new Date(value + "T12:00:00").toLocaleDateString("hu-HU", {month:"short", day:"numeric"});
 const number = n => n == null ? "–" : n.toLocaleString("hu-HU");
-let timer, current, version = 0, page = 1, filters = {};
+let timer, current, session, version = 0, page = 1, filters = {};
 
 function make(tag, text, cls) {
   const node = document.createElement(tag);
@@ -60,7 +60,7 @@ function named(name) {
 // Removes everything that belongs to the family from the page.
 function clear() {
   version++;
-  current = undefined;
+  current = session = undefined;
   page = 1;
   filters = {};
   people.clear();
@@ -105,18 +105,27 @@ if (channel) channel.onmessage = event => {
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 
 async function api(path, method = "GET", data = {}, repeated = false) {
-  const options = {method, cache:"no-store", redirect:"error"};
+  const opened = version;
+  const options = {method, cache:"no-store", redirect:"error", headers:session ? {"X-Mikrobi-Session":session} : {}};
   if (method !== "GET") {
-    options.headers = {"Content-Type":"application/json", "X-Mikrobi-Portal":"1"};
+    Object.assign(options.headers, {"Content-Type":"application/json", "X-Mikrobi-Portal":"1"});
     options.body = JSON.stringify(data);
   }
   const response = await fetch("/portal/api/" + path, options);
   const result = await response.json().catch(() => { throw new Error("Nem sikerült kapcsolódni."); });
-  if (response.ok) return result;
+  if (response.ok) {
+    if (opened === version) session = session || response.headers.get("X-Mikrobi-Session");
+    return result;
+  }
   const checking = path === "signin" || path === "approve";
   if (response.status === 401 && !checking && path !== "login") {
     ended();
     throw new Error("");  // The sign-in page has said it already.
+  }
+  if (response.status === 409 && session) {  // Another tab signed in, perhaps to another family.
+    keepDrafts();
+    enter();
+    throw new Error(result.error);
   }
   if (response.status === 403 && result.reason === "approval" && !repeated) {
     await approval(purpose(method, path, data));

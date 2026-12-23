@@ -98,6 +98,10 @@ class NeedsApproval(Exception):
     pass
 
 
+class OtherSession(Exception):
+    """The page was opened with another session: somebody signed in again in this browser, perhaps to another family."""
+
+
 @dataclass(eq=False)
 class Number:
     """The live number of one robot. A sign-out, a new code or another household drops the object, and whoever still holds it is refused."""
@@ -260,7 +264,7 @@ class Sessions:
             del data["rows"][key]
             return self._open(data["rows"], current[row["device"]], name)
 
-    def resolve(self, token, *, logout=False, fresh=False):
+    def resolve(self, token, *, page=None, logout=False, fresh=False):
         key = digest(token)
         if not key:
             return None
@@ -268,6 +272,8 @@ class Sessions:
             row = data["rows"].get(key)
             if not row or row["kind"] != "session":
                 return None
+            if page and page != row["id"]:
+                raise OtherSession()
             now = int(time.time())
             if fresh and not approved_until(row, now):
                 raise NeedsApproval()
@@ -377,6 +383,9 @@ class Sessions:
     def known(self, token, kind="session"):
         """In memory, so that invented cookies and links take no worker and no file. True while the file is not readable: then that decides."""
         return bool(digest(token)) and (not self.loaded or self.rows.get(digest(token), {}).get("kind") == kind)
+
+    def public_id(self, token):
+        return self.rows.get(digest(token), {}).get("id", "")
 
     def check(self, digits, *, code=None, token=None):
         """The Number these belong to, None for every failure. In memory only: this is all that a wrong try costs."""
