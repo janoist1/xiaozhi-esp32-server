@@ -88,6 +88,39 @@ def test_a_damaged_file_is_set_aside(store, tmp_path, content, caplog):
     assert files(tmp_path) == []
 
 
+def lock(monkeypatch, path):
+    """No permission to read the file, also for a test that runs as root. Returns its bytes."""
+    read = type(path).read_text
+
+    def read_text(self, *args, **kwargs):
+        if self.absolute() == path.absolute():
+            raise PermissionError(13, "Permission denied")
+        return read(self, *args, **kwargs)
+    monkeypatch.setattr(type(path), "read_text", read_text)
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("call", [
+    lambda s: s.list("home"), lambda s: s.keep("home", DOG), lambda s: s.delete("home", "any"), lambda s: s.delete_household("home"), lambda s: s.empty("home")])
+def test_a_file_that_cannot_be_opened_is_never_touched(store, tmp_path, monkeypatch, call):
+    store.keep("home", CAT)
+    file, = files(tmp_path)
+    before = lock(monkeypatch, file)
+    with pytest.raises(kept.Unreadable):
+        call(store)
+    assert files(tmp_path) == [file] and file.read_bytes() == before
+
+
+def test_a_damaged_file_that_cannot_be_set_aside_is_not_overwritten(store, tmp_path, monkeypatch):
+    store.keep("home", CAT)
+    file, = files(tmp_path)
+    file.write_text("{")
+    monkeypatch.setattr(kept.os, "replace", Mock(side_effect=PermissionError))
+    with pytest.raises(kept.Unreadable):
+        store.keep("home", DOG)
+    assert files(tmp_path) == [file] and file.read_text() == "{"
+
+
 def test_an_entry_that_is_not_valid_any_more_is_skipped_but_stays(store, tmp_path, caplog):
     store.keep("home", CAT, "Zsófi")
     file, = files(tmp_path)
@@ -535,6 +568,23 @@ def test_a_failed_write_is_never_called_kept(robot, monkeypatch, caplog):
     assert robot.call("list").startswith("failed")
 
 
+def test_drawings_that_cannot_be_read_are_not_called_none(robot, tmp_path, monkeypatch):
+    robot.keep(CAT)
+    robot.draw(DOG)
+    file, = files(tmp_path)
+    key = robot.rows[0]["id"]
+    ask(robot)
+    robot.answer("Biztosan töröljem?")
+    robot.say("Igen!")
+    with monkeypatch.context() as patched:
+        before = lock(patched, file)
+        for action, wanted in (("delete", {}), ("delete", {"id": key}), ("list", {}), ("show", {"title": "cica"}), ("keep", {})):
+            result = robot.call(action, **wanted)
+            assert result.startswith("unreadable") and "nothing is kept" not in result, action
+            assert files(tmp_path) == [file] and file.read_bytes() == before
+    assert len(robot.rows) == 1
+
+
 def test_a_reply_that_was_overtaken_shows_nothing(robot, monkeypatch):
     robot.keep(CAT)
     robot.draw(DOG)
@@ -614,17 +664,21 @@ def test_the_owner_is_told_when_there_is_nothing_to_delete(services, tmp_path):
     assert services.kept_drawings()["home"]["empty"]
 
 
-def test_a_household_named_by_a_bare_number_and_a_file_that_cannot_be_opened(services, tmp_path):
+def test_a_household_named_by_a_bare_number_and_a_file_that_cannot_be_opened(services, tmp_path, monkeypatch):
     config = tmp_path / "households.yaml"
     config.write_text("households: {12: {}, home: {}, other: {}}\ndevices: {'02:00:00:00:00:01': {household: 34}}\n")
     services.config = {"server": {"auth": {"households_file": str(config)}}}
-    services.drawings.keep("home", CAT)
+    _, row = services.drawings.keep("home", CAT)
     services.drawings.keep("other", DOG)
-    services.drawings._path("home").chmod(0)
+    before = lock(monkeypatch, services.drawings._path("home"))
 
     async def check(client):
         seen = await client.json("/api/drawings")
         assert {"12", "34", "home", "other"} <= set(seen) and seen["12"] == {"empty": True, "drawings": []}
-        assert seen["home"] == {"empty": False, "drawings": []}
+        assert seen["home"] == {"empty": False, "unreadable": True, "drawings": []}
+        for body in ({"household": "home", "id": row["id"]}, {"household": "home", "confirm": "TÖRLÉS"}):
+            response = await client.delete("/api/drawings", headers=GUARD, json=body)
+            assert response.status == 503 and "nem olvashatók" in json.loads(response.text)["error"]
+            assert services.drawings._path("home").read_bytes() == before and len(files(tmp_path)) == 2
         assert [d["title"] for d in seen["other"]["drawings"]] == ["Kutya az udvaron"]
     run(services, check)

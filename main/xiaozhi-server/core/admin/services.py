@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from core import households
-from core.board.kept import DrawingStore
+from core.board.kept import DrawingStore, Unreadable
 from core.device_scope import private_logs, store_path
 from core.learning.store import LearningStore
 from core.utils.device_status import DeviceStatus
@@ -150,10 +150,15 @@ class Services:
             self.family.replace_member(household, body.get("original"), body)
 
     def kept_drawings(self):
-        return {household: dict(empty=self.drawings.empty(household), drawings=[
+        def of(household):
+            try:
+                rows = self.drawings.list(household)
+                return dict(empty=self.drawings.empty(household), drawings=[
                     dict(id=row["id"], title=row["title"], date=row["date"], child=row["child"],
                          emojis=" ".join(part.split()[0] for part in row["op"]["parts"])) for row in reversed(rows)])
-                for household, rows in (dict.fromkeys(self.families(), []) | self.drawings.households()).items()}
+            except Unreadable:
+                return dict(empty=False, unreadable=True, drawings=[])
+        return {household: of(household) for household in dict.fromkeys([*self.families(), *self.drawings.households()])}
 
     def forget_drawings(self, body):
         household = household_name(body)

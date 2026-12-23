@@ -155,7 +155,11 @@ async function drawings(view) {
     }
   }, "danger");
   householdPicker(view, Object.keys(groups), (content, household) => {
-    const {drawings: kept, empty: nothing} = groups[household];
+    const {drawings: kept, empty: nothing, unreadable} = groups[household];
+    if (unreadable) {
+      content.append(el("p", "warning", "A rajzok most nem olvashatók."));
+      return;
+    }
     if (!kept.length) content.append(small("Nincs eltett rajz."));
     for (const d of kept) {
       content.append(card(title(d.title), el("div", "", d.emojis), small([d.date, d.child].filter(Boolean).join(" · ")),

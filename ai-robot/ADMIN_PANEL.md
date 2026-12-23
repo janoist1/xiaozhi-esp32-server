@@ -149,7 +149,9 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
   draw operation, title, date and the child's name if it was certain. The file name is
   a hash, the household's name is inside. Removing a household from `households.yaml`
   leaves the file: **Minden rajz törlése** in **Rajzok** deletes it, also afterwards.
-  An unreadable file is renamed to `*.damaged-*` and goes with the same button.
+  A file with broken data is renamed to `*.damaged-*` and goes with the same button.
+  One that cannot be opened (permissions, disk) stays untouched: the page says so, and
+  nothing can be kept or deleted for that household until it can be read again.
 * Local voice recognition is opt-in under `voiceprint_local` in `config.example.yaml`.
   The first start downloads the verified model unless the file is already installed or
   `model_url` is empty. Identification and clustering run locally. A short Hungarian

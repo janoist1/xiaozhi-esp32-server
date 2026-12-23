@@ -278,6 +278,10 @@ async def board_keep(conn, /, action="", title="", child="", day="", id="", _voi
         return ActionResponse(Action.REQLLM, "invalid: action is keep, list, show or delete. Retry once.")
     try:
         result = await _do(conn, action, *(str(value or "") for value in (title, child, day, id)), _voice)
+    except kept.Unreadable:
+        log.warning("Kept drawings: %s failed, the file cannot be opened", action)
+        result = ("unreadable: the kept drawings cannot be opened now, so nothing was kept, shown or deleted. "
+                  "Say in one sentence that it does not work now. Do not say that there are none.")
     except Exception as exc:
         log.warning("Kept drawings: %s failed (%s)", action, type(exc).__name__)
         result = "failed: nothing was changed. Say that it did not work now."

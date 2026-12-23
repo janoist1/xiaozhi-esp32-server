@@ -48,6 +48,10 @@ def _valid(row):
         return False
 
 
+class Unreadable(OSError):
+    """There is a file, but it cannot be opened now. It stays as it is, and nobody may take it for an empty one."""
+
+
 class DrawingStore:
     def __init__(self, config):
         self.config = config
@@ -58,16 +62,21 @@ class DrawingStore:
         return store_path(self.config, Path("drawings") / f"{name}.json")
 
     def _rows(self, path):
-        """Everything in the file. One that cannot be read is set aside, so that the next drawing does not overwrite it."""
+        """Everything in the file. One with broken data is set aside, so that the next drawing does not overwrite it."""
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return []
+        except OSError as exc:
+            raise Unreadable from exc
         except ValueError:
             data = None
         if isinstance(data, dict) and isinstance(data.get("drawings"), list):
             return data["drawings"]
-        os.replace(path, path.with_name(f"{path.name}.damaged-{time.time_ns()}"))
+        try:
+            os.replace(path, path.with_name(f"{path.name}.damaged-{time.time_ns()}"))
+        except OSError as exc:
+            raise Unreadable from exc
         log.warning("Damaged file of kept drawings set aside")
         return []
 
@@ -111,17 +120,15 @@ class DrawingStore:
         """All drawings of a household, with what was set aside."""
         path = self._path(household)
         with _lock_for(path):
+            self._rows(path)  # Unreadable: nothing goes.
             for file in path.parent.glob(path.name + "*"):
                 file.unlink()
 
     def empty(self, household):
-        """Whether there is nothing to delete, not even an entry that is skipped or a file that was set aside or cannot be opened."""
+        """Whether there is nothing to delete, not even an entry that is skipped or a file that was set aside."""
         path = self._path(household)
-        try:
-            with _lock_for(path):
-                return not self._rows(path) and not any(path.parent.glob(path.name + ".damaged-*"))
-        except OSError:
-            return False
+        with _lock_for(path):
+            return not self._rows(path) and not any(path.parent.glob(path.name + ".damaged-*"))
 
     def households(self):
         """Household -> its drawings, for the owner. A household that is no longer configured is still in here."""
