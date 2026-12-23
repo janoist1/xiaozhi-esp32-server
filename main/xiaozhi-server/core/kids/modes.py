@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state
+from core.kids import board_offer, boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
@@ -40,6 +40,7 @@ class Plan:
     waits: bool = False  # ordinary talk: what was asked for before our question can still begin
     note: str = ""  # said before the next item: that it is harder or easier now
     group: object = field(default=None, repr=False)  # the group.Group after this turn, None: as it was
+    unwish: bool = False  # nothing waits for the board any more
 
     @property
     def asks_story(self):
@@ -86,6 +87,8 @@ def route(conn, query, speaker, move):
     asked = getattr(conn, "kids_question", None)
     asked = asked if asked and not asked.expired else None
     plan = group.judged(conn, _route(conn, query, speaker, move, asked), query)
+    if board_offer.drops(conn, humor._transcript(query)):
+        plan = replace(plan, unwish=True)
     if asked and plan.move.action == "ordinary" and not plan.listener and not who.moves_on(humor._transcript(query)):
         person = getattr(conn, "kids_person", None)
         return replace(plan, waits=True, overheard=None if person and person.other else plan.overheard)  # The one who asks is not the child.
@@ -101,6 +104,8 @@ def _route(conn, query, speaker, move, asked):
         return plan
     try:
         text = humor.without_hesitation(humor._transcript(query)) or humor._transcript(query)
+        if found := board_offer.hear(conn, services, text, move):
+            return found
         if found := group.hear(conn, services, query):
             return found
         plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
@@ -252,6 +257,7 @@ def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
     group.touch(conn)
     group.settle(conn, plan)
+    board_offer.settle(conn, plan)
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
             conn.kids_language = conn.kids_level = None

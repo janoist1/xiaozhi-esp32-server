@@ -76,9 +76,9 @@ def test_game_asks_the_age_once_and_uses_it(conn):  # noqa: F811
 
 
 def test_board_games_need_a_viewer():
-    for kind in games.NEEDS_BOARD:
+    for kind in (games.MEMORY, games.TICTACTOE):
         move, commit = games.start(SimpleNamespace(), games.Request(band=SMALL, wanted=kind), False)
-        assert commit is None and "táblával" in move.text
+        assert commit is None and any(line in move.text for line in lines.catalog()[f"board.need.{kind}"])
         assert games.route(move.game, "Jó, játsszuk azt!").action in ("game", "ordinary")
         assert games.route(move.game, "Igen!").game.wanted == "word"
 

@@ -172,6 +172,12 @@ class Links:
         await self._apply_fences()
         return binding
 
+    def works(self, device, scope):
+        """Whether this robot has a valid link. Reads only what is loaded (watch_assignments does that), and tells nobody the token."""
+        device = normalize(device)
+        row = (self._tokens or {}).get(device)
+        return bool(row) and not self._broken and device not in self._pending_revocations and tuple(row["binding"]) == assignment(scope)
+
     async def token(self, device, rotate=False, *, scopes=None, scope=None):
         device = normalize(device)
         async with self._lock:

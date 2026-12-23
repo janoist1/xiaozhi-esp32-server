@@ -7,7 +7,7 @@ import pytest
 
 from core.admin import kids as admin
 from core.board.validation import Invalid, Scene
-from core.kids import boards, games, library, routines
+from core.kids import boards, games, library, lines, routines
 from core.utils import follow_up
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_modes import ask, checked, conn, live, play, shown  # noqa: F401 (fixtures)
@@ -181,7 +181,8 @@ def test_forgotten_robots_are_dropped(conn, clock):  # noqa: F811
 
 
 def test_long_timer_needs_a_board(conn, clock):  # noqa: F811
-    assert "nyitott táblával" in say(conn, "Tartsunk tíz perc szünetet!") and routines.desk_of(conn) is None
+    said = say(conn, "Tartsunk tíz perc szünetet!")
+    assert any(line in said for line in lines.catalog()["board.instead.timer"]) and routines.desk_of(conn) is None
     assert "ötperces" in say(conn, "Indíts időzítőt!") and "egy órát" in say(conn, "Állíts be 90 perces időzítőt!")
     with patch.object(boards, "connected", return_value=True), patch.object(boards, "publish") as publish:
         assert "a tábla jelez" in say(conn, "Tartsunk tíz perc szünetet!")

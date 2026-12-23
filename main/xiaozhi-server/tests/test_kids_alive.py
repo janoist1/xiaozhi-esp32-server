@@ -82,7 +82,7 @@ def test_the_file_is_sound():
 
 def test_every_key_in_the_code_exists():
     source = "".join((kids.ASSETS.parents[2] / "core" / name).read_text(encoding="utf-8") for name in (
-        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py"))
+        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py"))
     used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level)\.[a-z.]+)[\"']", source))
     assert used and used <= lines.catalog().keys()
 

@@ -14,7 +14,7 @@ from core.utils.stop_phrases import fold
 
 WORD, MEMORY, TICTACTOE = "word", "memory", "tictactoe"
 NAMES = {WORD: "szókitaláló", MEMORY: "memória", TICTACTOE: "amőba"}
-NEEDS_BOARD = (MEMORY, TICTACTOE)
+ANOTHER_TIME = "Rendben, akkor máskor játszunk."
 IDLE_SECONDS = 300
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.
 
@@ -77,6 +77,7 @@ class Request(Live):
 class Offer(Live):
     """The robot has just offered these games."""
     kinds: tuple = ()
+    waits: Request | None = None  # the game that needs the board and starts when it opens
 
 
 def requested(text):
@@ -526,15 +527,14 @@ def _word_move(game, text, sure=False):
 
 def start(conn, wanted, viewer, *, rng=random):
     """(move, PickCommit) for a Request. Without a viewer the board games become an offer of the word game."""
-    from core.kids import languages  # It builds on this module.
+    from core.kids import board_offer, languages  # They build on this module.
 
     if languages.is_request(wanted.wanted):
         return languages.start(conn, wanted, rng=rng)
     band, kind = wanted.band or kids.band_for(None), wanted.wanted
     remember, item, lines = (lambda: None), dict(id=kind), lines_of(conn)
-    if kind in NEEDS_BOARD and not viewer:
-        name = "A memória" if kind == MEMORY else "Az amőba"
-        return humor.RiddleMove("game_menu", f"{name} csak nyitott táblával megy. Játsszunk inkább szókitalálót?", Offer(kinds=(WORD,))), None
+    if board_offer.required(kind) and not viewer:
+        return board_offer.game_needs(conn, wanted), None
     if kind == TICTACTOE:
         cells = (None,) * 9
         game = TicTacToe(band=band, lines=lines, cells=cells, robot_first=wanted.robot_first)
@@ -623,7 +623,7 @@ def route(game, transcript, *, rng=random):
         if chosen := _chosen(game, plain):
             return chosen
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
-            return move("game_end", "Rendben, akkor máskor játszunk.")
+            return move("game_end", ANOTHER_TIME)
         if len(game.kinds) < 2 and quiz.goes_on(text):
             return _chosen(game, "igen")
         return move("ordinary")
