@@ -2,7 +2,7 @@ about: A quiz answer that corrects itself counts, and a yes with a remark brings
 owner: kids-modes
 board: true
 steps:
-  - say: Hét éves vagyok. Kérek egy kvízt!
+  - say: Hat éves vagyok. Kérek egy kvízt!  # At 7-9 the flag question may come, and its corrected answer goes to the model on purpose.
     expect: {mode: quiz, model_calls: 0}
   - say: "Ez nehéz! Hmm... {wrong}? Nem, várj, {answer}!"
     expect: {mode: quiz, item: quiz_right, model_calls: 0, board_has: Megfejtés}
