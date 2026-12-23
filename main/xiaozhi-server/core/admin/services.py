@@ -136,7 +136,7 @@ class Services:
         names = set(setup.get("households", {})) | set(self.family.households()) | set(self.memories.list())
         names.update(info.get("household") or "default" for info in setup.get("devices", {}).values())
         return {h: [dict(m, age=family_core.current_age(m)) for m in self.family.members(h)]
-                for h in sorted(names or {"default"})}
+                for h in sorted({str(name) for name in names or {"default"}})}  # A bare number in the YAML file is a name too.
 
     def member(self, method, body):
         household = household_name(body)

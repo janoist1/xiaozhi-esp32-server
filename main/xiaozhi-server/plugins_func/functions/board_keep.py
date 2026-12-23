@@ -95,8 +95,10 @@ def _twins(entry, others):
 
 
 def _differs(entry, twin):
-    """Whether words can tell a drawing from another one with the same title."""
-    return entry["date"] != twin["date"] or bool(entry["child"]) and fold(entry["child"]) != fold(twin["child"])
+    """Whether words can tell a drawing from another one with the same title. "A március 9-i" is said without the year."""
+    recent = (date.today() - date.fromisoformat(entry["date"])).days in (0, 1)
+    return (entry["date"] != twin["date"] and (recent or entry["date"][5:] != twin["date"][5:])
+            or bool(entry["child"]) and fold(entry["child"]) != fold(twin["child"]))
 
 
 def _says_day(reply, day):
@@ -108,24 +110,39 @@ def _says_day(reply, day):
                for word, after in zip(words, words[1:]))
 
 
-def _is_meant(reply, entry, others):
-    """Whether the reply names no other drawing. Of several titles in it the longest counts: "Cica a kertben" holds "Cica" too."""
-    size = len(kept.words(entry["title"])) if kept.matches(entry["title"], reply, strict=True) else 0
-    twins = _twins(entry, others)
-    if any(len(kept.words(row["title"])) >= max(size, 1) and kept.matches(row["title"], reply, strict=True) for row in others if row not in twins):
-        return False
-    return all(entry["date"] != twin["date"] and _says_day(reply, date.fromisoformat(entry["date"]))
-               or entry["child"] and fold(entry["child"]) != fold(twin["child"]) and kept.matches(entry["child"], reply) for twin in twins)
+def _names_other(text, title, other):
+    """Whether the text names the other drawing, wholly or by a word that is not in this title. Of two whole titles the longer counts:
+    "Cica a kertben" holds "Cica" too."""
+    size = len(kept.words(title)) if kept.matches(title, text, strict=True) else 0
+    if len(kept.words(other)) >= max(size, 1) and kept.matches(other, text, strict=True):
+        return True
+    return any(fold(word) not in _YES | _POLITE | _BESIDE_DELETE and kept.matches(word, other, strict=True) and not kept.matches(word, title, strict=True)
+               for word in kept.words(text))
+
+
+def _tells_apart(question, entry, twin):
+    """Whether the day or the child in the question is that of this drawing, and nothing in it fits the other one with the same title."""
+    def said(row, other):
+        return (row["date"] != other["date"] and _says_day(question, date.fromisoformat(row["date"]))
+                or bool(row["child"]) and fold(row["child"]) != fold(other["child"]) and kept.matches(row["child"], question))
+    return said(entry, twin) and not said(twin, entry)
 
 
 def _asked(reply, entry, others):
     """Whether the last question was plainly whether to delete this drawing. "Ne töröljem?" and "Töröljek egy másikat?" are none."""
-    # The title may hold a "ne" or an exclamation mark of its own.
-    question = re.sub(re.escape(entry["title"]), " ", reply, flags=re.I)
-    question = re.sub(r"[?,\s]*\bigen,? vagy nem\s*\?", "?", question, flags=re.I)  # "Biztosan töröljem? Igen vagy nem?"
-    question = (re.findall(r"[^.!?…]*\?", question) or [""])[-1]
-    question = re.sub(r"\bbiztos vagy\b", "", fold(question))
-    return bool(_ASKS_TO_DELETE.search(question)) and not _ASKS_ELSE.search(question) and _is_meant(reply, entry, others)
+    title = re.sub(r"[.!?…]", " ", entry["title"])  # It may hold an exclamation mark of its own.
+    reply = re.sub(re.escape(entry["title"]), lambda _: title, reply, flags=re.I)
+    reply = re.sub(r"[?,\s]*\bigen,? vagy nem\s*\?", "?", reply, flags=re.I)  # "Biztosan töröljem? Igen vagy nem?"
+    question = (re.findall(r"[^.!?…]*\?", reply) or [""])[-1]
+    rest = re.sub(re.escape(title), " ", question, flags=re.I)  # A title may also hold a "ne", a day or a name.
+    plain = re.sub(r"\bbiztos vagy\b", "", fold(rest))
+    if not _ASKS_TO_DELETE.search(plain) or _ASKS_ELSE.search(plain):
+        return False
+    twins = _twins(entry, others)
+    # "Van egy Cica. Töröljem?": a question without a name is about what was said before it.
+    named = any(kept.matches(word, title, strict=True) for word in kept.words(question))
+    return (not any(_names_other(question if named else reply, title, row["title"]) for row in others if row not in twins)
+            and all(_tells_apart(rest, entry, twin) for twin in twins))
 
 
 def _agrees(text, title, others):

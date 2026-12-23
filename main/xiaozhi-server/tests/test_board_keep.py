@@ -394,6 +394,22 @@ def test_only_a_whole_word_is_the_name_of_another_drawing(robot, other, question
     assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
 
 
+@pytest.mark.parametrize("title, other, question, gone", [
+    ("Cica", "Kutya", "A Cica marad. A kutyásat töröljem?", False), ("Cica", "Kutya az udvaron", "A Cica marad. A kutyásat töröljem?", False),
+    ("Cica a kertben", "Kutya", "A Cica a kertben marad. A kutyásat töröljem?", False),
+    ("Cica a kertben", "Kutya", "A Cica a kertben marad, a kutyásat töröljem?", False),
+    ("Cica", "Kutya", "A Kutya marad. A cicásat töröljem?", True), ("Cica", "Kutya", "Van egy Kutya. Azt töröljem?", False),
+    ("Cica", "Jó reggelt, kutya!", "Jó! Biztosan töröljem a Cica rajzot?", True), ("Ne félj, cica!", "Kutya", "A Kutya marad. A Ne félj, cica! rajzot töröljem?", True)])
+def test_only_the_last_question_says_which_drawing(robot, title, other, question, gone):
+    robot.keep(dict(CAT, alt=title))
+    robot.keep(dict(DOG, alt=other))
+    robot.say("Töröld a cicás rajzot!")
+    robot.call("delete", id=robot.rows[0]["id"])
+    robot.answer(question)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") == gone and len(robot.rows) == 2 - gone
+
+
 def twins(robot, tmp_path, *changes):
     robot.keep(CAT)
     robot.keep(dict(DOG, alt="Cica a kertben"))
@@ -411,7 +427,8 @@ def twins(robot, tmp_path, *changes):
 
 @pytest.mark.parametrize("question, gone", [
     ("Töröljem a tegnapi rajzot, a Cica a kertben címűt?", True), ("Biztosan töröljem a tegnapi cicásat?", True), ("Biztosan töröljem?", False),
-    ("Töröljem a Cica a kertben rajzot?", False), ("Töröljem a mai cicásat?", False), ("Töröljem a tegnapelőtti cicásat?", False)])
+    ("Töröljem a Cica a kertben rajzot?", False), ("Töröljem a mai cicásat?", False), ("Töröljem a tegnapelőtti cicásat?", False),
+    ("A tegnapi marad. A mait töröljem?", False), ("A tegnapi marad, a mait töröljem?", False), ("A mai marad. A tegnapit töröljem?", True)])
 def test_two_with_the_same_title_are_told_apart_by_the_day(robot, tmp_path, question, gone):
     twins(robot, tmp_path, {"date": (date.today() - timedelta(days=1)).isoformat()})
     result = robot.call("delete", title="cica", day="yesterday")
@@ -422,7 +439,9 @@ def test_two_with_the_same_title_are_told_apart_by_the_day(robot, tmp_path, ques
     assert [row["op"]["back"] for row in robot.rows] == ["yard"] if gone else len(robot.rows) == 2
 
 
-@pytest.mark.parametrize("question, gone", [("Töröljem Bence cicás rajzát?", True), ("Töröljem Zsófi cicás rajzát?", False), ("Töröljem a cicásat?", False)])
+@pytest.mark.parametrize("question, gone", [("Töröljem Bence cicás rajzát?", True), ("Töröljem Zsófi cicás rajzát?", False), ("Töröljem a cicásat?", False),
+                                            ("Bence rajza marad. Zsófiét töröljem?", False), ("Bence rajza marad, Zsófiét töröljem?", False),
+                                            ("Zsófi rajza marad. Bencéét töröljem?", True)])
 def test_two_with_the_same_title_are_told_apart_by_the_child(robot, tmp_path, question, gone):
     twins(robot, tmp_path, {"child": "Bence"}, {"child": "Zsófi"})
     assert robot.call("delete", title="cica", child="Bence").startswith("not deleted yet")
@@ -437,6 +456,23 @@ def test_two_that_nobody_can_tell_apart_stay(robot, tmp_path):
     robot.answer("Töröljem a mai cicás rajzot?")
     robot.say("Igen!")
     assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
+
+
+def test_a_day_without_the_year_fits_two(robot, tmp_path):
+    twins(robot, tmp_path, {"date": "2025-03-09"}, {"date": "2026-03-09"})
+    assert "parents" in robot.call("delete", id=robot.rows[0]["id"])
+    robot.answer("Töröljem a március 9-i rajzot?")
+    robot.say("Igen!")
+    assert not robot.call("delete").startswith("deleted") and len(robot.rows) == 2
+
+
+def test_the_question_fits_the_other_one_too(robot):
+    """The same title, one from today and one from this day a year ago."""
+    today = date.today()
+    entry, twin = (dict(title="Cica", child=child, date=day) for child, day in (("Bence", today.isoformat()), ("Zsófi", f"{today.year - 1}{today.isoformat()[4:]}")))
+    day = f"{'január február március április május június július augusztus szeptember október november december'.split()[today.month - 1]} {today.day}-i"
+    for question, fits in (("a mait", True), (f"a {day} rajzot", False), (f"Zsófi {day} rajzát", False), ("Zsófi mai rajzát", False), ("Bence mai rajzát", True)):
+        assert robot.tool._asked(f"Töröljem {question}?", entry, [twin]) == fits, question
 
 
 @pytest.mark.parametrize("said, fits", [("a március 9-i rajzot", True), ("a március kilencedikei rajzot", True), ("a március 10-i rajzot", False),
@@ -576,3 +612,19 @@ def test_the_owner_is_told_when_there_is_nothing_to_delete(services, tmp_path):
     _, row = store.keep("home", CAT)
     store.delete("home", row["id"])
     assert services.kept_drawings()["home"]["empty"]
+
+
+def test_a_household_named_by_a_bare_number_and_a_file_that_cannot_be_opened(services, tmp_path):
+    config = tmp_path / "households.yaml"
+    config.write_text("households: {12: {}, home: {}, other: {}}\ndevices: {'02:00:00:00:00:01': {household: 34}}\n")
+    services.config = {"server": {"auth": {"households_file": str(config)}}}
+    services.drawings.keep("home", CAT)
+    services.drawings.keep("other", DOG)
+    services.drawings._path("home").chmod(0)
+
+    async def check(client):
+        seen = await client.json("/api/drawings")
+        assert {"12", "34", "home", "other"} <= set(seen) and seen["12"] == {"empty": True, "drawings": []}
+        assert seen["home"] == {"empty": False, "drawings": []}
+        assert [d["title"] for d in seen["other"]["drawings"]] == ["Kutya az udvaron"]
+    run(services, check)
