@@ -515,6 +515,18 @@ def test_a_late_yes(robot, monkeypatch, seconds, gone):
     assert robot.call("delete").startswith("deleted") == gone
 
 
+@pytest.mark.parametrize("before, gone", [(5, True), (600, False)])
+def test_a_wake_word_makes_an_old_question_no_newer(robot, monkeypatch, before, gone):
+    """Without a greeting it only ends the old turn a second time."""
+    robot.keep(CAT)
+    robot.ask()
+    now = spoken_history.time.monotonic() + before
+    monkeypatch.setattr(spoken_history, "time", SimpleNamespace(monotonic=lambda: now))
+    spoken_history.finished(robot.conn, robot.conn.sentence_id)
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") == gone
+
+
 @pytest.mark.parametrize("change_it", [lambda conn: setattr(conn, "sentence_id", "newer"), lambda conn: setattr(conn, "client_abort", True)])
 def test_an_abort_while_the_list_is_read_stops_the_deletion(robot, monkeypatch, change_it):
     robot.keep(CAT)

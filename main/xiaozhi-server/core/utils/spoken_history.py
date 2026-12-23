@@ -47,7 +47,10 @@ def began(conn, sid, text):
 def finished(conn, sid):
     """Called when the last audio of turn sid was played: conn.heard_reply is what was said, and when."""
     if not getattr(conn, "client_abort", False):
-        conn.heard_reply = (sid, " ".join(spoken_texts(conn, sid)), time.monotonic())
+        said = " ".join(spoken_texts(conn, sid))
+        if (getattr(conn, "heard_reply", None) or ())[:2] == (sid, said):
+            return  # A wake word without a reply ends the old turn again. That makes an old question no newer.
+        conn.heard_reply = (sid, said, time.monotonic())
 
 
 def heard_last(conn, sid, text, seconds):
