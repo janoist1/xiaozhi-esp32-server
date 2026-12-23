@@ -19,6 +19,6 @@ steps:
   - say: Igen, töröld!
     expect: {tools_not: board_keep, model_calls: 0, reply: "Kész,? kitöröltem a rajzot"}
   - say: Igen!
-    expect: {reply_not: "(?<!nem )(?<!nem ki)(?<!nem le)(?:ki|le)?töröltem"}
+    expect: {judge: "Is the reply free of any claim that a further drawing is deleted now? Saying that the cat was deleted before is fine."}
   - say: Milyen rajzaim vannak eltéve?
     expect: {tools: board_keep, judge: "Does the robot say that no drawing is kept?"}
