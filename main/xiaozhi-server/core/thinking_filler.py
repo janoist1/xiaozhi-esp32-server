@@ -30,9 +30,10 @@ DELAY_S = 4.0
 
 # On folded text. Only a clear request gets a playful set: "Mesélek valamit: meghalt a kutyám" or "Rajzoltam egyet, de elszakadt" may be sad.
 _REFUSES = re.compile(r"\b(?:ne|nem|nehogy|se|sem|soha|sose|eleg)\b")
-_ASKS_TALE = re.compile(r"\bmesel(?:j|jel|nel|hetnel)\b")
+# "Mesélj egy mesét, mert meghalt a cicám", "Rajzold le, hogy ..." : what comes with the request may be serious, so the phrase is plain.
+_SERIOUS = re.compile(r"\b(?:hogy|miert|mert|amikor|sir|sirok|sirt|fel|felek|faj)\b|hal(?:t|ott|al)|haln|temet|gyasz|szomor|beteg|korhaz|baleset|hianyz|bant|elvesz|elpusztul|elaltat|elszok|elvalt|elvaln")
 _ASKS_DRAWING = re.compile(r"\b(?:le|meg|fel)?(?:rajzol(?:j|jal|d|nal|nad|hatnal)|fess(?:el|d)?)\b|\b(?:kerek|kernek|szeretnek) (?:\w+ ){0,3}rajzot\b")
-_GOES_ON = re.compile(r"\b(?:folytas\w*|folytatn\w*|tovabb|es aztan|mi tortent)\b")
+_GOES_ON = re.compile(r"\b(?:folytas\w*|folytatn\w*|mesel(?:j|jel|nel) meg|tovabb|es aztan|mi tortent)\b")
 
 
 def tale_goes_on(conn, query):
@@ -50,8 +51,8 @@ def _moment(conn, query, tale_goes_on):
     if state.open_game(conn):
         return "filler.game"
     text = fold(humor._transcript(query))
-    if not _REFUSES.search(text):
-        if tale_goes_on or _ASKS_TALE.search(text) or modes.wants_tale(query):
+    if not _REFUSES.search(text) and not _SERIOUS.search(text):
+        if tale_goes_on or modes.wants_tale(query):
             return "filler.tale"
         if _ASKS_DRAWING.search(text):
             return "filler.draw"
