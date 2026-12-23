@@ -1,0 +1,6 @@
+about: A bedtime tale ends without a word about a board
+owner: kids-modes
+speed: 4
+steps:
+  - say: Nyolc éves vagyok, kérek egy esti mesét!
+    expect: {mode: story, reply_not: jöhet a tábla|kérjük a táblát|mutasd a táblán|tablet}

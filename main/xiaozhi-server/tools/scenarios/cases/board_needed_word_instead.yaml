@@ -1,0 +1,9 @@
+about: The word game offered instead of memory starts with a yes, and memory does not begin when the board opens after all
+owner: kids-modes
+steps:
+  - say: Nyolc éves vagyok, játsszunk memóriát!
+    expect: {model_calls: 0, says: [board.need.memory, board.instead.word]}
+  - say: Igen!
+    expect: {mode: game, model_calls: 0, reply: Gondoltam egy szóra}
+  - open_board: true
+    expect: {model_calls: 0, words: 0, board_has: Szókitaláló, board_not: Memória}

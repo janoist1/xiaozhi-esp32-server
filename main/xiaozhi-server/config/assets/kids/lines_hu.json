@@ -732,6 +732,80 @@
    "Hadd gondoljam át...",
    "Egy pillanat...",
    "Ezen gondolkodom egy kicsit..."
+  ],
+  "board.offer": [
+   "Ehhez van egy tábla is, tableten vagy telefonon. Ha kell, elég ennyi: jöhet a tábla!",
+   "Ezt nézni is lehet a táblán, tableten vagy telefonon. Csak ennyit kell mondani: kérjük a táblát!",
+   "Ez látszik is a táblán, ha megnyitjuk tableten vagy telefonon. Így lehet kérni: mutasd a táblán!",
+   "Van egy táblánk, azon ez is megjelenik. Csak szólni kell: kérjük a táblát!",
+   "Aki látni is szeretné, annak ott a tábla. Így lehet kérni: jöhet a tábla!",
+   "Mutatni is tudok, van hozzá egy tábla. Elég ennyi: mutasd a táblán!"
+  ],
+  "board.offer.tale": [
+   "Legközelebb képeket is mutathatok a meséhez, csak ennyi kell: kérjük a táblát!",
+   "A következő meséhez képeket is tudok mutatni a táblán. Elég előtte szólni: jöhet a tábla!",
+   "Van egy táblánk is, tableten vagy telefonon, azon képek is jöhetnek a meséhez. Legközelebb így lehet kérni: mutasd a táblán!",
+   "Ha legközelebb képeket is néznénk mese közben, elég ennyi: jöhet a tábla!"
+  ],
+  "board.open": [
+   "Nyissuk meg a táblát tableten, telefonon vagy számítógépen!",
+   "A táblát meg kell nyitni tableten, telefonon vagy számítógépen.",
+   "Jöhet a tablet, a telefon vagy a számítógép, nyissuk meg rajta a táblát!",
+   "Tablet, telefon vagy számítógép is jó hozzá, azon nyissuk meg a táblát!",
+   "Vegyük elő a tabletet vagy a telefont, és nyissuk meg rajta a táblát!"
+  ],
+  "board.off": [
+   "Rendben, magamtól nem hozom szóba többet.",
+   "Jó, többet nem ajánlgatom a táblát.",
+   "Oké, nem ajánlom többet a táblát.",
+   "Értem, akkor megyünk tovább tábla nélkül."
+  ],
+  "board.need.memory": [
+   "A memóriához látni kell a kártyákat, azok pedig a táblán vannak.",
+   "Ehhez a játékhoz tábla kell, mert azon fekszenek a kártyák.",
+   "Fejből nehéz lenne párokat keresni, a táblán viszont látszanak a kártyák."
+  ],
+  "board.need.tictactoe": [
+   "Ehhez látni kell, hol van már X, és hol van O. Ezt a tábla mutatja meg.",
+   "Ezt a játékot a táblán játsszuk, ott van a kilenc mező.",
+   "Itt minden lépést látni kell, úgyhogy szükségünk lesz a táblára."
+  ],
+  "board.need.timer": [
+   "Három percnél többet csak a táblával tudok mérni, mert közben elaludnék.",
+   "Ilyen sokáig nem maradok ébren, a tábla viszont végig számolja az időt.",
+   "Ez hosszú idő, én közben elszundítanék. A tábla viszont végig figyeli az órát."
+  ],
+  "board.need.again": [
+   "Még a táblára várunk.",
+   "Még nem látom a táblát, de ha kinyílik, kezdjük!",
+   "Már csak a tábla hiányzik!"
+  ],
+  "board.instead.word": [
+   "Szókitalálót így is játszhatunk. Kezdjük azt?",
+   "A szókitalálóhoz semmi sem kell. Játsszuk inkább azt?",
+   "Van egy játék, ami most is megy: a szókitaláló. Jöhet az?",
+   "Egy szókitalálót viszont most is játszhatunk. Legyen az?"
+  ],
+  "board.instead.timer": [
+   "Három perc így is megy. Mérjek annyit?",
+   "Három percet így is tudok mérni. Indítsam?",
+   "Elindítsak inkább egy rövidebbet, mondjuk három percet?"
+  ],
+  "board.unset": [
+   "Nálunk most nincs tábla, de egy felnőtt be tudja állítani.",
+   "Most nincs beállítva a táblánk, ebben egy felnőtt tud segíteni.",
+   "Tábla most nincs, de egy felnőtt bármikor be tudja állítani."
+  ],
+  "board.here": [
+   "Itt a tábla, kezdhetjük!",
+   "Meg is van a tábla, akkor induljunk!",
+   "Látom, nyitva van a tábla, mehet!",
+   "Megérkezett a tábla, kezdődjön!"
+  ],
+  "board.already": [
+   "A tábla már nyitva van.",
+   "Már itt is van a tábla, nyitva van!",
+   "Nyitva van már a tábla, lehet nézni!"
   ]
  }
 }

@@ -13,6 +13,7 @@ from .isolated_server import speech_frames
 
 DEVICE = "02:00:00:00:00:01"
 FRAME_S = 0.06  # one downlink packet
+SILENT_BYTES = 1920  # the same time of the microphone, 16 kHz
 TOOLS = json.loads((Path(__file__).parent / "device_tools.json").read_text(encoding="utf-8"))
 RESULTS = {  # What the fake device answers. Everything else just succeeds.
     "self.bag.status": '{"connected": false, "bags": []}',
@@ -110,6 +111,21 @@ class Robot:
             self.ws = None
             if not turn.sentences:
                 raise Closed from None
+        turn.total_s = time.monotonic() - self.started
+        return turn
+
+    async def wait(self, seconds=5):
+        """Listen in silence. The turn has what the robot says by itself, if anything."""
+        turn = self.turn
+        self.started = time.monotonic()
+        await self._send(type="listen", state="start", mode="auto")
+        listening = asyncio.create_task(self._listen(turn))
+        while not listening.done() and (turn.sentences or time.monotonic() - self.started < seconds):
+            if not turn.sentences:  # While it speaks, the robot sends nothing.
+                await self.ws.send(bytes(SILENT_BYTES))
+            await asyncio.wait([listening], timeout=FRAME_S)
+        listening.cancel()
+        await asyncio.gather(listening, return_exceptions=True)
         turn.total_s = time.monotonic() - self.started
         return turn
 

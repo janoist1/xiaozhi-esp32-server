@@ -3,7 +3,7 @@ from typing import Dict, Any
 from core.handle.abortHandle import handleAbortMessage
 from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
-from core.kids import group
+from core.kids import board_offer, group
 
 
 class AbortTextMessageHandler(TextMessageHandler):
@@ -18,4 +18,5 @@ class AbortTextMessageHandler(TextMessageHandler):
             with conn._turn_lock:  # The button, unlike speech: whatever waited behind a question of ours is not wanted any more.
                 conn.kids_question = None
                 group.unask(conn)
+                board_offer.unask(conn)
         await handleAbortMessage(conn)

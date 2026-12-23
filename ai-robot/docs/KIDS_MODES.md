@@ -1,7 +1,7 @@
 # Children's modes: stories, learning, riddles and quiz (ages 4-16)
 
 One age source, one set of age bands, one check for prepared content and one admin page for all modes. The board stays
-optional everywhere. Stage 1 is stories, learning, riddles and quiz; stage 2 (games, languages, routine) is at the end.
+optional, except where a game cannot be played without seeing it ("Without an open board" below). Stage 1 is stories, learning, riddles and quiz; stage 2 (games, languages, routine) is at the end.
 
 ## What existed
 
@@ -185,7 +185,7 @@ robot offers another round.
 - **Word guessing** works by voice alone. `words_hu.json` holds the words (checked like all content): category, size and three clues. Every
   miss brings the next clue, then the start of the word, then the answer. "Van benne A betű?" is free. Guesses use the riddle rules.
 - **Tic-tac-toe** (3x3, "B2-re teszek" or "a jobb felső sarokba") and **memory** (6, 8 or 12 cards, "kettő és öt") need an open board; without one
-  the robot says so and offers word guessing. The robot always says its move, so a lost viewer does not break a running game.
+  the robot asks for it and offers word guessing meanwhile (see "Without an open board"). The robot always says its move, so a lost viewer does not break a running game.
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
 - **Tic-tac-toe and memory start at once,** without the question about name and age. What is known is used; an unknown age plays at the middle level
   (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.for_board`). That level and such a wish
@@ -254,7 +254,40 @@ három?" work like the quiz, without a model call. From 10 years the middle ques
 - **Pictures:** each riddle category and each quiz question has a cover (`riddle-*`, `covers_hu.json`) that never shows an answer. Story scenes are
   `draw` operations on one of the backdrops. The answer of a riddle is an emoji from `pictures_hu.json`. See "Pictures" in [BOARD.md](BOARD.md).
 
-Without a viewer no board code runs, and the prompt has no board text.
+Without a viewer nothing is drawn, and the prompt has no board text except the one offer below.
+
+### Without an open board (`core/kids/board_offer.py`)
+
+The table is `NEEDS` in the code; a test fails when a mode is missing there.
+
+| Mode | Board | Offer |
+|---|---|---|
+| Joke | none | - |
+| Riddle, quiz, word guessing, language round (also in a group) | optional | first reply after the opening one that solves something or brings something new |
+| Lesson | optional | from the second reply on, before a new question |
+| Tale | optional | after its end; never at bedtime |
+| Routine, timer up to 3 minutes | optional | - |
+| Memory, tic-tac-toe, timer over 3 minutes | required | asks for the board |
+
+- **Optional:** the mode starts by voice as always. The offer never stands in the first reply, and never in one after which the same question, riddle or
+  word is still open (wrong answer, hint, repeat, not understood): it would tear the question from its choices. It comes after an explanation, before "Kérsz
+  még egyet?", or before a new question, which stays last. At most once a calendar day per robot, only if the robot has the `board_show` grant and a valid
+  link, and not after a board was open or talked about in the same conversation. It counts when it was heard: `kids_board.json` keeps the day and a
+  "Ne ajánlgasd a táblát!" per robot, no names and no words.
+- **Bedtime:** "esti mese", "elalváshoz", "alvás előtt" and the like, an evening routine under way, or 19:00-06:00.
+- **What the child says:** "Kérjük a táblát!", "Jöhet a tábla!", "Mutasd a táblán!" work at any time, a bare "Igen!" only right after the offer and only
+  while a yes means nothing to the open game, or when a solved riddle ended with the offer. The reply says how to open the board and asks the open question once more. "Nem kell tábla!" stops the
+  offers until somebody asks for the board. Only whole sentences count; anything else is for the game or the model.
+- **Required:** the game or timer waits for 3 minutes. The conversation is kept open; the robot gets a silent message every 45 s while it only listens, because it hangs up after
+  120 s without one. When the board opens it begins by itself at the next free moment, a timer with its full time. In doubt the wish ends,
+  because a game nobody waits for must never start: with any refusal ("Nem!", "Hagyjuk a memóriát!", "Nincs tablet."), another plan ("Játsszunk mást!", "Rajzolj egy cicát!",
+  "Megyek aludni."), another mode or the question for a name or an age before it, a stop, the button, a wake word or a closed connection. Only the same request again, also after a no ("Nem, memóriát!"), silence, "Várj!", "Még nem.",
+  "Ne kezdd el nélkülem!", a name, an age or "Nehezebbet!" (they count when the game begins, also for a group), a remark about something else (also "Nem találom a tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
+- **A board that opens in the middle** shows the open question with the hints given, never the solution, unless something newer was drawn on
+  it. Nothing is said about it.
+- `open_board()` is the one place that says how to open the board. The link and its token are never spoken, logged or stored here.
+- With an open board, with the children's modes off and in the public demo nothing of this runs. The one exception: asked for a board that is open, the
+  robot says that it is open.
 
 ## Learning, 14-16 and 4-5
 
@@ -305,7 +338,7 @@ the conversation closes, and the server cannot wake a sleeping robot. Hence:
 - State belongs to the robot (`core/kids/routines.py`), not to the connection, so falling asleep loses nothing for 30 minutes. It is in memory
   only: a server restart ends it.
 - **Up to 3 minutes** the conversation is kept open and the robot says when time is up (each full minute too). **3 to 60 minutes** need an open
-  board: it counts down and rings by itself, also while the robot sleeps. Without a board the robot says that it cannot, instead of failing silently.
+  board: it counts down and rings by itself, also while the robot sleeps. Without a board the robot asks for one and offers 3 minutes instead.
 - The robot speaks unasked only from the microphone stream (`follow_up.speak`), so only while it listens, never into a sentence or an open turn.
 - Routines (`routines_hu.json`, checked like all content): morning, teeth, evening, tidying, school bag. "Kész" ticks a step off; tooth-brushing steps
   of 30 s move on alone. "Mossunk fogat" inside the morning returns to it. No age question; an unknown age gets the version for 4-6.

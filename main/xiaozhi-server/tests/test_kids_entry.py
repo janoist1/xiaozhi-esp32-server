@@ -53,7 +53,7 @@ def test_arguments_of_another_kind_do_no_harm():
 @pytest.mark.parametrize("kind, wanted", [("tic_tac_toe", "tictactoe"), ("memory", "memory"), ("word_guessing", "word")])
 def test_games_ask_the_age_like_a_plain_request(conn, kind, wanted):  # noqa: F811
     plan = enter(conn, "Egy amővelt.", kind=kind)
-    if wanted in games.NEEDS_BOARD:  # These start at once.
+    if wanted in games.UNASKED:  # These start at once.
         assert plan.question is None and plan.move.game.wanted == wanted and plan.move.game.band["id"] == "7-9"
     else:
         assert plan.move.action == "ask_age" and plan.question.request == wanted

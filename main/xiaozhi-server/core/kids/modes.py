@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state
+from core.kids import board_offer, boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
 
@@ -31,6 +31,7 @@ class Plan:
     waits: bool = False  # ordinary talk: what was asked for before our question can still begin
     note: str = ""  # said before the next item: that it is harder or easier now
     group: object = field(default=None, repr=False)  # the group.Group after this turn, None: as it was
+    unwish: bool = False  # nothing waits for the board any more
 
     @property
     def asks_story(self):
@@ -68,6 +69,8 @@ def route(conn, query, speaker, move):
     asked = getattr(conn, "kids_question", None)
     asked = asked if asked and not asked.expired else None
     plan = group.judged(conn, _route(conn, query, speaker, move, asked), query)
+    if isinstance(query, str):
+        plan = board_offer.refused(conn, plan, humor._transcript(query))
     if asked and plan.move.action == "ordinary" and not plan.listener and not who.moves_on(humor._transcript(query)):
         person = getattr(conn, "kids_person", None)
         return replace(plan, waits=True, overheard=None if person and person.other else plan.overheard)  # The one who asks is not the child.
@@ -83,6 +86,8 @@ def _route(conn, query, speaker, move, asked):
         return plan
     try:
         text = humor.without_hesitation(humor._transcript(query)) or humor._transcript(query)
+        if found := board_offer.hear(conn, services, text, move):
+            return found
         if found := group.hear(conn, services, query):
             return found
         plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
@@ -108,6 +113,8 @@ def _route(conn, query, speaker, move, asked):
         elif move.action == "game_talk" or move.action == "ordinary" and not (playing and not playing.expired):
             if humor.requested_tool(who.request_only(text)) == "get_riddle":
                 move = humor.RiddleMove("get_riddle")
+        if move.action == "ordinary" and not asked and (wish := board_offer.waiting(conn)) and isinstance(wish.what, games.Request) and level.wanted(text) and quiz.goes_on(text):
+            move = humor.RiddleMove("game", game=games.Request(wanted=wish.what.wanted, robot_first=wish.what.robot_first))  # "Nehezebbet!", for the game that waits.
         if move.action == "ordinary" and not asked and not story and (done := state.wants_next(conn, text)):
             move = humor.RiddleMove("quiz") if isinstance(done, quiz.Quiz) else humor.RiddleMove("game", game=games.again(done))
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
@@ -150,7 +157,7 @@ def _without_introduction(conn, text, changes):
     if playing and playing.expired:
         return None
     if state.open_game(conn) is None:
-        rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or "igen"
+        rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or ("" if getattr(playing, "waits", None) else "igen")
     if changes and isinstance(playing, quiz.Quiz):
         playing = quiz.for_another(playing)
     found = humor.current_move(conn, rest, playing) if rest else None
@@ -180,7 +187,7 @@ def enter(conn, services, move, mode, listener, text):
         return found
     game = move.game.wanted if mode == "game" else ""
     listener = group.listener(conn, listener, text, game)
-    wish = _wish(text)
+    wish, shared = _wish(text), game == games.MEMORY and listener.board  # the cards of a group
     if asked := who.question(conn, listener, mode, game or text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
@@ -188,7 +195,7 @@ def enter(conn, services, move, mode, listener, text):
                                   played=level.compares(text) and _played(conn, mode, move, listener))
         if mode == "game":
             move = _start(conn, services, game, listener, move.game.robot_first)
-        return Plan(move, listener, note=note)
+        return Plan(move, listener, note=note, group=group.leveled(conn, listener) if note and shared else None)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
 
@@ -196,13 +203,15 @@ def enter(conn, services, move, mode, listener, text):
 def _leveled(conn, listener, game=""):
     """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh.
     A wish in a board game with an unknown age counts only there: it says nothing about an age that is told later."""
+    if game == games.MEMORY and listener.board:
+        return listener  # The youngest of a group. Its players keep their levels.
     same = not who.changes(conn, listener)
-    if game in games.NEEDS_BOARD and not listener.known:
+    if game in games.UNASKED and not listener.known:
         return who.for_board(listener, same and getattr(conn, "kids_board_level", 0) or 0)
     band, steps = same and getattr(conn, "kids_level", None) or (None, 0)
     if steps and band == replace(listener, board=False).band["id"] and not listener.adult:
         listener = replace(listener, level=steps)
-    return who.for_board(listener) if game in games.NEEDS_BOARD else listener
+    return who.for_board(listener) if game in games.UNASKED else listener
 
 
 def _wish(text):
@@ -245,6 +254,7 @@ def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
     group.touch(conn)
     group.settle(conn, plan)
+    board_offer.settle(conn, plan)
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
             conn.kids_language = conn.kids_level = None

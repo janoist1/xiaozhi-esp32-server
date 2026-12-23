@@ -566,7 +566,7 @@ def for_board(listener, steps=0):
 def question(conn, listener, mode, request):
     """(text, Question) to ask before a mode, or None. After a question that got no answer there is no other one on this connection.
     The board games start at once, and the question stays free for the next mode."""
-    if mode == "game" and request in games.NEEDS_BOARD:
+    if mode == "game" and request in games.UNASKED:
         return None
     options = kids.settings(getattr(conn, "config", None))
     if listener.known or listener.person.group or getattr(conn, "kids_asked", False) or options.get("ask_age", True) is False:
