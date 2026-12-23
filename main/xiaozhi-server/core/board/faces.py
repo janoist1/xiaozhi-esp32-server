@@ -213,8 +213,10 @@ def undrawn(ops):
     """The feelings and poses in the model's own parts that the picture does not show: "🤖 50 60 50 proud", "🐱 50 60 50 kick"."""
     if not isinstance(ops, list):
         return []
-    reads = [_read(part) for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("parts"), list) for part in op["parts"]]
-    return list(dict.fromkeys(word for read in reads if read for word in read[1]))[:5]
+    drawings = [op for op in ops if isinstance(op, dict) and op.get("op") == "draw" and isinstance(op.get("parts"), list)]
+    reads = [read for op in drawings for read in map(_read, op["parts"]) if read]
+    kicks = sum(part.endswith(" kick") for part, _ in reads) - sum(str(part).endswith(" kick") for op in map(_drawn, drawings) for part in op["parts"])
+    return list(dict.fromkeys([word for _, unseen in reads for word in unseen] + ["a second kick"] * (kicks > 0)))[:5]  # Two kickers and one ball: one stands.
 
 
 def _drawn(op):
