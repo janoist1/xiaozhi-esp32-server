@@ -178,6 +178,7 @@ def resume(conn, services, asked, reply):
         listener = _leveled(conn, listener)
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
+        question = replace(question, again=asked.again or question.step == asked.step)
         return Plan(move("ask_age", text), listener, question, lead=reply.lead)
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)

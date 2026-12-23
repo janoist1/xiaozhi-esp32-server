@@ -435,6 +435,29 @@ def test_a_lesson_for_somebody_else_leaves_the_person_alone(conn, text, running)
     assert ask(conn, RIDDLE).listener.age == 7
 
 
+@pytest.mark.parametrize("text", [
+    "Tanuljunk matekot a szomszéd Petivel, ő hatodikos!", "Tanuljunk matekot a hatodikos bátyámmal!", "Tanuljunk matekot Bencével, hatodikos!",
+    "Tanuljunk matekot, hatodikos a tesóm!", "Tanuljunk matekot a szomszéd Petivel, ő tizenkét éves!"])
+@pytest.mark.parametrize("running", [False, True])
+def test_the_grade_of_the_one_who_learns_along_is_not_the_speakers(conn, text, running):
+    family(conn, Anna=7)
+    ask(conn, "Anna vagyok!")
+    if running:
+        assert teach(conn, "Tanuljunk olvasást!").child == "Anna"
+    before = conn.kids_person
+    assert teach(conn, text).grade == 6 and conn.lesson.child != "Anna" and conn.kids_person == before
+    conn.lesson = None
+    assert ask(conn, RIDDLE).listener.age == 7
+
+
+@pytest.mark.parametrize("text", ["Tanuljunk matekot, hatodikos vagyok!", "Tanuljunk matekot a tesómmal, én hatodikos vagyok!", "Tanuljunk matekot, hatodikos!",
+                                  "Tanuljunk matekot a szomszéd Petivel, hatodikosok vagyunk!"])
+def test_the_own_grade_stays_the_speakers(conn, text):
+    family(conn, Anna=None)
+    ask(conn, "Anna vagyok!")
+    assert teach(conn, text).grade == 6 and conn.lesson.child == "Anna" and conn.kids_person.grade == 6
+
+
 def test_a_pet_name_of_somebody_else(conn):
     family(conn, András=41)
     plan = ask(conn, "Andi vagyok, hét éves. Mondj egy találós kérdést!")
@@ -748,6 +771,20 @@ def test_the_button_drops_the_request(live):  # noqa: F811
     assert real.kids_question is None and abort.await_count == 1
 
 
+def test_the_wake_word_keeps_the_request(live):  # noqa: F811
+    from core.handle.textHandler import abortMessageHandler as handler
+
+    real, _ = live
+    real.tts.tts_one_sentence = lambda *a, **k: None
+    real.chat(RIDDLE)
+    play(real)
+    with patch.object(handler, "handleAbortMessage", AsyncMock()) as abort:
+        asyncio.run(handler.AbortTextMessageHandler().handle(real, {"type": "abort", "reason": "wake_word_detected"}))
+    assert real.kids_question and abort.await_count == 1
+    plan = modes.route(real, "Lili vagyok!", None, humor.current_move(real, "Lili vagyok!"))
+    assert is_line(plan.move.text, "who.age", name="Lili")
+
+
 @pytest.mark.parametrize("key", ["filler", "filler.game", "filler.tale", "filler.draw", "filler.learn"])
 @pytest.mark.parametrize("text, answer", [("Kvízezzünk!", None), ("Mesélj a Holdról!", "Egyszer régen.")])
 def test_a_filler_keeps_the_question_open(talk, text, answer, key):  # noqa: F811
@@ -780,7 +817,9 @@ def test_words_of_the_reply_that_are_like_a_filler_count(talk):  # noqa: F811
 def test_the_prompt_leaves_the_question_to_the_games():
     from pathlib import Path
 
-    assert "Never ask who they are or how old they are of your own accord" in Path("prompts/agent-prompt.txt").read_text(encoding="utf-8")
+    prompt = Path("prompts/agent-prompt.txt").read_text(encoding="utf-8")
+    assert "Never ask who they are or how old they are of your own accord" in prompt
+    assert "You cannot tell voices apart." in prompt and "bemutatkozol" not in prompt and "you may offer once" not in prompt
 
 
 # --- For a child without a name ----------------------------------------------------------------------------------------
@@ -852,3 +891,50 @@ def test_the_greeting_is_spoken(talk):  # noqa: F811
     real, say, note = _asked(talk, FOR_CHILD)
     say("Ilona vagyok, a nagymama.")
     assert real.said[0].startswith("Szia, Ilona! ") and is_line(real.said[0][len("Szia, Ilona! "):], "who.name.other")
+
+
+# --- An adult's age, and an end to the questions ---------------------------------------------------------------------------
+
+def _ages(conn):
+    return {m["name"]: m.get("age") for m in conn.services.family.members(HOME)}
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("replies", [("Bence.", "Hetven."), ("Bence, hetven.", "Hetven."), ("Bence.", "Hetven éves.")])
+def test_an_adult_age_is_never_the_childs(conn, replies, known):
+    if known:
+        family(conn, Bence=None)
+    ask(conn, FOR_CHILD)
+    for reply in replies:
+        plan = ask(conn, reply)
+        assert is_line(plan.move.text, "who.age.other", name="Bence") and conn.kids_person.age is None
+    plan = ask(conn, "Hetven.")
+    assert plan.story and plan.listener.band["id"] == "4-6" and not plan.listener.known and is_line(plan.lead, "who.skip")
+    assert _ages(conn) == ({"Bence": None} if known else {})
+
+
+def test_the_age_after_the_second_question_counts(conn):
+    family(conn, Bence=None)
+    ask(conn, FOR_CHILD), ask(conn, "Bence."), ask(conn, "Hetven.")
+    plan = ask(conn, "Hat.")
+    assert plan.story and plan.listener.age == 6 and _ages(conn) == {"Bence": 6}
+
+
+def test_an_adult_age_from_the_model_is_not_the_childs(conn):
+    family(conn, Bence=None)
+    ask(conn, FOR_CHILD), ask(conn, "Bence.")
+    plan = through_the_model(conn, "Hetven, de fáj egy kicsit a hátam.", "tale", age=70)
+    assert is_line(plan.move.text, "who.age.other", name="Bence") and _ages(conn) == {"Bence": None}
+
+
+def test_an_adult_who_plays_keeps_the_own_age(conn):
+    family(conn, Ilona=None)
+    ask(conn, RIDDLE), ask(conn, "Ilona vagyok.")
+    assert ask(conn, "Hetven.").listener.adult and _ages(conn) == {"Ilona": 70}
+
+
+def test_the_question_about_the_age_comes_only_once_more(conn):
+    ask(conn, FOR_CHILD), ask(conn, "Bence.")
+    assert is_line(ask(conn, "Ilona vagyok, a nagymama.").move.text, "who.age.other", name="Bence")
+    plan = ask(conn, "Ilona vagyok, a nagymama.")
+    assert plan.story and not plan.question and plan.listener.band["id"] == "4-6" and is_line(plan.lead, "who.skip")

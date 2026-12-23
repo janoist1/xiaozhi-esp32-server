@@ -161,9 +161,11 @@ def _reply(conn, services, asked, wanted, text):
     told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
     before = getattr(conn, "kids_person", None)
     if before and before.other and (adult := who.grown_up(conn, services, text)) is not None and fold(name) in ("", fold(adult)):
-        if not any(told) or (told[0] or 0) >= kids.data()["adult_age"]:
+        if not any(told) or who.grown_age(told[0]):
             return who.child_again(conn, services, asked, adult)
         name = introduced = ""
+    if before and before.other and who.grown_age(told[0]):
+        return who.child_again(conn, services, asked, "", name)
     if asked.step == who.CONFIRM and not name and re.match(r"\W*(?:nem|dehogy)", text, re.I):
         return who.Reply(who.resolve(conn, services), who.AGAIN)
     listener = who.settled_as(conn, services, asked, name, told, fold(introduced) == fold(name))

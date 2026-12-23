@@ -130,6 +130,7 @@ class Question:
     maybe: str = field(default="", repr=False)  # the person it asked about
     asked: float = field(default_factory=time.monotonic)
     turns: int = 0  # of ordinary talk since
+    again: bool = False  # the same step for the second time: there is no third
 
     @property
     def expired(self):
@@ -372,7 +373,20 @@ def _whom(text, names, *, near=True):
         left = [w for j, w in enumerate(said) if j not in (i, at) and not start <= j < i and not (j == start - 1 and words[j] in ("a", "az"))]
         return (Person(called(at, True) if at is not None else "", age, grade, introduced=True, other=True, group=group),
                 _AGED_WORDS.sub(" ", " ".join(left)).strip() + text[len(_CONTENT.split(text)[0]):])
-    return None
+    return None if near else _along(text, names)
+
+
+def _along(text, names):
+    """The same for a lesson together with somebody whose grade or age is told: "a szomszéd Petivel, ő hatodikos". Without the name: whose it is stays unsure."""
+    words = _words(text)
+    if _FIRST_PERSON.search(words) or re.search(r"\bvagyunk\b", words):
+        return None
+    beside = (nominative(word) for word in re.findall(r"[^\W_]+", text) if word[0].isupper() and _WITH.search(fold(word)))
+    if not (_OTHER.search(words) or re.search(r"\bszomszed", words) or any(fold(name) in names or first_names.is_name(name) for name in beside)):
+        return None
+    age = next((number(m[1]) for m in _AGED.finditer(words)), None)
+    grade = None if age else find_grade(text)
+    return (Person("", age, grade, introduced=True, other=True), text) if age or grade else None
 
 
 # Behind these the tale speaks, not the child: "ahol Bencének van egy sárkánya", "a hős azt mondja: Én Bence vagyok!".
@@ -383,6 +397,7 @@ _ASKING = re.compile(r"(?:mesel|mond|ker|szeret|jatsz|jatek|olvas|kviz)\w*|\w*me
 _AGED = re.compile(rf"\b({_NUMBER})(?: es fel)? ?eves\w*")
 _AGED_WORDS = re.compile(r"\b(?:[Őő] )?\w+ ?éves\w*")
 _TO = re.compile(r"n[aeáé]k$")
+_WITH = re.compile(r"\w\w(?:v[ae]l|(\w)\1[ae]l)$")
 _ENDING = re.compile(r"\w\w(?:n[ae]k|v[ae]l|(\w)\1[ae]l)$")
 _CHILD = r"(?:kis|nagy|kereszt)?(?:unoka|lany|fi|gyerek|gyermek)(?:am|om|em|m)"
 _MY_CHILD = re.compile(_CHILD)
@@ -553,6 +568,8 @@ def answer(conn, services, text, asked):
         return Reply(resolve(conn, services), AGAIN)
     name = asked.maybe if said.yes else said.name
     speaks = bool(_FIRST_PERSON.search(_words(text)))
+    if before.other and grown_age(said.age):
+        return child_again(conn, services, asked, "", name)
     if asked.step == AGE and name and fold(name) != fold(before.name) and (said.age or said.grade) and not speaks:
         return None  # "Zsombi öt éves."
     return reply(conn, settled_as(conn, services, asked, name, (said.age, said.grade), speaks), asked, named=bool(name), refused=_DECLINE.fullmatch(_words(text)))
@@ -564,7 +581,7 @@ def grown_up(conn, services, text, *, alone=False):
     words, name = _words(text), introduction(text, known_names(conn, services))
     said, rest = words.split(), _AGE_ANSWER.sub(" ", words).split()
     grown = [word for word in said if _ADULT.fullmatch(word) or word in _ADULTS]
-    if not (grown or (find_age(text) or 0) >= kids.data()["adult_age"] or name and resolve(conn, services, name=name).adult):
+    if not (grown or grown_age(find_age(text)) or name and resolve(conn, services, name=name).adult):
         return None
     if not name and not _FIRST_PERSON.search(words) and said != grown:
         return None
@@ -572,10 +589,14 @@ def grown_up(conn, services, text, *, alone=False):
     return None if alone and any(not first_names.is_family_name(word) for word in extra) else name
 
 
-def child_again(conn, services, asked, adult):
-    """Greet the grown-up and ask about the child once more, but not a third time."""
-    listener, say = resolve(conn, services), lines.of(conn).say
-    if asked.step == AGAIN:
+def grown_age(age):
+    return (age or 0) >= kids.data()["adult_age"]
+
+
+def child_again(conn, services, asked, adult, child=""):
+    """Greet the grown-up and ask about the child once more, but not a third time. child: the name, when it was said together with an adult's age."""
+    listener, say = settled_as(conn, services, asked, child, (None, None), False), lines.of(conn).say
+    if asked.step == AGAIN and not listener.named or asked.again:
         return Reply(listener, lead=say("who.skip"))
     return Reply(listener, AGE if listener.named else AGAIN, f"Szia, {adult}!" if adult else "")
 
@@ -629,7 +650,7 @@ def moves_on(text):
 def save(conn, services, listener):
     """Add the age to somebody the family already knows. A stranger who only plays is not stored, and a stored age never replaced."""
     if (listener.source != SAID or not listener.person.sure or listener.person.relayed or not listener.name or not 3 <= listener.age <= 99
-            or listener.grade or not listener.household or not allowed(conn, "server_plugin", "family_memory")):
+            or listener.person.other and grown_age(listener.age) or listener.grade or not listener.household or not allowed(conn, "server_plugin", "family_memory")):
         return
     try:
         family = services.family.members(listener.household)
