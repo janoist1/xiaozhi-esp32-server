@@ -273,7 +273,7 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
   120 s without one. When the board opens it begins by itself at the next free moment, a timer with its full time. In doubt the wish ends,
   because a game nobody waits for must never start: with any refusal ("Nem!", "Hagyjuk a memóriát!", "Nincs tablet."), another plan ("Játsszunk mást!", "Rajzolj egy cicát!",
   "Megyek aludni."), another mode or the question for a name or an age before it, a stop, the button, a wake word or a closed connection. Only the same request again, also after a no ("Nem, memóriát!"), silence, "Várj!", "Még nem.",
-  "Ne kezdd el nélkülem!", a remark about something else (also "Nem találom a tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
+  "Ne kezdd el nélkülem!", a name, an age or "Nehezebbet!" (they count when the game begins, also for a group), a remark about something else (also "Nem találom a tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
 - **A board that opens in the middle** shows the open question with the hints given, never the solution, unless something newer was drawn on
   it. Nothing is said about it.
 - `open_board()` is the one place that says how to open the board. The link and its token are never spoken, logged or stored here.

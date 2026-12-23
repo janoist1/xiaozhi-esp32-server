@@ -131,6 +131,8 @@ def _route(conn, query, speaker, move, asked):
         elif move.action == "game_talk" or move.action == "ordinary" and not (playing and not playing.expired):
             if humor.requested_tool(who.request_only(text)) == "get_riddle":
                 move = humor.RiddleMove("get_riddle")
+        if move.action == "ordinary" and not asked and (wish := board_offer.waiting(conn)) and isinstance(wish.what, games.Request) and level.wanted(text) and quiz.goes_on(text):
+            move = humor.RiddleMove("game", game=games.Request(wanted=wish.what.wanted, robot_first=wish.what.robot_first))  # "Nehezebbet!", for the game that waits.
         if move.action == "ordinary" and not asked and not story and (done := state.wants_next(conn, text)):
             move = humor.RiddleMove("quiz") if isinstance(done, quiz.Quiz) else humor.RiddleMove("game", game=games.again(done))
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
@@ -170,7 +172,7 @@ def _without_introduction(conn, text, changes):
     if playing and playing.expired:
         return None
     if state.open_game(conn) is None:
-        rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or "igen"
+        rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or ("" if getattr(playing, "waits", None) else "igen")
     if changes and isinstance(playing, quiz.Quiz):
         playing = quiz.for_another(playing)
     found = humor.current_move(conn, rest, playing) if rest else None
@@ -200,7 +202,7 @@ def enter(conn, services, move, mode, listener, text):
         return found
     game = move.game.wanted if mode == "game" else ""
     listener = group.listener(conn, listener, text, game)
-    wish = _wish(text)
+    wish, shared = _wish(text), game == games.MEMORY and listener.board  # the cards of a group
     if asked := who.question(conn, listener, mode, game or text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
@@ -208,7 +210,7 @@ def enter(conn, services, move, mode, listener, text):
                                   played=level.compares(text) and _played(conn, mode, move, listener))
         if mode == "game":
             move = _start(conn, services, game, listener, move.game.robot_first)
-        return Plan(move, listener, note=note)
+        return Plan(move, listener, note=note, group=group.leveled(conn, listener) if note and shared else None)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
 
@@ -216,6 +218,8 @@ def enter(conn, services, move, mode, listener, text):
 def _leveled(conn, listener, game=""):
     """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh.
     A wish in a board game with an unknown age counts only there: it says nothing about an age that is told later."""
+    if game == games.MEMORY and listener.board:
+        return listener  # The youngest of a group. Its players keep their levels.
     same = not who.changes(conn, listener)
     if game in games.UNASKED and not listener.known:
         return who.for_board(listener, same and getattr(conn, "kids_board_level", 0) or 0)

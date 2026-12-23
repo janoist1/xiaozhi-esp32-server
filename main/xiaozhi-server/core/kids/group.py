@@ -1010,6 +1010,26 @@ def listener(conn, fallback, text, request=""):
     return group.plays(_youngest(group, request), request)
 
 
+def _harder(group, index, request, step):
+    """The group after this player's wish."""
+    before, alike = group, [index]
+    if request == games.MEMORY:  # They share the cards: everybody at the lowest level goes along.
+        alike = [i for i in range(len(group.players)) if group.plays(i, request).band == group.plays(index, request).band]
+    for i in alike:
+        player = before.plays(i, request).wished(step)
+        group = replace(group, board=player.level) if player.board and not player.known else group.updated(i, level=player.level)
+    return group
+
+
+def leveled(conn, listener):
+    """The Group after its wish for harder or easier cards while memory waits for the board, or None. listener: the youngest, with the wished level."""
+    if not (group := _ready(conn)):
+        return None
+    index = _youngest(group, games.MEMORY)
+    step = listener.level - group.plays(index, games.MEMORY).level
+    return replace(_harder(group, index, games.MEMORY, 1 if step > 0 else -1) if step else group, asked="", turns=0)
+
+
 def enter(conn, services, move, mode, text):
     """The Plan of a game the group plays in turn, or None."""
     from core.kids import level, modes, state
@@ -1025,13 +1045,7 @@ def enter(conn, services, move, mode, text):
     chosen, wish = group.plays(index, request), modes._wish(text)
     wished, note = modes._wished(conn, chosen, wish, asks=request != games.MEMORY, played=same and group.started and level.compares(text))
     if wished.level != chosen.level:
-        alike = [index]
-        if request == games.MEMORY:  # They share the cards: everybody at the lowest level goes along.
-            alike = [i for i in range(len(group.players)) if group.plays(i, request).band == chosen.band]
-        before = group
-        for i in alike:
-            player = before.plays(i, request).wished(wish)
-            group = replace(group, board=player.level) if player.board and not player.known else group.updated(i, level=player.level)
+        group = _harder(group, index, request, wish)
     return _go(conn, services, group, note=note, named=not running)
 
 

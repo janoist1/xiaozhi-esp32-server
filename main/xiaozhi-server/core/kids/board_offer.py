@@ -56,7 +56,7 @@ _TROUBLE = re.compile(r"\b(?:tud\w*|talal\w*|lat\w*|nyil\w*|nyit\w*|mukod\w*|meg
 _ENDS = re.compile(rf"^(?=.*{_NO.pattern}).*\b{_PLAYS}|^(?!.*\b(?:tablet|telefon|tabla|hoz|keres|erte|nyit|kinyit))(?:.* )?(?:el)?megy(?:ek|unk)\b"
                    r"|\b(?:megse|megsem|hagyj\w*|hagyd\w*|abbahagy\w*|mindegy|un(?:om|juk|alm\w*)|eleg|inkabb|kesobb|maskor|holnap|dehogy\w*|kedv\w*|erdekes|vege|akkor ne|nem baj"
                    r"|mas(?:t|ik)?(?! (?:tablet|telefon|szoba))|nelkul|rajzol\w*|zene\w*|aludni|alszom|alszunk|almos\w*|(?:el)?farad\w*|vacsor\w*|nincs (?:tablet|telefon)\w*|(?:tablet|telefon)\w* nincs$)\b")
-_INSISTS = re.compile(r"(?: *\b(?:en|mi|inkabb|hanem|csak|szeretnek|szeretnenk|kerek|kerunk|akarok|akarunk|jatsszunk|jatszani)\b)* *")
+_INSISTS = re.compile(r"(?: *\b(?:en|mi|inkabb|hanem|csak|szeretnek|szeretnenk|kerek|kerunk|akarok|akarunk|jatsszunk|jatszani|a|az)\b)* *")
 _ONLY_NO = re.compile(r"(?:(?:na|jo|akkor|inkabb|de|nem|ne|se|sem|megse|megsem|mindegy|hagyjuk|hagyd|abba|abbahagyjuk|unom|unjuk|erdekes|eleg|a|az|azt|ezt|jatek|jatekot|kell|kerem|kerek"
                       r"|kerjuk|kerunk|akarok|akarunk|akarom|szeretnek|szeretnenk|kedvem|nincs|hozza|jatszani|jatszom|jatszunk|jatsszunk|jatsszuk|memoria|memoriat|memoriazni|memoriazzunk"
                       r"|amoba|amobat|amobazni|amobazzunk|tobbet)(?: |$))+")
@@ -476,8 +476,15 @@ def when_heard(conn, move, activate):
 def settle(conn, plan):
     """Under the turn lock: the wish is over as soon as the child turns to something else. At once and not with the first sound, because a game nobody
     waits for must never start by itself."""
-    if (wish := getattr(getattr(conn, "kids_board", None), "wish", None)) and (plan.unwish or _turns_away(conn, plan, wish)):
+    from core.kids import modes
+
+    if not (wish := getattr(getattr(conn, "kids_board", None), "wish", None)):
+        return
+    if plan.unwish or _turns_away(conn, plan, wish):
         conn.kids_board.wish = None
+    elif isinstance(wish.what, games.Request) and (told := plan.overheard) and told.known and not told.adult:  # "Bence vagyok, öt éves."
+        band = modes._leveled(conn, told, wish.what.wanted).band
+        conn.kids_board.wish = replace(wish, what=replace(wish.what, band=band, age_unknown=False))
 
 
 def _turns_away(conn, plan, wish):
@@ -505,7 +512,7 @@ def refused(conn, plan, text):
     if not (wish := waiting(conn)):
         return plan
     named = games._NAMED.get(getattr(wish.what, "wanted", ""))
-    if named and any(named.search(part) and _INSISTS.fullmatch(named.sub("", part)) for part in map(fold, text.split(",")[1:])):
+    if named and any(named.search(part) and _INSISTS.fullmatch(named.sub("", part)) for part in map(fold, re.split(r"[.,!?;:…]+", text)[1:])):
         return plan  # "Nem, memóriát!" answers the offer of another game.
     words = " ".join(_WAITS.sub(" ", humor.request_words(text) or fold(text)).split())
     if not (_ENDS.search(words) or _NO.search(words) and not _TROUBLE.search(words) or humor.ended(words)):  # "Még nem." declines nothing.

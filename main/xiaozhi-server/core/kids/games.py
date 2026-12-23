@@ -626,7 +626,7 @@ def route(game, transcript, *, rng=random):
             return chosen
         if said & quiz._NO and said <= quiz._NO | quiz._TURN_FILLERS:
             return move("game_end", ANOTHER_TIME)
-        if len(game.kinds) < 2 and quiz.goes_on(text):
+        if len(game.kinds) < 2 and not game.waits and quiz.goes_on(text):  # "Nehezebbet!" is about the game that waits.
             return _chosen(game, "igen")
         return move("ordinary")
     if game.over:

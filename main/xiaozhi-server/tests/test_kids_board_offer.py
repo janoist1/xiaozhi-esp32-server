@@ -26,11 +26,12 @@ REFUSALS = ("Nem akarok már játszani.", "Már nem akarok memóriázni.", "Még
 SOMETHING_ELSE = ("Játsszunk mást!", "Valami mást szeretnék.", "Jó, akkor mást csinálok.", "Tablet nélkül játsszunk!", "Rajzolj egy cicát!", "Játssz zenét!", "Megyek aludni.",
                   "Megyek vacsorázni.", "Elmegyek a nagyihoz.", "Elfáradtam.", "Álmos vagyok.", "Sziasztok, megyünk!", "Nem működik, akkor ne.", "Nem találom, nem baj.",
                   "Nincs tablet.", "Nincs tabletünk.", "Ne várj!", "Ne kezdd el!", "Még nem akarok játszani.", "Nem megy, nem akarom.", "Nem memóriát, valami mást!", "Nem memóriát szeretnék!",
-                  "Nem tudom, hogy kell, hagyjuk!")
+                  "Nem tudom, hogy kell, hagyjuk!", "Nem, a memóriát hagyjuk!", "Nem. Amőbát!", "Nem. Memóriát se!")
 KEEPS = ("Hol van a tablet?", "Nem találom a tabletet!", "Nem találom, keresem!", "Nem tudom, hol van a telefon.", "Mindjárt jövök!", "Mindjárt!", "Kérjük a táblát!", "Még nem nyílt ki.",
          "Nem látom a táblát.", "Nem megy.", "Nem működik.", "Itt a tablet!", "Várj, hozom!", "Várj egy kicsit!", "Várj!", "Várj, még nem!", "Még nem.", "Ne kezdd el nélkülem!", "Ne menj el!",
          "Nem tudom, hogy kell megnyitni.", "Nem tölt be.", "Nem jön be.", "Megyek a tabletért!", "Megyek, hozom!", "A másik szobában van a tablet.",
-         "Nem, memóriát!", "Nem szókitalálót, memóriát!", "Nem, én memóriát szeretnék!", "Nem szókitalálót szeretnék, hanem memóriát!", "Nem, inkább memóriát játsszunk!")
+         "Nem, memóriát!", "Nem szókitalálót, memóriát!", "Nem, én memóriát szeretnék!", "Nem szókitalálót szeretnék, hanem memóriát!", "Nem, inkább memóriát játsszunk!",
+         "Nem. Memóriát!", "Nem! Memóriát szeretnék!", "Nem, a memóriát!", "Nem azt, a memóriát!", "Bence vagyok, öt éves.", "Bence vagyok.")
 
 
 def is_line(text, *keys):
@@ -493,7 +494,7 @@ def test_the_question_before_another_game_ends_the_wish(home, wish, then):
 def test_the_question_before_the_same_game_keeps_it(home):
     home.say("Játsszunk memóriát!")
     asks = board_offer.group.Group(count=2, mode="game", request=games.MEMORY, asked=group.NAMES)
-    board_offer.settle(home.real, NS(unwish=False, routine=None, question=None, group=asks, move=humor.RiddleMove("game_ask", "Hogy hívnak?")))
+    board_offer.settle(home.real, NS(unwish=False, routine=None, question=None, overheard=None, group=asks, move=humor.RiddleMove("game_ask", "Hogy hívnak?")))
     assert board_offer.waiting(home.real)
 
 
@@ -683,3 +684,62 @@ def test_the_offer_reaches_the_model(home):
     home.say("Mesélj egy mesét!", "Volt egyszer egy róka. Vége.")
     messages = real.llm.response_with_functions.call_args[0][1]
     assert has(json.dumps(messages, ensure_ascii=False), "board.offer.tale") and home.stored == {}
+
+
+# --- Age and level while a game waits ------------------------------------------------------------------------------------------
+
+def begun(home):
+    home.open()
+    assert has(home.listen(), "board.here") and isinstance(home.game, games.Memory)
+    return len(home.game.cards)
+
+
+@pytest.mark.parametrize("asked", [True, False])
+@pytest.mark.parametrize("told, cards", [(["Bence vagyok, öt éves."], 6), (["Öt éves vagyok."], 6), (["Bence vagyok.", "Tizenegy éves vagyok."], 12), (["Bence vagyok."], 8),
+                                         (["Nehezebbet!"], 12), (["Könnyebbet!"], 6), (["Bence vagyok.", "Nehezebbet!"], 12), (["Nehezebbet!", "Bence vagyok, öt éves."], 6),
+                                         (["Bence vagyok, öt éves.", "Nehezebbet!"], 8)])
+def test_what_is_told_while_a_game_waits_counts_when_it_begins(home, asked, told, cards):
+    home.real.kids_asked = asked
+    home.say("Játsszunk memóriát!")
+    for text in told:
+        home.say(text, "Szia!")
+        assert not isinstance(home.game, games.WordGame) and board_offer.waiting(home.real)
+    assert begun(home) == cards and home.game.age_unknown == (not any("éves" in text for text in told))
+
+
+@pytest.mark.parametrize("text", ["Igen!", "Jöhet!", "Mehet!", "Persze!"])
+def test_a_yes_still_starts_word_guessing(home, text):
+    home.say("Játsszunk memóriát!")
+    home.say(text)
+    assert isinstance(home.game, games.WordGame) and not board_offer.waiting(home.real)
+
+
+@pytest.mark.parametrize("ages, wishes, cards", [((None, None), ["Nehéz memóriát kérünk!"], 12), ((None, None), ["Könnyű memóriát kérünk!"], 6), ((None, None), ["Nehezebbet!"], 12),
+                                                 ((None, None), ["Nehéz memóriát kérünk!", "Könnyebb memóriát kérünk!"], 8), ((None, None), ["Nehéz memóriát kérünk!"] * 2, 12),
+                                                 ((5, 6), ["Nehéz memóriát kérünk!"], 8), ((5, 9), [], 6)])
+def test_the_level_a_group_wishes_for_while_memory_waits(home, ages, wishes, cards):
+    for name, age in zip(("Marci", "Zsófi"), ages):
+        if age:
+            home.real.services.family.remember(HOME, name, age=age, source="introduced")
+    home.say("Marci és Zsófi vagyunk!")
+    home.say("Játsszunk memóriát!")
+    for text in wishes:
+        home.say(text, [("start_mode", dict(kind="memory"))])
+        assert board_offer.waiting(home.real)
+    assert begun(home) == cards and group.current(home.real).ready
+
+
+def test_a_wish_to_play_memory_alone_is_not_that_of_the_group(home):
+    home.say("Marci és Zsófi vagyunk!")
+    home.say("Egyedül szeretnék játszani, nehéz memóriát kérek!", [("start_mode", dict(kind="memory"))])
+    assert not group.current(home.real) and begun(home) == 12
+
+
+def test_a_level_of_the_group_outlives_a_lost_board(home):
+    home.open()
+    home.say("Marci és Zsófi vagyunk!")
+    home.say("Nehéz memóriát kérünk!", [("start_mode", dict(kind="memory"))])
+    assert len(home.game.cards) == 12
+    home.close()
+    home.say("Játsszunk memóriát!")
+    assert board_offer.waiting(home.real) and begun(home) == 12
