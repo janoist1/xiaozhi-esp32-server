@@ -80,3 +80,4 @@ article section + section { border-top: 1px solid var(--line); padding-top: .6re
 .voices strong { color: var(--ink); font-size: 1rem }
 .voices small { display: block }
 .actions { position: sticky; bottom: 0; padding: .5rem 0; background: var(--card) }
+.family-code { font: 750 clamp(1.7rem, 9vw, 2.6rem)/1.2 ui-monospace, monospace; letter-spacing: .06em; user-select: all }
