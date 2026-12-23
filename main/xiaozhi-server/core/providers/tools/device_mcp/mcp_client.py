@@ -8,6 +8,10 @@ from config.logger import setup_logging
 TAG = __name__
 logger = setup_logging()
 
+# ai-robot: what a robot's own description lacks: tool -> (the tool it is mistaken for, words to add). Here, so that it needs no new firmware.
+_NOTES = {"self_camera_take_photo": ("self_bag_scan", " Not for the LED bag: \"Látod a táskát?\" and \"Itt van a táska?\" ask whether Bluetooth finds "
+                                                      "it: self_bag_scan.")}
+
 
 class MCPClient:
     """设备端MCP客户端，用于管理MCP状态和工具"""
@@ -36,9 +40,10 @@ class MCPClient:
         # If cache is not valid, regenerate the list
         result = []
         for tool_name, tool_data in self.tools.items():
+            other, note = _NOTES.get(tool_name, (None, ""))
             function_def = {
                 "name": tool_name,
-                "description": tool_data["description"],
+                "description": tool_data["description"] + (note if other in self.tools else ""),
                 "parameters": {
                     "type": tool_data["inputSchema"].get("type", "object"),
                     "properties": tool_data["inputSchema"].get("properties", {}),
