@@ -20,8 +20,10 @@ class Seen:
 
 
 def item_of(row):
-    """The prepared riddle, quiz question or tale the server says it used, or None."""
+    """The prepared riddle, quiz question, word or tale the server says it used, or None."""
     wanted = ((row or {}).get("kids") or {}).get("item")
+    if word := next((i for i in library.active("word") if i["id"] == wanted), None):
+        return dict(word, answer=word["word"], question="", explanation="")
     return next((i for kind in ("riddle", "quiz", "tale") for i in library.active(kind) if i["id"] == wanted), None)
 
 
@@ -62,13 +64,23 @@ def reply_not(seen, patterns):
 _WHO = {"name": ("who.name.play", "who.name.story", "who.name.other"), "again": ("who.name.again",), "confirm": ("who.confirm",), "age": ("who.age", "who.age.other")}
 
 
+def _says(reply, key):
+    """Whether one of the prepared lines of this key is in the reply. The spoken text has lost most of its marks."""
+    said = " ".join(re.findall(r"\w+", reply))
+    return any(re.search(r"\b" + " ".join(re.findall(r"\w+", re.sub(r"\{\w+\}", "SLOT", line))).replace("SLOT", r"\w\w+(?: \w+)*") + r"\b", said)
+               for line in lines.catalog()[key])
+
+
+def says(seen, keys):
+    """A prepared line, whichever of its wordings was chosen: `quiz.next`."""
+    return [f"reply has no wording of {key}" for key in _all(keys) if not _says(seen.turn.reply, key)]
+
+
 def asked_who(reply):
     """The prepared question about the person in this reply: name, again, confirm, age, or "no"."""
-    said = " ".join(re.findall(r"\w+", reply))  # The spoken text has lost most of its marks.
     for step, keys in _WHO.items():
-        for line in (line for key in keys for line in lines.catalog()[key]):
-            if re.search(r"\b" + " ".join(re.findall(r"\w+", line)).replace("name", r"\w\w+") + r"\b", said):
-                return step
+        if any(_says(reply, key) for key in keys):
+            return step
     return "free" if re.search(r"hogy hívnak|hány éves|mi a neved", reply, re.I) else "no"
 
 
@@ -197,7 +209,7 @@ def home_not(seen, patterns):
     return _absent(patterns, " ".join(f"{name}:{data.get('entity_id')}" for name, data in seen.home), "smart home calls")
 
 
-CHECKS = {f.__name__: f for f in (reply, reply_not, asks, words, new_opening, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
+CHECKS = {f.__name__: f for f in (reply, reply_not, says, asks, words, new_opening, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
                                   solution_hidden, family_has, family_lacks, notes, home, home_not)}
 
 

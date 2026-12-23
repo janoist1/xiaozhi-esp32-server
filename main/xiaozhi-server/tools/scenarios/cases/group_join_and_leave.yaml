@@ -1,0 +1,25 @@
+about: A visitor joins and is asked for the age at the first turn, and nobody is sent away by somebody else
+owner: kids-modes
+seed:
+  family: [{name: Panni, age: 5}, {name: Zsombi, age: 8}]
+steps:
+  - say: Panni és Zsombi vagyunk, kvízezzünk!
+    expect: {mode: quiz, age: 5, model_calls: 0}
+  - say: Én is játszom, Marci vagyok!
+    expect: {model_calls: 0, reply: Marci.+Panni, family_lacks: Marci}
+  - say: "{answer}!"
+    expect: {model_calls: 0, reply: Marci.+éves}
+  - say: Hét.
+    expect: {mode: quiz, age: 7, model_calls: 0, reply: Marci, family_lacks: Marci}
+  - say: Marci már nem játszik!
+    expect: {model_calls: 0, reply: Marci}
+  - say: Nem!
+    expect: {model_calls: 0, reply: Marci}
+  - say: Marci vagyok, én már nem játszom.
+    expect: {mode: quiz, age: 8, model_calls: 0, reply: Marci.+Zsombi}
+  - say: Panni már nem játszik!
+    expect: {model_calls: 0, reply: Panni}
+  - say: Igen.
+    expect: {model_calls: 0, reply: Panni}
+  - say: "{answer}!"
+    expect: {mode: quiz, model_calls: 0, says: quiz.next}

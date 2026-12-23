@@ -1,0 +1,14 @@
+about: In memory the board and the voice say whose turn it is, and the goodbye claims nothing that did not happen
+owner: kids-modes
+board: true
+seed:
+  family: [{name: Panni, age: 5}, {name: Zsombi, age: 8}]
+steps:
+  - say: Panni és Zsombi vagyunk, játsszunk memóriát!
+    expect: {mode: game, item: memory, model_calls: 0, reply: Panni, board_has: Memória – Panni}
+  - say: Egy és kettő.
+    expect: {mode: game, model_calls: 0, reply: Az egyes .+ A kettes .+(Panni|Zsombi), board_has: Memória – (Panni|Zsombi)}
+  - say: Három.
+    expect: {mode: game, model_calls: 0}
+  - say: Hagyjuk abba!
+    expect: {model_calls: 0, reply: Sziasztok, reply_not: egy párt|együtt fejt}

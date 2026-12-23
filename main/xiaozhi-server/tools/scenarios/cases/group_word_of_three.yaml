@@ -1,0 +1,17 @@
+about: Three children guess words in turn, each at their own level, and a wish for an easy word waits for its turn
+owner: kids-modes
+seed:
+  family: [{name: Panni, age: 5}, {name: Zsombi, age: 8}, {name: Marci, age: 12}]
+steps:
+  - say: "Hárman vagyunk: Panni, Zsombi és Marci. Játsszunk szókitalálót!"
+    expect: {mode: game, item: "word|w", age: 5, model_calls: 0}
+  - say: "{answer}!"
+    expect: {mode: game, age: 8, model_calls: 0, reply: Zsombi}
+  - say: Nekem is mondj egy könnyű szót!
+    expect: {mode: game, model_calls: 0, reply: Marci, words: 12}
+  - say: "{answer}!"
+    expect: {mode: game, age: 12, model_calls: 0, reply: Marci}
+  - say: Feladom.
+    expect: {mode: game, age: 5, model_calls: 0, reply: Panni}
+  - say: Elég volt!
+    expect: {model_calls: 0, reply: Sziasztok}

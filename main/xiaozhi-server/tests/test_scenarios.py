@@ -50,3 +50,20 @@ def test_the_question_about_the_person_is_found_without_its_marks():
         for line in (line for key in keys for line in lines.catalog()[key]):
             assert checks.asked_who(line.format(name="Lili").replace("!", "").replace(".", "") + " Valami más") == step, line
     assert checks.asked_who("Szia Lili Hány lába van egy póknak?") == "no" and checks.asked_who("Te vagy az X, én az O") == "no" and checks.asked_who("És te hány éves vagy?") == "free"
+
+
+def test_the_open_word_can_be_answered():
+    from core.kids import library
+    word = library.active("word")[0]
+    assert checks.item_of({"kids": {"mode": "game", "item": word["id"]}})["answer"] == word["word"]
+    said = seen([f"Majdnem, {word['word']} volt."], mode="game")
+    said.item = checks.item_of({"kids": {"item": word["id"]}})
+    assert checks.run({"solution_hidden": True}, said)
+
+
+def test_any_wording_of_a_prepared_line_will_do():
+    from core.kids import lines
+    for key, values in (("quiz.next", {}), ("group.names", {}), ("group.hello", {"names": "Panni, Lili és Zsombi"})):
+        for line in lines.catalog()[key]:
+            spoken = "Nahát " + line.format(**values).replace("!", "").replace(".", "")
+            assert checks.run({"says": key}, seen([spoken])) == [] and checks.run({"says": [key, "game.end"]}, seen([spoken])), line

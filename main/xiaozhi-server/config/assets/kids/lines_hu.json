@@ -544,6 +544,161 @@
   "level.bottom": [
    "Ennél könnyebbet nem tudok, de jön egy másik!"
   ],
+  "group.names": [
+   "De jó, hogy többen vagytok! Hogy hívnak titeket?",
+   "Szuper, játsszunk együtt! Mi a nevetek?",
+   "Benne vagyok! Kikkel fogok játszani?",
+   "Együtt még jobb lesz! Hogy szólíthatlak titeket?"
+  ],
+  "group.name.more": [
+   "Szia, {name}! És ki játszik még velünk?",
+   "Örülök neked, {name}! Kivel játszunk még?",
+   "{name}, a te nevedet már tudom. Ki játszik még veled?"
+  ],
+  "group.hello": [
+   "Sziasztok, {names}!",
+   "Örülök nektek, {names}!",
+   "De jó, hogy itt vagytok, {names}!",
+   "Helló, {names}!"
+  ],
+  "group.too_many": [
+   "De sokan vagytok! Játsszunk párokban, hogy mindenki beleférjen?",
+   "Ez aztán a nagy csapat! Legyenek párok, hogy mindenkire sor kerüljön?",
+   "Ennyien párokban tudunk jól játszani. Jó lesz így?"
+  ],
+  "group.offer": [
+   "Kvíz legyen, vagy találós kérdés?",
+   "Mit játsszunk? Lehet kvíz, találós kérdés vagy szókitaláló.",
+   "Mihez van kedvetek: kvízhez vagy találós kérdéshez?",
+   "Kvízezzünk, vagy inkább szókitalálót játsszunk?"
+  ],
+  "group.first": [
+   "{name}, te kezdesz.",
+   "Kezdjük is! {name}, te vagy az első.",
+   "{name}, veled kezdünk.",
+   "Akkor induljunk! {name}, te jössz először."
+  ],
+  "group.next": [
+   "{name}, most te jössz!",
+   "Most te következel, {name}.",
+   "{name}, rajtad a sor.",
+   "{name}, te vagy soron!"
+  ],
+  "group.age": [
+   "{name}, hány éves vagy? Csak hogy olyat válasszak, ami neked való.",
+   "Mondd csak, {name}, hány éves vagy? Abból tudom, mi lesz neked való.",
+   "{name}, te hány éves vagy? Ahhoz igazítom a játékot.",
+   "Még egy dolgot árulj el, {name}: hány éves vagy? Olyat hozok, ami neked való."
+  ],
+  "group.help": [
+   "Ez még nem az. {name}, segítesz neki egy kicsit?",
+   "Ez fogós, más lesz a megoldás. {name}, neked van ötleted?",
+   "Hm, ez most nem talált. {name}, gondolkodsz vele együtt?",
+   "Még nincs meg, de együtt kitalálhatjátok! {name}, tudsz segíteni?"
+  ],
+  "group.help.yes": [
+   "Halljuk!",
+   "Szuper, mondd csak!",
+   "Jó, mi az ötleted?"
+  ],
+  "group.right.team": [
+   "Úgy van, ügyes csapat vagytok!",
+   "Eltaláltátok!",
+   "Igen, ez a jó válasz! Szépen megy nektek.",
+   "Bizony, így van! Jó veletek játszani."
+  ],
+  "group.right.name": [
+   "Úgy van, {name}!",
+   "Eltaláltad, {name}!",
+   "Igen, {name}, ez a jó válasz!",
+   "{name}, ezt jól tudtad!"
+  ],
+  "group.shout": [
+   "Igen, ez a jó válasz! {name}, neked valami újat mondok.",
+   "Úgy van, ez az! {name}, te kapsz egy újat.",
+   "Bizony, ez a megoldás! {name}, te valami mást kapsz.",
+   "Így van! {name}, a következő a tiéd."
+  ],
+  "group.wait": [
+   "Most hadd gondolkodjon {name}!",
+   "Most {name} van soron. Hagyjunk neki egy kis időt!",
+   "Várjunk egy kicsit, most {name} válaszol!",
+   "Most {name} gondolkodik. Adjunk neki időt!"
+  ],
+  "group.easy": [
+   "{name}, ezután te jössz, és könnyűt kapsz!",
+   "Ezt még befejezzük. {name}, utána neked egy könnyű jön!",
+   "Rendben! {name}, te leszel a következő, és könnyűt választok neked."
+  ],
+  "group.joined": [
+   "Gyere, {name}! {after} után te jössz.",
+   "De jó, hogy te is játszol, {name}! Először {after} jön, aztán te.",
+   "Szia, {name}, van még hely! {after} után te következel.",
+   "Örülök neked, {name}! Te leszel a következő {after} után."
+  ],
+  "group.join.ask": [
+   "Szia, {name}! Beszállsz te is?",
+   "De jó, hogy itt vagy, {name}! Játszol velünk?",
+   "Szia, {name}, épp játszunk! Van kedved beszállni?"
+  ],
+  "group.leave.ask": [
+   "{name}, tényleg kiszállsz?",
+   "{name}, abbahagyod a játékot?",
+   "{name}, biztosan kiszállsz a játékból?",
+   "{name}, szeretnél most kiszállni?"
+  ],
+  "group.leave.who": [
+   "Ki száll ki közületek?",
+   "Melyikőtök szeretné abbahagyni?",
+   "Ki szeretne kiszállni? Mondjátok a nevét!",
+   "Kitől köszönjünk el most?"
+  ],
+  "group.left": [
+   "Szia, {name}, jó volt veled! Mi játszunk tovább.",
+   "Rendben, {name}, bármikor visszajöhetsz! A játék megy tovább.",
+   "Köszönjük a játékot, {name}! Mi még folytatjuk.",
+   "Jó, {name}, akkor legközelebb! Mi még játszunk."
+  ],
+  "group.stay": [
+   "De jó, {name}, hogy maradsz!",
+   "Rendben, {name}, akkor játszunk tovább!",
+   "Örülök, {name}, hogy velünk maradsz!",
+   "Szuper, {name}, akkor folytatjuk!"
+  ],
+  "group.round": [
+   "Mindenki sorra került. Jöhet még egy kör?",
+   "Ez egy jó kis kör volt! Folytassuk?",
+   "Körbeértünk! Játsszunk tovább?",
+   "Van kedvetek még egy körhöz?"
+  ],
+  "group.memory.again": [
+   "{name}, megint te jössz! Mondj két számot!",
+   "{name}, te jössz még egyszer! Melyik két kártyát nézzük meg?",
+   "Aki párt talál, újra választhat. {name}, mondj még két számot!",
+   "{name}, még mindig te választasz! Melyik két kártya legyen a következő?"
+  ],
+  "group.memory.next": [
+   "{name}, most te jössz! Mondj két számot!",
+   "{name}, melyik két kártyát fordítsam fel?",
+   "Most te választasz, {name}! Melyik két szám legyen?",
+   "{name}, rajtad a sor. Két számot kérek!"
+  ],
+  "group.fact.help": [
+   "Volt, amit együtt fejtettetek meg, az nagyon jó volt!",
+   "Egyszer együtt jöttetek rá a megoldásra, az szép csapatmunka volt.",
+   "Akadt egy fogós is, de végül meglett a megoldás!"
+  ],
+  "group.fact.pairs": [
+   "Összesen {count} párt találtatok!",
+   "Közösen {count} párt gyűjtöttetek össze.",
+   "Szépen figyeltetek, {count} pár került elő!"
+  ],
+  "group.end": [
+   "Jó volt veletek játszani! Sziasztok!",
+   "Köszönöm a játékot mindenkinek! Sziasztok!",
+   "Örülök, hogy együtt játszottunk! Sziasztok!",
+   "Játsszunk máskor is együtt! Sziasztok!"
+  ],
   "filler.game": [
    "Na, lássuk csak...",
    "Nézem a játékot...",

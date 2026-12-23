@@ -767,6 +767,10 @@ def retire(conn):
         conn._pending_riddle = conn._pending_board = None
         conn.active_riddle = conn.last_humor = conn.kids_left = None
         conn.kids_question = None
+        if getattr(conn, "kids_group", None):
+            from core.kids import group
+
+            group.new_conversation(conn)
 
 
 def _identity(conn, name="humor.json"):
