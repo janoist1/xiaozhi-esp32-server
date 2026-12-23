@@ -14,6 +14,7 @@ from core.utils import spoken_history  # ai-robot
 from core.utils import story_mode  # ai-robot
 from core.kids import board_offer, boards as kids_boards  # ai-robot
 from core.utils import textUtils
+from core.utils.private_speech import clean, private  # ai-robot
 from core.utils.util import audio_to_conn_data
 from core.providers.tts.dto.dto import SentenceType
 from core.utils.audioRateController import AudioRateController
@@ -58,12 +59,13 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
     # 跳过旧句子残留音频
     if sentence_id is not None and sentence_id != conn.sentence_id:
         return
+    sid = conn.sentence_id  # A newer turn may own the connection after any await below.
 
     if consent.enabled(conn) and audios is not None and len(audios):
         _begin_playback(conn)
 
     if conn.tts.tts_audio_first_sentence:
-        conn.logger.bind(tag=TAG).info(f"发送第一段语音: {text}")
+        conn.logger.bind(tag=TAG).info(f"发送第一段语音: {clean(sid, text)}")
         conn.tts.tts_audio_first_sentence = False
 
     if sentenceType == SentenceType.FIRST:
@@ -72,19 +74,19 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
             hasattr(conn, "audio_rate_controller")
             and conn.audio_rate_controller
             and getattr(conn, "audio_flow_control", {}).get("sentence_id")
-            == conn.sentence_id
+            == sid
         ):
             conn.audio_rate_controller.add_message(
-                lambda: send_tts_message(conn, "sentence_start", text)
+                lambda: send_tts_message(conn, "sentence_start", text, sid)
             )
         else:
             # 新句子或流控器未初始化，立即发送
-            await send_tts_message(conn, "sentence_start", text)
+            await send_tts_message(conn, "sentence_start", text, sid)
 
     await sendAudio(conn, audios)
     # 发送句子开始消息
     if sentenceType is not SentenceType.MIDDLE:
-        conn.logger.bind(tag=TAG).info(f"发送音频消息: {sentenceType}, {text}")
+        conn.logger.bind(tag=TAG).info(f"发送音频消息: {sentenceType}, {clean(sid, text)}")
 
     # 发送结束消息（如果是最后一个文本）
     # 通话需要维持speaking状态
@@ -326,7 +328,8 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
     else:
         # 直接发送opus数据包
         await conn.websocket.send(opus_packet)
-    barge_in.sent_audio(conn, opus_packet)  # ai-robot: TTS reference for the barge-in recording
+    if not private(flow_control.get("sentence_id")):
+        barge_in.sent_audio(conn, opus_packet)  # ai-robot: TTS reference for the barge-in recording
 
     # 更新流控状态
     flow_control["packet_count"] = packet_index + 1
@@ -339,7 +342,7 @@ async def _do_send_audio(conn: "ConnectionHandler", opus_packet, flow_control):
         board_offer.heard(conn)
 
 
-async def send_tts_message(conn: "ConnectionHandler", state, text=None):
+async def send_tts_message(conn: "ConnectionHandler", state, text=None, sid=None):
     """发送 TTS 状态消息"""
     if text is None and state == "sentence_start":
         return
@@ -388,11 +391,12 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None):
 
     # ai-robot: observe the text actually sent (including tool responses), never audio.
     if state == "sentence_start":
-        turn_record.spoken(conn, conn.sentence_id, message.get("text"))
-        barge_in.spoken(conn, message.get("text"))
-        spoken_history.spoken(conn, message.get("text"))
+        said = clean(sid or conn.sentence_id, message.get("text"))  # Only the robot gets a private text whole.
+        turn_record.spoken(conn, conn.sentence_id, said)
+        barge_in.spoken(conn, said)
+        spoken_history.spoken(conn, said)
         board_offer.spoken(conn)
-        kids_boards.sentence(conn, message.get("text"))
+        kids_boards.sentence(conn, said)
     elif state == "stop":
         turn_record.finish(conn, current_sentence_id)
     if state != "start":

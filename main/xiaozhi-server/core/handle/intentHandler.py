@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core import voiceid
+from core.portal import voice as portal_voice  # ai-robot
 from core.utils import humor, turn_record  # ai-robot: local turn observation
 from core.utils.dialogue import Message
 from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
@@ -31,6 +32,9 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
                 conn.current_speaker = parsed_data.get("speaker")  # 保留说话人信息
     except (json.JSONDecodeError, TypeError):
         pass
+
+    if await portal_voice.handle(conn, text, speaker):  # ai-robot: signing in to the family portal
+        return True
 
     # Match Hungarian before remove_punctuation_and_length removes word boundaries.
     if (

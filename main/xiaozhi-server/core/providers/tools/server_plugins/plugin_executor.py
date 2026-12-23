@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from core.ota.voice import enabled as firmware_update_enabled
+from core.portal.voice import ready as portal_ready
 from plugins_func.register import all_function_registry, module_func_map, Action, ActionResponse
 
 # 插件专用线程池：不用 asyncio 默认池（DNS 解析、ASR、initialize_modules 等都在用），
@@ -127,11 +128,13 @@ class ServerPluginExecutor(ToolExecutor):
 
         # 合并所有需要的函数
         # Adding a set element can reorder unrelated tools and change the cached prompt.
-        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n not in board.TOOLS]))
+        all_required_functions = list(set(necessary_functions + [n for n in config_functions if n not in (*board.TOOLS, "parent_sign_in")]))
         if getattr(self.conn, "intent_type", self.config["selected_module"]["Intent"]) == "function_call":
             all_required_functions += board.TOOLS
             if kids.enabled(self.conn):
                 all_required_functions.append("start_mode")  # ai-robot: the model's way into the prepared modes
+            if portal_ready(self.conn):
+                all_required_functions.append("parent_sign_in")  # ai-robot: the family portal
 
         for func_name in all_required_functions:
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):

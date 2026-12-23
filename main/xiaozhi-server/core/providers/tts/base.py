@@ -10,6 +10,7 @@ import traceback
 
 from datetime import datetime
 from core.utils import textUtils
+from core.utils.private_speech import cause, clean, private  # ai-robot
 from typing import Callable, Any, Optional
 from abc import ABC, abstractmethod
 from config.logger import setup_logging
@@ -32,6 +33,8 @@ logger = setup_logging()
 
 
 class TTSProviderBase(ABC):
+    private_speech = False  # ai-robot: whether no log of this provider holds the text (core/utils/private_speech.py)
+
     def __init__(self, config, delete_audio_file):
         self.interface_type = InterfaceType.NON_STREAM
         self.conn = None
@@ -154,12 +157,14 @@ class TTSProviderBase(ABC):
         self.ensure_encoder()
         # 保留原始文本用于显示/上报
         original_text = text
+        sid = getattr(self, 'current_sentence_id', None)
+        shown = clean(sid, original_text)  # ai-robot
         text = MarkdownCleaner.clean_markdown(text)
         # 使用正则一次性替换，避免重复遍历和部分匹配问题
         if self._correct_words_pattern:
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
         max_repeat_time = 5
-        if self.delete_audio_file:
+        if self.delete_audio_file or private(sid):  # ai-robot: no file of a private sentence
             # 需要删除文件的直接转为音频数据
             while max_repeat_time > 0:
                 try:
@@ -180,16 +185,16 @@ class TTSProviderBase(ABC):
                         max_repeat_time -= 1
                 except Exception as e:
                     logger.bind(tag=TAG).warning(
-                        f"语音生成失败{5 - max_repeat_time + 1}次: {original_text}，错误: {e}"
+                        f"语音生成失败{5 - max_repeat_time + 1}次: {shown}，错误: {cause(sid, e)}"
                     )
                     max_repeat_time -= 1
             if max_repeat_time > 0:
                 logger.bind(tag=TAG).info(
-                    f"语音生成成功: {original_text}，重试{5 - max_repeat_time}次"
+                    f"语音生成成功: {shown}，重试{5 - max_repeat_time}次"
                 )
             else:
                 logger.bind(tag=TAG).error(
-                    f"语音生成失败: {original_text}，请检查网络或服务是否正常"
+                    f"语音生成失败: {shown}，请检查网络或服务是否正常"
                 )
             return None
         else:
@@ -200,7 +205,7 @@ class TTSProviderBase(ABC):
                         asyncio.run(self.text_to_speak(text, tmp_file))
                     except Exception as e:
                         logger.bind(tag=TAG).warning(
-                            f"语音生成失败{5 - max_repeat_time + 1}次: {original_text}，错误: {e}"
+                            f"语音生成失败{5 - max_repeat_time + 1}次: {shown}，错误: {cause(sid, e)}"
                         )
                         # 未执行成功，删除文件
                         if os.path.exists(tmp_file):
@@ -209,16 +214,16 @@ class TTSProviderBase(ABC):
 
                 if max_repeat_time > 0:
                     logger.bind(tag=TAG).info(
-                        f"语音生成成功: {original_text}:{tmp_file}，重试{5 - max_repeat_time}次"
+                        f"语音生成成功: {shown}:{tmp_file}，重试{5 - max_repeat_time}次"
                     )
                 else:
                     logger.bind(tag=TAG).error(
-                        f"语音生成失败: {original_text}，请检查网络或服务是否正常"
+                        f"语音生成失败: {shown}，请检查网络或服务是否正常"
                     )
                 self.tts_audio_queue.put((SentenceType.FIRST, None, original_text, getattr(self, 'current_sentence_id', None)))
                 self._process_audio_file_stream(tmp_file, callback=opus_handler)
             except Exception as e:
-                logger.bind(tag=TAG).error(f"Failed to generate TTS file: {e}")
+                logger.bind(tag=TAG).error(f"Failed to generate TTS file: {cause(sid, e)}")
                 return None
     
     def to_tts(self, text):
@@ -437,8 +442,9 @@ class TTSProviderBase(ABC):
             except queue.Empty:
                 continue
             except Exception as e:
+                hidden = private(getattr(self, "current_sentence_id", None))  # ai-robot
                 logger.bind(tag=TAG).error(
-                    f"处理TTS文本失败: {str(e)}, 类型: {type(e).__name__}, 堆栈: {traceback.format_exc()}"
+                    f"处理TTS文本失败: {'' if hidden else e}, 类型: {type(e).__name__}, 堆栈: {'' if hidden else traceback.format_exc()}"
                 )
                 continue
 
@@ -447,7 +453,7 @@ class TTSProviderBase(ABC):
         enqueue_text = None
         enqueue_audio = []
         while not self.conn.stop_event.is_set():
-            text = None
+            text = sentence_id = None
             try:
                 try:
                     item = self.tts_audio_queue.get(timeout=0.1)
@@ -466,14 +472,15 @@ class TTSProviderBase(ABC):
                     enqueue_text, enqueue_audio = None, []
                     continue
 
+                hidden = private(sentence_id)  # ai-robot: neither its text nor its sound is reported
                 # 收到下一个文本开始或会话结束时进行上报
                 if sentence_type is not SentenceType.MIDDLE:
                     if self.report_on_last:
                         # 累积模式：适用于全程只有一个语音流的TTS（如seed-tts-2.0）
                         # FIRST时只记录文本，音频持续累积，仅在LAST时统一上报
-                        if text:
+                        if text and not hidden:
                             enqueue_text = text
-                        if sentence_type == SentenceType.LAST:
+                        if sentence_type == SentenceType.LAST and not hidden:
                             enqueue_tts_report(self.conn, enqueue_text, enqueue_audio)
                             enqueue_audio = []
                             enqueue_text = None
@@ -482,10 +489,10 @@ class TTSProviderBase(ABC):
                         if enqueue_text is not None:
                             enqueue_tts_report(self.conn, enqueue_text, enqueue_audio)
                         enqueue_audio = []
-                        enqueue_text = text
+                        enqueue_text = None if hidden else text
 
                 # 收集上报音频数据
-                if isinstance(audio_datas, bytes):
+                if isinstance(audio_datas, bytes) and not hidden:
                     enqueue_audio.append(audio_datas)
 
                 # 发送音频
@@ -500,7 +507,7 @@ class TTSProviderBase(ABC):
                     add_device_output(self.conn.config.get("_scope_root") or self.conn.headers.get("device-id"), len(text))
 
             except Exception as e:
-                logger.bind(tag=TAG).error(f"audio_play_priority_thread: {text} {e}")
+                logger.bind(tag=TAG).error(f"audio_play_priority_thread: {clean(sentence_id, text)} {cause(sentence_id, e)}")
 
     async def start_session(self, session_id):
         pass

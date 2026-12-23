@@ -58,4 +58,5 @@ thinking_filler: true
 story_mode: {{enabled: true, pause_ms: 1000}}
 voiceprint_local: {{enabled: true, model_url: ""}}  # Its tool and prompt parts are there. Without a model nobody is recognised.
 board: {{public_base_url: "https://board.test"}}
+portal: {{enabled: {portal}, public_base_url: "https://portal.test", trusted_proxies: [127.0.0.1]}}  # Off as on the live robot, unless the case has `seed: {{portal: true}}`.
 log: {{log_level: DEBUG}}

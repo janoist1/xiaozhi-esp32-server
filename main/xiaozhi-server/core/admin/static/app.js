@@ -171,6 +171,62 @@ async function drawings(view) {
 }
 
 async function portal(view) {
+  const status = await api("portal/status");
+  const access = card(title("Belépés családi kóddal"));
+  if (!status.signin_ready) access.append(el("p", "warning", "Kóddal még nem lehet belépni: a szerver beállításából " +
+    "hiányzik a megbízható proxyk listája (portal.trusted_proxies). Az egyszer használható link működik."));
+  if (status.guessing) access.append(el("p", "warning", "Valaki próbálgatja a kódot, cseréld le!"));
+  if (status.code) {
+    const code = el("output", "family-code", status.code);
+    const copied = Object.assign(el("small"), {role: "status"});
+    access.append(code, row(button("Másolás", async () => {
+      try {
+        await navigator.clipboard.writeText(status.code);
+        copied.textContent = "Kimásolva.";
+      } catch {  // Without https the browser gives no clipboard.
+        getSelection().selectAllChildren(code);
+        copied.textContent = "Kijelöltem, most kimásolhatod.";
+      }
+    }, "primary"), button("Kód cseréje", () => {
+      if (confirm("Új családi kód készül, a régivel többé nem lehet belépni. " +
+        "Aki már belépett, bent marad. Add meg az új kódot a családnak! Folytatod?"))
+        return change("portal/code", "POST", {});
+    }, "danger"), copied));
+  }
+  access.append(small("A belépéshez ez a kód kell, és egy szám. A számot Mikrobi mondja, ha otthon ezt kérik tőle: „Szülői belépés”."));
+  const blocked = status.numbers_blocked_until;
+  if (blocked && blocked * 1000 > Date.now()) {
+    const until = new Date(blocked * 1000).toLocaleTimeString("hu-HU", {hour: "2-digit", minute: "2-digit"});
+    access.append(el("p", "warning", "Túl sok számot kértek egy órán belül. Mikrobi " + until + " után mond újat."),
+      row(button("Mondhat most is új számot", () => change("portal/unblock", "POST", {}))));
+  }
+
+  const signed = card(title("Bejelentkezve"),
+    el("p", "", status.sessions ? status.sessions + " készülék van bejelentkezve." : "Most senki nincs bejelentkezve."),
+    row(button("Kijelentkezés mindenhol", () => {
+      if (confirm("Mindenkit kijelentkeztetsz a családi oldalról? A belépési linkek is lejárnak."))
+        return change("portal/logout-all", "POST", {});
+    }, "danger")));
+
+  const options = {inputMode: "numeric", autocomplete: "off", maxLength: 12};
+  const pin = input("password", "", options), again = input("password", "", options);
+  const pinCard = card(title("Szülői PIN"), small("6–12 számjegy, amit csak a szülők tudnak. " + (status.pin_required
+    ? "A belépéshez és a törlésekhez ez is kell." : "Most nincs bekapcsolva: a belépéshez nem kell.")));
+  if (status.pin_required && !status.pin_set)
+    pinCard.append(el("p", "warning", "A PIN kötelező, de még nincs beállítva. Addig kóddal senki nem tud belépni."));
+  else pinCard.append(small(status.pin_set ? "Van beállított PIN." : "Nincs beállított PIN."));
+  const pinActions = row(button(status.pin_set ? "PIN módosítása" : "PIN beállítása", () => {
+    if (!/^[0-9]{6,12}$/.test(pin.value)) throw new Error("A PIN 6–12 számjegyből álljon!");
+    if (pin.value !== again.value) throw new Error("A két PIN nem egyezik.");
+    if (confirm("Beállítod az új PIN-t? Mindenkinek újra be kell lépnie."))
+      return change("portal/pin", "POST", {pin: pin.value});
+  }, "primary"));
+  if (status.pin_set) pinActions.append(button("PIN törlése", () => {
+    if (confirm("Törlöd a PIN-t?" + (status.pin_required ? " Amíg nincs új, kóddal senki nem tud belépni." : "")))
+      return change("portal/pin", "POST", {pin: null});
+  }, "danger"));
+  pinCard.append(row(field("Új PIN", pin), field("Új PIN még egyszer", again)), pinActions);
+
   const result = el("div", "stack");
   const create = button("Belépési link készítése", async () => {
     const current = generation;
@@ -183,13 +239,9 @@ async function portal(view) {
       result.append(Object.assign(el("img", "board-qr"), {src, alt: "Belépés a családi oldalra"}));
     }
   }, "primary");
-  const revoke = button("Kijelentkezés mindenhol", () => {
-    if (confirm("Mindenkit kijelentkeztetsz a családi oldalról? A belépési linkek is lejárnak."))
-      return change("portal/logout-all", "POST", {});
-  }, "danger");
-  view.append(card(title("Családi oldal"), small("A linkkel egyszer lehet belépni, 10 percen belül. " +
-    "Aki belép, láthatja a család beszélgetéseit és emlékeit. Csak a családdal oszd meg!"),
-    row(create, revoke), result));
+  view.append(access, signed, pinCard, card(title("Egyszer használható link"),
+    small("A linkkel egyszer lehet belépni, 10 percen belül, kód nélkül. " +
+    "Aki belép, láthatja a család beszélgetéseit és emlékeit. Csak a családdal oszd meg!"), row(create), result));
 }
 
 async function overview(view) {

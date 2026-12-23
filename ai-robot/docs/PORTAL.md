@@ -6,27 +6,39 @@ The portal is off by default. Configure a robot in the server allowlist and chec
 portal:
   enabled: true
   public_base_url: https://robot.example.org
+  trusted_proxies: [127.0.0.1]   # where the tunnel or reverse proxy connects from; IP addresses or networks
+  parent_pin: false              # true: the sign-in also asks for the family's PIN
 ```
 
 Omit the URL to use `board.public_base_url`. Use an origin without a path. Forward `/portal` and `/portal/*` to the public listener (normally port 8003), preserving the Origin header. Keep admin port 8099 private. Disable proxy caching and request logging for portal and [board](BOARD.md) traffic. Never record cookies, login links, QR codes or request bodies.
 
-In the private panel, select the robot and open **Portál**. Share the one-time link or QR code only with the household. It expires in 10 minutes. Anyone who signs in can read and change the family's data. Sessions last 30 days. The eleventh session replaces the oldest for that assignment. **Kijelentkezés mindenhol** on either site revokes all its sessions and unused links. Removing or reassigning the robot invalidates access. Rotate a shared board link separately on **Tábla**.
+## Signing in
 
-The portal uses existing history, memories and learning stores. Turn totals reflect saved conversations, excluding wake events. Speech time and AI calls come from usage counters. Spoken character counts require per-device TTS metrics, which are unavailable to isolated robots. A dash means no data.
+Parents type the robot's family code and a one-time number on `/portal/login`. The code stands in the private panel under **Portál**. The robot says the number when somebody at home
+says "Szülői belépés". Design, limits and what is left open: [PORTAL_SIGNIN.md](PORTAL_SIGNIN.md).
 
-Protect `data/admin/portal.json`. It holds token digests and assignment metadata. If damaged, access stops. Stop the server, remove the damaged file, restart and issue fresh links. Do not restore an older session file.
+- `trusted_proxies` is required for it. Only these peers may name the visitor's address in `CF-Connecting-IP`. Without it the page has no form, the robot says no number, and only the
+  owner's one-time link works. List nothing that visitors can reach directly.
+- The robot must have proved its device key on the connection ([DEVICE_AUTH.md](DEVICE_AUTH.md)), and the voice must be `azure` or `multi`.
+- With `parent_pin: true`, set the PIN of each robot in the private panel. Until then nobody can sign in with a number.
+- A session ends after 2 hours without use and after 24 hours at the latest, at most five per robot. Deleting, changing memories or a child's profile, and the board link need a number
+  that is not older than 10 minutes. "Léptess ki mindenkit!" at the robot, or **Kijelentkezés mindenhol** on either site, ends all sessions, unused links and the live number.
 
-## Before enabling it for anyone
+The owner's one-time link or QR code in the private panel still works for 10 minutes, with the same session. Share it only with the household. Removing or reassigning the robot ends access.
+Rotate a shared board link separately on **Tábla**.
 
-Open items from the merge review (2026-12-21). The portal stays off until they are settled:
+The portal uses existing history, memories and learning stores. Turn totals reflect saved conversations, excluding wake events. Speech time and AI calls come from usage counters. Spoken character counts are left out until the metrics carry the household. A dash means no data.
 
-- One link gives a 30-day bearer session with full read, edit and delete rights. Use shorter sessions and separate rights for
-  sensitive reads and deletion.
-- `GET /portal/api/board` and `/board/qr` can mint a board token without the Origin and header checks. Move minting to a guarded
-  POST and keep GET read-only.
-- The owner robot's spoken character totals are keyed by device only. After a reassignment they include the earlier household.
-  Omit them until the metrics carry the household.
+Protect `data/admin/portal.json`. It holds the family codes, hashes of tokens and PINs, and assignment metadata. If damaged, access stops. Stop the server, remove the damaged file and restart: every robot gets a new family code. Do not restore an older file, its sessions could be valid again. A file of the version before is read as "nobody is signed in".
+
+## Open items of the merge review (2026-12-21), closed
+
+- 30-day bearer sessions with all rights: now 24 hours, 2 hours without use, and a fresh approval for deletions and other sensitive actions.
+- `GET board` and `GET board/qr` could mint a board token: `GET` changes nothing now, `POST board/create` makes the link.
+- Spoken character totals could include an earlier household: left out.
+
+Going live still needs the owner's own yes.
 
 ## Local demo
 
-With server dependencies installed, run `cd main/xiaozhi-server && python3 tools/portal_demo.py --port 8014` from the repository root. The script prints a single-use login URL and listens only on 127.0.0.1. It uses a separate HTTP cookie and fictional data in a temporary directory. Stop with Ctrl+C and restart for a fresh demo.
+With server dependencies installed, run `cd main/xiaozhi-server && python3 tools/portal_demo.py --port 8014` from the repository root. The script prints a single-use login URL, the family code and a number (a new one as soon as the last is used or over), and listens only on 127.0.0.1. It uses a separate HTTP cookie and fictional data in a temporary directory. Stop with Ctrl+C and restart for a fresh demo.

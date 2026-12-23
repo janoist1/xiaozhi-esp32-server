@@ -185,9 +185,10 @@ class WebSocketServer:
             self if legacy else None,
             scope=scope,
         )
+        handler.device_key_verified = getattr(websocket, "device_key_fingerprint", None) is not None
         if getattr(self, "ota", None) is not None:
             handler.ota_store = self.ota
-            handler.ota_verified = getattr(websocket, "device_key_fingerprint", None) is not None
+            handler.ota_verified = handler.device_key_verified
         try:
             await handler.handle_connection(websocket)
         except Exception as e:

@@ -617,11 +617,27 @@ async def test_ws_upgrade_proof_controls_ota_begin(environment, monkeypatch, off
         assert await server._http_response(ws, upgrade) is None
         await server._handle_connection(ws)
         assert conn.ota_verified is verified
+        assert conn.device_key_verified is verified
         ws.send.assert_awaited_once()
         assert json.loads(ws.send.await_args.args[0]) == {"type": "ota", "op": expected, "offer_id": offer_id}
         assert (consent.current(conn) is not None) is verified
     finally:
         consent.end(conn)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fingerprint", [None, "a" * 64])
+async def test_proved_key_is_known_without_updates(environment, monkeypatch, offline_logging, fingerprint):
+    from tests.ai_robot_paths import load_module
+
+    conn = SimpleNamespace(handle_connection=AsyncMock())
+    with patch.dict(sys.modules, {"core.connection": SimpleNamespace(ConnectionHandler=Mock(return_value=conn))}):
+        websocket_server = load_module("websocket_server", "portal_key_websocket_server")
+    monkeypatch.setattr(websocket_server, "initialize_modules", Mock(return_value={}))
+    monkeypatch.setattr(websocket_server.turn_record, "disconnected", Mock())
+    server = websocket_server.WebSocketServer({**environment.config, "selected_module": {}})
+    await server._serve_robot(SimpleNamespace(device_key_fingerprint=fingerprint, close=AsyncMock()), None, server.config)
+    assert conn.device_key_verified is (fingerprint is not None) and not hasattr(conn, "ota_verified")
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 pytest.importorskip("time_machine")
 from tools.scenarios import checks, drift
@@ -17,9 +18,21 @@ def test_a_step_can_open_and_close_the_board(tmp_path):
     case = tmp_path / "case.yaml"
     case.write_text("steps: [{open_board: true, expect: {words: 0}}, {close_board: true}]", encoding="utf-8")
     assert len(load(case)["steps"]) == 2
+    case.write_text("steps: [{wait: true, expect: {reply: szám}}]", encoding="utf-8")
+    assert load(case)["steps"][0]["wait"]
     case.write_text("steps: [{open_board: true, say: Szia}]", encoding="utf-8")
     with pytest.raises(SystemExit):
         load(case)
+
+
+@pytest.mark.parametrize("seed", [{}, {"portal": True}])
+def test_the_portal_is_on_only_where_the_case_asks_for_it(tmp_path, seed):
+    from core import portal
+    from tools.scenarios.sandbox import HERE, Sandbox
+
+    text = (HERE / "server_config.yaml").read_text(encoding="utf-8")
+    config = yaml.safe_load(text.format(ws_port=1, http_port=2, name="x", packet_ms=6, gateway="g", home="h", portal=Sandbox(tmp_path / "s", "x", SimpleNamespace(base="b"), seed=seed).portal))
+    assert bool(portal.origin(config)) is bool(seed) and portal.trusted_proxies(config)
 
 
 def seen(sentences=(), mode=None, board=()):

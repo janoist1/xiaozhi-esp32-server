@@ -11,7 +11,7 @@
 <body>
 <div class="wrap">
 <header>
-  <div class="brand"><span class="face" aria-hidden="true"></span>Mikrobi</div>
+  <div class="brand"><span class="face" aria-hidden="true"></span><span id="name">Mikrobi</span></div>
   <span class="tag">Családi oldal</span>
 </header>
 <nav hidden role="tablist" aria-label="Családi oldal">
@@ -24,7 +24,17 @@
 <button role="tab" aria-selected="false" aria-controls="settings">Beállítások</button>
 </nav>
 <main>
-<article class="card" id="welcome"><h2>Szervusz!</h2><p id="message">Egy pillanat…</p></article>
+<article class="card" id="welcome">
+  <h1 id="welcomeTitle" tabindex="-1">Szervusz!</h1>
+  <p id="message" aria-live="polite">Egy pillanat…</p>
+  <div id="entrance"></div>
+</article>
+<article class="card" id="drafts" hidden>
+  <h2>Ezt még nem mentetted el</h2>
+  <p>Másold ki, ha kell! Ha bezárod, elveszik.</p>
+  <div id="draftList" class="stack"></div>
+  <button id="closeDrafts">Bezárás</button>
+</article>
 <section id="overview" role="tabpanel" hidden>
   <h1>Szervusz!</h1>
   <p>Így telt a napotok Mikrobival. Mikrobi egy mesterséges intelligencia, és néha tévedhet.</p>
@@ -110,9 +120,11 @@
         <p>Mikrobi egy mesterséges intelligencia. Gépi hangon beszél, és tévedhet. A fontos válaszokat ellenőrizzétek együtt!</p>
       </article>
     </div>
-    <article class="card"><h2>Belépés</h2><p>Közös eszközön használat után jelentkezz ki!</p>
-      <button class="primary" id="logout">Kijelentkezés</button>
-      <button id="logoutAll">Kijelentkezés mindenhol</button>
+    <article class="card"><h2>Bejelentkezett készülékek</h2>
+      <p>Ha valamelyiket nem ismered, jelentkeztesd ki! Közös eszközön használat után te is jelentkezz ki!</p>
+      <div id="sessions"></div>
+      <div class="actions"><button class="primary" id="logout">Kijelentkezés</button>
+      <button id="logoutAll">Kijelentkezés mindenhol</button></div>
     </article>
   </div>
 </section>

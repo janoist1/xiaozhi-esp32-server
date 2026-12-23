@@ -45,6 +45,7 @@ from core.providers.tts.dto.dto import SentenceType
 from core.utils import textUtils, turn_timing
 from core.utils import foreign_speech
 from core.utils import story_mode  # ai-robot: slower stories with pauses
+from core.utils.private_speech import cause, clean
 from core.utils.tts import MarkdownCleaner
 import core.handle.sendAudioHandle as _send_audio_handle
 
@@ -113,6 +114,7 @@ class TTSProvider(TTSProviderBase):
     READ_TIMEOUT = 4.0  # max silence between chunks before we retry
     MAX_ATTEMPTS = 3
     LOG_NAME = "Azure TTS"  # multi.py (the per-device router) reuses this streaming worker
+    private_speech = True
 
     def __init__(self, config, delete_audio_file):
         super().__init__(config, delete_audio_file)
@@ -338,6 +340,7 @@ class TTSProvider(TTSProviderBase):
             key = (getattr(self, "current_sentence_id", None), original_text) if getattr(self.conn, "scope", None) else original_text
             self.conn._robot_emotions[key] = emoji
         sentence_id = getattr(self, "current_sentence_id", None)
+        shown = clean(sentence_id, original_text)
         ends = getattr(self, "_sentence_end_texts", None) or set()
         sentence_end = original_text in ends
         ends.discard(original_text)
@@ -370,7 +373,7 @@ class TTSProvider(TTSProviderBase):
         started = False
 
         def abort():
-            logger.bind(tag=TAG).info(f"{self.LOG_NAME} aborted: {original_text[:40]}")
+            logger.bind(tag=TAG).info(f"{self.LOG_NAME} aborted: {shown[:40]}")
             encoder.reset_state()  # discard buffered PCM without sending a padded final frame
 
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
@@ -400,7 +403,7 @@ class TTSProvider(TTSProviderBase):
                                 turn_timing.mark(self.conn, "pcm_first", only_once=True, sid=sentence_id)
                             started = True
                             logger.bind(tag=TAG).info(
-                                f"{self.LOG_NAME} first audio {time.time() - t0:.2f}s (try {attempt}): {original_text[:40]}"
+                                f"{self.LOG_NAME} first audio {time.time() - t0:.2f}s (try {attempt}): {shown[:40]}"
                             )
                             self.tts_audio_queue.put((SentenceType.FIRST, None, original_text, sentence_id))
                         data = pending + chunk
@@ -419,14 +422,14 @@ class TTSProvider(TTSProviderBase):
                 if started:
                     # Audio already went out: retrying would repeat words. Close the stream and move on.
                     self.conn.broken_speech = sentence_id  # No yes counts after it (spoken_history.finished).
-                    logger.bind(tag=TAG).error(f"{self.LOG_NAME} broke mid-stream: {e}")
+                    logger.bind(tag=TAG).error(f"{self.LOG_NAME} broke mid-stream: {cause(sentence_id, e)}")
                     encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
                     return None
                 delay = self._retry_delay(attempt, e, error_response)
                 if delay is None:
-                    logger.bind(tag=TAG).error(f"{self.LOG_NAME} failed: {e}")
+                    logger.bind(tag=TAG).error(f"{self.LOG_NAME} failed: {cause(sentence_id, e)}")
                     return None
-                logger.bind(tag=TAG).warning(f"{self.LOG_NAME} try {attempt} failed after {time.time() - t0:.2f}s: {e}")
+                logger.bind(tag=TAG).warning(f"{self.LOG_NAME} try {attempt} failed after {time.time() - t0:.2f}s: {cause(sentence_id, e)}")
             if attempt < self.MAX_ATTEMPTS:
                 while delay > 0:
                     if self._cancelled(sentence_id):
@@ -434,7 +437,7 @@ class TTSProvider(TTSProviderBase):
                     step = min(0.05, delay)
                     time.sleep(step)
                     delay -= step
-        logger.bind(tag=TAG).error(f"{self.LOG_NAME} gave up: {original_text}")
+        logger.bind(tag=TAG).error(f"{self.LOG_NAME} gave up: {shown}")
         return None
 
     # Non-streaming path (used by to_tts, e.g. for test playback / file output).

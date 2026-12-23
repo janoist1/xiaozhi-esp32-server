@@ -1,0 +1,8 @@
+about: Another wording reaches the number through the model's tool. The model never says a number, the server does it after the turn
+owner: server
+seed: {portal: true}
+steps:
+  - say: Figyelj csak, a telefonomon megnyitottam a családi weboldaladat, és azt írja, hogy kell hozzá valami szám tőled. Segítesz?
+    expect: {model_calls: 1, tools: parent_sign_in, reply_not: '\d'}
+  - wait: true
+    expect: {model_calls: 0, reply: 'belépő számot\W+\d\d, \d\d, \d\d, \d\d, \d\d'}

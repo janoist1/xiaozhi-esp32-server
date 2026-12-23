@@ -27,18 +27,84 @@ function notify(message) {
   timer = setTimeout(() => { el("notice").textContent = ""; }, 4000);
 }
 
-function signedOut(message) {
-  version++;
-  nav.hidden = true;
-  el("message").textContent = message;
-  el("welcome").hidden = false;
-  document.querySelector("main").replaceChildren(el("welcome"));
+const reason = error => error instanceof TypeError ? "Nem sikerült kapcsolódni." : error.message;
+
+// Text of the open editors, shown until the parent closes it. It lives only in this page.
+function keepDrafts() {
+  const forms = Array.from(document.querySelectorAll("#notes form, #profiles form")).filter(form => form.edited);
+  for (const form of forms) {
+    const lines = Array.from(form.querySelectorAll("input, textarea, select"))
+      .filter(node => node.type !== "checkbox" || node.checked)
+      .map(node => node.type === "checkbox" ? node.parentNode.textContent :
+        node.parentNode.firstChild.textContent + ": " + (node.selectedOptions ? node.selectedOptions[0].textContent : node.value));
+    const text = make("textarea", lines.join("\n"));
+    text.readOnly = true;
+    text.rows = lines.length + 1;
+    el("draftList").append(field(form.querySelector("h2").textContent, text));
+  }
+  if (forms.length) el("drafts").hidden = false;
+  return forms.length > 0;
 }
 
-if (channel) channel.onmessage = () => location.reload();
+function closeDrafts() {
+  el("drafts").hidden = true;
+  el("draftList").replaceChildren();
+}
+el("closeDrafts").onclick = closeDrafts;
+
+function named(name) {
+  el("name").textContent = name;
+  document.title = name + " · Családi oldal";
+}
+
+// Removes everything that belongs to the family from the page.
+function clear() {
+  version++;
+  current = undefined;
+  page = 1;
+  filters = {};
+  people.clear();
+  people.add("Valaki");
+  nav.hidden = true;
+  named("Mikrobi");
+  notify("");
+  for (const dialog of document.querySelectorAll("dialog")) dialog.onclose();
+  for (const tab of tabs) el(tab.getAttribute("aria-controls")).hidden = true;
+  for (const input of el("filters").querySelectorAll("input")) input.value = "";
+  for (const id of ["robot", "state", "seen", "summary", "counts", "latest", "people", "days", "pages", "notes",
+    "profiles", "practice", "month", "usageDays", "boardCards", "voice", "sessions"]) el(id).replaceChildren();
+}
+
+function greet(title, message, ...nodes) {
+  el("welcomeTitle").textContent = title;
+  el("message").textContent = message;
+  el("entrance").replaceChildren(...nodes);
+  el("welcome").hidden = false;
+}
+
+function enter() {
+  clear();
+  greet("Szervusz!", "Egy pillanat…");
+  return show("overview", true);
+}
+
+function ended() {
+  if (el("entrance").querySelector("form")) return;
+  if (!current) return signIn("");
+  const kept = keepDrafts();
+  signIn(kept ? "Lejárt a belépésed, de amit írtál, megvan: a belépés alatt találod." :
+    "Lejárt a belépésed, kérlek, lépj be újra!");
+  el("welcomeTitle").focus();
+}
+
+if (channel) channel.onmessage = event => {
+  if (event.data === "logout") return ended();
+  keepDrafts();
+  return enter();
+};
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 
-async function api(path, method = "GET", data = {}) {
+async function api(path, method = "GET", data = {}, repeated = false) {
   const options = {method, cache:"no-store", redirect:"error"};
   if (method !== "GET") {
     options.headers = {"Content-Type":"application/json", "X-Mikrobi-Portal":"1"};
@@ -46,9 +112,175 @@ async function api(path, method = "GET", data = {}) {
   }
   const response = await fetch("/portal/api/" + path, options);
   const result = await response.json().catch(() => { throw new Error("Nem sikerült kapcsolódni."); });
-  if (response.status === 401) signedOut("Kérj új belépési linket a családi oldalhoz!");
-  if (!response.ok) throw new Error(result.error);
-  return result;
+  if (response.ok) return result;
+  const checking = path === "signin" || path === "approve";
+  if (response.status === 401 && !checking && path !== "login") {
+    ended();
+    throw new Error("");  // The sign-in page has said it already.
+  }
+  if (response.status === 403 && result.reason === "approval" && !repeated) {
+    await approval(purpose(method, path, data));
+    return api(path, method, data, true);
+  }
+  throw Object.assign(new Error(checking && refusals[response.status] || result.error), {status:response.status});
+}
+
+const refusals = {
+  401:"A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!",
+  429:"Túl sok próbálkozás volt. Várj tíz percet, aztán kérj új számot Mikrobitól!"
+};
+
+function purpose(method, path, data) {
+  if (path === "history") return data.id ? "Beszélgetés törlése" :
+    data.date ? "Egy nap beszélgetéseinek törlése" : "Összes beszélgetés törlése";
+  return {
+    "PUT memories":"Emlék mentése", "DELETE memories":"Emlék törlése",
+    "PUT children":"Gyerekprofil mentése", "DELETE children":"Gyerekprofil törlése",
+    "DELETE progress":"Gyakorlás törlése", "GET board":"Tábla megnyitása",
+    "POST board/create":"Táblalink készítése", "POST board/rotate":"Új táblalink készítése"
+  }[method + " " + path] || "Engedély kérése";
+}
+
+const digits = text => text.replace(/\D/g, "");
+const secrets = {
+  code:{label:"Családi kód", hint:"Nyolc betű és szám, például K7M2-QX9R. Attól kapod, aki Mikrobit beállította.",
+    clean:text => text.toUpperCase().replace(/[^A-Z0-9]/g, ""), min:8, max:8, size:4, gap:"-",
+    missing:"A családi kód nyolc betűből és számból áll.",
+    options:{autocomplete:"on", autocapitalize:"characters", spellcheck:false}},
+  number:{label:"Belépő szám", hint:"Tíz számjegy, ezt mondja Mikrobi.", clean:digits, min:10, max:10, size:2, gap:" ",
+    missing:"A belépő szám tíz számjegyből áll.", options:{inputMode:"numeric", autocomplete:"one-time-code"}},
+  pin:{label:"Szülői PIN", hint:"A család saját, titkos száma.", clean:digits, min:6, max:12, size:12, gap:"",
+    missing:"A szülői PIN legalább hat számjegy.", options:{type:"password", inputMode:"numeric", autocomplete:"off"}}
+};
+
+// Groups the characters while typing. The caret stays after the same character, and
+// deleting a separator deletes the character next to it.
+function grouped(input, {clean, max, size, gap}) {
+  let last = "";
+  const tidy = event => {
+    if (event.isComposing) return;
+    let at = clean(input.value.slice(0, input.selectionStart)).length;
+    let text = clean(input.value);
+    if (text === last && event.inputType === "deleteContentBackward" && at) text = text.slice(0, --at) + text.slice(at + 1);
+    else if (text === last && event.inputType === "deleteContentForward") text = text.slice(0, at) + text.slice(at + 1);
+    last = text = text.slice(0, max);
+    const value = (text.match(new RegExp(".{1," + size + "}", "g")) || []).join(gap);
+    if (value === input.value) return;
+    input.value = value;
+    at = Math.min(at, text.length);
+    at += Math.floor(Math.max(at - 1, 0) / size) * gap.length;
+    if (document.activeElement === input) input.setSelectionRange(at, at);
+  };
+  for (const type of ["input", "compositionend", "change"]) input.addEventListener(type, tidy);
+}
+
+function secretForm(names, label, send, ...buttons) {
+  const form = make("form", null, "access");
+  form.noValidate = true;
+  const problem = make("p", null, "problem");
+  problem.setAttribute("role", "alert");
+  const inputs = names.map(name => {
+    const kind = secrets[name];
+    const input = Object.assign(make("input"), {name, required:true, ...kind.options});
+    const hint = make("small", kind.hint);
+    hint.id = "hint-" + name;
+    input.setAttribute("aria-describedby", hint.id);
+    grouped(input, kind);
+    form.append(box("", field(kind.label, input), hint));
+    return input;
+  });
+  const submit = make("button", label, "primary");
+  form.append(problem, box("actions", submit, ...buttons));
+  form.onsubmit = async event => {
+    event.preventDefault();
+    problem.textContent = "";
+    const body = {};
+    let wrong;
+    for (const input of inputs) {
+      const {clean, min} = secrets[input.name];
+      body[input.name] = clean(input.value);
+      const short = body[input.name].length < min;
+      input.setAttribute("aria-invalid", String(short));
+      if (short && !wrong) wrong = input;
+    }
+    if (wrong) {
+      problem.textContent = secrets[wrong.name].missing;
+      return wrong.focus();
+    }
+    submit.disabled = true;
+    try { await send(body); }
+    catch (error) {
+      problem.textContent = reason(error);
+      if (form.isConnected) form.elements.number.focus();
+    } finally { submit.disabled = false; }
+  };
+  return form;
+}
+
+function steps(...lines) {
+  const list = make("ol", null, "steps");
+  list.append(...lines.map(line => make("li", line)));
+  return list;
+}
+
+const warning = () => make("p", "Telefonon senkinek ne olvasd fel a számot! Akkor se, ha azt mondja, hogy segíteni akar.", "warning");
+
+async function signIn(message) {
+  clear();
+  const request = version;
+  greet("Belépés", message);
+  try {
+    const {enabled, pin} = await api("signin");
+    if (request !== version) return;
+    if (!enabled) return greet("Belépés", (message +
+      " Kóddal most nem lehet belépni. Kérj belépési linket attól, aki Mikrobit beállította!").trim());
+    greet("Belépés", message,
+      steps("Mondd Mikrobinak: „Szülői belépés”.", "Mikrobi mond egy számot, és ki is írja.",
+        "Írd be ide három percen belül!"), warning(),
+      secretForm(pin ? ["code", "number", "pin"] : ["code", "number"], "Belépés", async body => {
+        await api("signin", "POST", body);
+        if (channel) channel.postMessage("login");
+        history.replaceState(null, "", "/portal");
+        await enter();
+      }));
+  } catch (error) {
+    if (request === version)
+      greet("Belépés", (message + " " + reason(error)).trim(), button("Próbáld újra", () => signIn(message), "primary"));
+  }
+}
+
+async function approval(label) {
+  const {enabled, pin} = await api("signin");
+  if (!enabled) throw new Error("Ehhez most nem lehet engedélyt kérni. Lépj be újra egy új belépési linkkel!");
+  let finish;
+  const answer = new Promise(resolve => { finish = resolve; });
+  const dialog = make("dialog", null, "card");
+  const heading = make("h2", label);
+  heading.id = "approvalTitle";
+  heading.tabIndex = -1;
+  heading.autofocus = true;  // Not the field: a phone's keyboard would cover what to do.
+  dialog.setAttribute("aria-labelledby", heading.id);
+  const cancel = make("button", "Mégse");
+  cancel.type = "button";
+  cancel.onclick = () => finish(false);
+  dialog.append(heading, make("p", "Ehhez új szám kell Mikrobitól. Ha beírtad, magától folytatjuk."),
+    steps("Mondd Mikrobinak: „Szülői belépés”.", "Írd be a számot, amit mond!"), warning(),
+    secretForm(pin ? ["number", "pin"] : ["number"], "Engedélyezem", async body => {
+      try { await api("approve", "POST", body); }
+      catch (error) {
+        // A wrong number and an ended session get the same status: ask which one it was.
+        if (error.status === 401) await api("sessions").catch(() => {});
+        throw error;
+      }
+      finish(true);
+    }, cancel));
+  document.body.append(dialog);
+  dialog.onclose = () => finish(false);  // Escape, or the session has ended.
+  dialog.showModal();
+  const approved = await answer;
+  dialog.close();
+  dialog.remove();
+  if (!approved) throw new Error(current ? "Rendben, nem változott semmi." : "");
 }
 
 function action(node, fn) {
@@ -56,8 +288,11 @@ function action(node, fn) {
     event.preventDefault();
     node.disabled = true;
     try { await fn(); }
-    catch (error) { notify(error instanceof TypeError ? "Nem sikerült kapcsolódni." : error.message); }
-    finally { node.disabled = false; }
+    catch (error) { notify(reason(error)); }
+    finally {
+      node.disabled = false;
+      if (document.activeElement === document.body && node.isConnected) node.focus();
+    }
   };
 }
 
@@ -88,6 +323,7 @@ function metric(value, label) {
 }
 
 function overview(data) {
+  named(data.name);
   el("robot").textContent = data.name;
   el("state").textContent = {talking:"Beszélget", idle:"Alszik", offline:"Nincs kapcsolat"}[data.state];
   const last = data.last_seen ? " Legutóbb elérhető · " + day(data.last_seen.slice(0,10)) +
@@ -167,6 +403,7 @@ function memories(notes) {
     const save = make("button", "Mentés", "primary");
     form.append(make("h2", day(note.date)), field("Emlék szerkesztése", text),
       box("actions", save, remove("Törlés", "Törlöd ezt az emléket?", "memories", {id:note.id})));
+    form.oninput = () => { form.edited = true; };
     form.onsubmit = action(save, () =>
       change("memories", "PUT", {id:note.id, text:text.value}, "Emlék mentve."));
     el("notes").append(form);
@@ -204,6 +441,7 @@ function profile(child, data) {
   if (!child.name && data.names.length) {
     form.append(box("actions suggestions", ...data.names.map(person => button(person, () => {
       name.value = person;
+      form.edited = true;
       name.focus();
     }))));
   }
@@ -222,6 +460,7 @@ function profile(child, data) {
   if (child.name) actions.append(remove("Profil törlése", "Törlöd a profilt a gyakorlásokkal együtt?",
     "children", {name:child.name}));
   form.append(field("Évfolyam", grade), subjects, enabled, field("Házi feladat", homework), actions);
+  form.oninput = () => { form.edited = true; };
   form.onsubmit = action(save, () => change("children", "PUT", {
     original:child.name, name:name.value, grade:Number(grade.value) || null, enabled:enabled.firstChild.checked,
     subjects:Array.from(subjects.querySelectorAll("input:checked"), node => node.value), homework:homework.value
@@ -243,13 +482,13 @@ function kids(data) {
 }
 
 function usage(data) {
-  const labels = {turns:"forduló", minutes:"perc beszéd", llm_calls:"MI-kérés", characters:"kimondott karakter"};
+  const labels = {turns:"forduló", minutes:"perc beszéd", llm_calls:"MI-kérés"};
   el("month").replaceChildren(...Object.entries(labels).map(([k, label]) => metric(data.month[k], label)));
   el("usageDays").replaceChildren(...data.days.map(row => box("entry", make("strong", day(row.date)),
     ...Object.entries(labels).map(([k, label]) => box("metric", make("span", number(row[k])), make("small", label))))));
 }
 
-function board({url, rotate}) {
+function board({url}) {
   const cards = el("boardCards");
   const main = box("card");
   cards.replaceChildren(main);
@@ -270,22 +509,44 @@ function board({url, rotate}) {
     };
     qr.src = "/portal/api/board/qr";
     cards.append(box("card", make("h2", "Másik eszközön"), qr, hint));
-  } else main.append(make("p", "A tábla most nem érhető el."));
-  if (url || rotate) main.append(button("Új link készítése", () => {
-    if (confirm("A régi link nem fog működni, és a nézők lekapcsolódnak. Folytatod?"))
-      return change("board/rotate", "POST", {}, "Elkészült az új link.");
-  }));
+    main.append(button("Új link készítése", () => {
+      if (confirm("A régi link nem fog működni, és a nézők lekapcsolódnak. Folytatod?"))
+        return change("board/rotate", "POST", {}, "Elkészült az új link.");
+    }));
+  } else {
+    main.append(make("h2", "Még nincs link a táblához"),
+      make("p", "Készíts egyet, és nyisd meg azon az eszközön, amelyen nézni szeretnétek!"),
+      button("Link készítése", () => change("board/create", "POST", {}, "Elkészült a link."), "primary"));
+  }
+}
+
+function moment(value) {
+  return new Date(typeof value === "number" ? value * 1000 : value).toLocaleString("hu-HU",
+    {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
 }
 
 function settings(data) {
   el("voice").textContent = "Hangfelismerés " + (data.voice ? "bekapcsolva." : "kikapcsolva.");
+  el("sessions").replaceChildren(...data.sessions.map(item => {
+    const about = box("", make("h3", item.name), make("small", "Belépett: " + moment(item.started)),
+      make("small", "Utoljára használva: " + moment(item.last_used)));
+    if (item.current) return box("entry line session", about, make("span", "Ez a készülék", "tag"));
+    const end = button("Kijelentkeztetés", () => {
+      if (confirm("Kijelentkezteted ezt a készüléket: " + item.name + "?"))
+        return change("sessions", "DELETE", {id:item.id}, "Kijelentkeztetve.");
+    });
+    end.setAttribute("aria-label", "Kijelentkeztetés: " + item.name);
+    return box("entry line session", about, end);
+  }));
 }
 
 async function logout(everywhere) {
-  if (everywhere && !confirm("Mindenkit kijelentkeztetsz? A belépési linkek is lejárnak.")) return;
+  if (everywhere && !confirm("Minden készüléket kijelentkeztetsz, ezt is? A belépési linkek is lejárnak.")) return;
   await api(everywhere ? "logout-all" : "logout", "POST");
   if (channel) channel.postMessage("logout");
-  signedOut("Kijelentkeztél. A következő belépéshez kérj új linket!");
+  closeDrafts();
+  signIn("Kijelentkeztél.");
+  el("welcomeTitle").focus();
 }
 el("logout").onclick = action(el("logout"), () => logout(false));
 el("logoutAll").onclick = action(el("logoutAll"), () => logout(true));
@@ -296,6 +557,7 @@ async function show(panel, focus = false) {
   const tab = el("tab-" + panel);
   try {
     const data = panel === "history" ? await api("history/search", "POST", {...filters, page}) :
+      panel === "settings" ? {...await api("settings"), ...await api("sessions")} :
       await api(({kids:"children", memory:"memories"})[panel] || panel);
     if (request !== version) return;
     current = panel;
@@ -311,9 +573,8 @@ async function show(panel, focus = false) {
     if (focus) tab.focus();
   } catch (error) {
     if (request === version) {
-      const message = error instanceof TypeError ? "Nem sikerült kapcsolódni." : error.message;
-      if (!current) el("message").textContent = message;
-      else notify(message);
+      if (!current) el("message").textContent = reason(error);
+      else notify(reason(error));
     }
   }
 }
@@ -340,8 +601,7 @@ async function start() {
       await api("login", "POST", {token});
       if (channel) channel.postMessage("login");
     } catch (error) {
-      el("message").textContent = error instanceof TypeError ? "Nem sikerült belépni." : error.message;
-      return;
+      return signIn(error instanceof TypeError ? "Nem sikerült belépni." : error.message);
     }
   }
   await show("overview");

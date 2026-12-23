@@ -3,6 +3,7 @@ from core.handle.textMessageHandler import TextMessageHandler
 from core.handle.textMessageType import TextMessageType
 from core.ota import consent
 from core.ota.workers import OtaBusy
+from core.portal import voice as portal_voice
 from core.utils import story_mode
 from core.handle.sendAudioHandle import playback_active
 
@@ -11,7 +12,7 @@ def _busy(conn):
     tts = getattr(conn, "tts", None)
     queues = (getattr(tts, "tts_audio_queue", None), getattr(tts, "tts_text_queue", None))
     rate = getattr(conn, "audio_rate_controller", None)
-    return (consent.blocked(conn) or story_mode.active(conn) or playback_active(conn)
+    return (consent.blocked(conn) or portal_voice.holds(conn) or story_mode.active(conn) or playback_active(conn)
             or getattr(conn, "client_is_speaking", False) or getattr(conn, "calling", False)
             or getattr(rate, "queue", None) or any(queue is not None and not queue.empty() for queue in queues))
 

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import secrets
+import time
 from datetime import date
 from functools import wraps
 from pathlib import Path
@@ -17,7 +18,7 @@ from core.admin.server import create_app
 from core.board.links import Links
 from core.device_scope import ScopeRegistry
 from core.portal import LOGIN_TTL, SESSION_TTL, Sessions, digest
-from core.portal import routes
+from core.portal import limits, routes
 from core.utils import tts_select
 from core.utils.history_store import atomic_json
 from tests.ai_robot_paths import load_module
@@ -145,7 +146,7 @@ async def test_private_guard_and_login(site):
     assert response.headers["Cache-Control"] == "no-store"
     session = response.cookies["__Host-mikrobi_portal"]
     assert session["secure"] and session["httponly"] and session["samesite"] == "Strict"
-    assert session["path"] == "/" and not session["domain"] and int(session["max-age"]) == 30 * 86400
+    assert session["path"] == "/" and not session["domain"] and int(session["max-age"]) == 86400
     assert session.value not in store.read_text() and digest(session.value) in store.read_text()
     assert token not in response.text and session.value not in response.text
     assert Sessions(site.registry).resolve(session.value) == site.a.scope
@@ -155,20 +156,21 @@ async def test_private_guard_and_login(site):
 @run
 async def test_expiry_and_limit(site):
     token = await link(site, site.a)
-    with patch("core.portal.time.time", return_value=routes.time.time() + LOGIN_TTL):
+    with patch("core.portal.time.time", return_value=time.time() + LOGIN_TTL):
         assert (await login(site, token)).status == 401
     auth = await cookie(site, site.a)
-    for _ in range(routes.LOGIN_LIMIT - 2):
+    for _ in range(limits.PER_SOURCE - 2):
         assert (await login(site, "wrong")).status == 401
-    assert (await login(site, "wrong")).status == 429
+    limited = await login(site, "wrong")
+    assert limited.status == 429 and 0 < int(limited.headers["Retry-After"]) <= limits.WINDOW
     await request(site, auth, "overview")
-    with patch("core.portal.time.time", return_value=routes.time.time() + SESSION_TTL):
+    with patch("core.portal.time.time", return_value=time.time() + SESSION_TTL):
         await request(site, auth, "overview", status=401)
 
 
 @run
 async def test_oldest_dropped_and_logout(site):
-    tokens = [site.sessions.login(site.sessions.issue(site.a.scope)) for _ in range(11)]
+    tokens = [site.sessions.login(site.sessions.issue(site.a.scope)) for _ in range(6)]
     assert not site.sessions.resolve(tokens[0])
     assert all(site.sessions.resolve(t) for t in tokens[1:])
     auth = {"Cookie": routes.COOKIE + "=" + tokens[-1]}
@@ -196,7 +198,7 @@ async def test_reassignment_and_return(site, change):
     site.registry.scopes()
     await request(site, auth, "overview", status=401)
     assert (await login(site, token)).status == 401
-    assert not json.loads(site.sessions.path.read_text())
+    assert not json.loads(site.sessions.path.read_text())["rows"]
 
 
 @pytest.mark.parametrize("bad", ["{", "[]", "row"])
@@ -220,7 +222,7 @@ async def test_access_and_mutation_guards(site):
         await request(site, {**GUARD, "device-id": "unit1", "client-id": "demo-reserved",
                              "Authorization": "Bearer demo"}, path, status=401)
     auth = await cookie(site, site.a)
-    for method, name in list(routes.content.ACTIONS) + [("POST", n) for n in ("logout", "logout-all", "board/rotate")]:
+    for method, name in list(routes.content.ACTIONS) + [("POST", n) for n in ("logout", "logout-all", "board/create", "board/rotate")] + [("DELETE", "sessions")]:
         if method != "GET":
             assert (await site.public.request(method, API + name, headers=auth, json={})).status == 403
     for extra in (GUARD, {"Origin": BASE}, {"X-Mikrobi-Portal": "1"}, dict(GUARDS, Origin=BASE + "/"),
@@ -264,6 +266,10 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     name, hidden, amount = ("Palkó", "Mira", 3) if isolated else ("Mira", "Palkó", 2)
     auth, theirs = await cookie(site, svc), await cookie(site, other)
     data = {}
+    assert await request(site, auth, "board") == await request(site, auth, "board/qr") == {"url": None}
+    made = await request(site, auth, "board/create", "POST")
+    other_board = await request(site, theirs, "board/create", "POST")
+    assert made == await request(site, auth, "board/create", "POST")
     for path in READS:
         await request(site, auth, path + "?scope=" + other.scope.key, status=400)
         if path == "board/qr":
@@ -282,7 +288,7 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     assert len(data["usage"]["days"]) == 14
     for period in (data["usage"]["month"], data["usage"]["days"][0]):
         assert period["turns"] == 5 and period["llm_calls"] == period["minutes"] == amount
-        assert period["characters"] == (None if isolated else 20)
+        assert "characters" not in period
     assert all(v is None for k, v in data["usage"]["days"][1].items() if k != "date")
     assert data["children"]["names"] == [name + "ka"]
     assert data["memories"] == [dict(id=name, date=DAY, text=name)]
@@ -290,7 +296,7 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     found = await request(site, auth, "history/search", "POST", dict(q="NEGYED", person=name, date=DAY))
     row, = found["items"]
     assert row["user"] == name
-    other_board = await request(site, theirs, "board")
+    assert data["board"] == made
     assert other_board["url"] != data["board"]["url"]
     url = (await request(site, auth, "board/rotate", "POST"))["url"]
     assert url.startswith(BOARD + "/board/") and url != data["board"]["url"]

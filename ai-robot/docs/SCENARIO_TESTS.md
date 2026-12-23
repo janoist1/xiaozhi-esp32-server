@@ -26,7 +26,7 @@ Real: `app.py` and everything behind it, unchanged, in one process per scenario;
 history, sentence splitting; the Pi gateway's own prompt code; the robot's model (`claude-sonnet-5-6`, through the subscription).
 
 Pretended (`isolated_server.py`, `fakes.py`, `robot.py`): speech recognition (the text arrives with the sound), the voice (silence
-of realistic length, played 10× faster), the clock, Home Assistant, the departures service and the robot's own tools. The server
+of realistic length, played 10× faster), the clock, the robot's device key, Home Assistant, the departures service and the robot's own tools. The server
 listens on 127.0.0.1 and cannot connect anywhere else. Its data folder is new and empty: no live data, robot or key is involved.
 
 ## Staying like the live robot
@@ -50,7 +50,7 @@ about: What a person would expect, in one sentence
 owner: kids-modes            # who hears about a failure
 board: true                  # a board is open from the start
 speed: 2                     # optional: slower playback, see the limits below
-seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; next: <item id> forces a riddle, question or tale
+seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; next: <item id> forces a riddle, question or tale; portal: true turns the family portal on
 steps:
   - say: Kérek egy kvíz kérdést.
     expect: {mode: quiz, model_calls: 0, reply: hány éves}
@@ -60,6 +60,7 @@ steps:
   - reconnect: true          # a new conversation on the same day
   - close_board: true        # the board page is closed
   - open_board: true         # it is opened, and the robot listens in silence for up to 5 s: the checks look at what it says or draws by itself
+  - wait: true               # the robot listens in silence for up to 5 s, as after open_board: for what it says after its own turn
   - say: Emlékszel, mit meséltem tegnap?
     expect: {judge: Does the reply recall the football match?}
 ```

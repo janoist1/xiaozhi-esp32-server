@@ -25,7 +25,7 @@ def fixture():
     home = "sample"
     setup = dict(devices={"sample": dict(name="Mikrobi a nappaliban", household=home)},
                  households={home: {}}, profiles={})
-    registry = ScopeRegistry(dict(_households=setup, memories=dict(enabled=False)))
+    registry = ScopeRegistry(dict(_households=setup, memories=dict(enabled=False), portal=dict(trusted_proxies=["127.0.0.1"])))
     registry.portal = Sessions(registry)
     scope = registry.resolve_robot("sample")
     service = registry.services_for(scope)
@@ -58,6 +58,7 @@ async def serve(port):
         raise ValueError("Invalid port")
     base = f"http://127.0.0.1:{port}"
     registry, scope, token = await asyncio.to_thread(fixture)
+    code = registry.portal.status(scope)["code"]
     app = web.Application()
     board_routes.register(app, registry)
     routes._mount(app, registry, base, base)
@@ -67,7 +68,13 @@ async def serve(port):
         await web.TCPSite(runner, "127.0.0.1", port).start()
         print(f"{base}/portal/login#{token}", flush=True)
         board = hub.board(scope.device_id, assignment(scope))
+        said = None
         while True:
+            # What the robot would say at home. A new number as soon as the last one is used or over.
+            if registry.portal.live(scope.device_id) is not said or not said:
+                registry.portal.unblock(scope)
+                said = registry.portal.number(scope)[0]
+                print(f"Family code {code}, number {said.digits}, valid for 3 minutes", flush=True)
             if board.viewers and not board.seq:
                 for frame in FRAMES:
                     board.publish(frame["turn"], frame["ops"])
