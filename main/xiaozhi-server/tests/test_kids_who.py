@@ -1040,11 +1040,59 @@ def test_a_correction_still_renames(conn, text, told):
     assert through_the_model(conn, text, who=told, age=7).listener.name == told
 
 
-@pytest.mark.parametrize("first, again", [("Marci", "Marcika"), ("Zsófika", "Zsófi"), ("Zsombor", "Zsombi"), ("Zsófi", "Zsófika")])
-def test_a_shorter_form_of_the_name_is_the_same_child(conn, first, again):
-    ask(conn, f"{first} vagyok, nyolc éves!")
+SIBLINGS = [("Anna", "Panna", "Panni"), ("Máté", "Mátyás", "Mati"), ("Dóra", "Dorina", "Dorka"), ("Benedek", "Benjámin", "Beni"), ("Márton", "Marcell", "Marci")]
+
+
+@pytest.mark.parametrize("one, two, said", SIBLINGS)
+@pytest.mark.parametrize("first", [0, 1])
+def test_a_siblings_age_never_goes_to_the_one_before(conn, one, two, said, first):
+    family(conn, **{one: None, two: None})
+    current = (one, two)[first]
+    ask(conn, f"{current} vagyok!")
+    plan = ask(conn, f"{said} vagyok, öt éves, mondj egy találós kérdést!")
+    assert plan.move.action == "get_riddle" and conn.kids_person.name not in (one, two) and conn.kids_person.age == 5
+    assert _ages(conn) == {one: None, two: None}
+
+
+@pytest.mark.parametrize("one, two, said", SIBLINGS)
+def test_two_who_may_be_meant_are_asked_about(conn, one, two, said):
+    family(conn, **{one: None, two: None})
+    ask(conn, f"{one} vagyok!")
+    plan = ask(conn, f"{said} vagyok, mondj egy találós kérdést!")
+    assert is_line(plan.move.text, "who.confirm", name=one) or is_line(plan.move.text, "who.confirm", name=two)
+    assert is_line(ask(conn, "Nem.").move.text, "who.name.again")
+    ask(conn, "Öt.")
+    assert _ages(conn) == {one: None, two: None}
+
+
+@pytest.mark.parametrize("stored, first, again", [("Zsombor", "Zsombor", "Zsombi"), ("Zsombor", "Zsombi", "Zsombor"), ("Anna", "Anna", "Panni")])
+def test_two_names_of_one_stored_child_are_one(conn, stored, first, again):
+    family(conn, **{stored: 8})
+    ask(conn, f"{first} vagyok!")
     plan = ask(conn, f"{again} vagyok, mondj egy találós kérdést!")
-    assert (plan.listener.name, plan.listener.age, plan.lead) == (first, 8, "")
+    assert (plan.listener.name, plan.listener.age, plan.lead) == (stored, 8, "")
+
+
+@pytest.mark.parametrize("first, again", [("Anna", "Panni"), ("Marci", "Márton"), ("Zsófi", "Zsófika")])
+def test_without_a_family_list_another_name_is_another_child(conn, first, again):
+    ask(conn, f"{first} vagyok, kilenc éves!")
+    plan = ask(conn, f"{again} vagyok, mondj egy találós kérdést!")
+    assert is_line(plan.move.text, "who.age", name=again) and conn.kids_person.age is None
+
+
+@pytest.mark.parametrize("text", ["Most már én, Zsombi jövök, hét, kezdjük!", "Most Zsombi jön, hét éves, kezdjük!", "Én, Zsombi, hét, kezdjük!"])
+def test_a_take_over_through_the_model(conn, text):
+    ask(conn, RIDDLE), ask(conn, "Marci vagyok.")
+    plan = through_the_model(conn, text, who="Zsombi", age=7)
+    assert (plan.listener.name, plan.listener.age) == ("Zsombi", 7)
+
+
+@pytest.mark.parametrize("text", ["A tesóm Zsombi hét, kezdjük!", "Zsombi, az öcsém hét éves, kezdjük már!", "Anyával Zsombi jön haza, hét éves, kezdjük!", "Marci vagyok, a tesóm Zsombi, hét, kezdjük!"])
+def test_the_age_of_somebody_who_is_only_mentioned_is_not_taken(conn, text):
+    family(conn, Marci=None)
+    ask(conn, RIDDLE), ask(conn, "Marci vagyok.")
+    plan = through_the_model(conn, text, who="Zsombi", age=7)
+    assert plan.listener.name == "Marci" and plan.listener.age is None and plan.listener.band["id"] == "4-6" and _ages(conn) == {"Marci": None}
 
 
 # --- "Ennél könnyebbet nem tudok" -------------------------------------------------------------------------------------------

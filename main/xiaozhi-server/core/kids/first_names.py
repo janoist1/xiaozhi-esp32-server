@@ -35,10 +35,11 @@ def _distance(a, b):
 
 
 def same(name, other):
-    """Whether they are forms of one name: "Zsombi" and "Zsombor", "Marci" and "Marcika"."""
+    """Whether they are surely forms of one name: "Zsombi" and "Zsombor", "Marci" and "Marcika", but not Panni, who may be Anna or Panna. Only for a
+    name that was mentioned: a child who says another name is another child."""
     a, b = sorted((fold(name), fold(other)), key=len)
     pets = _table()[0]
-    return a == b or b in pets.get(a, ()) or a in pets.get(b, ()) or len(a) > 2 and b[len(a):] in ("ka", "ke") and b.startswith(a)
+    return a == b or pets.get(a) == {b} or pets.get(b) == {a} or len(a) > 2 and b[len(a):] in ("ka", "ke") and b.startswith(a)
 
 
 def match(name, known):

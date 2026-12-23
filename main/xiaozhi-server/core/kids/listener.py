@@ -476,8 +476,6 @@ def resolve(conn, services, text="", speaker=None, *, request=False, lesson=Fals
             person, told = Person(introduced=True), (kids.data()["adult_age"], None)
         if person.name:
             means, maybe = ("", "") if sure else first_names.match(person.name, known)
-            if not means and before.introduced and before.name and first_names.same(person.name, before.name):
-                means, maybe = before.name, ""  # "Marcika vagyok" after "Marci".
             person = replace(person, name=means or person.name, sure=not maybe)
             if person.key == before.key:
                 person = replace(person, sure=person.sure or before.sure)

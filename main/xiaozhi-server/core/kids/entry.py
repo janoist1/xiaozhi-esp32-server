@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import games, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
+from core.kids import first_names, games, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
 
@@ -166,9 +166,11 @@ def _understood(conn, services, asked, wanted, text):
     introduced = who.introduction(text, who.known_names(conn, services))
     name, age = passed_on.name(wanted.who, text) or introduced, passed_on.age(wanted.age, text)
     before = getattr(conn, "kids_person", None)
-    if before and before.introduced and before.name and not before.other and not introduced and fold(name) not in ("", fold(asked.maybe)) \
+    if before and before.introduced and before.name and not before.other and fold(name) != fold(introduced) and fold(name) not in ("", fold(asked.maybe)) \
             and not passed_on.renames(name, text, before.name):
-        name = ""  # "Hét éves vagyok, a tesóm Bence": Marci stays Marci.
+        if not first_names.same(name, before.name):
+            age = None  # Perhaps that of the other one. What the child says about themselves is read below.
+        name = introduced  # "Hét éves vagyok, a tesóm Bence": Marci stays Marci.
     told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
     if before and before.other and (adult := who.grown_up(conn, services, text)) is not None and fold(name) in ("", fold(adult)):
         if not any(told) or who.grown_age(told[0]):
