@@ -245,7 +245,10 @@ def test_broken_stream_after_audio_never_retries(tts, abort):
     if abort:
         encoder.reset_state.assert_called_once_with()
         encoder.encode_pcm_to_opus_stream.assert_called_once_with(b"ab", end_of_stream=False, callback=handler)
+        assert not hasattr(tts.conn, "broken_speech")
     else:
+        assert tts.conn.broken_speech == "old"
+        assert tts.tts_audio_queue.get_nowait()[2] == "test"  # The caption goes out as before.
         encoder.encode_pcm_to_opus_stream.assert_called_with(b"", end_of_stream=True, callback=handler)
 
 

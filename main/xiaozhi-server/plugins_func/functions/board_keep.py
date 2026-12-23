@@ -18,6 +18,8 @@ from .family_memory import household_of
 log = logging.getLogger(__name__)
 NAMED = 3  # drawings the robot names in one reply
 WAIT = 60  # seconds a yes may take
+DONE = {"deleted": "Kész, kitöröltem a rajzot.", "it was gone already": "Ez a rajz már nincs meg."}
+FAILED = "Most nem sikerült kitörölni a rajzot. Próbáljuk meg később!"
 
 DESC = {
     "type": "function",
@@ -88,15 +90,17 @@ def _when(row, year=False):
     return near or f"{hu_normalize.number_words(day.year) + ' ' if year else ''}{hu_normalize._MONTHS[day.month - 1]} {hu_normalize.day_words(day.day)}i"
 
 
-def _question(row, year=False):
-    """The server asks in its own words: first which drawing, then whether it may go."""
+def _question(row, year=False, nobodys=False):
+    """The server asks in its own words: first which drawing, then whether it may go. nobodys: say that no child is noted."""
     when = _when(row, year)
     whose = row["child"] or ("az" if when[0] in "aáo" else "a")
     title = " ".join(re.sub(r"[^\w\s,.!?'’-]|_", " ", row["title"]).split()).strip(" ,.-")
+    if nobodys and not re.search(r"\w", title):
+        return f"Nem tudom, kié {whose} {when} rajz. Biztosan töröljem?"
     if not re.search(r"\w", title):
         return f"Biztosan töröljem {whose} {when} {'rajzát' if row['child'] else 'rajzot'}?"
     return (f"{whose[0].upper()}{whose[1:]} {when} {'rajzának' if row['child'] else 'rajznak'} ez a címe: "
-            f"{title}{'' if title[-1] in '!?' else '.'} Biztosan töröljem?")
+            f"{title}{'' if title[-1] in '!?' else '.'}{' Nem tudom, kié.' if nobodys else ''} Biztosan töröljem?")
 
 
 def _agrees(text, entry, others):
@@ -175,22 +179,48 @@ async def _show(conn, target, found, rows, near, sid):
     return f"queued: on the board: {_named(found)} Say so in a few words."
 
 
+def _confirmed(conn, said, rows):
+    """Whether said is a clear yes to the question that was heard just before."""
+    _, asked, entry, question, _ = conn.drawing_to_delete
+    return spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry, [row for row in rows if row["id"] != entry["id"]])
+
+
+def agreed(conn, text):
+    """For the server, before it counts the turn: whether to call delete itself. Reads a file. _delete checks it all again."""
+    if conn.drawing_to_delete[0] != conn.turn_count:
+        return False
+    try:
+        rows = kept.DrawingStore(_config(conn)).list(_household(conn))
+    except (OSError, ValueError):
+        rows = []  # The deletion fails too, and that is said.
+    return _confirmed(conn, voiceid.clean(text), rows)
+
+
+def outcome(result):
+    """What the server says after a delete call of its own: only what really happened."""
+    if result and result.action == Action.RESPONSE:
+        return result.response  # Asked again.
+    return DONE.get(str(result and result.result).split(":")[0], FAILED)
+
+
 async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
     """The first call makes the server ask. The drawing goes when the very next sentence is a yes to that question, and it was heard."""
     if conn.sentence_id != sid or conn.client_abort:
         return "stale: the user has moved on."
-    turn, asked, key, question = getattr(conn, "drawing_to_delete", None) or (0, None, "", "")
+    pending = getattr(conn, "drawing_to_delete", None)
+    turn, asked, entry = pending[:3] if pending else (0, None, None)
     if asked == sid:
         return ActionResponse(Action.NONE, "not deleted: only one drawing at a time, and the user is asked about the first one now.")
-    conn.drawing_to_delete = None
-    entry = next((row for row in rows if row["id"] == key), None)
     if entry and turn == conn.turn_count - 1 and (not chosen or entry in found):
+        yes, conn.drawing_to_delete = _confirmed(conn, said, rows), None
         if _NO & set(fold(said).split()):
             return "not deleted: the user said no. The drawing stays."
-        if spoken_history.heard_last(conn, asked, question, WAIT) and _agrees(said, entry, [row for row in rows if row is not entry]):
-            gone = await asyncio.to_thread(store.delete, home, key)
+        if yes:
+            gone = await asyncio.to_thread(store.delete, home, entry["id"])
             return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
-        found = [entry]  # No clear yes: ask again.
+        if entry in rows:
+            found = [entry]  # No clear yes: ask again.
+    conn.drawing_to_delete = None
     if len(found) != 1:
         return _which(found, rows, near)
     for year in (False, True):  # The year only if two would sound the same.
@@ -201,7 +231,9 @@ async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
     else:
         return (f"not deleted: these have the same title, day and child, so nobody can say which one is meant: {_named(same[:NAMED])} "
                 "Say that the parents can delete it on their own page, where they see both.")
-    conn.drawing_to_delete = (conn.turn_count, sid, found[0]["id"], question)
+    if not found[0]["child"] and any(row["child"] and row["date"] == found[0]["date"] and fold(row["title"]) == fold(found[0]["title"]) for row in rows):
+        question = _question(found[0], year, nobodys=True)  # A named one is just like it.
+    conn.drawing_to_delete = (conn.turn_count, sid, found[0], question, getattr(conn, "story_active", False))
     return ActionResponse(Action.RESPONSE, f"not deleted yet, the user is asked: {_named(found)}", question)
 
 

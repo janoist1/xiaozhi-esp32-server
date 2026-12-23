@@ -46,6 +46,9 @@ def began(conn, sid, text):
 
 def finished(conn, sid):
     """Called when the last audio of turn sid was played: conn.heard_reply is what was said, and when."""
+    if getattr(conn, "broken_speech", None) == sid:  # The voice failed inside a sentence: its caption went out, but not all of its words.
+        conn.heard_reply = None
+        return
     if not getattr(conn, "client_abort", False):
         said = " ".join(spoken_texts(conn, sid))
         if (getattr(conn, "heard_reply", None) or ())[:2] == (sid, said):

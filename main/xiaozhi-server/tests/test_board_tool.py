@@ -10,8 +10,10 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core import board
+from core.board import kept as _kept  # noqa: F401  Loaded before patch.dict below, which forgets what is first loaded inside it: a second copy would miss the patches.
 from core.board.routes import send
 from core.kids import boards as kids_boards
+from core.voiceid import decide as _decide  # noqa: F401
 from tests.test_llm_guard import make_connection
 from tools.board_demo import FRAMES
 
@@ -345,11 +347,146 @@ def test_a_kept_drawing_goes_through_the_whole_turn(tool, robot, tmp_path, monke
             if heard:
                 spoken_history.finished(conn, conn.sentence_id)
         assert len(DrawingStore({}).list("default")) == 1
-        conn.llm.response_with_functions.side_effect = [iter([(None, [call])]), iter([("Töröltem!", None)])]
-        await asyncio.to_thread(conn.chat, "Igen!")
-        assert DrawingStore({}).list("default") == [] and conn.dialogue.dialogue[-1].content == "Töröltem!"
 
     asyncio.run(check())
+
+
+@pytest.fixture
+def talk(tool, robot, tmp_path, monkeypatch):
+    """A robot with two kept drawings of the same title and an open question about the first one."""
+    from core.board.kept import DrawingStore
+    from core.utils import spoken_history
+
+    monkeypatch.chdir(tmp_path)
+    module, conn, _ = robot
+    conn.dialogue.dialogue = []
+    conn.dialogue.put = conn.dialogue.dialogue.append
+    module.Message = lambda role, content=None, tool_calls=None, **_: SimpleNamespace(role=role, content=content, tool_calls=tool_calls)
+    store = DrawingStore({})
+    _, row = store.keep("default", CAT, "Bence")
+    store.keep("default", dict(CAT, parts=["🐱 20 70 50"]))
+
+    def say(text, *replies):
+        """What the robot said last after this sentence, and how many times the model was called."""
+        async def turn():
+            conn.loop = asyncio.get_running_loop()
+            conn.llm.response_with_functions.reset_mock()
+            conn.llm.response_with_functions.side_effect = [iter([reply]) for reply in replies]
+            conn.tts.tts_one_sentence.reset_mock()
+            await asyncio.to_thread(conn.chat, text)
+        asyncio.run(turn())
+        return conn.tts.tts_one_sentence.call_args and conn.tts.tts_one_sentence.call_args.kwargs["content_detail"], conn.llm.response_with_functions.call_count
+
+    def call(**arguments):
+        return None, [SimpleNamespace(index=0, id="k", function=SimpleNamespace(name="board_keep", arguments=json.dumps(arguments)))]
+
+    def hear(text):
+        spoken_history.spoken(conn, text)
+        spoken_history.finished(conn, conn.sentence_id)
+
+    def ask():
+        question, _ = say("Töröld Bence rajzát!", call(action="delete", id=row["id"]))
+        assert question.startswith("Bence mai rajzának")
+        return question
+    b = board.hub.board(conn.device_id)
+    b.subscribe()
+    return SimpleNamespace(conn=conn, store=store, row=row, say=say, call=call, hear=hear, ask=ask, history=spoken_history,
+                           said=lambda: [m.content for m in conn.dialogue.dialogue if not m.tool_calls][-2:], left=lambda: len(store.list("default")))
+
+
+def test_the_server_carries_out_the_yes_and_a_second_one_does_nothing(talk):
+    talk.hear(talk.ask())
+    assert talk.say("Igen!") == ("Kész, kitöröltem a rajzot.", 0) and talk.said() == ["Igen!", "Kész, kitöröltem a rajzot."]
+    assert [row["child"] for row in talk.store.list("default")] == [""]  # Only the one in the question.
+    queued = [m.sentence_type for m in list(talk.conn.tts.tts_text_queue.queue) if m.sentence_id == talk.conn.sentence_id]
+    assert queued == ["first", "last"]
+    talk.hear("Kész, kitöröltem a rajzot.")
+    assert talk.say("Igen!", ("Mit játsszunk?", None)) == (None, 1) and talk.left() == 1
+    talk.hear("Mit játsszunk?")
+    question, _ = talk.say("Igen!", talk.call(action="delete"))  # Even if the model calls the tool, it only asks.
+    assert question == "A mai rajznak ez a címe: Cica a kertben. Biztosan töröljem?" and talk.left() == 1
+
+
+@pytest.mark.parametrize("said", ["Nem!", "Igen, de ne azt!", "Igen? Miért?", "Igen, Zsófiét!", "Mennyi az idő?"])
+def test_what_is_no_clear_yes_goes_to_the_model(talk, said):
+    talk.hear(talk.ask())
+    assert talk.say(said, ("Rendben.", None)) == (None, 1) and talk.left() == 2
+
+
+@pytest.mark.parametrize("trouble", ["late", "broken", "unheard", "abort"])
+def test_a_yes_that_does_not_count_goes_to_the_model(talk, monkeypatch, trouble):
+    question = talk.ask()
+    if trouble == "broken":
+        talk.conn.broken_speech = talk.conn.sentence_id
+    if trouble != "unheard":
+        talk.hear(question)
+    if trouble == "abort":
+        talk.history.on_abort(talk.conn)
+    if trouble == "late":
+        now = talk.history.time.monotonic() + 61
+        monkeypatch.setattr(talk.history, "time", SimpleNamespace(monotonic=lambda: now))
+    again, calls = talk.say("Igen!", talk.call(action="delete"))
+    assert again == question and calls == 1 and talk.left() == 2
+
+
+def test_a_drawing_that_is_gone_meanwhile(talk):
+    talk.hear(talk.ask())
+    talk.store.delete("default", talk.row["id"])
+    assert talk.say("Igen!") == ("Ez a rajz már nincs meg.", 0) and talk.left() == 1
+
+
+@pytest.mark.parametrize("name", ["_rows", "atomic_json"])
+def test_a_deletion_that_fails_is_never_called_done(talk, monkeypatch, name):
+    from core.board import kept
+
+    talk.hear(talk.ask())
+    with monkeypatch.context() as patched:
+        patched.setattr(kept.DrawingStore if name == "_rows" else kept, name, Mock(side_effect=kept.Unreadable if name == "_rows" else OSError))
+        assert talk.say("Igen!") == ("Most nem sikerült kitörölni a rajzot. Próbáljuk meg később!", 0)
+    assert talk.left() == 2
+    talk.hear("Most nem sikerült kitörölni a rajzot. Próbáljuk meg később!")
+    assert talk.say("Igen!", ("Mit játsszunk?", None))[1] == 1 and talk.left() == 2
+
+
+def test_an_abort_before_the_deletion(talk, monkeypatch):
+    from core.board import kept
+
+    talk.hear(talk.ask())
+    listed, reads = kept.DrawingStore.list, []
+
+    def aborted(self, home):
+        reads.append(home)
+        if len(reads) == 2:  # In the tool, after the server has seen the yes.
+            talk.conn.client_abort = True
+        return listed(self, home)
+    with monkeypatch.context() as patched:
+        patched.setattr(kept.DrawingStore, "list", aborted)
+        assert talk.say("Igen!") == (None, 0)
+    assert talk.left() == 2
+
+
+def test_a_mode_neither_takes_the_yes_nor_ends(talk):
+    talk.hear(talk.ask())
+    conn = talk.conn
+    playing, lesson = object(), object()
+    conn.active_riddle, conn.lesson, conn.story_active = playing, lesson, False
+    conn.drawing_to_delete = (*conn.drawing_to_delete[:-1], True)  # A tale was going on, and send_stt_message has just ended it.
+    assert talk.say("Igen, töröld!") == ("Kész, kitöröltem a rajzot.", 0) and talk.left() == 1
+    assert conn.active_riddle is playing and conn.lesson is lesson and conn.story_active is True
+
+
+@pytest.mark.parametrize("said, left", [("Igen!", 1), ("Nem!", 2)])
+def test_the_answer_about_the_drawing_is_not_the_guests(talk, said, left):
+    """"Marci vagyok. Töröld a cicás rajzot!": the group waits for Marci, but the drawing was asked about last."""
+    from core.kids import group
+
+    talk.hear(talk.ask())
+    players = group.Group(players=(group.Player("Panni"), group.Player("Zsombi")), guest="Marci", asked=group.GUEST, used=time.monotonic())
+    talk.conn.kids_group = players
+    talk.say(said, ("Rendben.", None))
+    assert talk.left() == left and group.current(talk.conn).players == players.players and group.current(talk.conn).asked == ""
+    talk.say("Igen!", ("Mit játsszunk?", None))  # The next yes does not let him in either.
+    assert group.current(talk.conn).players == players.players
 
 
 def test_a_sure_voice_names_the_drawing_and_the_log_does_not(tool, robot, tmp_path, monkeypatch):
