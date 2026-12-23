@@ -765,9 +765,11 @@ def retire(conn):
     """A wake or exit can bypass chat and leave the old sentence ID in place."""
     with getattr(conn, "_turn_lock", nullcontext()):
         conn._humor_cancelled = True
-        conn._pending_riddle = None
+        if drop := getattr(conn, "drop_pending", None):
+            drop()
+        conn._pending_riddle = conn._pending_board = None
         conn.active_riddle = conn.last_humor = conn.kids_left = None
-        conn.kids_question = conn._pending_board = None
+        conn.kids_question = None
 
 
 def _identity(conn, name="humor.json"):

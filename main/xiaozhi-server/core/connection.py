@@ -168,6 +168,16 @@ class ConnectionHandler:
         # All turn publishers (including wake, abort and TTS) use the setters below.
         return threading.Lock()
 
+    def drop_pending(self):
+        """Under the turn lock: nobody will hear what still waited. A move that the model was to announce has counted, so its picture is shown."""
+        self._pending_riddle = None
+        if ops := kids_boards.take_judged(self):
+            try:
+                self.loop.call_soon_threadsafe(kids_boards.publish, self, ops)
+            except (AttributeError, RuntimeError):
+                pass  # The loop is gone, and the board with it.
+        self._pending_board = None
+
     @property
     def sentence_id(self):
         return self._sentence_id
@@ -178,7 +188,7 @@ class ConnectionHandler:
             self._sentence_id = value
             self._humor_cancelled = False
             self._humor_starter = False
-            self._pending_riddle = self._pending_board = None
+            self.drop_pending()
 
     @property
     def client_abort(self):
@@ -190,7 +200,7 @@ class ConnectionHandler:
             self._client_abort = value
             if value:
                 self._humor_cancelled = True
-                self._pending_riddle = self._pending_board = None  # A question that was heard stays open.
+                self.drop_pending()  # A question that was heard stays open.
                 if self._humor_starter:
                     # Azure sends the caption first. Only packets sent for this turn count as heard.
                     flow = getattr(self, "audio_flow_control", {})
@@ -1447,8 +1457,10 @@ class ConnectionHandler:
         return self.client_abort or current_sentence_id != self.sentence_id
 
     def opening_heard(self, sid):
-        """False while only a filler or the model's preamble was sent, but not yet the mode it started."""
+        """False while only a filler or the model's preamble was sent, but not yet the mode it started or the result of a move."""
         opening = getattr(self, "_mode_opening", None)
+        if (getattr(self, "kids_judged", None) or (None,))[0] == sid and thinking_filler.only(self, sid):
+            return False
         return not opening or opening[0] != sid or spoken_history.began(self, *opening)
 
     def _finish_riddle_start(self, sid, *, heard):
@@ -2773,7 +2785,8 @@ class ConnectionHandler:
         """资源清理方法"""
         with self._turn_lock:
             self._humor_closed = True
-            self._pending_riddle = self._pending_board = self.kids_question = None
+            self.drop_pending()
+            self.kids_question = None
             self.active_riddle = self.last_humor = self.kids_left = None
         thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)

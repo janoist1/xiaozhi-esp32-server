@@ -1,4 +1,5 @@
 """Games that sound alive: many wordings, rules only while they are new, and talk about an open game. No provider, robot or network."""
+import asyncio
 import json
 import random
 import re
@@ -7,13 +8,13 @@ import sys
 import time
 from dataclasses import replace
 from types import SimpleNamespace as NS
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
 from core import kids
-from core.kids import games, languages, level, library, lines, passed_on, quiz, remarks, state
-from core.utils import humor, variety
+from core.kids import boards, games, languages, level, library, lines, passed_on, quiz, remarks, state
+from core.utils import humor, spoken_history, variety
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_entry import play, shown, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
@@ -1129,3 +1130,129 @@ def test_a_harder_memory_game_says_so_without_questions(talk):  # noqa: F811
     say("Nehezebbet!")
     play(real)
     assert len(real.active_riddle.cards) == 12 and real.said[0].startswith("Jó, jöjjön valami nehezebb!")
+
+
+# --- The picture of a move whose result the model speaks --------------------------------------------------------------------
+
+FILLER = "Hmm, gondolkodom..."
+
+
+def judged_turn(real, say, b, *, filler=True, answer="Eltaláltad! A fény miatt.", fails=False):
+    """A right quiz answer with a question beside it. The filler comes while the model still works. Returns the turn."""
+    from core import thinking_filler
+
+    b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    text = f"{real.active_riddle.item['answer']}! Miért kék az ég?"
+
+    def answers(*args, **kwargs):
+        if filler:
+            with patch.object(lines.Lines, "once", return_value=FILLER):
+                thinking_filler._fire(real, real._robot_filler)
+        if fails:
+            raise RuntimeError("down")
+        return iter([(answer, None)] if answer else [])
+
+    async def run():
+        real.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(real.chat, text)
+    real.queued.clear()
+    with patch.object(real.llm, "response_with_functions", side_effect=answers):
+        asyncio.run(run())
+    said = [text.strip() for m in real.queued if (text := getattr(m, "content_detail", None))]
+    assert real.active_riddle.solved and (FILLER in said) is filler
+    return real.sentence_id
+
+
+def packet(real, sid, segment=None):
+    """A segment starts, or goes on, and one audio packet of it goes out."""
+    if segment:
+        spoken_history.spoken(real, segment)
+    boards.heard(real, sid)
+
+
+def in_loop(real, step):
+    async def run():
+        real.loop = asyncio.get_running_loop()
+        result = step()
+        if asyncio.iscoroutine(result):
+            await result
+        await asyncio.sleep(0)
+    asyncio.run(run())
+
+
+def test_the_picture_waits_for_the_answer_and_not_for_the_filler(talk):  # noqa: F811
+    real, b, say = talk
+    sid = judged_turn(real, say, b)
+    for segment in ("Hmm,", None, "gondolkodom...", None):  # The voice may split it at the comma.
+        packet(real, sid, segment)
+        assert "Megfejtés" not in shown(b), segment
+    packet(real, sid, "Eltaláltad!")
+    assert "Megfejtés" in shown(b) and real._pending_board is None
+
+
+def test_the_picture_comes_when_filler_and_answer_are_one_segment(talk):  # noqa: F811
+    real, b, say = talk
+    sid = judged_turn(real, say, b)
+    packet(real, sid, f"{FILLER} Eltaláltad!")
+    assert "Megfejtés" in shown(b)
+
+
+def test_without_a_filler_the_first_sound_shows_the_picture(talk):  # noqa: F811
+    real, b, say = talk
+    sid = judged_turn(real, say, b, filler=False)
+    assert "Megfejtés" not in shown(b)
+    packet(real, sid, "Eltaláltad!")
+    assert "Megfejtés" in shown(b)
+
+
+@pytest.mark.parametrize("ends", ["abort", "new turn", "wake", "close"])
+@pytest.mark.parametrize("filler", [True, False])
+def test_a_turn_cut_off_still_leaves_the_true_picture(talk, ends, filler):  # noqa: F811
+    real, b, say = talk
+    sid = judged_turn(real, say, b, filler=filler)
+    if filler:
+        packet(real, sid, FILLER)
+    real.stop_event = None
+    assert "Megfejtés" not in shown(b)
+    in_loop(real, dict({"abort": lambda: setattr(real, "client_abort", True), "new turn": lambda: setattr(real, "sentence_id", "next")},
+                       wake=lambda: humor.retire(real), close=real.close)[ends])
+    assert "Megfejtés" in shown(b) and real._pending_board is None
+
+
+def test_a_later_picture_is_not_replaced_by_the_cut_off_one(talk):  # noqa: F811
+    real, b, say = talk
+    judged_turn(real, say, b)
+
+    def step():
+        real.sentence_id = "next"
+        real._pending_board = ("next", [{"op": "clear"}, {"op": "text", "id": "title", "text": "Új kör"}])
+
+    in_loop(real, step)
+    packet(real, "next", "Jöhet az új kör!")
+    assert "Új kör" in shown(b) and "Megfejtés" not in shown(b)
+
+
+@pytest.mark.parametrize("answer, fails", [("", False), ("", True)])
+def test_a_failed_or_silent_model_still_leaves_the_true_picture(talk, answer, fails):  # noqa: F811
+    real, b, say = talk
+    sid = judged_turn(real, say, b, answer=answer, fails=fails)
+    packet(real, sid, FILLER)
+    assert "Megfejtés" not in shown(b)
+    boards.settle(real, "older")
+    assert "Megfejtés" not in shown(b)
+    if fails:  # The apology is heard, or the voice is down, too, and only the turn ends.
+        packet(real, sid, next(text for m in real.queued if (text := getattr(m, "content_detail", "")) and FILLER not in text))
+    else:
+        boards.settle(real, sid)
+    assert "Megfejtés" in shown(b)
+
+
+def test_a_cut_off_local_move_keeps_its_old_rule(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    say(f"{real.active_riddle.item['answer']}!")
+    assert real._pending_board
+    in_loop(real, lambda: setattr(real, "client_abort", True))
+    assert "Megfejtés" not in shown(b)
