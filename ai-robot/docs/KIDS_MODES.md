@@ -247,24 +247,28 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
 | Mode | Board | Offer |
 |---|---|---|
 | Joke | none | - |
-| Riddle, quiz, word guessing, language round (also in a group) | optional | second reply of the mode |
-| Lesson | optional | second reply of the lesson |
+| Riddle, quiz, word guessing, language round (also in a group) | optional | first reply after the opening one that solves something or brings something new |
+| Lesson | optional | from the second reply on, before a new question |
 | Tale | optional | after its end; never at bedtime |
 | Routine, timer up to 3 minutes | optional | - |
 | Memory, tic-tac-toe, timer over 3 minutes | required | asks for the board |
 
-- **Optional:** the mode starts by voice as always. The offer is a statement before the open question, so the question stays last. When the second
-  reply has no question of the game at its end (or the model speaks it), the next one that has gets it. At most once a calendar day per robot, only if
-  the robot has the `board_show` grant and a valid link, and not after a board was open or talked about in the same conversation. It counts when it was
-  heard: `kids_board.json` keeps the day and a "Ne ajánlgasd a táblát!" per robot, no names and no words.
+- **Optional:** the mode starts by voice as always. The offer never stands in the first reply, and never in one after which the same question, riddle or
+  word is still open (wrong answer, hint, repeat, not understood): it would tear the question from its choices. It comes after an explanation, before "Kérsz
+  még egyet?", or before a new question, which stays last. At most once a calendar day per robot, only if the robot has the `board_show` grant and a valid
+  link, and not after a board was open or talked about in the same conversation. It counts when it was heard: `kids_board.json` keeps the day and a
+  "Ne ajánlgasd a táblát!" per robot, no names and no words.
 - **Bedtime:** "esti mese", "elalváshoz", "alvás előtt" and the like, an evening routine under way, or 19:00-06:00.
 - **What the child says:** "Kérjük a táblát!", "Jöhet a tábla!", "Mutasd a táblán!" work at any time, a bare "Igen!" only right after the offer and only
   while a yes means nothing to the open game. The reply says how to open the board and asks the open question once more. "Nem kell tábla!" stops the
   offers until somebody asks for the board. Only whole sentences count; anything else is for the game or the model.
-- **Required:** the game or timer waits for 3 minutes. The conversation is kept open; the robot gets a silent message every 45 s, because it hangs up after
-  120 s without one. When the board opens it begins by itself at the next free moment, a timer with its full time. The wish ends with another mode,
-  "mégse", a stop, the button, a wake word or a closed connection. Instead the robot offers word guessing, or a timer of 3 minutes.
-- **A board that opens in the middle** shows the open question with the hints given, never the solution. Nothing is said about it.
+- **Required:** the game or timer waits for 3 minutes. The conversation is kept open; the robot gets a silent message every 45 s while it only listens, because it hangs up after
+  120 s without one. When the board opens it begins by itself at the next free moment, a timer with its full time. In doubt the wish ends,
+  because a game nobody waits for must never start: with any refusal ("Nem!", "Hagyjuk a memóriát!"), another mode or the question for a name or an age
+  before it, a stop, the button, a wake word or a closed connection. Only the same request again, silence, a remark about something else (also "Nem találom a
+  tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
+- **A board that opens in the middle** shows the open question with the hints given, never the solution, unless something newer was drawn on
+  it. Nothing is said about it.
 - `open_board()` is the one place that says how to open the board. The link and its token are never spoken, logged or stored here.
 - With an open board, with the children's modes off and in the public demo nothing of this runs. The one exception: asked for a board that is open, the
   robot says that it is open.
