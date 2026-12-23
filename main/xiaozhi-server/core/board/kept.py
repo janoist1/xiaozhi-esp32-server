@@ -131,12 +131,14 @@ _SHORT = str.maketrans("áéíóőúű", "aeioöuü")  # "madár", "madarat": on
 _STEMS = {"lo": "lov", "ko": "kov", "kö": "köv", "fü": "füv", "to": "tav", "ho": "hav"}
 _CASE = "[aeoö]?[tn]|b[ae]n?|b[oö]l|r[ae]|r[oö]l|n[ae]l|h[oeö]z|t[oö]l|n[ae]k|v[ae]l|ig|ert|kent"
 _PLAIN_ENDING = re.compile(f"(?:[aeoö]?k)?(?:{_CASE})?")
-_ENDING = re.compile(f"(?:[aeoö]?s|i|[aeoö]?csk[ae])?(?:[aeoö]?k|j?[ae]i?|[aeoöu]?[md]|[uü]?nk)?(?:{_CASE})?")
+_SHORT_ENDING = re.compile(f"(?:[aeoö]?s|i|[aeoö]?csk[ae])?(?:[aeoö]?k)?(?:{_CASE})?")
+_ENDING = re.compile(f"(?:[aeoö]?s|i|[aeoö]?csk[ae])?(?:[aeoö]?k|j[ae]i?|[ae]i|e|[aeoöu]?[md]|[uü]?nk)?(?:{_CASE})?")
+_OWN_WORDS = ("varos", "halom", "baba", "gomba", "szelet", "lapat", "füst")  # They only look like a "vár", "hal", "bab" with an ending.
 
 
 def _ends(stem, word, strict):
     """Whether word is stem with a Hungarian ending: "lovagosat" is a "lovag", "farkas" is no "fa"."""
-    if not word.startswith(stem):
+    if not word.startswith(stem) or any(len(stem) < len(own) and word.startswith(own) for own in _OWN_WORDS):
         return False
     rest = word[len(stem):]
     if not rest:
@@ -145,8 +147,7 @@ def _ends(stem, word, strict):
         return False  # These need a vowel before them: "labdát" is no "láb".
     # "kerttel" and "cicákkal" have the ending -val, -vel too.
     rest = re.sub(r"([^aeioöuü])\1([ae]l)$", r"\1v\2", stem[-1] + rest)[1:]
-    return bool((_PLAIN_ENDING if len(stem) < 3 + strict else _ENDING).fullmatch(rest)
-                or len(stem) == 2 and not strict and _PLAIN_ENDING.fullmatch(rest.removeprefix("s")))
+    return bool((_ENDING if len(stem) > 3 else _PLAIN_ENDING if strict else _SHORT_ENDING).fullmatch(rest))
 
 
 def _same_word(one, other, strict):
@@ -156,7 +157,13 @@ def _same_word(one, other, strict):
         if not strict and len(stem) >= 5 and word.startswith(stem):  # "tűzoltó" is in "tűzoltóautó"
             return True
     return any(_ends(one[:length], one, strict) and _ends(one[:length], other, strict)
-               for length in range(3 + strict, min(len(one), len(other))))
+               for length in range(4, min(len(one), len(other))))
+
+
+def _in_compound(said, written):
+    """Whether said, with four letters or more, is the last part of written: "cicás" in "kiscica", "vonat" in "gőzvonatot"."""
+    return any(_ends(said[:length], said, False) and _ends(said[:length], written[start:], False)
+               for length in range(4, len(said) + 1) for start in range(2, len(written) - length + 1))
 
 
 _SMALL = frozenset("a az egy es meg is rajz rajzot rajzom rajzomat rajza rajzat kep kepet".split())
@@ -166,10 +173,10 @@ def words(text):
     return [word for word in re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text).lower().translate(_SHORT)) if word not in _SMALL]
 
 
-def matches(text, title, *, strict=False):
+def matches(text, title, *, strict=False, compounds=False):
     """Whether every word that counts in text is in the title, in any form. strict: no guess, for a word that decides about a deletion.
     "Város" could be a "vár" with an ending, so a short word gets only the plainest ones there."""
-    return all(any(_same_word(word, other, strict) for other in words(title)) for word in words(text))
+    return all(any(_same_word(word, other, strict) or compounds and _in_compound(word, other) for other in words(title)) for word in words(text))
 
 
 def day_of(text, today=None):
@@ -179,12 +186,17 @@ def day_of(text, today=None):
     return known.get(text.strip().lower()) or date.fromisoformat(text.strip())
 
 
-def find(rows, *, key="", title="", child="", day=None):
-    """The drawings that fit, newest first."""
-    if key and (hits := [row for row in rows if row["id"] == key]):
-        return hits
-    hits = [row for row in reversed(rows) if matches(title, row["title"]) and (day is None or row["date"] == day.isoformat())]
+def find(rows, *, key="", title="", child="", day=None, compounds=False):
+    """The drawings that fit, newest first. compounds: "cica" also finds a "Kiscica"."""
+    if key:
+        return [row for row in rows if row["id"] == key]
+    hits = [row for row in reversed(rows) if matches(title, row["title"], compounds=compounds) and (day is None or row["date"] == day.isoformat())]
     if child:  # Who drew it is often not known, and then not stored.
         hits = [row for row in hits if row["child"] and matches(child, row["child"])] or [row for row in hits if not row["child"]]
     exact = [row for row in hits if title and fold(row["title"]) == fold(title)]
     return exact or hits  # Otherwise "Cica" could never be told from "Cica a kertben".
+
+
+def nearest(rows, *, child="", day=None):
+    """When nothing fits: the drawings of that child and day, else of one of the two, else all, newest first."""
+    return find(rows, child=child, day=day) or day and find(rows, day=day) or child and find(rows, child=child) or find(rows)

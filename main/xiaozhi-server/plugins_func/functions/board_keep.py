@@ -41,13 +41,16 @@ DESC = {
     },
 }
 
-_YES = frozenset("igen persze hogyne jo oke ok rendben mehet biztos biztosan".split())
-_DELETE = frozenset("torold toroljed torolheted torolhetjuk kitorolheted letorolheted kidobhatod dobd".split())
-_POLITE = frozenset("nyugodtan kerlek legyszi robi mikrobi hat na".split())
+_YES = frozenset("igen igenis persze hogyne jo oke ok okes rendben mehet biztos biztosan aha ja uhum".split())
+_DELETE = frozenset("torold toroljed toroljuk torolheted torolhetjuk kitorold kitoroljuk kitorolheted letorolheted kidobhatod dobd".split())
+_POLITE = frozenset("nyugodtan kerlek kerem koszonom legyszi legyszives robi mikrobi hat na".split())
 _ARTICLES = frozenset("a az azt ezt".split())
-_BESIDE_DELETE = _ARTICLES | frozenset("ki le akkor most mar rajz rajzot rajzom rajzomat".split())
-_ASKS_TO_DELETE = re.compile(r"\b(?:(?:ki|le)?tor(?:ol|l)(?!t)|kidob|dobj(?:am|uk) ki\b)")
-_NO = frozenset("nem ne megse megsem hagyd".split())
+_DRAWING = frozenset("rajz rajzot rajzom rajzomat kepet".split())
+_BESIDE_DELETE = _ARTICLES | _DRAWING | frozenset("ki le akkor most mar".split())
+_NO = frozenset("nem ne se sem nehogy dehogy dehogyis megse megsem hagyd".split())
+_DOUBT = _NO | {"inkabb", "vagy", "de"}
+_ASKS_TO_DELETE = re.compile(r"\b(?:(?:ki|le)?torol(?:jem|juk|hetem|hetjuk|ni)|kidob(?:jam|juk|hatom|hatjuk|ni)|dob(?:jam|juk|hatom|hatjuk) ki)\b")
+_ASKS_ELSE = re.compile(r"\b(?:nem?|vagy|inkabb|melyik\w*|masik\w*|meg egy\w*)\b")
 _ALL = frozenset("osszes osszeset mind mindet minden mindent mindegyik mindegyiket".split())
 
 
@@ -74,32 +77,43 @@ def _child(conn, text, speaker):
 
 
 def _exchange(conn):
-    """(what the user has just said, whether the last question the robot was heard to ask before it was about deleting)."""
+    """(what the user has just said, the robot's reply before it)."""
     messages = [m for m in conn.dialogue.dialogue if not getattr(m, "is_temporary", False)]
     users = [index for index, m in enumerate(messages) if m.role == "user"]
     if not users:
-        return "", False
+        return "", ""
     # An interrupted reply holds only what was heard of it.
     before = messages[users[-2] + 1 if len(users) > 1 else 0:users[-1]]
     reply = " ".join(m.content or "" for m in before if m.role == "assistant" and not getattr(m, "tool_calls", None))
-    question = fold((re.findall(r"[^.!?…]*\?", reply) or [""])[-1])
-    return voiceid.clean(messages[users[-1]].content or ""), bool(_ASKS_TO_DELETE.search(question)) and "melyik" not in question
+    return voiceid.clean(messages[users[-1]].content or ""), reply
+
+
+def _asked(reply, title, others):
+    """Whether the last question was plainly whether to delete this drawing. "Ne töröljem?" and "Töröljek egy másikat?" are none."""
+    # The title may hold a "ne" or an exclamation mark of its own.
+    question = (re.findall(r"[^.!?…]*\?", re.sub(re.escape(title), " ", reply, flags=re.I)) or [""])[-1]
+    question = re.sub(r"\bbiztos vagy\b", "", fold(question))
+    return bool(_ASKS_TO_DELETE.search(question)) and not _ASKS_ELSE.search(question) and not any(
+        fold(other) in fold(reply) and fold(other) not in fold(title) for other in others)
 
 
 def _agrees(text, title, others):
     """Whether the whole sentence is a yes: "Igen!", "Jó, törölheted.", "Igen, a cicásat!". With any doubt it is none, and the robot asks again."""
     said = [word for word in re.findall(r"[^\W_]+", text) if fold(word) not in _POLITE]
     known = {fold(word) for word in said}
-    if "?" in text or not known & (_YES | _DELETE):
+    if "?" in text or known & _DOUBT or not known & (_YES | _DELETE):  # First: a title may hold these words too.
         return False
     if known <= _YES:
         return True
     names = [word for word in said if fold(word) not in _YES | _DELETE | _BESIDE_DELETE]
-    if not known & _DELETE and not (names and known & _ARTICLES and known - {fold(word) for word in names} <= _ARTICLES | {"igen"}):
-        return False  # "Jó az a cica!", "Igen, akkor..."
+    if not known & _DELETE:  # "Igen, a cicásat!", "Igen, azt a rajzot!", but not "Jó az a cica!", "Igen, akkor...", "Igen, a..."
+        rest = known - {fold(word) for word in names}
+        if (not rest <= _ARTICLES | _DRAWING | {"igen", "igenis"} or not rest & (_ARTICLES if names else {"azt", "ezt"})
+                or fold(said[-1]) in ("a", "az")):
+            return False
     # The drawing it names is this one, and could be no other.
-    return not names or kept.matches(" ".join(names), title, strict=True) and bool(kept.words(" ".join(names))) and not any(
-        kept.matches(word, other) for word in names for other in others)
+    return all(kept.words(word) and kept.matches(word, title, strict=True)
+               and not any(kept.matches(word, other, compounds=True) for other in others) for word in names)
 
 
 def _named(rows):
@@ -132,17 +146,18 @@ async def _keep(conn, target, store, home, said, speaker):
     return f"{'kept' if status == 'kept' else 'it was kept already'}: {_named([entry])} Say so in a few words."
 
 
-def _which(found, rows):
+def _which(found, rows, near):
     if not rows:
         return "nothing is kept yet. Say so."
     if not found:
-        return f"no kept drawing fits. {len(rows)} others are kept. Say so."
+        return (f"no kept drawing fits. {len(rows)} are kept, perhaps meant: {_named(near[:NAMED])} "
+                "Name these by their titles and ask whether it is one of them.")
     return f"{len(found)} fit, the newest ones: {_named(found[:NAMED])} Name these and ask which one."
 
 
-async def _show(conn, target, found, rows, sid):
+async def _show(conn, target, found, rows, near, sid):
     if len(found) != 1:
-        return _which(found, rows)
+        return _which(found, rows, near)
     if conn.sentence_id != sid:
         return "stale: the user has moved on."
     result, _ = put(conn, target, [found[0]["op"]])
@@ -151,21 +166,22 @@ async def _show(conn, target, found, rows, sid):
     return f"queued: on the board: {_named(found)} Say so in a few words."
 
 
-async def _delete(conn, store, home, found, rows, said, asked, chosen):
+async def _delete(conn, store, home, found, rows, near, said, reply, chosen):
     """The first call only makes the robot ask. The drawing goes when the very next sentence is a yes to that question."""
     turn, key = getattr(conn, "drawing_to_delete", None) or (0, "")
     if turn == conn.turn_count:
         return "not deleted: only one drawing at a time. Ask about the first one now."
     conn.drawing_to_delete = None
     entry = next((row for row in rows if row["id"] == key), None)
-    if entry and asked and turn == conn.turn_count - 1 and (not chosen or entry in found):
-        if _agrees(said, entry["title"], [row["title"] for row in rows if row is not entry]):
+    others = [row["title"] for row in rows if row is not entry]
+    if entry and turn == conn.turn_count - 1 and (not chosen or entry in found) and _asked(reply, entry["title"], others):
+        if _agrees(said, entry["title"], others):
             gone = await asyncio.to_thread(store.delete, home, key)
             return f"{'deleted' if gone else 'it was gone already'}: {_named([entry])} Say so in a few words."
         if _NO & set(fold(said).split()):
             return "not deleted: the user said no. The drawing stays."
     if len(found) != 1:
-        return _which(found, rows)
+        return _which(found, rows, near)
     conn.drawing_to_delete = (conn.turn_count, found[0]["id"])
     return (f'not deleted yet: {_named(found)} Ask one short question with "töröljem" in it, and nothing else. '
             "Call delete again only when the answer is yes.")
@@ -175,7 +191,7 @@ async def _do(conn, action, title, child, day, key, speaker):
     target = board.hub.board(conn.device_id)
     if target.binding != board.assignment(getattr(conn, "scope", None)):
         return "stale: not possible now. Say so."
-    said, asked = _exchange(conn)
+    said, reply = _exchange(conn)
     if action == "delete" and _ALL & set(fold(said).split()):
         conn.drawing_to_delete = None
         return ("not deleted: by voice only one drawing at a time. Say kindly that the parents can delete all of them on their own page, "
@@ -188,16 +204,17 @@ async def _do(conn, action, title, child, day, key, speaker):
     if action == "keep":
         return await _keep(conn, target, store, home, said, speaker)
     rows = await asyncio.to_thread(store.list, home)
-    found = kept.find(rows, key=key.strip(), title=title, child=child, day=day)
+    found = kept.find(rows, key=key.strip(), title=title, child=child, day=day, compounds=action != "delete")
+    near = [] if found else kept.nearest(rows, child=child, day=day)
     if action == "show":
-        result = await _show(conn, target, found, rows, sid)
+        result = await _show(conn, target, found, rows, near, sid)
     elif action == "delete":
-        result = await _delete(conn, store, home, found, rows, said, asked, bool(key.strip() or title.strip() or child.strip() or day))
+        result = await _delete(conn, store, home, found, rows, near, said, reply, bool(key.strip() or title.strip() or child.strip() or day))
     elif not found:
-        result = _which(found, rows)
+        result = _which(found, rows, near)
     else:
         result = f"{len(found)} kept, the newest ones: {_named(found[:NAMED])} Name at most these {NAMED}."
-    if child.strip() and found and not found[0]["child"]:
+    if child.strip() and (found or near) and not (found or near)[0]["child"]:
         result += " Nobody noted whose drawing this is: say that you do not know it, and do not call it this child's."
     return result
 
