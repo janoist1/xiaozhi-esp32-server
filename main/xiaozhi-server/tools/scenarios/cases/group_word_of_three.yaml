@@ -8,7 +8,7 @@ steps:
   - say: "{answer}!"
     expect: {mode: game, age: 8, model_calls: 0, reply: Zsombi}
   - say: Nekem is mondj egy könnyű szót!
-    expect: {mode: game, model_calls: 0, reply: Zsombi, words: 12}
+    expect: {mode: game, model_calls: 0, reply: Marci, words: 12}
   - say: "{answer}!"
     expect: {mode: game, age: 12, model_calls: 0, reply: Marci}
   - say: Feladom.

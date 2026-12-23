@@ -450,6 +450,8 @@ def _start(conn, services, text, known):
         return _too_many(conn, Group(mode=wish[0], request=wish[1]))
     if not names:
         return _plan(humor.RiddleMove("game_ask", lines.of(conn).say("group.names")), Group(mode=wish[0], request=wish[1], asked=NAMES, count=count))
+    if count > len(names) == 1:
+        return _more_names(conn, Group(mode=wish[0], request=wish[1], count=count), names)
     if count and count != len(names):
         return None  # Somebody is missing: the model asks.
     return _begin(conn, services, [(name, None) for name in names], wish)
@@ -471,7 +473,9 @@ def _reply(conn, services, group, text, known):
         if who._DECLINE.fullmatch(fold(text)):
             return _several(conn, services, group.mode, group.request)
         names, count = _heard_names(group, text, known)
-        return _begin(conn, services, [(name, None) for name in names], (group.mode, group.request)) if len(names) >= max(2, count) else None
+        if len(names) >= max(2, count):
+            return _begin(conn, services, [(name, None) for name in names], (group.mode, group.request))
+        return _more_names(conn, replace(group, count=count), names) if len(names) == len(group.players) + 1 else None
     if group.turns:
         return None  # The model has said something since.
     if group.asked == AGE:
@@ -505,9 +509,15 @@ def _reply(conn, services, group, text, known):
     return None
 
 
+def _more_names(conn, group, names):
+    """Only one name was said, and more children play."""
+    return _plan(humor.RiddleMove("game_ask", lines.of(conn).say("group.name.more", name=names[-1])),
+                 replace(group, players=tuple(map(Player, names)), asked=NAMES, turns=0))
+
+
 def _heard_names(group, text, known):
-    """(all names so far, how many they are): brothers and sisters often answer one after the other."""
-    found = _people(text, known) if "?" not in text else None
+    """(all names so far, how many they are): brothers and sisters often answer one after the other, also with "Panni vagyok!"."""
+    found = _people(re.sub(r"\bvagyok\b", " ", text, flags=re.I), known) if "?" not in text else None
     count, names = (found[0] or group.count, found[1]) if found else (group.count, [])
     before = [player.name for player in group.players]
     return before + [name for name in names if fold(name) not in map(fold, before)], count
@@ -574,9 +584,10 @@ def _own_wish(conn, group, text):
     words = fold(text)
     if not state.open_game(conn) or not _ME_TOO.search(words) or not (level.wanted(text) or _ASKS.search(words)) or not set(words.split()) <= _FOR_ME | _AROUND:
         return None
-    index = _next(group)  # We cannot hear who it is; with two players it can only be the other one.
-    group = _wished(group, index, level.wanted(text))
-    return _still(conn, lines.of(conn).say("group.wait", name=group.player.name), replace(group, asked=""))
+    index, step = _next(group), level.wanted(text)  # We cannot hear who it is; with two players it can only be the other one.
+    group, say = _wished(group, index, step), lines.of(conn).say
+    easy = step < 0 and group.request != games.MEMORY  # Its cards are the same for all.
+    return _still(conn, say("group.easy", name=group.players[index].name) if easy else say("group.wait", name=group.player.name), replace(group, asked=""))
 
 
 def _wished(group, index, step):
@@ -772,6 +783,8 @@ def passed_on(conn, wanted, text, wish):
     if not (group and group.ready):
         before = [(player.name, None) for player in group.players if fold(player.name) not in (fold(name) for name, _ in told)] if group else []
         wish = (group.mode, group.request) if group and not wish[0] else wish
+        if group and group.asked == NAMES and len(told) == 1 and len(group.players) == len(before) and len(before + told) < max(2, group.count):
+            return _more_names(conn, replace(group, mode=wish[0], request=wish[1]), [name for name, _ in before + told])
         return _begin(conn, services, before + told, wish) if told and len(before + told) > 1 else None
     age = said_by_child.age(wanted.age, text) if group.asked == AGE else None
     whose = said_by_child.name(wanted.who, text) or who.introduction(text, who.known_names(conn, services))  # An age belongs to the name it was said with.

@@ -107,16 +107,18 @@ and gets no child rules. Learning keeps its own question about the grade, asked 
 `conn.kids_group` holds the players (name, age, level) and whose turn it is. It lives on the connection only: sleep, a new connection or 5 minutes
 of silence forget it; guests are not stored and names are not logged. It is a thin layer: quiz, riddle, word guessing and memory keep their rules and
 their judging, and the group only chooses the next player and changes the words around the result. Tic-tac-toe, languages and tales are for all at once, at the
-level of the youngest. A change of the group counts from the first sound of the reply.
+level of the youngest. A change of the group counts from the first sound of the reply; with a judged move that the model speaks it counts at once, like the move.
 
 - **Start:** the server acts alone only when the whole sentence is a count ("Ketten játszunk"), names ("Zsófi és Bence vagyunk"), or these with one request.
   Everything else goes to the model, which has `players` in `start_mode`; a name or an age counts only when it stands in the child's own sentence.
-  Without names the game starts as for several children before. More than four are offered pairs, and then play that way, too.
+  When only one name was said, the robot greets that child and asks who else plays. Without names the game starts as for several children before. More than four are offered pairs, and then play that way, too.
 - **Age:** family list first, else asked once, at that child's first turn. Without an answer the easiest level, and one level up after two right answers in a row.
+  An age said with another name is never given to the one who was asked.
 - **Turns:** after a solved or revealed question the same reply asks the next player, at that player's level. After 5 turns each: "Jöhet még egy kör?".
 - **A miss** asks another player for help. The next miss, or a "nem", brings the hint or the solution. Nobody loses.
 - **Who speaks** cannot be heard. An answer belongs to the turn. A shout-in is known only from the words ("Zsombi vagyok, bagoly!", "Zsombi súgott"): it
   counts, and the player gets a new question; the second one in a row brings "Most hadd gondolkodjon ...". An unsure answer praises the team.
+  "Nekem is mondj egy könnyűt!" is kept for the next player, who is told so by name.
 - **Memory:** a pair keeps the turn, a miss passes it. The board title names the player.
 - **Joining and leaving:** a newcomer comes after the current player. Who leaves is asked first, unless they say it with their own name. The last one goes on alone.
 - **Goodbye:** at most one fact the server has counted itself: pairs (from two) or a question solved after help.

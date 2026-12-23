@@ -123,8 +123,8 @@ def test_a_count_asks_for_the_names_once(party):
 
 def test_the_names_may_come_one_after_the_other(party):
     party.say("Ketten játszunk, kvízezzünk!")
-    party.say("Panni.", "És a másik?")
-    assert party.calls == 1 and names(party) == ["Panni"]
+    said = party.say("Panni.")
+    assert has(said, "group.name.more") and "Panni" in said and party.calls == 0 and names(party) == ["Panni"]
     party.say("Zsombi!")
     assert names(party) == ["Panni", "Zsombi"] and isinstance(party.game, quiz.Quiz)
 
@@ -133,6 +133,47 @@ def test_names_answer_the_question_who_is_there(party):
     assert party.say("Kvízezzünk!") and party.real.kids_question
     said = party.say("Panni és Zsombi.")
     assert has(said, "group.first") and isinstance(party.game, quiz.Quiz) and party.real.kids_question is None
+
+
+@pytest.mark.parametrize("text", ["Panni vagyok!", "Én Panni vagyok.", "Panni!"])
+def test_one_name_asks_who_else_plays(party, text):
+    party.say("Hárman játszunk, kvízezzünk!")
+    assert has(party.say(text), "group.name.more") and party.calls == 0 and party.group.asked == group.NAMES
+    said = party.say("Zsombi.")
+    assert has(said, "group.name.more") and "Zsombi" in said and names(party) == ["Panni", "Zsombi"]
+    assert has(party.say("Lili vagyok!"), "group.first") and names(party) == ["Panni", "Zsombi", "Lili"]
+
+
+def test_one_name_beside_the_count_asks_who_else_plays(party):
+    assert has(party.say("Ketten játszunk, Panni!"), "group.name.more") and party.group.asked == group.NAMES and party.calls == 0
+    assert has(party.say("Zsombi!"), "group.hello") and names(party) == ["Panni", "Zsombi"]
+
+
+@pytest.mark.parametrize("text", ["Titok.", "Semmi.", "Éhes vagyok.", "Kutya.", "Panni?", "Nem Panni vagyok.", "Várj!"])
+def test_what_is_no_name_is_left_to_the_model(party, text):
+    party.say("Ketten játszunk, kvízezzünk!")
+    said = party.say(text, "Jó. És hogy hívnak titeket?")
+    assert not has(said, "group.name.more") and (party.group is None or not party.group.players)
+
+
+def test_the_same_name_again_is_left_to_the_model(party):
+    party.say("Ketten játszunk, kvízezzünk!")
+    party.say("Panni.")
+    party.say("Panni.", "És a másik gyerek?")
+    assert party.calls == 1 and names(party) == ["Panni"]
+
+
+def test_one_name_the_model_has_understood_asks_who_else_plays(party):
+    party.say("Ketten játszunk, kvízezzünk!")
+    said = party.say("Hát, az én nevem az a Panni, tudod!", [("start_mode", dict(kind="quiz", players=[dict(name="Panni")]))])
+    assert has(said, "group.name.more") and names(party) == ["Panni"] and party.game is None
+    assert has(party.say("Zsombi!"), "group.first") and isinstance(party.game, quiz.Quiz)
+
+
+def test_one_name_that_was_not_heard_changes_nothing(party):
+    party.say("Ketten játszunk, kvízezzünk!")
+    party.say("Panni.", heard=False)
+    assert names(party) == [] and party.group.asked == group.NAMES
 
 
 @pytest.mark.parametrize("reply", ["Nem mondjuk meg.", "Titok!", "Nem."])
@@ -473,9 +514,23 @@ def test_the_last_one_keeps_the_open_question(party):
 def test_an_easy_one_for_the_other_child_waits_for_its_turn(party):
     party.say("Panni és Marci vagyunk, játsszunk szókitalálót!")
     word = party.game.item
-    assert has(party.say("Nekem is mondj egy könnyű szót!"), "group.wait") and party.game.item == word and party.turn == "Panni"
+    said = party.say("Nekem is mondj egy könnyű szót!")
+    assert has(said, "group.easy") and "Marci" in said and not has(said, "group.wait") and party.game.item == word and party.turn == "Panni"
     party.say(party.right())
     assert party.turn == "Marci" and party.game.item["band"] == "7-9"
+
+
+@pytest.mark.parametrize("text", ["Nekem is kérek egyet!", "Nekem is mondj egy nehezet!"])
+def test_another_wish_of_the_other_child_names_the_one_who_thinks(party, text):
+    party.say(TWO)
+    said = party.say(text)
+    assert has(said, "group.wait") and "Panni" in said and not has(said, "group.easy")
+
+
+def test_no_easy_cards_are_promised(party):
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    assert has(party.say("Nekem is mondj egy könnyűt!"), "group.wait")
 
 
 def test_harder_is_for_the_player_whose_turn_it_is(party):

@@ -550,6 +550,11 @@
    "Benne vagyok! Kikkel fogok játszani?",
    "Együtt még jobb lesz! Hogy szólíthatlak titeket?"
   ],
+  "group.name.more": [
+   "Szia, {name}! És ki játszik még velünk?",
+   "Örülök neked, {name}! Kivel játszunk még?",
+   "{name}, a te nevedet már tudom. Ki játszik még veled?"
+  ],
   "group.hello": [
    "Sziasztok, {names}!",
    "Örülök nektek, {names}!",
@@ -619,6 +624,11 @@
    "Most {name} van soron. Hagyjunk neki egy kis időt!",
    "Várjunk egy kicsit, most {name} válaszol!",
    "Most {name} gondolkodik. Adjunk neki időt!"
+  ],
+  "group.easy": [
+   "{name}, ezután te jössz, és könnyűt kapsz!",
+   "Ezt még befejezzük. {name}, utána neked egy könnyű jön!",
+   "Rendben! {name}, te leszel a következő, és könnyűt választok neked."
   ],
   "group.joined": [
    "Gyere, {name}! {after} után te jössz.",
