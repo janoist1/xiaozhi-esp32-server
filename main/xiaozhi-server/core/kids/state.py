@@ -63,23 +63,19 @@ def left(conn, *, now=False):
 
 
 _NEXT = re.compile(r"(?:(?:igen|na|jo|oke|akkor|most|hat|es|de|robi|mikrobi) )*(?:(?:johet|mehet|jojjon|kerem|kerjuk) (?:(?:mar|akkor|most) )*(?:az? )?(?:kovetkezo|ujabb)\w*"
-                   r"(?: (?:kerdes|kor|szo)\w*)?|(?:az? )?(?:kovetkezo|ujabb)\w*(?: (?:kerdes|kor|szo)\w*)? (?:johet|mehet|jojjon|kerem|kerjuk))(?: (?:mar|legyszi|kerlek|robi|mikrobi))*")
-_PLEASE = frozenset("legyszi legyszives kerlek robi mikrobi".split())
+                   r"(?: (?:kerdes|kor|szo)t?)?|(?:az? )?(?:kovetkezo|ujabb)\w*(?: (?:kerdes|kor|szo)t?)? (?:johet|mehet|jojjon|kerem|kerjuk))(?: (?:mar|legyszi|kerlek|robi|mikrobi))*")
 
 
 def wants_next(conn, text):
-    """The finished game that a plain wish at the end goes on with: "Á, csak azt, hogy a Kékes tök magas! Jöhet a következő kérdés!", else None.
-    A question, trouble or another wish beside it is for the model."""
+    """The finished game that a plain wish goes on with: "Köszi, ez szuper! Jöhet a következő kérdés!", else None.
+    Any other word beside it is for the model: "Rosszul vagyok! Jöhet a következő kérdés!"."""
     game = getattr(conn, "active_riddle", None)
     game = game if finished(game) else left(conn) if not game else None
     if not game or getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or "?" in text:
         return None
     said = [words for part in re.split(r"[.,!;:…]+", text) if (words := fold(part))]
-    while said and set(said[-1].split()) <= _PLEASE:
-        said.pop()
-    if not said or not _NEXT.fullmatch(said[-1]):
-        return None
-    return None if any(remarks.wants_answer(words) or humor.ended(words) or quiz.asks_else(words) for words in said[:-1]) else game
+    others = [words for words in said if not _NEXT.fullmatch(words)]
+    return game if len(others) < len(said) and all(map(remarks.says_nothing, others)) else None
 
 
 def _riddle(game):

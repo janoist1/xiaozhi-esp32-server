@@ -1638,11 +1638,6 @@ class ConnectionHandler:
                 lesson.record(self, sid)
                 return None, "Learning mode is on. Follow the <lesson> rules and begin now."
             plan = kids_entry.plan(self, wanted, text, speaker)
-            if plan and wanted.kind not in (kids_entry.MOVE, kids_entry.STOP, kids_entry.MENU, kids_entry.TIMER):
-                with self._turn_lock:
-                    opened = getattr(self, "lesson", None)
-                    if opened and opened.sid == sid and opened.turns == 1 and not self._turn_cancelled(sid):
-                        self.lesson = None  # "Csinálj nekem egy kvízt!" opened it, too, but the model has understood a game.
             if plan and plan.move.action == "ordinary":  # A tale, told by the model.
                 with self._turn_lock:
                     if self._turn_cancelled(sid):

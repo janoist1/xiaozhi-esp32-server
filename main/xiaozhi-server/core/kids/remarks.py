@@ -160,9 +160,9 @@ def _help(game, said):
     return ALONE
 
 
-def wants_answer(words):
-    """Whether folded words tell of pain, fear or another trouble."""
-    return bool(humor._FEELING.search(words) or _TROUBLE.search(words))
+def says_nothing(said):
+    """Whether these words are only fillers, joy or manners."""
+    return _rest(said, "", frozenset()) == ALONE
 
 
 def beside(game, text):

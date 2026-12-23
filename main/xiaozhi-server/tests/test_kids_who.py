@@ -1172,13 +1172,23 @@ def test_a_lesson_of_this_turn_stays_when_the_model_starts_no_game(talk, kind): 
     assert real.lesson is not None
 
 
-@pytest.mark.parametrize("age", ["harminc", "negyvenöt"])
-def test_an_adult_gets_the_quiz_that_the_model_starts(talk, age):  # noqa: F811
+@pytest.mark.parametrize("text, kind", [
+    ("Tanuljunk matekot, utána jöhet egy kvíz!", "quiz"), ("Tanuljunk matekot, és utána kvízezzünk!", "quiz"), ("Tanuljunk matekot! Utána csinálj egy kvízt!", "quiz"),
+    ("Tanuljunk angolul, utána memóriázzunk!", "memory"), ("Kvízezzünk a történelemről!", "quiz"), ("Szia robot! Csinálj egy kvízt matekból!", "quiz")])
+def test_a_wish_to_learn_beside_the_game_keeps_its_lesson(talk, text, kind):  # noqa: F811
     real, _, say = talk
     real.kids_asked = True
-    say(f"{age.capitalize()} éves vagyok, kvízezzünk a történelemről!", [("start_mode", dict(kind="quiz"))])
+    say(text, [("start_mode", dict(kind=kind))])
     play_inside(real)
-    assert real.lesson is None and isinstance(real.active_riddle, quiz.Quiz)
+    assert real.lesson is not None
+
+
+@pytest.mark.parametrize("text", ["Szia robot! tévézezzünk! Csinálj nekem egy kvízt, légyszi!", "Voltam ma az oviban! Kvízezzünk!"])
+def test_a_quiz_without_a_topic_opens_no_lesson(talk, text):  # noqa: F811
+    real, _, say = talk
+    real.kids_asked = True
+    say(text, "Jó, mindjárt!")
+    assert real.llm.response_with_functions.called and real.lesson is None
 
 
 def test_a_lesson_that_was_on_before_goes_on_after_a_quiz(talk):  # noqa: F811
@@ -1191,13 +1201,12 @@ def test_a_lesson_that_was_on_before_goes_on_after_a_quiz(talk):  # noqa: F811
     assert real.lesson is not None
 
 
-NEXT = ["Á, csak azt, hogy a Kékes tök magas! Jöhet a következő kérdés!", "Voltam ott a papámmal! Jöhet a következő!", "Tudtam ám! Kérem a következő kérdést, légyszi!",
-        "Szép nagy hegy az! Na, akkor jöhet a következő!"]
+NEXT = ["Jöhet a következő kérdés!", "Köszi! Jöhet a következő kérdés!", "Szuper, ez klassz! Kérem a következő kérdést, légyszi!", "Juhú, ez könnyű! Na, akkor jöhet a következő!"]
 
 
 @pytest.mark.parametrize("text", NEXT)
 @pytest.mark.parametrize("later", [False, True])
-def test_a_plain_wish_for_the_next_one_beside_a_remark_needs_no_model(talk, text, later):  # noqa: F811
+def test_a_plain_wish_for_the_next_one_needs_no_model(talk, text, later):  # noqa: F811
     real, _, say = talk
     ask(real, "Marci vagyok, hét éves!")
     real.active_riddle = _quiz(real, solved=True, asked=2, right=2)
@@ -1211,7 +1220,8 @@ def test_a_plain_wish_for_the_next_one_beside_a_remark_needs_no_model(talk, text
 
 
 @pytest.mark.parametrize("text", ["Jöhet a következő! Jé, tudtad, hogy", "Milyen magas? Jöhet a következő kérdés!", "Fáj a hasam! Jöhet a következő kérdés!", "Elestem! Jöhet a következő!",
-                                  "Most ne jöjjön a következő kérdés!", "Voltam ott! Ne jöjjön a következő!", "Elég volt! Jöhet a következő mese!", "Tudod, a papám ott volt! Jöhet a következő!", "Voltam ott. Kérek egy másik játékot!"])
+                                  "Most ne jöjjön a következő kérdés!", "Voltam ott! Ne jöjjön a következő!", "Elég volt! Jöhet a következő mese!", "Tudod, a papám ott volt! Jöhet a következő!", "Voltam ott. Kérek egy másik játékot!",
+                                  "Jöhet a következő szomszéd!", "Jöhet a következő körte!"])
 def test_anything_else_after_a_solved_question_is_for_the_model(talk, text):  # noqa: F811
     real, _, say = talk
     real.active_riddle = _quiz(real, solved=True, asked=2, right=2)
@@ -1225,7 +1235,7 @@ def test_the_next_one_after_a_finished_game(talk):  # noqa: F811
     say("Gondolj egy szóra, kitalálom!", [("start_mode", dict(kind="word_guessing"))])
     play_inside(real)
     real.active_riddle = replace(real.active_riddle, over=True)
-    say("Ilyen nekem is van otthon! Jöhet a következő!")
+    say("Köszi, ez szuper! Jöhet a következő!")
     play_inside(real)
     assert not real.llm.response_with_functions.called and real.active_riddle.kind == games.WORD and not real.active_riddle.over
 
@@ -1245,3 +1255,20 @@ def test_a_no_to_the_next_question_ends_the_quiz(talk, text):  # noqa: F811
     say(text)
     play_inside(real)
     assert not real.active_riddle and "Köszönöm a játékot" in real.said[-1]
+
+
+@pytest.mark.parametrize("remark", [
+    "Meghalt a nagypapám!", "Meghalt a kutyám!", "Rosszul vagyok!", "Hányni fogok!", "Hányingerem van!", "Lázas vagyok!", "Szédülök!", "Eltévedtem!", "Bántanak az oviban!",
+    "Egyedül vagyok itthon!", "Sírok!", "Anya kórházban van!", "Valaki van az ajtónál!", "Mondd el, miért magas!", "Hívd fel anyát!", "Félek!", "Unom!",
+    "Á, csak azt, hogy a Kékes tök magas!", "Voltam ott a papámmal!"])
+@pytest.mark.parametrize("later", [False, True])
+def test_a_remark_beside_the_next_one_is_heard(talk, remark, later):  # noqa: F811
+    real, _, say = talk
+    ask(real, "Marci vagyok, hét éves!")
+    real.active_riddle = _quiz(real, solved=True, asked=2, right=2)
+    if later:
+        say("Igen, jöhet a következő! Jé, tudtad, hogy", "Mit szerettél volna mondani?")
+        real.llm.response_with_functions.reset_mock()
+    say(f"{remark} Jöhet a következő kérdés!", "Értem.")
+    assert real.llm.response_with_functions.called and not real.active_riddle
+    assert "call start_mode with kind \\\"quiz\\\"" in json.dumps(real.llm.response_with_functions.call_args.args[1], ensure_ascii=False)

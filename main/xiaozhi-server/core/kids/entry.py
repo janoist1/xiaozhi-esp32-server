@@ -7,7 +7,8 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import first_names, games, languages, library, lines, listener as who, modes, passed_on, quiz, routines, state
+from core.kids import first_names, games, languages, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
+from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
 
@@ -44,10 +45,17 @@ def available(conn):
     return kids.enabled(conn) and turn_record.bound(conn) is not None
 
 
+def _just_a_quiz(conn, text):
+    """ "Szia robot! Csinálj nekem egy kvízt!": no topic and nothing to learn, so it opens no lesson."""
+    asks = [said for said, _ in remarks.parts(text) if phrases.starts(said)]
+    return (bool(asks) and not getattr(conn, "lesson", None) and not getattr(conn, "story_active", False) and library.active("quiz")
+            and all(quiz.requested(said) or quiz.requested(who.request_only(said)) for said in asks))
+
+
 def model_decides(conn, text):
-    """Whether the learning mode leaves this sentence to the model, which can start the language round."""
+    """Whether the learning mode leaves this sentence to the model, which can start the language round or the quiz."""
     return (isinstance(text, str) and available(conn) and getattr(conn, "intent_type", "") == "function_call"
-            and allowed(conn, "server_plugin", "start_mode") and languages.undecided(conn, text))
+            and allowed(conn, "server_plugin", "start_mode") and (languages.undecided(conn, text) or _just_a_quiz(conn, text)))
 
 
 def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None):
@@ -123,7 +131,6 @@ def _next_round(conn, services, text, speaker):
     game = None if words & (quiz._NO - {"ne", "be"}) or _TIRED.search(fold(text)) else state.left(conn, now=True)
     if not game and quiz.goes_on(text, quiz._KEEP_ASKING):
         game = state.left(conn)
-    game = game or state.wants_next(conn, text)
     if not game:
         return None
     listener = who.resolve(conn, services, text, speaker)
