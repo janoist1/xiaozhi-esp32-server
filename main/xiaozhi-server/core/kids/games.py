@@ -231,7 +231,7 @@ def _place_move(game, text, rng):
             return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
         return None
     if game.cells[index]:
-        return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken", cell=cell_name(index)), replace(game, unclear=0))
+        return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken.yours" if game.cells[index] == CHILD else "ttt.taken.mine", cell=cell_name(index)), replace(game, unclear=0))
     cells = _put(game.cells, index, CHILD)
     if winner(cells):
         return _finish(game, "game_won", "ttt.won", cells=cells)

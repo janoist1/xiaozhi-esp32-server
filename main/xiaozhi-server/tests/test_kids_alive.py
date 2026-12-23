@@ -24,7 +24,7 @@ SMALL, TEEN = kids.band_for(5), kids.band_for(15)
 WORD = dict(id="w1", band="4-6", category="állat", word="kacsa", syllables=["ka", "csa"], accept=["ruca"], clues=["Tóban úszik.", "Lapos a csőre.", "Azt mondja: háp-háp!"])
 SNAIL = next(r for r in humor._catalog("riddles") if r["id"] == "r0001")
 SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}, "who.hello": {"name"}, "memory.start": {"count", "pairs"}, "memory.won": {"tries"}, "memory.range": {"count"},
-         "ttt.put": {"cell"}, "ttt.taken": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
+         "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
 SLOTS |= {"group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
 EXAMPLES = {"ttt.turn.teach": {"cell", "other", "on"}, "ttt.remind": {"cell"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
@@ -849,6 +849,13 @@ def test_a_block_is_named_only_when_there_was_one():
             two = robots is not None and any(robots in line and sorted(str(game.cells[i]) for i in line) == ["O", "X", "X"] for line in games._LINES)
             if not game.over:
                 assert has(move.text, "ttt.block") == two
+
+
+def test_a_taken_cell_says_whose_mark_is_there():
+    game = tictactoe(cells=("O", None, None, None, "X", None, None, None, None))
+    for text, key in (("Középre!", "ttt.taken.yours"), ("A1", "ttt.taken.mine")):
+        move = humor.current_move(player(game), text)
+        assert move.action == "game_unclear" and has(move.text, key) and move.game.cells == game.cells
 
 
 def test_line_breaks_are_not_spoken():

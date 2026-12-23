@@ -252,11 +252,15 @@
    "Bocsi, ezt el kellett állnom!",
    "Figyelek ám, jó terv volt!"
   ],
-  "ttt.taken": [
-   "Sajnos {cell} már foglalt. Keress egy üres mezőt!",
-   "Ott már ül valaki, {cell} foglalt. Melyik legyen helyette?",
-   "Hoppá, {cell} már nem üres. Hová tegyem inkább?",
-   "Oda már nem férek be, {cell} foglalt! Válassz egy olyat, ami még üres."
+  "ttt.taken.yours": [
+   "{cell} már a tiéd, ott van az X-ed. Válassz egy üres mezőt!",
+   "Oda már tettél egy X-et, {cell} a tiéd. Melyik legyen a következő?",
+   "{cell} már megvan neked, ott áll az X-ed! Hová tegyük a következőt?"
+  ],
+  "ttt.taken.mine": [
+   "{cell} már az enyém, ott van egy O. Keress egy üres mezőt!",
+   "Oda már én tettem egy O-t, {cell} foglalt. Melyik legyen helyette?",
+   "Hoppá, {cell} már az enyém! Válassz egy olyat, ami még üres."
   ],
   "ttt.won": [
    "Három X egy sorban, te nyertél!",
