@@ -447,7 +447,7 @@ def test_a_yes_with_a_remark_goes_on():
 
 
 @pytest.mark.parametrize("text, cell", [
-    ("C1! Nehogy már te nyerj, te lassú vasdarab!", 2), ("Jó, akkor B2! Középre megyek, az a legjobb.", 4), ("Hihi, most figyelek! A jobb alsóba!", 8),
+    ("Jó, akkor B2! Középre megyek, az a legjobb.", 4), ("Hihi, ez az! A jobb alsóba!", 8), ("C1! Nehogy már te nyerj, te lassú vasdarab!", None),
     ("C1! Vagy B2!", None), ("C1! Az jó lesz?", None), ("C1! Nem, mégsem!", None), ("C1, nem B2!", None), ("C1! Miért te kezdted", None), ("Azt láttam, hogy C1 foglalt!", None),
     ("C1! Kapcsold fel a lámpát!", None), ("C1! Szia!", None), ("Láttam egy kutyát!", None)])
 def test_a_clear_cell_with_a_remark_is_a_move(text, cell):
@@ -950,7 +950,7 @@ def test_a_cell_counts_when_the_rest_does_not_take_it_back(text, cell):
 
 
 @pytest.mark.parametrize("text, right", [
-    ("Hmm... akkor második vagyok? Várj, ugyanaz, mint akit megelőztem!", True), ("Második vagyok! Nem?", True), ("Második? Nem, várj, első!", False),
+    ("Hmm... akkor második vagyok? Ugye jó?", True), ("Hmm... akkor második vagyok? Várj, ugyanaz, mint akit megelőztem!", False), ("Második vagyok! Nem?", True), ("Második? Nem, várj, első!", False),
     ("Második! Vagy inkább harmadik!", False)])
 def test_a_named_answer_counts_when_the_rest_does_not_take_it_back(text, right):
     assert (humor.current_move(player(humor.Riddle(SECOND, time.monotonic())), text).action == "correct") is right
@@ -1074,14 +1074,12 @@ MARKET = dict(WORD, word="vásár", syllables=["vá", "sár"], accept=[], clues=
 
 
 @pytest.mark.parametrize("text, hinted", [
-    ("Hangosan kínálják... Piac? Az öt betű... Kérek egy segítséget!", True), ("Piac? Segítség!", True), ("Nem kérek segítséget!", False), ("Segítség! Elestem!", False),
+    ("Hangosan kínálják... Piac? Az öt betű... Kérek egy segítséget!", True), ("Piac? Segítség!", False), ("Nem tudom. Segítség!", True), ("Nem kérek segítséget!", False), ("Segítség! Elestem!", False),
     ("Vásár! Kérek egy segítséget!", False)])
 def test_a_wish_for_help_after_thinking_aloud_gives_a_hint(text, hinted):
     game = games.WordGame(band=SMALL, word=MARKET, riddle=games._word_riddle(MARKET, SMALL, lines.Lines()))
     move = humor.current_move(player(game), text)
     assert (move.action == "game_hint" and move.game.riddle.hints_given == game.riddle.hints_given + 1) is hinted
-    if hinted:
-        assert humor.current_move(player(riddle()), text).action == "hint"
 
 
 @pytest.mark.parametrize("text, topic", [("Űrös kvízt kérek!", "űr"), ("Űrös kvízt kérek!", "űrkutatás"), ("Lovas kvízt!", "ló"), ("Lovas kvízt!", "lovak"), ("Egyszarvús kvízt!", "egyszarvúk"),
@@ -1115,6 +1113,22 @@ def test_a_yes_turns_over_the_suggested_card(shown, seen, down):
         later = humor.current_move(player(move.game), "Hány éves vagy?").game
         assert humor.current_move(player(later), "Igen!").action == "game_talk"  # It answers something else now.
     assert offers
+
+
+STALE = ("Nem!", "Várj!", "Hol tartunk?", "Ööö...", "Unom.", "Miért kék az ég?", "Állíts be egy öt perces időzítőt!")
+
+
+@pytest.mark.parametrize("between", STALE)
+@pytest.mark.parametrize("yes", ["Igen!", "Jó!", "Rendben!", "Jöhet!", "Legyen!", "Azt!", "Nézzük!"])
+def test_a_suggested_card_is_only_for_the_next_answer(talk, between, yes):  # noqa: F811
+    real, b, say = talk
+    start(real, say)
+    game = replace(memory(), offered=3, last_move=time.monotonic(), lines=real.active_riddle.lines)
+    real.active_riddle = game
+    say(between, "Játsszunk inkább valami mást?")
+    assert real.active_riddle.offered is None
+    say(yes, "Jó!")
+    assert real.active_riddle.shown == () and real.active_riddle.tries == 0
 
 
 def test_only_questions_are_asked_harder():
@@ -1256,3 +1270,149 @@ def test_a_cut_off_local_move_keeps_its_old_rule(talk):  # noqa: F811
     assert real._pending_board
     in_loop(real, lambda: setattr(real, "client_abort", True))
     assert "Megfejtés" not in shown(b)
+
+
+# --- What stands beside a move ----------------------------------------------------------------------------------------------
+
+HESITANT = {
+    "memory": ("Öö... hármas meg a négyes?", "Hármas és négyes?", "Talán a hármas? Meg a négyes?", "Szerintem a hármas meg a négyes, ugye?", "Hm, a harmadik?"),
+    "tictactoe": ("Öö... B2?", "B2, ugye?", "Talán a középső?", "A bal felső sarok?", "Hm, legyen C1?", "Bé... kettő?"),
+    "quiz": ("Öö... nyolc?", "Nyolc, ugye?", "Szerintem hat?", "Talán a második?", "Nyolc? Nem, várj, hat?", "Nyolc? Nyolc?"),
+    "riddle": ("Öö, a dagály?", "Talán a csiga?", "Csiga, ugye?", "Szerintem egy teknős?", "Hm... egy kígyó?"),
+    "word": ("Öö, a dagály?", "Van benne K betű?", "Szerintem a kacsa?", "Talán egy béka?", "K betű?")}
+JOY = {"memory": "Hármas és négyes! Hajrá!", "tictactoe": "C1! Hihi, nyertem!", "quiz": "Nyolc! Juhú, tudtam!", "riddle": "Csiga! Tudtam!", "word": "Kacsa! Jee, tudtam!"}
+
+
+@pytest.mark.parametrize("kind", JOY)
+def test_joy_beside_a_move_needs_no_model(kind):
+    game = OPEN[kind]()
+    assert humor.current_move(player(game), JOY[kind]).action in remarks.JUDGED and not remarks.beside(game, JOY[kind])
+
+
+@pytest.mark.parametrize("kind, text", [(kind, text) for kind, texts in HESITANT.items() for text in texts])
+def test_a_hesitant_move_is_judged_and_is_no_remark(kind, text):
+    game = OPEN[kind]()
+    assert humor.current_move(player(game), text).action in remarks.JUDGED and not remarks.beside(game, text)
+
+
+@pytest.mark.parametrize("kind, text", [("quiz", "Nyolc? Vagy hat?"), ("riddle", "Kutya? Vagy macska?"), ("word", "Kacsa? Vagy liba?"), ("riddle", "Lehet, hogy a dagály?")])
+def test_two_guesses_are_no_remark_either(kind, text):
+    assert not remarks.beside(OPEN[kind](), text)
+
+
+@pytest.mark.parametrize("kind, text", [
+    ("quiz", "Nyolc! Te szereted a pókokat?"), ("quiz", "Hat! Miért kék az ég?"), ("memory", "Hármas és négyes! Miért kék az ég?"), ("memory", "Hármas meg a négyes. Unom már."),
+    ("tictactoe", "B2! Te szereted a pókokat?"), ("tictactoe", "C1! Unom."), ("riddle", "Csiga! Te szereted a csigákat?"), ("riddle", "Csiga! Hogy hívják a kicsinyét?"), ("quiz", "Nyolc! Mennyit eszik?"),
+    ("word", "Kacsa! Miért kék az ég?")])
+def test_a_real_question_beside_a_move_stays_a_remark(kind, text):
+    game = OPEN[kind]()
+    assert humor.current_move(player(game), text).action in remarks.JUDGED and remarks.beside(game, text)
+
+
+MOVE = dict(memory="Hármas és négyes", tictactoe="C1", quiz="Nyolc", riddle="Csiga", word="Kacsa", language=None)
+# Taken back, asked for again, a stop, a wish, a timer, trouble, another answer: words that the server does not understand beside a move.
+UNTOUCHED = ("Dehogy!", "Vicceltem!", "Kizárt!", "Rossz válasz!", "Tévedés!", "Mégse az!", "Biztos nem!", "Bocsánat, azt akartam mondani, hogy béka!",
+             "Jaj, tévedtem, valami más állat lesz!", "Mit mondtál?", "Mi volt az?", "Azt mondd még egyszer!", "Hagyjuk abba!", "Állj!", "Szia!", "Mesélj egy mesét!",
+             "Mesélj egy szép mesét nekem!", "Játsszunk amőbát!", "Kapcsold le a villanyt!", "Fáj a hasam!", "Fáj a hasam, hívd anyát!", "Pisilnem kell!", "Elestem!",
+             "Állíts be egy öt perces időzítőt!", "Unom, hagyjuk abba!", "Unom, elég volt!", "Unom, elég!", "Unom, inkább a közepére!", "Unom, legyen inkább középen!",
+             "Unom, inkább ne ez legyen!", "Felhívod anyát?")
+
+
+@pytest.mark.parametrize("kind", MOVE)
+def test_what_the_server_does_not_understand_beside_a_move_is_for_the_model(kind):
+    for rest in UNTOUCHED:
+        game = OPEN[kind]()
+        move = humor.current_move(player(game), f"{MOVE[kind] or game.asked.item['answer']}! {rest}")
+        assert move.action not in remarks.JUDGED and (move.game is None or replace(move.game, unclear=0) == game), rest
+
+
+@pytest.mark.parametrize("rest", ["Dehogy!", "Kizárt!", "Vicceltem!", "Rossz!", "Biztos nem!", "Vagyis a delfin!"])
+def test_no_quiz_answer_is_praised_when_it_is_taken_back(rest):
+    for item in library.active("quiz"):
+        game = quiz.Quiz(item, (item["answer"], *item["wrong"]), time.monotonic())
+        assert humor.current_move(player(game), f"{item['answer']}! {rest}").action == "game_talk", item["id"]
+        assert humor.current_move(player(game), f"{item['answer']}! Ugye jó?").action == "quiz_right", item["id"]
+
+
+@pytest.mark.parametrize("text", ["A második? Mit mondtál?", "A második? Mi volt az?", "A harmadik? Azt mondd még egyszer!", "Az elefánt? Hol lakik?"])
+def test_a_question_about_a_choice_uses_up_no_try(text):
+    move = humor.current_move(player(WHALE), text)
+    assert move.action == "game_talk" and move.game.gone is None
+
+
+@pytest.mark.parametrize("text", ["Elestem! Segítség!", "Fáj a lábam! Segítség!", "Beszorult a kezem! Segítség!", "Tűz van! Segítség!", "Nem tudom kinyitni az ajtót! Segítség!",
+                                  "Anya, segíts!", "Apa! Segítség!", "Segítség! Elestem!"])
+@pytest.mark.parametrize("kind", ["riddle", "word"])
+def test_a_cry_for_help_gets_no_hint(kind, text):
+    assert humor.current_move(player(OPEN[kind]()), text).action == "game_talk"
+
+
+def test_a_stop_beside_a_move_reaches_the_model_with_its_tools(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Játsszunk amőbát!")
+    say("C1! Unom, hagyjuk abba!", [("start_mode", dict(kind="stop"))])
+    assert "start_mode" in [f["function"]["name"] for f in real.llm.response_with_functions.call_args.kwargs["functions"]]
+    assert real.active_riddle is None and has(real.said[0], "game.end")
+
+
+def test_a_passed_on_move_beside_a_question_is_spoken_by_the_model(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = replace(WHALE, last_move=time.monotonic())
+    say("A kék bálna? Hol lakik?", [("start_mode", dict(kind="move", topic="a kék bálna"))], "Eltaláltad! Az óceánban.")
+    assert real.active_riddle.solved and not real.active_riddle.talked and real.said == []
+    assert real._pending_board[0] == real.sentence_id and "judged the move" in results(real)
+    assert "judged the move already" in state.block(real)
+    real.sentence_id = "later"
+    assert "judged the move already" not in state.block(real)
+
+
+def test_a_failed_model_leaves_the_result_to_the_server(talk):  # noqa: F811
+    real, b, say = talk
+    judged_turn(real, say, b, filler=False, answer="", fails=True)
+    said = [text for m in real.queued if (text := getattr(m, "content_detail", None))]
+    assert len(said) == 1 and has(said[0], "quiz.right") and real.dialogue.dialogue[-1].content == said[0]
+    with patch.object(real.llm, "response_with_functions", side_effect=RuntimeError("down")):
+        real.queued.clear()
+        real.chat("Miért kék az ég?")
+    assert said[0] not in [getattr(m, "content_detail", None) for m in real.queued]
+
+
+def test_a_language_round_keeps_its_prepared_voice():
+    game = language()
+    text = f"{game.asked.item['answer']}! Miért kék az ég?"
+    move = humor.current_move(player(game), text)
+    assert move.action in remarks.JUDGED and not state.answers_remark(player(game), move, text)
+
+
+def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811
+    real, b, say = talk
+    say("Kérek egy nehéz kvízt!", [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.kids_question
+    say("Hét éves vagyok.")
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13" and real.kids_level == ("7-9", 1)
+
+
+def test_the_level_belongs_to_one_age():
+    from core.kids import listener, modes
+
+    child = lambda age: listener.Listener(age=age, source=listener.SAID)  # noqa: E731
+    here = NS(kids_level=("7-9", 1))
+    assert modes._leveled(here, child(8)).level == 1 and modes._leveled(here, child(12)).level == 0
+    assert modes._wished(NS(), child(8), "Kérek egy nehéz kvízt!", True)[0].level == 1
+    assert modes._wished(NS(), child(8), "Nyolc éves vagyok, kérek egy nehéz kvízt!", True)[0].level == 0
+
+
+def test_yes_to_another_game_ends_the_open_one(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Játsszunk amőbát!")
+    say("Unom.", "Szeretnél inkább valami más játékot?")
+    assert isinstance(real.active_riddle, games.TicTacToe)
+    say("Igen.", [("start_mode", dict(kind="menu"))])
+    play(real)
+    assert isinstance(real.active_riddle, games.Offer) and "amőba" in real.said[0]

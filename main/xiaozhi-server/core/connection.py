@@ -1587,6 +1587,18 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
 
+    def _say_judged(self, sid):
+        """The server's own reply to a judged move when the model failed before it said a word. False: there is none."""
+        judged, text = getattr(self, "kids_judged", None) or (None, "")
+        if judged != sid or not text:
+            return False
+        self.tts.tts_text_queue.put(
+            TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.MIDDLE, content_type=ContentType.TEXT, content_detail=text))
+        self.tts.store_tts_text(sid, text)
+        self.dialogue.put(Message(role="assistant", content=text))
+        spoken_history.after_put(self, sid)
+        return True
+
     def _prepare_mode(self, wanted, sid, speaker):
         """(plan, what the model is told) for a start_mode call. A plan to speak ends the turn without the model;
         without one the model goes on: it teaches, tells the tale, or says that the mode is not available."""
@@ -1677,6 +1689,8 @@ class ConnectionHandler:
                 else:
                     # An abort while picking must not truncate the preceding conversation.
                     self._playback_only_sid = current_sentence_id
+                    if getattr(self.active_riddle, "offered", None) is not None:  # Also when the reply is no move of the game, as for a timer.
+                        self.active_riddle = replace(self.active_riddle, offered=None)
 
         lesson_turn = None
         if query is not None:
@@ -1760,14 +1774,15 @@ class ConnectionHandler:
             turn_record.flag(self, current_sentence_id, "error")  # ai-robot: LLM failure
             if self._turn_cancelled(current_sentence_id):
                 return
-            self.tts.tts_text_queue.put(
-                TTSMessageDTO(
-                    sentence_id=current_sentence_id,
-                    sentence_type=SentenceType.MIDDLE,
-                    content_type=ContentType.TEXT,
-                    content_detail=get_system_error_response(self.config),
+            if response_message or not self._say_judged(current_sentence_id):
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.MIDDLE,
+                        content_type=ContentType.TEXT,
+                        content_detail=get_system_error_response(self.config),
+                    )
                 )
-            )
             if depth == 0 and not self._turn_cancelled(current_sentence_id):
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(

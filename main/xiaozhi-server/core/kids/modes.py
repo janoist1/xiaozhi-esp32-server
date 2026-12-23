@@ -96,12 +96,11 @@ def route(conn, query, speaker, move):
             if listener:
                 if pending.mode != "story":
                     listener = _leveled(conn, listener)
-                if pending.mode == "riddle":
-                    return Plan(humor.RiddleMove("get_riddle"), listener)
+                if pending.mode in ("riddle", "quiz"):  # "Kérek egy nehéz kvízt!" was said before the question about the age.
+                    listener, note = _wished(conn, listener, pending.request or "", asks=True)
+                    return Plan(humor.RiddleMove("get_riddle" if pending.mode == "riddle" else "quiz"), listener, note=note)
                 if pending.mode == "game":
                     return Plan(_start(conn, services, pending.request, listener), listener)
-                if pending.mode == "quiz":
-                    return Plan(humor.RiddleMove("quiz"), listener)
                 outline, remember = pick_tale(conn, listener, who.request_only(pending.request) or pending.request)
                 return Plan(move, listener, story=True, tale=True, request=pending.request, outline=outline, remember=remember)
         playing = getattr(conn, "active_riddle", None)
