@@ -128,9 +128,11 @@ def prove_the_key():
 
     original = WebSocketServer._serve_robot
 
-    async def serve(self, websocket, *args):
+    async def serve(self, websocket, scope, *args):
         websocket.device_key_fingerprint = "scenario"
-        await original(self, websocket, *args)
+        if scope and getattr(self.scopes, "portal", None):
+            await asyncio.to_thread(self.scopes.portal.status, scope)  # The owner has opened the admin's page: there is a family code.
+        await original(self, websocket, scope, *args)
 
     WebSocketServer._serve_robot = serve
 

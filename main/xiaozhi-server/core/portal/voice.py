@@ -32,9 +32,9 @@ _AGAIN = re.compile(_LEAD + rf"(?:{_SAY} a belepo ?szamot|a belepo ?szamot {_SAY
 _REPEAT = re.compile(_LEAD + rf"(?:{_SAY}(?: a szamot)?|a szamot {_SAY}|meg egyszer)" + _TAIL)  # only straight after the number
 # Said in a hurry, often as the answer to NOTICES. The model cannot do it, so more forms than elsewhere.
 _PUT = r"(?:leptess(?:el)?|lepj|jelentkeztess(?:el)?)"
-_OUT = re.compile(r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|leptunk be|leptem be)) )*" + _LEAD
+_OUT = re.compile(r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|vagyunk|leptunk be|leptem be)|(?:voltunk|voltam) (?:mi|en)|ismer(?:em|juk)(?: ot)?) )*" + _LEAD
                   + rf"(?:{_PUT} ki (?:onnan )?mindenkit|mindenkit {_PUT} ki)(?: {_PAGE}rol| onnan)?"
-                  + r"(?: (?:most|azonnal|rogton|gyorsan|legy szives|legyszives|legyszi|kerlek|koszonom|koszi))*")
+                  + r"(?: (?:most|azonnal|rogton|gyorsan|(?:legy|legyen|legyel) sziv(?:es|esen)|legyszives|legyszi|kerlek|koszonom|koszi))*")
 
 ASKED = "Előbb válaszolj a kérdésemre, utána kérj belépő számot!"
 SIGNED_OUT = "Kész, mindenkit kiléptettem a családi oldalról."

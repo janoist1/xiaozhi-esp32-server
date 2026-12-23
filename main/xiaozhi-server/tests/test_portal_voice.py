@@ -131,7 +131,8 @@ async def test_clear_wordings(home):
         assert voice._wanted(conn, text) == "number", text
     for text in ("Léptess ki mindenkit!", "Mikrobi, léptess ki mindenkit a családi oldalról!", "Mindenkit léptess ki!", "Jelentkeztess ki mindenkit!",
                  "Nem mi voltunk, léptess ki mindenkit!", "Jaj, nem én voltam! Léptess ki mindenkit!", "Nem, léptess ki mindenkit!", "Léptess ki mindenkit, légy szíves!",
-                 "Léptess ki mindenkit most azonnal!", "Léptessél ki mindenkit!", "Lépj ki mindenkit!"):
+                 "Léptess ki mindenkit most azonnal!", "Léptessél ki mindenkit!", "Nem voltam én! Léptess ki mindenkit!", "Nem mi vagyunk, léptess ki mindenkit!",
+                 "Nem ismerem, léptess ki mindenkit!", "Léptess ki mindenkit, legyen szíves!", "Lépj ki mindenkit!"):
         assert voice._wanted(conn, text) == "out", text
     for text in ORDINARY:
         assert voice._wanted(conn, text) is None, text
@@ -458,7 +459,7 @@ async def test_cut_off_notice_comes_again_but_not_for_ever(home):
 async def test_a_newer_turn_does_not_unmask_the_number(home):
     conn = await connect(home)
     lines = []
-    sink = logger.add(lines.append, level=0)
+    sink = logger.add(lines.append, level=0, format="{message}")
     try:
         for _ in range(2):
             sid = conn.sentence_id = private_speech.new_sid()
