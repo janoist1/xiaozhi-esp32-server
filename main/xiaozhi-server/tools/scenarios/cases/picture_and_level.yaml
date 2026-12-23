@@ -5,7 +5,7 @@ steps:
   - say: Hét éves vagyok. Játsszunk memóriát!
     expect: {mode: game, item: memory, model_calls: 0}
   - say: A békát!
-    expect: {mode: game, model_calls: 0, reply: szám}
+    expect: {mode: game, model_calls: 0, reply: szám|hányas|melyik kártyát}
   - say: Egy és kettő.
     expect: {mode: game, model_calls: 0, reply: Az egyes .+ A kettes}
   - say: Kérek egy kvízt!

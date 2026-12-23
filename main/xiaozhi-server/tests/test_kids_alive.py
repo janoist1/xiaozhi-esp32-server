@@ -1462,21 +1462,43 @@ def test_a_direct_answer_cut_off_by_a_failure_is_not_followed_by_the_result(talk
     assert "Az bizony, az" in said and WHALE.item["explanation"] not in said
 
 
+@pytest.mark.parametrize("second", ["fails", "", "Eltaláltad, ott él!"])
+@pytest.mark.parametrize("viewer", [False, True])
+def test_a_preamble_beside_a_passed_on_move_is_not_its_result(talk, viewer, second):  # noqa: F811
+    real, b, say = talk
+    if viewer:
+        b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = replace(WHALE, last_move=time.monotonic())
+    arguments = json.dumps(dict(kind="move", topic="a kék bálna"))
+    first = iter([("Hű, jó kérdés!", None), (None, [NS(index=0, id="1", function=NS(name="start_mode", arguments=arguments))])])
+
+    async def run():
+        real.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(real.chat, RIGHT.replace("!", "?"))
+    real.queued.clear()
+    with patch.object(real.llm, "response_with_functions", side_effect=[first, RuntimeError("down") if second == "fails" else iter([(second, None)])]):
+        asyncio.run(run())
+    said = "".join(getattr(m, "content_detail", None) or "" for m in real.queued)
+    assert real.active_riddle.solved and said.count("Hű, jó kérdés!") == 1
+    assert said.count(WHALE.item["explanation"]) == (second in ("fails", "")) and said.count("ott él!") == (second not in ("fails", ""))
+
+
 def test_the_server_adds_nothing_when_the_model_has_begun(talk):  # noqa: F811
     real, b, say = talk
     real.kids_judged, real.sentence_id = ("s", "Talált!"), "s"
     real.tts.store_tts_text("s", "Eltaláltad!")
     assert not real._say_judged("s")
-    real.tts.store_tts_text("s", "")
-    real._judged_begun = "s"
-    assert not real._say_judged("s")
+    real.kids_judged = ("t", "Talált!")
+    real._judged_begun = "t"
+    assert not real._say_judged("t")
     real._judged_begun = None
-    assert real._say_judged("s") and not real._say_judged("s") and not real._say_judged("other")
+    assert real._say_judged("t") and not real._say_judged("t") and not real._say_judged("other")
 
 
 @pytest.mark.parametrize("kind, text", [(kind, f"{move}! {rest}") for kind, move in MOVE.items() if move for rest in (
     "Te jössz!", "Most te jössz!", "Köszönöm!", "Köszi!", "Kész!", "Mindjárt nyerek!", "Remélem jó lesz!", "Szerencsét!", "Hihi, most figyelek!", "Mondtam már!", "Ezt választom!")] + [
-    ("riddle", "Csiga! Mert háza van!"), ("riddle", "Mondtam már, csiga!"), ("riddle", "Szerintem csiga, mert lassú!"), ("word", "Kacsa! Mert úszik!"), ("tictactoe", "Nem tudom, talán a B2."),
+    ("riddle", "Mondtam már, csiga!"), ("quiz", "Nyolc! Mert az a legjobb!"), ("tictactoe", "Nem tudom, talán a B2."),
     ("tictactoe", "Kérlek, C1!"), ("quiz", "Mondtam már, a nyolc!"), ("quiz", "Nyolc, kérlek!"), ("quiz", "Nem tudom, talán a hat."), ("riddle", "Nem tudom, segíts!"), ("word", "Nem jut eszembe! Segíts!")])
 def test_ordinary_words_beside_a_move_need_no_model(kind, text):
     game = OPEN[kind]()
@@ -1489,6 +1511,17 @@ def test_ordinary_words_beside_a_move_need_no_model(kind, text):
     (riddle(), "Nem tudom kinyitni, segíts!"), (tictactoe(), "C1! Kész, elég!"), (tictactoe(), "C1! Köszönöm, elég!"), (tictactoe(), "C1! Jössz velem?")])
 def test_the_wider_words_hide_no_wish_and_no_denial(game, text):
     assert humor.current_move(player(game), text).action == "game_talk"
+
+
+NO_REASON = ("hazudtam", "átvertelek", "kamu volt", "tévedés volt", "kizárt", "mégse az", "a másikat akartam", "hányingerem van", "megvágtam az ujjam", "szédülök", "ég a konyha",
+             "egyedül vagyok itthon", "megvertek", "abbahagyom", "mindjárt megyek", "anya hív")
+
+
+@pytest.mark.parametrize("game, move", [(WHALE, "A kék bálna"), (riddle(), "Csiga"), (word(), "Kacsa"), (tictactoe(), "C1"), (memory(), "Hármas és négyes")])
+def test_a_because_or_a_nehogy_is_for_the_model(game, move):
+    for rest in (*(f"mert {said}" for said in NO_REASON), "nehogy", "nehogy azt", "mert háza van"):
+        for text in (f"{move}! {rest.capitalize()}!", f"{move}, {rest}!"):
+            assert humor.current_move(player(game), text).action not in remarks.JUDGED, text
 
 
 @pytest.mark.parametrize("rest", ["Dehogy, vicceltem!", "Dehogy!", "Kizárt!", "Rossz válasz!", "Rossz!", "Mégse az!", "Hagyjuk abba!", "Unom, hagyjuk abba!", "Tévedés!", "Biztos nem!", "Állj!"])

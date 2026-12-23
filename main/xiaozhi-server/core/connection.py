@@ -315,6 +315,7 @@ class ConnectionHandler:
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
         self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
+        self._judged_preamble = None  # what the model had said before the move was judged
         self._refused_move = None  # the turn in which the model has to answer without start_mode
         self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
@@ -1586,6 +1587,7 @@ class ConnectionHandler:
             self.active_riddle = replace(move.game, last_move=now, talked=not kids_state.finished(replace(move.game, last_move=now))) if move.game else None
             self.last_humor = "get_riddle" if not move.action.startswith(("quiz", "game")) else None
             self.kids_left, self.kids_judged, self._refused_move = None, (sid, move.text), sid
+            self._judged_begun, self._judged_preamble = None, self.tts.get_tts_text(sid)  # "Nézzük!" beside a passed-on move is not the result.
             if ops:
                 self._pending_board = (sid, ops)
         try:
@@ -1597,7 +1599,8 @@ class ConnectionHandler:
     def _say_judged(self, sid):
         """The server's own reply to a judged move when the model failed or ended before it said a word. False: there is none, or something was said."""
         judged, text = getattr(self, "kids_judged", None) or (None, "")
-        if judged != sid or not text or getattr(self, "_judged_begun", None) == sid or self.tts.get_tts_text(sid):
+        if judged != sid or not text or getattr(self, "_judged_begun", None) == sid \
+                or self.tts.get_tts_text(sid) != getattr(self, "_judged_preamble", None):
             return False
         self.tts.tts_text_queue.put(
             TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.MIDDLE, content_type=ContentType.TEXT, content_detail=text))
