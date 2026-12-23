@@ -6,19 +6,10 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.kids import boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state
-from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
 
 log = logging.getLogger(__name__)
-# "Köszönöm a mesét" and "Szereted a meséket?" only mention one.
-_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal)|kerek|kerunk|kernek|szeretnek|szeretnenk|akarok|johet|legyen|halljunk|hallgassunk"
-                   r"|tudsz|tudnal|olvass|olvasnal)\b")
-_TALE = re.compile(r"\b\w*mese(?:t|ket)\b|\bmeselj\w* (?:\w+ ){0,4}(?:tortenetet|sztorit|legendat|mondat|balladat)\b")
-_BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mese(?:t|ket)(?: (?:kerlek|legyszi|robi|mikrobi))*")
-_TALE_ABOUT_NOTHING = frozenset(
-    "meselj mesel meselnel meseljel tudsz tudnal meselni szeretnem ha nekem nekunk meg egy egyet valamit most legyszi kerlek robi "
-    "mikrobi na akkor jo szepet erdekeset rovidet hosszut izgalmasat vicceset vidamat inkabb is".split())
 _TALE_WORDS = frozenset("meset meseket nepmeset mondat legendat mitoszt balladat tortenetet sztorit esti mondj mondanal mondana kerek kerunk olvass "
                         "johet legyen egyik masik masikat ujat".split())
 
@@ -46,25 +37,16 @@ class Plan:
         return self.question is not None and self.question.mode == "story"
 
 
-_ABOUT = re.compile(r"\b(?:ami|amely)", re.IGNORECASE)  # "Mesélj egy mesét, amiben megtanítasz számolni!" is a tale.
-
-
 def wants_tale(text):
-    """A tale for a child: "mesélj egy mesét", "mesélj!". Not "mesélj a Holdról" or "mesélj magadról"."""
-    text = humor._transcript(text)
-    if not story_mode.is_story_request(text) or phrases.asks_quiz(text) or phrases.starts(_ABOUT.split(text)[0]):
-        return False
-    words = _words(text)
-    if re.search(r"\b(?:ne|nem|se|sem|soha)\b", words):
-        return False
-    return bool((_ASKS.search(words) or story_mode.asks_politely(text)) and _TALE.search(words) or _BARE_TALE.fullmatch(words)) or set(words.split()) <= _TALE_ABOUT_NOTHING
+    """A clear request for a tale. Everything else, such as "mesélj a farkasról", reaches the model, which has start_mode."""
+    return story_mode.asks_tale(text)
 
 
 def pick_tale(conn, listener, text):
     """A prepared outline when the child leaves the choice to us, or only names a people or region ("magyar népmesét")."""
     if listener.adult:
         return None, None
-    rest = [w for w in _words(humor._transcript(text)).split() if w not in _TALE_ABOUT_NOTHING and w not in _TALE_WORDS]
+    rest = [w for w in _words(humor._transcript(text)).split() if w not in story_mode.NOTHING and w not in _TALE_WORDS]
     pool = [t for t in library.active("tale") if t["band"] == listener.band["id"]]
     if rest:
         pool = [t for t in pool if all(_from(t, word) for word in rest)]
@@ -93,7 +75,7 @@ def route(conn, query, speaker, move):
 
 
 def _route(conn, query, speaker, move, asked):
-    if move.action == "game_talk" and story_mode.enabled(conn) and story_mode.is_story_request(humor._transcript(query)):
+    if move.action == "game_talk" and story_mode.enabled(conn) and wants_tale(query):
         move = humor.RiddleMove("ordinary")  # A tale ends the game.
     plan = Plan(move)
     services = turn_record.bound(conn)
@@ -104,9 +86,9 @@ def _route(conn, query, speaker, move, asked):
         if found := group.hear(conn, services, query):
             return found
         plan = Plan(move, overheard=who.overheard(conn, services, text, speaker))
-        story = story_mode.enabled(conn) and story_mode.is_story_request(text)
+        story = story_mode.enabled(conn) and wants_tale(text)
         # After a turn of talk "Igen." or "Tíz." may answer something the model has asked.
-        if asked and not asked.turns and move.action == "ordinary" and not story and not who.moves_on(text):
+        if asked and not asked.turns and move.action == "ordinary" and not story_mode.mentions_telling(text) and not who.moves_on(text):
             if reply := who.answer(conn, services, text, asked):
                 return resume(conn, services, asked, reply)
         playing = getattr(conn, "active_riddle", None)
@@ -145,12 +127,12 @@ def _route(conn, query, speaker, move, asked):
         listener = who.resolve(conn, services, text, speaker, request=True)
         if mode == "game" and languages.is_request(move.game.wanted) and listener.adult:
             return plan  # Adults keep the free lesson.
-        if mode != "story" or (story and wants_tale(text)):
+        if mode != "story" or story:
             plan = enter(conn, services, move, mode, listener, text)
             if not plan.question and not plan.group and listener.name and who.changes(conn, listener):
                 plan = replace(plan, lead=lines.of(conn).say("who.hello", name=listener.name))
             return plan
-        return Plan(move, listener, tale=not story and getattr(conn, "kids_tale", False))  # "Folytasd!"
+        return Plan(move, listener, tale=getattr(conn, "kids_tale", False))  # "Folytasd!"
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)
         return plan  # Never cost the child the riddle or the tale.

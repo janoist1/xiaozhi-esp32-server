@@ -1,14 +1,29 @@
 """Offline tests for story mode (core/utils/story_mode.py and its TTS / tts-start hooks)."""
 
 import importlib
+import json
 import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.utils import story_mode
+from core.utils import exit_phrases, story_mode
 
 _saved = None
+
+TALES = ("Mesélj egy mesét!", "Mondj egy mesét!", "Mondana egy mesét az unokámnak?", "Mesélj!", "Mesélj a kismalacról!", "Mesélj a kis malacról!",
+         "Mesélj nekünk a három kismalacról!", "Mesélj nekünk egy történetet a tengerről!", "Kérek egy esti mesét!", "mondj egy mesét a rókáról", "Robi, mesélj!",
+         "Mesélj, Robi!", "Szia Robi! Mesélj!", "Öö, mesélj!", "Hmm... mesélj egy mesét!", "Mesélnél valamit?", "Mesélj egyet!", "Mesélj még egyet!", "Mesét!",
+         "Kérlek szépen, mesélj!", "Mesélj az unokámnak!", "Hét éves vagyok, mesélj!", "Zsófi vagyok, mesélj egy mesét!", "Hagyjuk abba, mesélj!",
+         "Nem tudok aludni, mesélj egy mesét!", "Mesélj egy mesét, ami nem ijesztő!", "Mondj egy mesét a Holdról!", "Ne azt! Mesélj egy mesét a rókáról!")
+TALK = ("Mesélj valamit, mit tudsz csinálni?", "Mesélj valamit mit tud csinálni", "Robi, mesélj valamit, mit tudsz!", "Öö, mesélj valamit, mit tudsz csinálni?",
+        "Mesélj magadról!", "Mesélj, milyen napod volt!", "Mesélj a Holdról!", "meselj a holdrol", "Mesélj a dinoszauruszokról!", "Mesélj, hogyan működik a hajó!",
+        "Miről szól a mese?", "Szereted a meséket?", "Mondj valamit, szereted a meséket?", "Milyen meséket tudsz?", "Köszönöm a mesét", "Mi újság? Mesélj!",
+        "Mesélj egy viccet!", "Mesélj egy találós kérdést!", "Mesélek neked egy mesét!", "Szeretnék mesélni neked egy mesét!", "Mesélj a kistestvéremről!",
+        "Mesélj a kisbolygókról!", "Mesélj a kiskutyámról!", "Ne mesélj most", "Nem mondtam, hogy mesélj egy mesét!", "Nem szeretném, ha mesélnél!",
+        "Elég a meséből", "Kérdezz ki a meséből!", "Milyen idő van?")
+OPEN = ("Mesélj a farkasról!", "Mesélj egy sárkányról!", "Mesélj a királylányról!", "Mesélj Annának a kutyájáról!", "Mesélj még!", "Esti mese?",
+        "Mesélj valami szépet!", "Nem tudok aludni, mesélj!")
 
 
 def setup_module(module):
@@ -47,14 +62,30 @@ def conn(**kw):
 
 
 class DetectionTests(unittest.TestCase):
-    def test_story_requests(self):
-        for text in ("Mesélj egy mesét!", "mondj egy mesét a rókáról", "Esti mese?", "Mesélnél valamit?",
-                     "Kérek egy mesét", "mesélj még"):
-            self.assertTrue(story_mode.is_story_request(text), text)
+    def test_a_clear_tale(self):
+        for text in TALES:
+            for said in (text, exit_phrases._fold_accents(text.replace("Öö, ", "")), json.dumps({"speaker": "Anna", "content": text}, ensure_ascii=False)):
+                self.assertTrue(story_mode.asks_tale(said), said)
+                c = conn()
+                story_mode.on_user_turn(c, said)
+                self.assertTrue(story_mode.active(c), said)
 
-    def test_not_story(self):
-        for text in ("Milyen idő van?", "Ne mesélj most", "Elég a meséből", "Mennyi az idő?", "", None):
-            self.assertFalse(story_mode.is_story_request(text), text)
+    def test_ordinary_talk_and_what_the_model_decides(self):
+        for text in (*TALK, *OPEN, "", None):
+            self.assertFalse(story_mode.asks_tale(text), text)
+            c = conn(story_active=False)
+            story_mode.on_user_turn(c, text)
+            self.assertFalse(story_mode.active(c), text)
+
+    def test_a_running_tale_goes_on(self):
+        for text in ("Folytasd!", "És aztán?", "Mi történt?", "Tovább!", "Még egyet!", "lassabban", "Mesélj még!", "Mesélj tovább!", "Folytasd a mesét!"):
+            c = conn(story_active=True)
+            story_mode.on_user_turn(c, text)
+            self.assertTrue(story_mode.active(c), text)
+        for text in ("Mesélj magadról!", "Mesélj a Holdról!", "Mesélj a farkasról!", "Milyen idő van?", "Köszönöm a mesét!", "Ne mesélj még!"):
+            c = conn(story_active=True)
+            story_mode.on_user_turn(c, text)
+            self.assertFalse(story_mode.active(c), text)
 
     def test_turns(self):
         c = conn()

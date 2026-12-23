@@ -15,7 +15,7 @@ Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
 - The router reuses the Azure streaming worker (segmenting, per-sentence emotion, turn timing, abort,
   `robot_fx`, Opus) and only replaces `_post()`. Every segment:
   1. engine + voice for this device from `data/admin/tts_voices.json` (no entry: `default`);
-  2. story mode: tempo offset + the sentence pause (`story_mode.pause_ms`, 1000 ms now, admin Mese tab,
+  2. story mode (only a real tale, see "Starting a mode" in [KIDS_MODES.md](docs/KIDS_MODES.md)): tempo offset + the sentence pause (`story_mode.pause_ms`, 1000 ms now, admin Mese tab,
      `story_tempo` shifts it). SSML engines (Azure, Google WaveNet) get `<prosody>` + `<break>`; the others a
      speed factor and the pause as inserted silence;
   3. `hu_normalize` for engines with `normalize: true` (Piper, ZONOS3; Azure/Google read digits well);

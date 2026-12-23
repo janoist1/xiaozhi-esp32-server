@@ -147,6 +147,14 @@ Two ways lead to the same mode:
    the child said them. `connection._handle_function_result` starts the mode in the same turn through `modes.enter`,
    the code of the first way, so questions, board and rules are the same. Costs one model call at the start and none after that.
 
+**"Mesélj" can also mean "tell me".** `story_mode.asks_tale` is the only place that knows a clear request for a tale, and the slow voice, the child
+rules, the age question and the end of a running game all follow it. Clear: a tale is named ("Mondj egy mesét!", "Mesélj egy történetet a tengerről!"),
+"mesélj" stands with nothing to talk about ("Robi, mesélj!", "Mesélj az unokámnak!"), or it is about a little animal ("a kismalacról"). Every other
+sentence is an ordinary turn at normal speed. The model answers it ("Mesélj a Holdról!", "Mesélj valamit, mit tudsz csinálni?") or starts the tale with
+`start_mode` ("Mesélj a farkasról!", "Mesélj egy sárkányról!", "Esti mese?"), which costs a second round before the first sound. "Folytasd!", "És aztán?",
+"Mesélj még!" keep a running tale's voice. With the modes off and in the public demo the voice follows the same rule, but nothing can start a
+tale later: there "Mesélj a farkasról!" is answered at normal speed. Scenario: `tale_or_talk`.
+
 - The model only names the mode. Questions, answers and moves never enter its history; it only sees that the mode has started.
 - Tales and lessons are told by the model: the tool turns the mode on, and a second model call follows with the `<story>` or `<lesson>` rules.
 - A likely but uncertain wish: the model asks one short question ("Kvízezni szeretnél?"). A yes starts the mode, anything else is ordinary talk.
@@ -255,7 +263,7 @@ Deleting the history deletes it.
 
 - The age question counts as asked only from its first sound. An abort before that, or a closed connection, forgets it.
 - After the question only an age, a common first name or one known in the household, a refusal to tell ("titok") or a go-ahead resumes the riddle or tale. Everything else is a normal turn.
-- `<story>` rules apply to a clear request for a tale and its continuation, not to "mesélj a Holdról".
+- `<story>` rules and the slow voice apply to a clear request for a tale, a tale the model has started, and their continuation, not to "mesélj a Holdról".
 - The public demo and robots with the modes off keep the first riddle list (up to `r0250`) and matcher.
 - The history of used items is read only up to 8 MB; a damaged or larger file counts as empty. The admin page reads one day at a time.
 

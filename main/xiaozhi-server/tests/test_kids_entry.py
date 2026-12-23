@@ -253,6 +253,58 @@ def test_the_age_question_then_the_game(talk):
     assert isinstance(real.active_riddle, quiz.Quiz) and not real.llm.response_with_functions.called
 
 
+def test_an_open_sentence_becomes_a_tale_through_the_model(talk):
+    real, b, say = talk
+    say("Mesélj a farkasról, nyolc éves vagyok!", [("start_mode", dict(kind="tale", topic="farkas"))], "Egyszer volt.")
+    assert real.story_active and real.kids_tale and real.kids_story.listener.age == 8 and not real.kids_story.outline
+    prompt = real.llm.response_with_functions.call_args.args[1][-1]["content"]
+    assert "<story>" in prompt
+    say("Folytasd!", "Aztán hazament.")
+    assert real.story_active and real.kids_tale
+
+
+def test_an_open_sentence_asks_who_is_there_like_a_direct_request(talk):
+    real, b, say = talk
+    say("Mesélj a farkasról!", [("start_mode", dict(kind="tale", topic="farkas"))])
+    assert real.said[0] in lines.catalog()["who.name.story"] and not real.story_active
+    play(real)
+    say("Bence vagyok, nyolc éves.", "Egyszer volt.")
+    assert real.story_active and "farkas" in real.kids_story.request and real.kids_story.listener.age == 8
+
+
+def test_another_tale_instead_of_a_name(talk):
+    real, b, say = talk
+    say("Mesélj egy mesét!")
+    play(real)
+    say("Mesélj a farkasról!", [("start_mode", dict(kind="tale", topic="farkas"))], "Egyszer volt.")
+    assert real.story_active and "farkas" in real.kids_story.request and not real.kids_story.outline
+
+
+@pytest.mark.parametrize("text", ["Mesélj valamit, mit tudsz csinálni?", "Mesélj a Holdról!", "Mesélj a farkasról!"])
+def test_other_telling_is_ordinary_talk(talk, text):
+    real, b, say = talk
+    say(text, "Hát, sok mindent.")
+    assert not real.story_active and not real.kids_story and not real.kids_question and real.llm.response_with_functions.call_count == 1
+    say("És még mit?", "Még ezt is.")
+    assert not real.story_active
+
+
+def test_only_a_clear_tale_ends_a_game(talk):
+    real, b, say = talk
+    real.kids_asked = True
+    say("Játsszunk szókitalálót!")
+    play(real)
+    game = real.active_riddle
+    say("Mesélj magadról!", "Robi vagyok.")
+    assert game and real.active_riddle and real.active_riddle.kind == game.kind and not real.story_active
+    say("Mesélj a farkasról!", [("start_mode", dict(kind="tale", topic="farkas"))], "Egyszer volt.")
+    assert real.active_riddle is None and real.story_active
+    say("Játsszunk szókitalálót!")
+    play(real)
+    say("Mesélj egy mesét!", "Egyszer volt.")
+    assert real.active_riddle is None and real.story_active
+
+
 def test_only_one_mode_and_no_other_reply(talk):
     real, b, say = talk
     real.kids_asked = True

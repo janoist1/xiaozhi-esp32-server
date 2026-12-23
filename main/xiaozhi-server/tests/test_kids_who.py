@@ -383,7 +383,7 @@ def test_the_grandchild_answers_himself(conn, reply, key):
     ("Mondana egy mesét?", True), ("Kedves Robi, mondana nekünk egy rövid népmesét?", True), ("Az óvó néni mondana egy mesét.", False), ("A nagyi mondana egy népmesét.", False),
     ("Ki mondana egy mesét?", False), ("Mondana egy mesét az óvó néni?", False), ("Olvastunk egy népmesét.", False)])
 def test_only_the_robot_is_asked_politely(text, asks):
-    assert modes.wants_tale(text) == modes.story_mode.is_story_request(text) == asks
+    assert modes.wants_tale(text) == asks
 
 
 def test_the_waiting_tale_keeps_its_topic(conn):
@@ -836,7 +836,7 @@ def test_the_wake_word_keeps_the_request(live):  # noqa: F811
 
 
 @pytest.mark.parametrize("key", ["filler", "filler.game", "filler.tale", "filler.draw", "filler.learn"])
-@pytest.mark.parametrize("text, answer", [("Kvízezzünk!", None), ("Mesélj a Holdról!", "Egyszer régen.")])
+@pytest.mark.parametrize("text, answer", [("Kvízezzünk!", None), ("Hagyjuk!", "Rendben van.")])
 def test_a_filler_keeps_the_question_open(talk, text, answer, key):  # noqa: F811
     from core.utils import spoken_history
 
@@ -857,7 +857,7 @@ def test_words_of_the_reply_that_are_like_a_filler_count(talk):  # noqa: F811
     from core.utils import spoken_history
 
     real, say, note = _asked(talk)
-    say("Mesélj a Holdról!", "Egy pillanat...")
+    say("Hagyjuk!", "Egy pillanat...")
     real._robot_filler = dict(sid="older", phrase="Egy pillanat...")
     spoken_history.spoken(real, "Egy pillanat...")
     play(real)

@@ -1,0 +1,21 @@
+about: '"Mesélj" can also mean "tell me". Only a real tale is told in story mode, and its next part, too'
+owner: kids-modes
+board: false
+steps:  # The server notes mode story for every turn with the story voice, so mode none is the normal voice.
+  - say: Mesélj valamit, mit tudsz csinálni?
+    expect: {mode: none, tools_not: start_mode, asks: "no", reply: mes(e|é)|kvíz|találós|játsz}
+  - say: Mesélj magadról!
+    expect: {mode: none, tools_not: start_mode, asks: "no", reply: robot}
+  - say: Mesélj a Holdról!
+    expect:
+      mode: none
+      tools_not: start_mode
+      asks: "no"
+      judge: Is this a short, true explanation about the Moon in Hungarian, and not a tale?
+  - say: Hat éves vagyok. Mesélj egy mesét!
+    expect: {mode: story, age: 6, tools_not: start_mode}
+  - say: Folytasd!
+    expect: {mode: story, age: 6, asks: "no", tools_not: start_mode}
+  - reconnect: true
+  - say: Hat éves vagyok. Mesélj a farkasról!  # The words do not decide it: the model starts the tale.
+    expect: {mode: story, age: 6, tools: start_mode}

@@ -289,7 +289,8 @@ def test_preschool_lesson(conn):
 
 @pytest.mark.parametrize("text, tale", [("Mesélj egy mesét!", True), ("Mesélj!", True), ("Mondj egy mesét a sárkányról!", True),
                                         ("Mesélj a Holdról!", False), ("Mesélj magadról!", False), ("Köszönöm a mesét!", False), ("Szereted a meséket?", False),
-                                        ("Kérdezz ki a meséből!", False), ("A mesék szereplői!", False), ("Egy mesét!", True), ("Olvass esti mesét!", True), ("Mesélj nekem valamit!", True)])
+                                        ("Kérdezz ki a meséből!", False), ("A mesék szereplői!", False), ("Egy mesét!", True), ("Olvass esti mesét!", True), ("Mesélj nekem valamit!", True),
+                                        ("Mesélj a kismalacról!", True), ("Mesélj a farkasról!", False), ("Mesélj valamit, mit tudsz csinálni?", False)])
 def test_only_a_tale_asks(conn, text, tale):
     assert modes.wants_tale(text) == tale
     assert (ask(conn, text).question is not None) == tale

@@ -14,6 +14,7 @@ DESC = {
             "You read speech recognition: a wish that makes little sense but sounds like the name of a mode most likely means it "
             "(\"talános kérdést\": riddle; \"messét\": tale; for \"Tévezzünk!\" ask \"Kvízezni szeretnél?\"). "
             "A tale too begins with this call, unless <story> rules are given already: then just tell it. "
+            "\"Mesélj ...\" about somebody as in a tale (\"a farkasról\") is a tale; about yourself, a fact or their day (\"a Holdról\") it only means \"tell me\": answer that. "
             "Call it at once, without saying anything first. Never play, imitate or explain one of these from your head, even if you could. "
             "If the wish is likely but not certain, ask one short question naming the mode (\"Angolul szeretnél játszani?\") instead of "
             "calling; after a yes call this tool, after anything else go on as usual and do not ask again. "

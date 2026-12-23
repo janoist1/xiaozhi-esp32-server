@@ -128,6 +128,8 @@ def _plan(conn, wanted, text, speaker):
         return modes.Plan(step) if step and step.text else None
     asked = getattr(conn, "kids_question", None)
     if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
+        if wanted.kind == TALE and wanted.topic and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
+            asked = replace(asked, request=f"Kérek egy mesét! {_tale_words(wanted.topic)}")
         return modes.resume(conn, services, asked, _reply(conn, services, asked, wanted, text))
     listener = who.resolve(conn, services, text, speaker, request=True)
     if wanted.kind == MENU:

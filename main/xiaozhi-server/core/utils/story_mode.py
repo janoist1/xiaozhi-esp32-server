@@ -1,7 +1,9 @@
 """ai-robot: story mode.
 
-A story turn (the user asks for a story, or to go on with one) is told a bit slower and calmer,
-with a longer pause after every sentence.
+A story turn (the user asks for a tale, or to go on with one) is told a bit slower and calmer,
+with a longer pause after every sentence. "Mesélj" alone does not decide it, because it can also mean "tell me": asks_tale()
+is the one place that knows a clear request for a tale. Every other sentence is an ordinary turn, where the model may start
+a tale with its start_mode tool (core/kids/entry.py), which turns the story voice on, too.
 Stopping by voice while the robot talks was given up (2026-12-20: the speaker's echo buries the
 child's voice), so a story is stopped with the robot's button only.
 Config (optional): story_mode: {enabled: true, rate: -20, pause_ms: 1500}. rate is added to the TTS
@@ -21,7 +23,24 @@ from core.utils.stop_phrases import fold
 
 _STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
-_MONDANA = re.compile(r"\bmondana\b", re.IGNORECASE)
+# asks_tale() works on folded words. Do not grow these lists for new wordings: the model understands the rest.
+_ASKS = re.compile(r"\b(?:mesel(?:j|nel|jel|hetnel)|mond(?:j|jal|anal)|kerek|kerunk|kernek|(?:szeretnek|szeretnenk|akarok)(?! meselni)|johet|legyen|halljunk|hallgassunk"
+                   r"|tudsz|tudnal|olvass|olvasnal)\b")
+_TALE = re.compile(r"\b\w*mese(?:t|ket)\b|\bmeselj\w* (?:\w+ ){0,4}(?:tortenetet|sztorit|legendat|mondat|balladat)\b")
+_BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mese(?:t|ket)(?: (?:kerlek|legyszi|robi|mikrobi))*")
+NOTHING = frozenset(  # Beside "mesélj" these name nothing to talk about.
+    "meselj mesel meselnel meseljel tudsz tudnal meselni szeretnem ha nekem nekunk meg egy egyet valamit most legyszi kerlek robi "
+    "mikrobi na akkor jo szepet erdekeset rovidet hosszut izgalmasat vicceset vidamat inkabb is".split())
+_AROUND = NOTHING | frozenset("szia sziasztok hello hallo szepen oke igen hat figyelj koszi koszonom unatkozom nem tudom hagyjuk abba eleg volt".split())
+_FOR_WHOM = re.compile(r"\b(?:az? )?(?!(?:ennek|annak|kinek|minek)\b)\w+n[ae]k(?:em|unk)?\b")  # "az unokámnak", "Annának"
+# A little animal is somebody in a tale, and nobody asks for facts like that. "A Holdról" and "a farkasról" can be either.
+_LITTLE_ANIMAL = re.compile(r"\b(?:(?:az?|egy|ket|harom|het) )*kis ?(?:malac|nyul|nyuszi|roka|kutya|cica|macska|maci|macko|medve|eger|kacsa|liba|kakas"
+                            r"|barany|gida|oz|sun|vereb|farkas)r[oe]l\b")
+_WHO_LISTENS = re.compile(r"(?:\w+ ){0,4}(?:vagyok|eves)")  # "Zsófi vagyok", "hét éves"
+_NEGATED = re.compile(r"\b(?:ne|nem|se|sem|soha)\b")
+_QUESTION = re.compile(r"\b(?:ki|mi|mit|milyen|melyik|hany|mennyi|miert|mikor|hol|hogy|hogyan)\b")
+_PARTS = re.compile(r"[.!?;:…]+|,(?!\s*(?:hogy|ha)\b)", re.IGNORECASE)
+_WHERE = re.compile(r"\b(?:ami|amely)", re.IGNORECASE)  # "Mesélj egy mesét, amiben megtanítasz számolni!" is a tale.
 _BESIDE = r"(?:(?:akkor|na|jo|kerem|kedves|robi|mikrobi|most|meg|esetleg|az?|egy|szep|rovid|magyar|esti|(?!ennek|annak)\w+n[ae]k(?:em|unk)?|nekem|nekunk) )*"
 _POLITE = re.compile(rf"{_BESIDE}mondana {_BESIDE}(?:nep)?meset(?: (?:az?|kerem|robi|mikrobi|nekem|nekunk|\w+n[ae]k))*")
 _GO_ON = re.compile(r"\bfolytas|\bfolytatn|\btovább\b|\bmég\s+egy|\bmég\b|\bés\s+aztán\b|\bmi\s+történt\b",
@@ -108,15 +127,46 @@ def enabled(conn):
     return _config(conn).get("enabled", True) is not False
 
 
-def is_story_request(text):
-    if text and _MONDANA.search(text):
-        return asks_politely(text)
-    return bool(text) and bool(_STORY.search(text)) and not _NOT_STORY.search(text)
+def asks_tale(text):
+    """Whether the words alone ask for a tale: "Mesélj egy mesét!", "Mondj egy mesét!", "Mesélj!", "Mesélj a kismalacról!". The voice, the child
+    rules and the end of a running game all follow this answer. False also for what only the context decides ("Mesélj a farkasról!")."""
+    from core.learning import phrases  # Both need this module.
+    from core.utils import humor
+
+    text = humor.without_hesitation(humor._transcript(text))
+    if not text or phrases.starts(_WHERE.split(text)[0]):
+        return False
+    if _POLITE.fullmatch(fold(text)):  # "Mondana egy mesét az unokámnak?", with nobody else named as the one who would tell it.
+        return True
+    parts = [words for part in _PARTS.split(text) if (words := fold(part))]
+    if any(map(_names_tale, parts)):
+        return True
+    others = [words for words in parts if not _just_tell(words)]
+    return len(others) < len(parts) and all(map(_says_nothing, others))  # "Mesélj, mit tudsz!" says more.
 
 
-def asks_politely(text):
-    """"Mondana egy mesét az unokámnak?" to the robot, with nobody else named as the one who would tell it."""
-    return bool(_POLITE.fullmatch(fold(text)))
+def _names_tale(words):
+    if _NEGATED.search(words):
+        return False
+    asks = _ASKS.search(words)
+    return bool(asks and _TALE.search(words) and not _QUESTION.search(words[:asks.start()]) or _BARE_TALE.fullmatch(words))
+
+
+def _just_tell(words):
+    """ "Mesélj!", "Mesélj valamit az unokámnak!" or "Mesélj a kismalacról!". "Mesélj még!" goes on with whatever was said before."""
+    if _NEGATED.search(words):
+        return False
+    said = set(_FOR_WHOM.sub(" ", _LITTLE_ANIMAL.sub(" ", words)).split())
+    return said <= _AROUND and any(word.startswith("mesel") for word in said) and ("meg" not in said or "egyet" in said)
+
+
+def _says_nothing(words):
+    return set(words.split()) <= _AROUND or bool(_WHO_LISTENS.fullmatch(words)) and not _QUESTION.search(words)
+
+
+def mentions_telling(text):
+    """Any "mesélj" or tale, asked for or not, so that a number in the sentence is no answer to a question about the age."""
+    return bool(_STORY.search(text)) and not _NOT_STORY.search(text)
 
 
 def is_story_control(text):
@@ -131,7 +181,7 @@ def on_user_turn(conn, query):
     was_story = bool(getattr(conn, "story_active", False))
     go_on = bool(_GO_ON.search(query)) or bool(_TEMPO.search(query))
     conn.story_active = enabled(conn) and (
-        is_story_request(query) or (was_story and go_on and not _NOT_STORY.search(query))
+        asks_tale(query) or (was_story and go_on and not _NOT_STORY.search(query))
     )
 
 
