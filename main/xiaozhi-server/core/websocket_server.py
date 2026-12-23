@@ -36,7 +36,7 @@ def _setup_websockets_logger():
 _setup_websockets_logger()
 
 
-from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import llm_select, turn_record  # ai-robot: local turn observation
 from core.connection import ConnectionHandler
 from config.config_loader import get_config_from_api_async
 from core.auth import AuthManager, AuthenticationError
@@ -159,6 +159,16 @@ class WebSocketServer:
         finally:
             private_logs.reset(token)
 
+    async def _current_llm(self):
+        """The provider for a new conversation: the startup one, unless the owner has chosen another model since."""
+        if self._llm is None:
+            return None
+        name = self.config["selected_module"].get("LLM")
+        options = llm_select.effective(self.config, name)
+        if not options.get(llm_select.KEEP_WARM) or options["model_name"] == self._llm.model_name:
+            return self._llm
+        return await asyncio.to_thread(llm_select.shared, name, options)
+
     async def _serve_robot(self, websocket, scope, config):
         legacy = not scope or scope.legacy
         memory = intent = None
@@ -169,7 +179,7 @@ class WebSocketServer:
             config,
             self._vad,
             self._asr if legacy else None,
-            self._llm if legacy else None,
+            await self._current_llm() if legacy else None,
             memory,
             intent,
             self if legacy else None,

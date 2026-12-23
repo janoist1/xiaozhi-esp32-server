@@ -6,6 +6,7 @@ import uuid
 from datetime import date
 from pathlib import Path
 
+from core.utils import llm_select
 from core.utils.history_store import atomic_json, local_ts, valid_day
 from core.utils.log_redact import safe_text
 from plugins_func.functions import family_core
@@ -111,7 +112,7 @@ class MemoryDigest:
         self.job = threading.Lock()
         self.refresh(config, scope)
         self.history = history
-        self.llm = llm
+        self.llm, self.llm_choice = llm, llm_select.choice()
         self.family = family_core.configured_store(config)
         self.path = Path(path)
 
@@ -137,17 +138,18 @@ class MemoryDigest:
         return self.enabled and (not self.scope or self.scope.policy.allows("server_plugin", "family_memory"))
 
     def _provider(self):
-        if self.llm is None:
+        choice = llm_select.choice()
+        if self.llm is None or choice != self.llm_choice:
             from core.utils import llm
             from core.utils.llm_guard import harden_llm_client
             name = self.options.get("llm") or self.config["selected_module"]["LLM"]
-            options = self.config["LLM"][name].copy()
+            options = llm_select.effective(self.config, name).copy()
             provider = llm.create_instance(options.get("type", name), options)
             harden_llm_client(provider, options)
             if self.scope and not self.scope.legacy:
                 from core.households import MeteredLLM
                 provider = MeteredLLM(provider, self.config, self.scope.device_id, log, "", self.scope)
-            self.llm = provider
+            self.llm, self.llm_choice = provider, choice
         return self.llm
 
     def ask(self, system, prompt):

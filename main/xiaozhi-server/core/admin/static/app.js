@@ -755,6 +755,7 @@ async function kidsPage(view) {
     small(!data.enabled ? "Az életkor szerinti működés ki van kapcsolva a szerver beállításaiban."
       : data.ask ? "Ha nem tudja, megkérdezi, ki van ott, és csak új játékostól az életkorát is. Ha nem kap választ, a legkisebbeknek való tartalommal folytatja, és abban a beszélgetésben nem kérdez többet."
         : "Ha nem tudja, nem kérdez rá, hanem a legkisebbeknek való tartalmat használja."),
+    small("Az amőba és a memória kérdés nélkül indul: ha nem tudja az életkort, közepes (7-9 éves) szinten."),
     el("details", "", el("summary", "", "Így kérdez"), ...Object.values(data.questions).flat().map(small)),
     ...(data.children.length ? data.children.map(c => row(el("strong", "", c.name), badge(c.age + " év"), small(c.band + " éves sáv, " + c.source + (c.language ? ", tanult nyelv: " + c.language : ""))))
       : [small("Még egy gyerek életkorát sem ismeri. A Család fülön megadható.")])));
@@ -904,6 +905,22 @@ async function voiceSettings(view) {
   view.prepend(...cards);
 }
 
+async function modelSettings(view) {
+  const data = await api("model");
+  if (!data.available) return;
+  const choice = select(data.models.map(m => [m.id, m.label]), data.model);
+  view.prepend(card(title("Nyelvi modell"),
+    small("Most: " + data.label + (data.source === "admin" ? " (az admin panelen beállítva)." : " (a szerver alapbeállítása).")),
+    field("Modell", choice),
+    small("Minden robotra érvényes, a következő beszélgetéstől; újraindítás nem kell." +
+      (data.vision ? " A képeket is ez a modell értelmezi." : "")),
+    row(button("Mentés", () => {
+      if (!choice.value || choice.value === data.model) throw new Error("Nincs változás.");
+      statusLine.textContent = "Ellenőrzés…";
+      return change("model", "PUT", {model: choice.value});
+    }, "primary"))));
+}
+
 async function settings(view) {
   const {tts_voice_enabled, ...data} = await api("settings");
   view.append(small("Csak olvasható · A bizalmas értékeket elrejtettük."));
@@ -914,6 +931,7 @@ async function settings(view) {
     memories: "Emlékek", history: "Előzmények", admin: "Vezérlőpult"};
   for (const [key, value] of Object.entries(data)) view.append(card(title(labels[key] || key), pretty(value)));
   if (tts_voice_enabled && view.isConnected) await voiceSettings(view);
+  if (view.isConnected) await modelSettings(view);
 }
 
 const otaStates = {

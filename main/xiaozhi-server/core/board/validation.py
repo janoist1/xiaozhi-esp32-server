@@ -28,6 +28,7 @@ FIELDS = {
     "countdown": "id ends total",
     "highlight": "target part",
 }
+OPTIONAL = {"grid": "headers"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
 # "emoji x y size[ flip][ mood][ pose]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
 # unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood or pose on a part without it plain.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
@@ -77,8 +78,8 @@ def wire(frame):
     return data
 
 
-def fields(obj, names, name):
-    require(isinstance(obj, dict) and obj.keys() == set(names.split()), f"{name}: require exactly {names}")
+def fields(obj, names, name, optional=""):
+    require(isinstance(obj, dict) and obj.keys() - set(optional.split()) == set(names.split()), f"{name}: require exactly {names}")
 
 
 def identifier(value, name):
@@ -176,6 +177,7 @@ def validate_item(op, kind):
             plain(cell, "cell", 12)
         require(isinstance(marked, list) and len(marked) <= len(cells)
                 and all(type(i) is int and 0 <= i < len(cells) for i in marked), "marked: indexes of cells")
+        require(type(op.get("headers", False)) is bool, "headers: true or false")
     elif kind == "countdown":
         require(type(op["ends"]) is int and 0 < op["ends"] <= 2**42, "ends: Unix time in milliseconds")
         require(type(op["total"]) is int and 1 <= op["total"] <= 3600, "total: 1-3600 seconds")
@@ -203,7 +205,7 @@ class Scene:
         for index, op in enumerate(ops):
             kind = op.get("op") if isinstance(op, dict) else None
             require(isinstance(kind, str) and kind in FIELDS, "op: unknown operation")
-            fields(op, ("op " + FIELDS[kind]).strip(), kind)
+            fields(op, ("op " + FIELDS[kind]).strip(), kind, OPTIONAL.get(kind, ""))
             if kind == "clear":
                 require(index == 0, "clear: must be first")
                 scene = Scene()

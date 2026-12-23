@@ -23,7 +23,7 @@ affected ones with `--repeat 3` before and after it, and compare the counts.
 ## What is real and what is pretended
 
 Real: `app.py` and everything behind it, unchanged, in one process per scenario; the prompt, tools, kids' modes, board, memory,
-history, sentence splitting; the Pi gateway's own prompt code; the robot's model (`claude-sonnet-5-5`, through the subscription).
+history, sentence splitting; the Pi gateway's own prompt code; the robot's model (`claude-sonnet-5-6`, through the subscription).
 
 Pretended (`isolated_server.py`, `fakes.py`, `robot.py`): speech recognition (the text arrives with the sound), the voice (silence
 of realistic length, played 10× faster), the clock, Home Assistant, the departures service and the robot's own tools. The server

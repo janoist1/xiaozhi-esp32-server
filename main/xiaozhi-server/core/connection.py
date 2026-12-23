@@ -57,7 +57,7 @@ from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from core import thinking_filler
-from core.utils import thinking_look  # ai-robot
+from core.utils import llm_select, thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
 from core.utils.prompt_manager import PromptManager
@@ -317,6 +317,7 @@ class ConnectionHandler:
         self.kids_group = None  # several children playing in turn (core/kids/group.py)
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
+        self.kids_board_level = 0  # the steps in tic-tac-toe and memory while the age is unknown
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
         self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
         self._judged_preamble = None  # what the model had said before the move was judged
@@ -1391,7 +1392,7 @@ class ConnectionHandler:
                 # 如果配置了专用LLM，则创建独立的LLM实例
                 from core.utils import llm as llm_utils
 
-                memory_llm_config = self.config["LLM"][memory_llm_name]
+                memory_llm_config = llm_select.effective(self.config, memory_llm_name)
                 memory_llm_type = memory_llm_config.get("type", memory_llm_name)
                 memory_llm = llm_utils.create_instance(
                     memory_llm_type, memory_llm_config
@@ -1434,7 +1435,7 @@ class ConnectionHandler:
                 # 如果配置了专用LLM，则创建独立的LLM实例
                 from core.utils import llm as llm_utils
 
-                intent_llm_config = self.config["LLM"][intent_llm_name]
+                intent_llm_config = llm_select.effective(self.config, intent_llm_name)
                 intent_llm_type = intent_llm_config.get("type", intent_llm_name)
                 intent_llm = llm_utils.create_instance(
                     intent_llm_type, intent_llm_config
