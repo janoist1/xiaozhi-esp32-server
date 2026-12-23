@@ -177,6 +177,7 @@ def test_keep_warm_header(factory, gateway):
         return {r.headers.get(WARM) for r in gateway.requests}
 
     cfg = config()
+    llm_select.configure(cfg)
     assert headers(llm_select.effective(cfg, "main")) == {"1"}  # configured and on the list
     assert headers(llm_select.effective(cfg, "other")) == {None}
     cfg["selected_module"]["LLM"] = "other"
@@ -187,6 +188,57 @@ def test_keep_warm_header(factory, gateway):
     llm_select.store(NEW)
     assert headers(llm_select.effective(cfg, "main")) == {"1"}
     assert llm_select.KEEP_WARM not in llm_select.effective(cfg, "eyes", "VLLM")
+
+
+def test_only_the_current_model_is_kept_warm(factory, gateway):
+    """Otherwise a conversation on the model before, or a profile with another one, moves the gateway's processes back and forth."""
+    gateway.reply = lambda _: httpx.Response(200, headers={"content-type": "text/event-stream"}, text="data: [DONE]\n\n")
+
+    def marked(provider):
+        gateway.requests.clear()
+        list(provider.response("s", [{"role": "user", "content": "x"}]))
+        return gateway.requests[0].headers.get(WARM) == "1"
+
+    cfg = config()
+    llm_select.configure(cfg)
+    running = llm_select.shared("main", llm_select.effective(cfg, "main"))
+    profile = config()
+    profile["LLM"]["main"] = entry("claude/" + NEW)
+    other = llm_select.shared("main", llm_select.effective(profile, "main"))
+    assert (marked(running), marked(other)) == (True, False)
+    llm_select.store(NEW)
+    assert (marked(running), marked(other)) == (False, True)
+
+
+def test_a_profile_that_selects_a_sonnet_follows_the_choice():
+    cfg = config()
+    cfg["selected_module"]["LLM"] = "pinned"
+    llm_select.store(NEW)
+    assert llm_select.effective(cfg, "pinned")["model_name"] == "claude/" + NEW
+
+
+def test_vision_keeps_its_model_when_the_page_offers_no_choice():
+    cfg = config()
+    llm_select.store(NEW)
+    cfg["selected_module"]["LLM"] = "other"
+    assert not admin_model.view(cfg)["available"]
+    assert llm_select.effective(cfg, "eyes", "VLLM") is cfg["VLLM"]["eyes"]
+
+
+def test_a_slow_disk_does_not_hold_up_a_new_conversation(monkeypatch):
+    llm_select.choice()
+    writing, finish = threading.Event(), threading.Event()
+    monkeypatch.setattr(llm_select, "atomic_json", lambda *_: (writing.set(), finish.wait(5)))
+    job = threading.Thread(target=llm_select.store, args=(NEW,))
+    job.start()
+    assert writing.wait(5)
+    seen = []
+    reader = threading.Thread(target=lambda: seen.append(llm_select.choice()))
+    reader.start()
+    reader.join(1)
+    finish.set()
+    job.join(5)
+    assert seen == [None] and llm_select.choice() == NEW
 
 
 # ---------------------------------------------------------------- connections

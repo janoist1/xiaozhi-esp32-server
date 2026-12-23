@@ -4,8 +4,9 @@ data/admin/llm_model.json: {"model": "claude-sonnet-5-6", "ts": 1766300000}
 A missing or damaged file, or a model that is no longer in MODELS, means the configured model. The choice is
 cached in memory, applies from the next conversation and survives a restart.
 
-It replaces only the model id of the selected LLM and VLLM entry, and only if that entry is a Claude Sonnet on
-the OpenAI-compatible gateway. Every other entry, and the public demo, keeps what the config says.
+It replaces only the model id of the selected LLM and VLLM entry, and only if the LLM is a Claude Sonnet on the
+OpenAI-compatible gateway. That is so for every robot, also for one whose own profile selects the entry. An entry that
+is not selected, and the public demo, keep what the config says.
 """
 import json
 import re
@@ -23,8 +24,10 @@ SONNET = re.compile(r"(claude/)?(sonnet|claude-sonnet-[\w.-]+)")
 
 _lock = threading.Lock()
 _build_lock = threading.Lock()
+_write_lock = threading.Lock()  # not _lock: a slow disk must not hold up choice() on the event loop
 _loaded = False
 _choice = None
+_configured = None  # the model id of the server's own config
 _instances = {}
 
 
@@ -46,18 +49,34 @@ def store(model):
     global _loaded, _choice
     if model not in MODELS:
         raise ValueError("Unknown model")
-    with _lock:
+    with _write_lock:
         atomic_json(Path(SELECT_PATH), {"model": model, "ts": int(time.time())})
-        _loaded, _choice = True, model
+        with _lock:
+            _loaded, _choice = True, model
 
 
 def reset_cache():
     """Tests / file edited by hand: re-read on next access."""
-    global _loaded, _choice
+    global _loaded, _choice, _configured
     with _lock:
-        _loaded, _choice = False, None
+        _loaded, _choice, _configured = False, None, None
     with _build_lock:
         _instances.clear()
+
+
+def configure(config):
+    """At the start of the server: which model is current while nothing is chosen."""
+    global _configured
+    name = (config.get("selected_module") or {}).get("LLM")
+    parts = split((config.get("LLM") or {}).get(name) or {}, name)
+    _configured = parts and parts[1]
+
+
+def is_current(model_name):
+    """Whether new conversations of this server use the model. The gateway keeps one model warm, so a conversation that still
+    runs on the one before, or a robot with another model in its profile, must not ask for its own."""
+    match = SONNET.fullmatch(str(model_name or ""))
+    return bool(match) and match[2] == (choice() or _configured)
 
 
 def split(options, name):
@@ -71,9 +90,11 @@ def split(options, name):
 def effective(config, name, kind="LLM"):
     """The options of this entry with the choice applied. An entry other than the selected one was named on
     purpose, so it is returned as it is."""
-    options = config[kind][name]
-    if name != (config.get("selected_module") or {}).get(kind) or not (parts := split(options, name)):
+    options, selected = config[kind][name], config.get("selected_module") or {}
+    if name != selected.get(kind) or not (parts := split(options, name)):
         return options
+    if kind != "LLM" and not split((config.get("LLM") or {}).get(selected.get("LLM")) or {}, selected.get("LLM")):
+        return options  # The page offers no choice then, so an old one does not count either.
     prefix, configured = parts
     model = choice() or configured
     if model != configured:

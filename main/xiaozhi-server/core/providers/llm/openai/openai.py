@@ -2,6 +2,7 @@ import httpx
 import openai
 from openai.types import CompletionUsage
 from config.logger import setup_logging
+from core.utils import llm_select
 from core.utils.util import check_model_key
 from core.providers.llm.base import LLMProviderBase
 from urllib.parse import urlparse
@@ -84,10 +85,8 @@ class LLMProvider(LLMProviderBase):
         model_key_msg = check_model_key("LLM", self.api_key)
         if model_key_msg:
             logger.bind(tag=TAG).error(model_key_msg)
-        # ai-robot: set by core/utils/llm_select.py, not a config key
-        headers = {"X-Gateway-Keep-Warm": "1"} if config.get("_keep_warm") else None
-        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout,
-                                    default_headers=headers)
+        self.keep_warm = bool(config.get(llm_select.KEEP_WARM))  # ai-robot
+        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout)
 
     @staticmethod
     def normalize_dialogue(dialogue):
@@ -129,6 +128,8 @@ class LLMProvider(LLMProviderBase):
 
     def _apply_chat_template_kwargs(self, request_params: dict):
         """透传 chat_template_kwargs 到 extra_body(仅 vLLM/SGLang 等自托管 OpenAI 兼容后端识别, 云服务会忽略)"""
+        if self.keep_warm and llm_select.is_current(self.model_name):
+            request_params["extra_headers"] = {"X-Gateway-Keep-Warm": "1"}
         if self.chat_template_kwargs:
             request_params.setdefault("extra_body", {})["chat_template_kwargs"] = self.chat_template_kwargs
 

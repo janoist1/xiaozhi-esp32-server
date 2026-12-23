@@ -43,6 +43,7 @@ def initialize_modules(
             else config["LLM"][select_llm_module]["type"]
         )
         # ai-robot: the owner's choice of the model. Its provider is shared by the connections.
+        llm_select.configure(config)
         llm_options = llm_select.effective(config, select_llm_module)
         if llm_options.get("model_name") != config["LLM"][select_llm_module].get("model_name"):
             modules["llm"] = llm_select.shared(select_llm_module, llm_options)
