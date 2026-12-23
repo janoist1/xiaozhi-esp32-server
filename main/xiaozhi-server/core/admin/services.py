@@ -18,6 +18,10 @@ from plugins_func.functions import family_core
 log = logging.getLogger(__name__)
 
 
+class DrawingGone(Exception):
+    """Somebody else has deleted it, by voice or on another page."""
+
+
 class Services:
     def __init__(self, config, version="", scope=None):
         self.scope = scope
@@ -163,8 +167,10 @@ class Services:
     def forget_drawings(self, body):
         household = household_name(body)
         if "id" in body:
-            if not isinstance(body["id"], str) or not self.drawings.delete(household, body["id"]):
-                raise KeyError("drawing")
+            if not isinstance(body["id"], str):
+                raise ValueError("Invalid drawing")
+            if not self.drawings.delete(household, body["id"]):
+                raise DrawingGone
         elif body.get("confirm") == "TÖRLÉS":
             self.drawings.delete_household(household)
         else:

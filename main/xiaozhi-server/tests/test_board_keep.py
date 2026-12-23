@@ -477,6 +477,19 @@ def test_a_question_that_was_not_heard_to_its_end(robot):
     assert robot.call("delete").startswith("deleted")
 
 
+def test_a_question_whose_voice_broke_off(robot):
+    robot.keep(CAT)
+    question = robot.question(title="cica")
+    robot.conn.broken_speech = robot.conn.sentence_id
+    robot.answer(question)
+    assert spoken_history.spoken_texts(robot.conn, robot.conn.sentence_id) == [question]  # For the others it was said.
+    robot.say("Igen!")
+    robot.answer(asyncio.run(robot.tool.board_keep(robot.conn, action="delete")).response)  # Asked again.
+    assert len(robot.rows) == 1
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted")
+
+
 def other_turn(robot):
     robot.say("Mennyi az idő?")
     robot.answer("Három óra. Mit játsszunk?")
@@ -562,6 +575,29 @@ def test_only_the_drawing_in_the_question_goes(robot, tmp_path):
     robot.ask(title="cica", day="yesterday")
     robot.say("Igen!")
     assert robot.call("delete").startswith("deleted") and [row["child"] for row in robot.rows] == ["Zsófi"]
+
+
+@pytest.mark.parametrize("title, question", [
+    ("Cica", "A mai rajznak ez a címe: Cica. Nem tudom, kié. Biztosan töröljem?"),
+    ("Ki az?", "A mai rajznak ez a címe: Ki az? Nem tudom, kié. Biztosan töröljem?"),
+    ("🐱", "Nem tudom, kié a mai rajz. Biztosan töröljem?")])
+def test_a_drawing_without_a_name_beside_a_named_one(robot, tmp_path, title, question):
+    robot.keep(dict(CAT, alt=title))
+    robot.keep(dict(DOG, alt=title))
+    change(tmp_path, {}, {"child": "Bence"})
+    assert "kié" not in robot.question(id=robot.rows[1]["id"])
+    robot.ask(id=robot.rows[0]["id"])
+    assert robot.messages[-1].content == question
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") and [row["child"] for row in robot.rows] == ["Bence"]
+
+
+def test_a_missing_name_is_said_only_beside_the_same_title_and_day(robot, tmp_path):
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt=CAT["alt"]))
+    for other in ({"child": "Bence", "date": "2025-03-09"}, {"child": "Bence", "title": "Tó"}):
+        change(tmp_path, {}, dict({"date": date.today().isoformat(), "title": CAT["alt"]}, **other))
+        assert "kié" not in robot.question(id=robot.rows[0]["id"])
 
 
 def test_two_that_nobody_can_tell_apart_stay(robot, tmp_path):
@@ -673,8 +709,10 @@ def test_the_owner_sees_and_deletes_drawings(services):
         assert seen["home"]["drawings"][1] == dict(id=cat["id"], title="Cica a kertben", date="2027-03-09", child="Zsófi", emojis="🐱")
         one = {"household": "home", "id": cat["id"]}
         assert (await client.delete("/api/drawings", json=one)).status == 403
-        for body in ({"household": "home"}, {"household": "home", "id": "none"}, {"household": "other", "id": cat["id"]},
-                     {"household": "home", "id": None}, {"confirm": "TÖRLÉS"}):
+        for body in ({"household": "home", "id": "none"}, {"household": "other", "id": cat["id"]}):
+            response = await client.delete("/api/drawings", headers=GUARD, json=body)
+            assert response.status == 404 and json.loads(response.text)["error"] == "Ez a rajz már nincs meg."
+        for body in ({"household": "home"}, {"household": "home", "id": None}, {"confirm": "TÖRLÉS"}):
             assert (await client.delete("/api/drawings", headers=GUARD, json=body)).status == 400
         assert (await client.delete("/api/drawings", headers=GUARD, json=one)).status == 200
         assert len((await client.json("/api/drawings"))["home"]["drawings"]) == 1
