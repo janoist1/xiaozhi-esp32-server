@@ -162,6 +162,7 @@ DIRECT_ANSWER_TOOL = {
 
 class ConnectionHandler:
     _humor_closed = False
+    device_key_verified = False  # The robot proved its own key, whether or not updates are on.
     drawing_to_delete = None  # the server's open question, see board_keep
 
     @cached_property

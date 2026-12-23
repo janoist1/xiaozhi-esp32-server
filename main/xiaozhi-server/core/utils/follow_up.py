@@ -65,13 +65,13 @@ def _remember_in_dialogue(conn, text):
         conn.dialogue.put(Message(role="assistant", content=text))
 
 
-async def speak(conn, text, prepare=None, after=None):
+async def speak(conn, text, prepare=None, after=None, *, sid=None):
     """Say a sentence nobody asked for right now. The robot must be listening. prepare(sid) runs before the text reaches the voice, after() behind it."""
     from core.handle.sendAudioHandle import send_tts_message
     from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
 
     try:
-        sid = conn.sentence_id = uuid.uuid4().hex
+        sid = conn.sentence_id = sid or uuid.uuid4().hex
         conn.client_abort = False
         await send_tts_message(conn, "start")
         conn.client_is_speaking = True
