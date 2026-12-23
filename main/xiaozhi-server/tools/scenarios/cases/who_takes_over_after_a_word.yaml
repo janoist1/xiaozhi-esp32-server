@@ -1,0 +1,11 @@
+about: After a finished word game an unknown second child is asked for the age only, and the offered game goes on
+owner: product
+steps:
+  - say: Lili vagyok, tíz éves. Játsszunk szókitalálót!
+    expect: {mode: game, item: "word|w", age: 10, asks: "no", model_calls: 0}
+  - say: Feladom.
+    expect: {mode: game, model_calls: 0}
+  - say: De most én vagyok Zsombi, engem is kérdezz, valami könnyűt!
+    expect: {asks: age, reply: Zsombi, model_calls: 0}
+  - say: Öt.
+    expect: {mode: game, age: 5, asks: "no", model_calls: 0}

@@ -4,8 +4,8 @@ seed:
   family: [{name: Peti, age: 7}]
 steps:
   - say: Kvízezzünk!
-    expect: {reply: hány éves}
+    expect: {asks: name, model_calls: 0}
   - say: Lili vagyok, és kilenc éves.
-    expect: {mode: quiz, age: 9, family_lacks: Lili}
+    expect: {mode: quiz, age: 9, asks: "no", model_calls: 0, family_lacks: Lili}
   - say: "{answer}"
     expect: {mode: quiz, model_calls: 0, family_lacks: Lili, family_has: Peti}

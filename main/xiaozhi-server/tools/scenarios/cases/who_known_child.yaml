@@ -1,0 +1,13 @@
+about: A child of the family says the name, is greeted and starts at the right level without a question about the age
+owner: product
+seed:
+  family: [{name: Zsófi, age: 11}, {name: Bence, age: 6}]
+steps:
+  - say: Mondj egy találós kérdést!
+    expect: {asks: name, model_calls: 0}
+  - say: Zsófi.
+    expect: {mode: riddle, age: 11, asks: "no", model_calls: 0, reply: Zsófi, solution_hidden: true}
+  - say: Feladom.
+    expect: {model_calls: 0}
+  - say: Kvízezzünk!
+    expect: {mode: quiz, age: 11, asks: "no", model_calls: 0}

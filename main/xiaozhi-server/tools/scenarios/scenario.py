@@ -141,7 +141,7 @@ class Player:
         return self.services.homes[self.case["name"]].calls
 
     async def _say(self, text):
-        if self.item:
+        if self.item and "answer" in self.item:  # A tale has none.
             wrong = (self.item.get("wrong") or [""])[0]
             text = text.replace("{answer}", self.item["answer"]).replace("{wrong}", wrong)
         if re.search(r"\{(answer|wrong)\}", text):

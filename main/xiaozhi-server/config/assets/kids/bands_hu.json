@@ -2,12 +2,6 @@
   "version": 1,
   "default_age": 4,
   "adult_age": 17,
-  "ask": {
-    "riddle": "Jó, játsszunk! Hogy hívnak, és hány éves vagy?",
-    "story": "Szívesen mesélek! Hogy hívnak, és hány éves vagy?",
-    "riddle_named": "Jó, játsszunk! Hány éves vagy, {name}?",
-    "story_named": "Szívesen mesélek! Hány éves vagy, {name}?"
-  },
   "bands": [
     {
       "id": "4-6",

@@ -3,7 +3,7 @@ for a child who only said "Unom ezt."."""
 import re
 from difflib import SequenceMatcher
 
-from core.kids import games, languages, listener as who, quiz
+from core.kids import first_names, games, languages, listener as who, quiz
 from core.utils import humor
 from core.utils.stop_phrases import fold
 
@@ -97,6 +97,45 @@ def _without(pattern, sentence, move):
         own = set(words) <= set(answer) or abs(len("".join(words)) - len("".join(answer))) < 2 and _joined("".join(answer), words)
         return found[0] if own else " "
     return pattern.sub(one, sentence)
+
+
+def name(said, sentence):
+    """The word of the sentence that the name means (Hanna, though the model wrote Anna), without its ending, else "". A denied one is refused."""
+    from core.kids import listener as who
+
+    wanted = str(said or "").split()[-1:]
+    key = fold(wanted[0]) if wanted else ""
+    spoken = [(word, clause) for clause in re.split(r"[.,!?;:]+", sentence) for word in re.findall(r"[^\W\d_]+", clause)]
+    same = re.compile(rf"{re.escape(key)}(?:[aeo]?t|n[ae]k|(?:v|(\w))[ae]l)?")
+    first = next(iter(re.findall(r"[^\W\d_]+", sentence)), "")
+    spoken = [pair for pair in spoken if fold(pair[0]) not in who.ORDINARY]
+
+    def like_a_name(word):  # "Már" is a little like Marci, and only the start of the sentence.
+        return first_names.is_name(word) or who.inflected(word) and first_names.is_name(who.nominative(word)) or word[0].isupper() and word != first
+    found = next((pair for pair in spoken if key and same.fullmatch(fold(pair[0]))), None) \
+        or next((pair for pair in spoken if key and like_a_name(pair[0]) and any(_alike(key, fold(form)) for form in (pair[0], who.nominative(pair[0]) if who.inflected(pair[0]) else pair[0]))), None)
+    if not found or re.search(rf"\b(?:nem|sem|dehogy)(?: (?:vagyok|en|az?))* {fold(found[0])}\b|\b{fold(found[0])} (?:nem|sem)\b", fold(found[1])):
+        return ""
+    name = wanted[0][:20] if same.fullmatch(fold(found[0])) else who.nominative(found[0]) if who.inflected(found[0]) else found[0]
+    return name[:1].upper() + name[1:]
+
+
+def renames(name, sentence, before):
+    """Whether the sentence clearly gives or corrects the name of a child who has one already: "nem Marci, hanem Mati", "mondtam, hogy Mati",
+    "most én, Mati jövök"."""
+    words, name, before = fold(sentence), re.escape(fold(name)), re.escape(fold(before))
+    return bool(re.search(rf"\b(?:hanem|nevem|hogy|en)(?: az?)? {name}\b|\b{name} (?:jovok|jon(?! (?:haza|ide|el|at|be|fel|vissza|ert)\b))\b|\b{name}(?: vagyok| a nevem|n[ae]k hivnak)\b|\b(?:nem|sem) {before}\b.*\b{name}\b", words)
+                or re.fullmatch(rf"(?:nem )?{name}", words))
+
+
+def age(value, sentence):
+    """The age when it is in the sentence as a number and not denied ("nem hat, hanem hét"), else None."""
+    from core.kids.listener import numeral
+
+    words = fold(re.sub(r"\bhát\b", " ", sentence.lower())).split()
+    words = re.sub(r"\b(?:nem|sem)(?: (?:vagyok|meg|mar|en|is))* \w+", " ", " ".join(words)).split()
+    said = {numeral(re.sub(r"eves\w*$", "", word)) for word in words}
+    return value if isinstance(value, int) and not isinstance(value, bool) and 2 <= value <= 99 and value in said else None
 
 
 def _named(wanted, words):

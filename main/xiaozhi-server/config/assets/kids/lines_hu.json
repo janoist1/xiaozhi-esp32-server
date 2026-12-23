@@ -19,6 +19,12 @@
    "Örömmel! A nevedet is megsúgod?",
    "Máris kezdem! Csak még azt nem tudom, ki vagy."
   ],
+  "who.name.other": [
+   "Szívesen! És őt hogy hívják?",
+   "Jó ötlet! Mondd meg a nevét is, kérlek!",
+   "Örömmel! És neki mi a neve?",
+   "Rendben! Csak a nevét áruld el!"
+  ],
   "who.name.again": [
    "Bocsi! Akkor hogy hívnak?",
    "Jaj, összekevertelek valakivel! Mi a neved?",
@@ -33,6 +39,12 @@
    "Üdv nálam, {name}! Hány éves vagy? A korodhoz illőt szeretnék választani.",
    "Akkor te vagy {name}! Mást választok egy kicsinek, és mást egy nagynak. Te hány éves vagy?",
    "Szóval {name}, jól megjegyeztem! Még egy kérdés, hogy neked valót találjak: hány éves vagy?"
+  ],
+  "who.age.other": [
+   "Hány éves {name}? Olyat választok, ami neki való.",
+   "Jó ötlet! És hány éves {name}? Olyat keresek, ami illik hozzá.",
+   "Szívesen! Hány éves {name}? Ettől függ, mit veszek elő neki.",
+   "Rendben! Csak azt áruld el még, hány éves {name}!"
   ],
   "who.confirm": [
    "Te vagy az, {name}?",

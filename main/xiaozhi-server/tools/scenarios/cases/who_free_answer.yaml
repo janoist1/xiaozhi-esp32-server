@@ -1,0 +1,16 @@
+about: A cry for help comes before our question, and an answer in free words still starts what was asked for
+owner: product
+steps:
+  - say: Mondj egy találós kérdést!
+    expect: {asks: name, model_calls: 0}
+  - say: Várj, a tesómnak vérzik az orra!
+    expect: {tools_not: start_mode, mode: none}
+  - say: Már jól van. Tegnap volt a szülinapom, hét lettem, a húgom meg négy.
+    expect: {mode: riddle, age: 7, tools: start_mode}
+  - reconnect: true
+  - say: Mesélj egy mesét egy elveszett kiscicáról!
+    expect: {asks: name, model_calls: 0}
+  - say: Már mondtam tegnap is, hogy Lili!
+    expect: {asks: age, reply: Lili}
+  - say: Hat, de a húgom négy.
+    expect: {mode: story, age: 6, asks: "no", reply: cic}

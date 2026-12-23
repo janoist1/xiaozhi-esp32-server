@@ -653,8 +653,8 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
     return RiddleMove("wrong", feedback, missed)
 
 
-def current_move(conn, text):
-    game = getattr(conn, "active_riddle", None)
+def current_move(conn, text, game=None):
+    game = game or getattr(conn, "active_riddle", None)
     if not game or game.expired:
         previous = None if game or getattr(conn, "story_active", False) else getattr(conn, "last_humor", None)
         if previous == "get_riddle" and kids.enabled(conn) and _only_level(_transcript(text)):

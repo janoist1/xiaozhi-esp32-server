@@ -1,0 +1,13 @@
+about: A second child answers in a running quiz and takes the next round at its own level
+owner: product
+seed:
+  family: [{name: Zsófi, age: 11}, {name: Zsombor, age: 5}]
+steps:
+  - say: Zsófi vagyok, kvízezzünk!
+    expect: {mode: quiz, age: 11, asks: "no", model_calls: 0}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0}
+  - say: De most én vagyok Zsombi, engem is kérdezz, valami könnyűt!
+    expect: {mode: quiz, age: 5, asks: "no", model_calls: 0, reply: Zsombor, solution_hidden: true}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0}

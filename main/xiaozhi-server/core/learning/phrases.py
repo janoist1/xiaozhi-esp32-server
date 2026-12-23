@@ -3,6 +3,8 @@ import re
 
 from core.utils.exit_phrases import _words
 
+from .catalog import find_subject
+
 _FILLER = r"(?:na|jo|oke|akkor|most|mostmar|mar|ma|mara|robi|mikrobi|kerlek|legyszi|legyszives|koszi|koszonom)"
 _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyul|nyusz))|hazifeladat\w*|lecke\w*)"
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
@@ -75,12 +77,15 @@ _ASIDE = re.compile(
     r"|\b(?:mi|milyen|mondd|mondanad|tudod) (?:\w+ ){0,4}idojaras(?:t|jelentest?)?\b"
     r"|\b(?:lesz|varhato) (?:\w+ )?(?:eso|ho|vihar)\b|\b(?:esni fog|fog esni|esik az eso)\b"
     r"|\bhany fok (?:van|lesz) (?:\w+ )?(?:kint|odakint|bent|ma|holnap|szobaban)\b"
-    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|elnel|es)\b|\btalalos kerdes\w*"
+    r"|\bmikor (?:\w+ ){0,3}(?:busz|villamos|metro|hev|troli|vonat)\w*|\bviccet\b|\bvicc(?:elj|elnel)\b|\b(?:mond|mesel|mutas|tud)\w* (?:\w+ ){0,2}vicces\w*|\btalalos kerdes\w*"
 )
 # The words to translate are not a request: "Fordítsd angolra: tanuljunk együtt!"
 _TRANSLATE = re.compile(r"\b(?:le)?fordit(?:s|sd|sad|od|ani|ana|anad|anal|hatod|hatnad)\b"
                         r"|\bhogy(?:an)? (?:is )?(?:mondjak|mondjuk|mondanad|mondod|mondom|mondanam|van|kell mondani)\b|\bmit jelent\b")
 _QUOTED = re.compile(r"[„“”\"«»][^„“”\"«»]*[“”\"«»]")
+
+
+_LEARNS = re.compile(rf"\b(?:{_HOMEWORK}|(?:tanul|gyakorol|gyakorl|dolgozat|temazaro)\w*|felel(?:ek|ni|unk|es\w*))\b")
 
 
 def _spoken(text):
@@ -95,6 +100,11 @@ def _match(pattern, veto, words):
 def starts(text):
     words = _spoken(text)
     return not _TRANSLATE.search(words) and (_match(_START, _NOT_START, words) or _match(_HELP, _NOT_START, words))
+
+
+def learns(text):
+    """Whether it tells of something to learn: "Holnap dolgozatom lesz. Kvízezzünk!"."""
+    return find_subject(text) is not None or _LEARNS.search(_spoken(text)) is not None
 
 
 def stops(text):

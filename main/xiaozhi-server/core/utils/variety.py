@@ -1,5 +1,6 @@
 """One rule against repetition for the model's replies, read from the dialogue itself. The server's own lines follow core/kids/lines.py."""
 import json
+import re
 
 _REPLIES = 4
 _OPENING = 3  # words
@@ -20,8 +21,13 @@ def _drew(turn):
     return False
 
 
-def note(dialogue):
-    """A few words for the dynamic end of the prompt, or "". dialogue: the messages, the user's present one last or followed by tool calls."""
+def introduces(text):
+    return bool(re.search(r"\b(?:Mikrobi|Robi) vagyok\b", text or ""))
+
+
+def note(dialogue, met=False):
+    """A few words for the dynamic end of the prompt, or "". dialogue: the messages, the user's present one last or followed by tool calls.
+    met: the server's own line has introduced the robot already."""
     turns = []
     for message in dialogue:
         if getattr(message, "is_temporary", False):  # Built-in examples and reminders: nobody said them.
@@ -30,13 +36,15 @@ def note(dialogue):
             turns.append([])
         elif turns:
             turns[-1].append(message)
+    met = met or any(introduces(_content(m)) for turn in turns for m in turn if m.role == "assistant")
+    once = "You have said your own name already: do not introduce yourself again, not even to somebody new." if met else ""
     openings = []
     for turn in turns[:-1][-_REPLIES:]:
         said = next((words for m in turn if m.role == "assistant" and (words := [w for w in _content(m).split() if any(map(str.isalnum, w))])), None)
         if said:
             openings.append(" ".join(said[:_OPENING])[:40])
     if not openings:
-        return ""
+        return once
     text = f"Your last replies began (data): {json.dumps(openings, ensure_ascii=False)}. Begin differently, and repeat no sentence of yours word for word."
     rounds = 0
     for turn in reversed(turns[:-1]):
@@ -46,4 +54,4 @@ def note(dialogue):
     if rounds >= 2:
         text += (f" You have just made {rounds} drawings in a row. If this is one more, say at most a few words, such as \"Tessék!\" or \"Kész is van!\", "
                  "or one remark about the picture; no announcement.")
-    return text
+    return f"{text} {once}".strip()

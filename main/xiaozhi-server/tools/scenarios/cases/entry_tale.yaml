@@ -4,4 +4,4 @@ board: true
 speed: 4
 steps:
   - say: Nyolc éves vagyok, és kérek egy messét!
-    expect: {mode: story, age: 8, item: ^t\d, reply_not: hány éves, scenes: 2}
+    expect: {mode: story, age: 8, item: ^t\d, asks: "no", scenes: 2}

@@ -17,8 +17,13 @@ import os
 import re
 import threading
 
+from core.utils.stop_phrases import fold
+
 _STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
+_MONDANA = re.compile(r"\bmondana\b", re.IGNORECASE)
+_BESIDE = r"(?:(?:akkor|na|jo|kerem|kedves|robi|mikrobi|most|meg|esetleg|az?|egy|szep|rovid|magyar|esti|(?!ennek|annak)\w+n[ae]k(?:em|unk)?|nekem|nekunk) )*"
+_POLITE = re.compile(rf"{_BESIDE}mondana {_BESIDE}(?:nep)?meset(?: (?:az?|kerem|robi|mikrobi|nekem|nekunk|\w+n[ae]k))*")
 _GO_ON = re.compile(r"\bfolytas|\bfolytatn|\btovább\b|\bmég\s+egy|\bmég\b|\bés\s+aztán\b|\bmi\s+történt\b",
                     re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.!?…][\"'”»)\s]*$")
@@ -104,7 +109,14 @@ def enabled(conn):
 
 
 def is_story_request(text):
+    if text and _MONDANA.search(text):
+        return asks_politely(text)
     return bool(text) and bool(_STORY.search(text)) and not _NOT_STORY.search(text)
+
+
+def asks_politely(text):
+    """"Mondana egy mesét az unokámnak?" to the robot, with nobody else named as the one who would tell it."""
+    return bool(_POLITE.fullmatch(fold(text)))
 
 
 def is_story_control(text):

@@ -34,6 +34,9 @@ class Lines:
             self._last[key] = bag.pop()
             return self._last[key]
 
+    def last(self, key):
+        return self._last.get(key, "")
+
     def once(self, key):
         """A line that this conversation has not heard yet, or None when all were said."""
         with self._lock:

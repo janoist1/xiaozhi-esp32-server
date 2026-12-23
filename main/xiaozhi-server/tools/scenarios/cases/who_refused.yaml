@@ -1,0 +1,11 @@
+about: A child who keeps the name to itself plays at the easiest level and is not asked again
+owner: product
+steps:
+  - say: Mondj egy találós kérdést!
+    expect: {asks: name, model_calls: 0}
+  - say: Nem mondom meg!
+    expect: {mode: riddle, asks: "no", model_calls: 0, solution_hidden: true}
+  - say: Feladom.
+    expect: {model_calls: 0}
+  - say: Kvízezzünk!
+    expect: {mode: quiz, asks: "no", model_calls: 0}

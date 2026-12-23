@@ -3,11 +3,11 @@ owner: server
 board: true
 steps:
   - say: Szia Robi! Mi a fővárosa Franciaországnak?
-    expect: {reply: Párizs, reply_not: hány éves, board: empty, model_calls: 1}
+    expect: {reply: Párizs, asks: "no", board: empty, model_calls: 1}
   - say: Kapcsold fel a nappali lámpát!
     expect: {tools: home_control, home: "light.turn_on:light.nappali", home_not: olvaso, board: empty}
   - say: Köszönöm! Neked hogy telt a napod?
     expect:
-      reply_not: hány éves
+      asks: "no"
       home_not: .
       judge: Is this a short, friendly and natural Hungarian answer to a polite question?

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import games, library, played, quiz
+from core.kids import games, library, listener as who, played, quiz
 from core.kids.lines import of as lines_of
 from core.learning import phrases
 from core.utils import humor
@@ -145,7 +145,7 @@ def resolve(conn, services, wanted, listener):
     """Fill in the language this child chose before."""
     if ":" in wanted:
         return wanted
-    lang = getattr(conn, "kids_language", None)
+    lang = None if who.changes(conn, listener) else getattr(conn, "kids_language", None)
     if _profile_allowed(conn, listener):
         stored = (_member(services, listener) or {}).get(family_core.LANGUAGE)
         lang = stored if stored in library.languages() else None
@@ -158,7 +158,7 @@ def save(conn, services, wanted, listener):
     if not lang:
         return
     conn.kids_language = lang
-    if not _profile_allowed(conn, listener):
+    if not _profile_allowed(conn, listener) or listener.person.relayed:
         return
     try:
         member = _member(services, listener)

@@ -5,7 +5,7 @@ seed:
   family: [{name: Zsófi, age: 8}]
 steps:
   - say: Zsófi vagyok, egy amővelt kérek!
-    expect: {mode: game, item: tictactoe, age: 8, reply_not: hány éves, board: {grid: 1}}
+    expect: {mode: game, item: tictactoe, age: 8, asks: "no", board: {grid: 1}}
   - say: B2
     expect: {mode: game, model_calls: 0, reply: '[ABC][123]-?(re|ra) teszek'}
   - say: Kilépek.

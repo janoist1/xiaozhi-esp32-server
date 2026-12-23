@@ -23,7 +23,7 @@ from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
 SMALL, TEEN = kids.band_for(5), kids.band_for(15)
 WORD = dict(id="w1", band="4-6", category="állat", word="kacsa", syllables=["ka", "csa"], accept=["ruca"], clues=["Tóban úszik.", "Lapos a csőre.", "Azt mondja: háp-háp!"])
 SNAIL = next(r for r in humor._catalog("riddles") if r["id"] == "r0001")
-SLOTS = {"who.age": {"name"}, "who.confirm": {"name"}, "who.hello": {"name"}, "memory.start": {"count", "pairs"}, "memory.won": {"tries"}, "memory.range": {"count"},
+SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}, "who.hello": {"name"}, "memory.start": {"count", "pairs"}, "memory.won": {"tries"}, "memory.range": {"count"},
          "ttt.put": {"cell"}, "ttt.taken": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 EXAMPLES = {"ttt.turn.teach": {"cell", "other", "on"}, "ttt.remind": {"cell"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
@@ -80,8 +80,8 @@ def test_the_file_is_sound():
 
 def test_every_key_in_the_code_exists():
     source = "".join((kids.ASSETS.parents[2] / "core" / name).read_text(encoding="utf-8") for name in (
-        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/modes.py"))
-    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|level)\.[a-z.]+)[\"']", source))
+        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py"))
+    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level)\.[a-z.]+)[\"']", source))
     assert used and used <= lines.catalog().keys()
 
 
@@ -866,6 +866,11 @@ def message(role, content=None, calls=None, **known):
     return NS(role=role, content=content, tool_calls=calls, **known)
 
 
+def test_the_robot_tells_its_name_once():
+    said = [message("user", "Szia, Lili vagyok!"), message("assistant", "Szia, Lili! Én Mikrobi vagyok, de hívhatsz Robinak is."), message("user", "Zsombi vagyok!")]
+    assert "do not introduce yourself again" in variety.note(said) and "introduce" not in variety.note(said[:1]) and variety.note(said[:1], met=True)
+
+
 def drawing(text):
     call = {"function": {"name": "board_show", "arguments": json.dumps({"ops": [{"op": "draw", "id": "d"}]})}}
     return [message("user", "Rajzolj!"), message("assistant", calls=[call]), message("tool", "queued"), message("assistant", text)]
@@ -1405,8 +1410,8 @@ def test_the_level_belongs_to_one_age():
     child = lambda age: listener.Listener(age=age, source=listener.SAID)  # noqa: E731
     here = NS(kids_level=("7-9", 1))
     assert modes._leveled(here, child(8)).level == 1 and modes._leveled(here, child(12)).level == 0
-    assert modes._wished(NS(), child(8), "Kérek egy nehéz kvízt!", True)[0].level == 1
-    assert modes._wished(NS(), child(8), "Nyolc éves vagyok, kérek egy nehéz kvízt!", True)[0].level == 0
+    assert modes._wished(NS(), child(8), modes._wish("Kérek egy nehéz kvízt!"), True)[0].level == 1
+    assert modes._wished(NS(), child(8), modes._wish("Nyolc éves vagyok, kérek egy nehéz kvízt!"), True)[0].level == 0
 
 
 def test_yes_to_another_game_ends_the_open_one(talk):  # noqa: F811
