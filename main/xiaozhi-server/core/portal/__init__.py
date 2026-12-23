@@ -124,7 +124,7 @@ class Sessions:
         self.lock = threading.Lock()
         self.guard = threading.Lock()
         self.changes = deque()
-        self.robots, self.rows = {}, {}  # as last read or written
+        self.robots, self.rows, self.loaded = {}, {}, False  # as last read or written
         self.numbers = {}
         self.made = {}    # device -> when it got new numbers
         self.wrong = {}   # device -> wrong tries with its code
@@ -168,7 +168,7 @@ class Sessions:
                 original = self._read()
             except Exception:
                 with self.guard:
-                    self.robots, self.rows = {}, {}
+                    self.robots, self.rows, self.loaded = {}, {}, False
                 raise
             data = deepcopy(original)
             now = int(time.time())
@@ -199,7 +199,7 @@ class Sessions:
             if data != original:
                 atomic_json(self.path, data)
             with self.guard:
-                self.robots, self.rows = data["robots"], data["rows"]
+                self.robots, self.rows, self.loaded = data["robots"], data["rows"], True
                 for device, mark in closed.items():
                     if self.closed.get(device) is mark:
                         del self.closed[device]
@@ -373,8 +373,9 @@ class Sessions:
             number = self.numbers[device] = Number(device, binding, digits, time.monotonic() + NUMBER_TTL)
             return number, 0
 
-    def known(self, token):
-        return self.rows.get(digest(token), {}).get("kind") == "session"
+    def known(self, token, kind="session"):
+        """In memory, so that invented cookies and links take no worker and no file. True while the file is not readable: then that decides."""
+        return bool(digest(token)) and (not self.loaded or self.rows.get(digest(token), {}).get("kind") == kind)
 
     def check(self, digits, *, code=None, token=None):
         """The Number these belong to, None for every failure. In memory only: this is all that a wrong try costs."""

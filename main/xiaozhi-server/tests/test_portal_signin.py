@@ -117,6 +117,19 @@ async def test_every_failure_has_the_same_answer_and_costs_nothing(home):
 
 
 @run
+async def test_invented_cookies_and_links_cost_nothing(home):
+    await asyncio.to_thread(home.sessions.reconcile)
+    fake = "A" * 43
+    with patch.object(routes.asyncio, "to_thread", side_effect=AssertionError("a worker")), home.sessions.lock:
+        for value in (fake, "x", ""):
+            auth = {"Cookie": f"{routes.COOKIE}={value}"}
+            for name in ("overview", "history", "sessions", "board"):
+                assert (await home.public.get(API + name, headers=auth)).status == 401
+            assert (await post(home, "logout", {}, auth=auth)).status == 401
+            assert (await post(home, "login", dict(token=value))).status == 401
+
+
+@run
 async def test_number_works_once_under_parallel_requests(home):
     live = number(home)
     body = dict(code=home.codes[0], number=live.digits)

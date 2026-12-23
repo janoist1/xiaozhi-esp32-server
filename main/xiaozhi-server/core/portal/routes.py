@@ -184,17 +184,17 @@ def _mount(app, scopes, base, board_base):
         if SELECTORS.intersection(request.query):
             return error(400)
         params = dict(request.query) if request.method == "GET" else await read_body(request, base)
-        if len(pending) >= WORKERS:
-            return error(503)
-        number = None
-        if action[1] in ("signin", "approve"):  # In memory, so that a flood of wrong tries takes no worker, no lock of the file and no file.
-            token = request.cookies.get(cookie)
-            if action[1] == "approve" and not sessions.known(token):
-                return error(401)
+        # All this is in memory, so that a flood of wrong tries, invented cookies or links takes no worker, no lock of the file and no file.
+        token, number = request.cookies.get(cookie), None
+        if action[1] != "signin" and not (sessions.known(params.get("token"), "login") if action[1] == "login" else sessions.known(token)):
+            return error(401)
+        if action[1] in ("signin", "approve"):
             number = sessions.trusted and (sessions.check(params.get("number"), code=params.get("code")) if action[1] == "signin"
                                            else sessions.check(params.get("number"), token=token))
             if not number:
                 return error(401, FAILED, **({"reason": "number"} if action[1] == "approve" else {}))
+        if len(pending) >= WORKERS:
+            return error(503)
         # Keep counting a cancelled request until its worker actually finishes.
         task = asyncio.create_task(dispatch(request, action, params, number))
         pending.add(task)
