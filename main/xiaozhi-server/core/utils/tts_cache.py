@@ -1,6 +1,6 @@
 """ai-robot: disk cache for short fixed phrases ("Szia!", "Rendben.", error lines) keyed by a text hash.
 
-Key = sha1(engine | voice | rate | pitch | pause | sample rate | text after normalization). Only short texts
+Key = sha1(engine | voice | effective rate and pitch | pause | sample rate | text after normalization). Only short texts
 (max_chars) are cached, and only after a complete synthesis, so a hit always plays the whole phrase.
 Least recently used files beyond max_files are deleted. Files are raw 16-bit mono PCM at the key's rate.
 """

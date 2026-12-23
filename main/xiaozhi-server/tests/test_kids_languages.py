@@ -217,6 +217,7 @@ def test_only_a_multilingual_voice_changes_the_request():
         tts, seen = multi.TTSProvider.__new__(multi.TTSProvider), []
         tts.conn = SimpleNamespace(foreign_speech=("s1", "en-US", ("dog",)), sentence_id="s1", client_abort=False)
         tts.current_sentence_id, tts._down_until, tts.cache = "s1", {}, PhraseCache({"enabled": False})
+        tts.robot_fx_cfg = None
         engine = engines.AzureEngine("azure", {"api_key": "k"})
         engine.stream = lambda text, v, style, rate: seen.append(style) or iter([b"xx"])
         tts.engines = {"azure": engine}

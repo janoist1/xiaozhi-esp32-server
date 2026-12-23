@@ -8,6 +8,9 @@ style = {"rate": percent, "pitch": percent, "pause_ms": ms}. Engines with SSML (
 put the tempo and the story pause into SSML; the others get a speed factor and the pause is appended as
 silence, so story mode sounds the same with every engine. Native rates are resampled (soxr) here.
 
+A voice in `voices` is a plain name or {name, description, rate, pitch, robot_fx}: its own values replace the
+engine's rate and pitch and the router's robot_fx, which stay in force for whatever the voice leaves out.
+
 Errors raise EngineError(transient=...). Secrets come from the engine config or the environment and are
 only sent in request headers (never in a URL, never logged).
 
@@ -90,13 +93,24 @@ class Resampler:
         return out.astype(np.int16).tobytes()
 
 
+def _records(raw):
+    """Voice records from an ID-to-name (or ID-to-record) map or a list."""
+    if isinstance(raw, dict):
+        return [{**v, "id": k} if isinstance(v, dict) else {"id": k, "name": v} for k, v in raw.items()]
+    return raw
+
+
+def voice_tuning(voices):
+    """{voice ID: its own rate, pitch and robot_fx}, only what is set. An empty robot_fx means no effect."""
+    return {str(v["id"]): {k: v[k] for k, kind in (("rate", (int, float)), ("pitch", (int, float)), ("robot_fx", dict))
+                           if isinstance(v.get(k), kind)}
+            for v in _records(voices or ()) if isinstance(v, dict) and v.get("id")}
+
+
 def _voices(cfg, defaults):
     """Public catalog from configured voice records, an ID-to-name map or a list of IDs."""
-    raw = cfg.get("voices") or defaults
-    if isinstance(raw, dict):
-        raw = [{"id": k, "name": v} for k, v in raw.items()]
     out = []
-    for item in raw:
+    for item in _records(cfg.get("voices") or defaults):
         if isinstance(item, str):
             item = {"id": item, "name": item}
         elif not isinstance(item, dict):
@@ -105,8 +119,9 @@ def _voices(cfg, defaults):
         if isinstance(voice_id, (str, int)) and voice_id:
             name = item.get("name")
             voice = {"id": str(voice_id), "name": name if isinstance(name, str) and name else str(voice_id)}
-            if isinstance(item.get("gender"), str):
-                voice["gender"] = item["gender"]
+            for key in ("gender", "description"):
+                if isinstance(item.get(key), str):
+                    voice[key] = item[key]
             if isinstance(item.get("price_per_m"), (int, float)):
                 voice["price_per_m"] = item["price_per_m"]
             out.append(voice)
@@ -131,6 +146,7 @@ class Engine:
         self.cfg = dict(cfg or {})
         self.label = self.cfg.get("label") or self.default_label or name
         self.voices = _voices(self.cfg, self.default_voices)
+        self.tuning = voice_tuning(self.cfg.get("voices"))
         self.rate = int(self.cfg.get("rate") or 0)    # the engine's own base tempo (percent)
         self.pitch = int(self.cfg.get("pitch") or 0)
         if "normalize" in self.cfg:
@@ -162,8 +178,17 @@ class Engine:
                 "price_per_m": self.price_per_m, "ssml": self.ssml}
 
     # -- synthesis
-    def speed(self, style):
-        return max(0.5, min(2.0, 1.0 + (self.rate + int(style.get("rate") or 0)) / 100.0))
+    def prosody(self, voice, style):
+        """(rate, pitch) in percent: the voice's own or the engine's, plus the style's."""
+        own = self.tuning.get(voice, {})
+        return (int(own.get("rate", self.rate)) + int(style.get("rate") or 0),
+                int(own.get("pitch", self.pitch)) + int(style.get("pitch") or 0))
+
+    def robot_fx(self, voice, default):
+        return self.tuning.get(voice, {}).get("robot_fx", default)
+
+    def speed(self, style, voice=None):
+        return max(0.5, min(2.0, 1.0 + self.prosody(voice, style)[0] / 100.0))
 
     def stream(self, text, voice, style, rate_hz):
         """PCM at rate_hz. Non-SSML engines get the story pause as trailing silence."""
@@ -263,8 +288,7 @@ class AzureEngine(Engine):
         return (True, "") if self.api_key else (False, "no Azure key")
 
     def ssml_text(self, text, voice, style):
-        rate = self.rate + int(style.get("rate") or 0)
-        pitch = self.pitch + int(style.get("pitch") or 0)
+        rate, pitch = self.prosody(voice, style)
 
         def toned(chunk):
             return f"<prosody rate='{rate:+d}%' pitch='{pitch:+d}%'>{escape(chunk)}</prosody>" if rate or pitch else escape(chunk)
@@ -321,7 +345,7 @@ class GoogleEngine(Engine):
         audio = {"audioEncoding": "LINEAR16", "sampleRateHertz": rate_hz}
         if self.uses_ssml(voice):
             body = escape(text)
-            rate = self.rate + int(style.get("rate") or 0)
+            rate = self.prosody(voice, style)[0]
             if rate:
                 body = f"<prosody rate='{100 + rate}%'>{body}</prosody>"
             if int(style.get("pause_ms") or 0) > 0:
@@ -329,7 +353,7 @@ class GoogleEngine(Engine):
             source = {"ssml": f"<speak>{body}</speak>"}
         else:
             source = {"text": text}
-            audio["speakingRate"] = round(self.speed(style), 2)
+            audio["speakingRate"] = round(self.speed(style, voice), 2)
         return {"input": source, "voice": {"languageCode": lang, "name": voice}, "audioConfig": audio}
 
     def _synth(self, text, voice, style, rate_hz):
@@ -430,7 +454,7 @@ class PiperEngine(Engine):
         except Exception as e:
             raise EngineError(f"Piper load failed: {type(e).__name__}", transient=False) from e
         with lock:  # one synthesis per model at a time
-            audio = tts.generate(text, sid=0, speed=self.speed(style))
+            audio = tts.generate(text, sid=0, speed=self.speed(style, voice))
         samples = np.clip(np.asarray(audio.samples, dtype=np.float32), -1.0, 1.0)
         return iter([(samples * 32767).astype(np.int16).tobytes()]), audio.sample_rate
 
@@ -459,7 +483,7 @@ class ServiceEngine(Engine):
 
     def _synth(self, text, voice, style, rate_hz):
         headers = {"Content-Type": "application/json", **self._auth_headers()}
-        body = {"engine": self.engine, "text": text, "voice": voice, "speed": round(self.speed(style), 3),
+        body = {"engine": self.engine, "text": text, "voice": voice, "speed": round(self.speed(style, voice), 3),
                 "language": "hu"}
         resp = self._post(self.url + "/v1/tts", headers=headers, data=json.dumps(body), stream=True)
         native = int(resp.headers.get("X-Sample-Rate") or 24000)
@@ -493,7 +517,7 @@ class EdgeEngine(Engine):
         import edge_tts
         from pydub import AudioSegment
 
-        rate = self.rate + int(style.get("rate") or 0)
+        rate = self.prosody(voice, style)[0]
 
         async def fetch():
             audio = b""
@@ -511,7 +535,7 @@ class EdgeEngine(Engine):
         seg = AudioSegment.from_file(io.BytesIO(mp3), format="mp3").set_channels(1).set_sample_width(2)
         return iter([seg.raw_data]), seg.frame_rate
 
-    def speed(self, style):
+    def speed(self, style, voice=None):
         return 1.0  # rate goes into the edge request itself
 
 
@@ -536,7 +560,7 @@ class OpenAIEngine(Engine):
         if not self.api_key:
             raise EngineError("OpenAI: no key", transient=False)
         body = {"model": self.model, "voice": voice, "input": text, "response_format": "pcm",
-                "speed": round(self.speed(style), 2)}
+                "speed": round(self.speed(style, voice), 2)}
         if self.cfg.get("instructions"):
             body["instructions"] = self.cfg["instructions"]
         resp = self._post(self.base_url + "/audio/speech", stream=True, data=json.dumps(body),
@@ -569,7 +593,7 @@ class ElevenLabsEngine(Engine):
         voice_path = quote(voice, safe="")
         native = rate_hz if rate_hz in (16000, 22050, 24000, 44100) else 24000
         body = {"text": text, "model_id": self.model, "language_code": "hu",
-                "voice_settings": {"speed": round(max(0.7, min(1.2, self.speed(style))), 2)}}
+                "voice_settings": {"speed": round(max(0.7, min(1.2, self.speed(style, voice))), 2)}}
         resp = self._post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_path}/stream?output_format=pcm_{native}",
                           headers={"xi-api-key": self.api_key, "Content-Type": "application/json"},
                           data=json.dumps(body), stream=True)

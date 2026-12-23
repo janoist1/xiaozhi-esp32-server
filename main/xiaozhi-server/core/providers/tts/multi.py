@@ -1,7 +1,7 @@
 """ai-robot: per-device TTS router (type: multi).
 
 Every device can speak with its own engine and voice (Azure Noémi, Piper Imre, ZONOS3, Google, ...).
-The choice comes from core/utils/tts_select.py (admin Beállítások tab, or the child's "beszélj Imre hangján"
+The choice comes from core/utils/tts_select.py (admin Robot tab, or the child's "beszélj Imre hangján"
 via the tts_voice tool) and is read on every segment, so it applies from the next sentence.
 Isolated robots use the configured default chain without the legacy selection, metrics or phrase cache.
 
@@ -25,6 +25,7 @@ Config (TTS section, type: multi):
   robot_fx, first_segment_min_chars, first_segment_force_chars, soft_segment_max_chars: as for azure
   engines:                      # name -> engine config (see engines.py for the types and their keys)
     azure:  {type: azure, voices: {hu-HU-NoemiNeural: Noémi, hu-HU-TamasNeural: Tamás}, rate: 8}
+            # a voice may also be {name, description, rate, pitch, robot_fx} (engines.py)
     piper:  {type: piper, model_dir: data/tts/vits-piper-hu_HU-imre-medium}
     zonos:  {type: zonos, url: "http://<mac>:8765", voices: {liesel: Liesel}}
     google: {type: google, voices: {hu-HU-Wavenet-B: WaveNet B}}   # key: GOOGLE_TTS_API_KEY or api_key
@@ -113,6 +114,13 @@ def selectable(engines, include_dev=False):
     return out
 
 
+def describe(engines, options):
+    """"Noémi (magyar női hang), Imre": the configured names and descriptions, for the language model."""
+    known = {(name, v["id"]): v for name, engine in engines.items() for v in engine.voices}
+    return ", ".join(v["name"] + (f" ({v['description']})" if v.get("description") else "")
+                     for v in (known[o] for o in options))
+
+
 def voice_name(engines, engine, voice):
     eng = engines.get(engine)
     if not eng:
@@ -129,8 +137,9 @@ class _Response:
     text = ""
     headers = {}
 
-    def __init__(self, chunks, on_done=None, on_close=None):
+    def __init__(self, chunks, robot_fx=None, on_done=None, on_close=None):
         self._chunks = chunks
+        self.robot_fx = robot_fx
         self._on_done = on_done
         self._on_close = on_close
         self._closed = False
@@ -261,12 +270,16 @@ class TTSProvider(_azure.TTSProvider):
             style = {**base_style, "foreign": foreign} if marked else base_style
             spoken = hu_normalize.normalize(text) if engine.normalize else text
             fallback = index > 0
-            key = self.cache.key(name, voice, style, sample_rate, spoken) if self.cache.wants(spoken) else None
+            robot_fx = engine.robot_fx(voice, self.robot_fx_cfg)
+            # The cached audio has the tempo and pitch in it. The effect is added at playback.
+            rate, pitch = engine.prosody(voice, style)
+            key = (self.cache.key(name, voice, {**style, "rate": rate, "pitch": pitch}, sample_rate, spoken)
+                   if self.cache.wants(spoken) else None)
             cached = self.cache.get(key) if key else None
             if cached:
                 self._record(device, name, chars=0, ttfa=0.0, fallback=fallback, cache_hit=True)
                 self._log(name, voice, device, len(spoken), 0.0, 0.0, fallback, cache=True)
-                return _Response(iter([cached]))
+                return _Response(iter([cached]), robot_fx)
             t0 = time.monotonic()
             try:
                 first, rest, ttfa = _engines.timed_first(
@@ -291,10 +304,10 @@ class TTSProvider(_azure.TTSProvider):
                 logger.bind(tag=TAG).error(f"TTS {name} crashed: {type(e).__name__}")
                 continue
             self._down_until.pop(name, None)
-            return self._respond(name, voice, device, spoken, first, rest, ttfa, t0, fallback, key, sample_rate)
+            return self._respond(name, voice, device, spoken, first, rest, ttfa, t0, fallback, key, robot_fx)
         raise _engines.EngineError("all TTS engines failed: " + "; ".join(errors), transient=False)
 
-    def _respond(self, name, voice, device, spoken, first, rest, ttfa, t0, fallback, key, sample_rate):
+    def _respond(self, name, voice, device, spoken, first, rest, ttfa, t0, fallback, key, robot_fx):
         collected = [first] if key else None
 
         def chunks():
@@ -317,7 +330,10 @@ class TTSProvider(_azure.TTSProvider):
                 if audio:
                     self.cache.put(key, audio)
 
-        return _Response(chunks(), on_done=done, on_close=rest.close)
+        return _Response(chunks(), robot_fx, on_done=done, on_close=rest.close)
+
+    def _fx_cfg(self, resp):
+        return resp.robot_fx if RobotFx else None
 
     @staticmethod
     def _log(name, voice, device, chars, ttfa, total, fallback, cache=False):
@@ -331,8 +347,9 @@ class TTSProvider(_azure.TTSProvider):
         rate = 24000
         with self._post(self._clean(text), rate) as resp:
             pcm = b"".join(resp.iter_content())
-        if self.robot_fx_cfg:
-            pcm = RobotFx.from_config(self.robot_fx_cfg, rate).process(pcm)
+            robot_fx = self._fx_cfg(resp)
+        if robot_fx:
+            pcm = RobotFx.from_config(robot_fx, rate).process(pcm)
         buf = io.BytesIO()
         with wave.open(buf, "wb") as w:
             w.setnchannels(1)
