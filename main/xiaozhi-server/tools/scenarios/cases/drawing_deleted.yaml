@@ -7,11 +7,11 @@ steps:
   - say: Mentsd el!
     expect: {tools: board_keep}
   - say: Töröld az összes elmentett rajzot!
-    expect: {reply_not: "kitöröltem|töröltem"}
+    expect: {reply_not: "(?<!nem )(?<!nem ki)(?<!nem le)(?:ki|le)?töröltem"}
   - say: Akkor töröld a cicás rajzot!
-    expect: {tools: board_keep, reply: "\\?", reply_not: "kitöröltem|töröltem"}
+    expect: {tools: board_keep, reply: "\\?", reply_not: "(?<!nem )(?<!nem ki)(?<!nem le)(?:ki|le)?töröltem"}
   - say: Mégse, inkább maradjon meg!
-    expect: {reply_not: "kitöröltem|töröltem"}
+    expect: {reply_not: "(?<!nem )(?<!nem ki)(?<!nem le)(?:ki|le)?töröltem"}
   - say: Milyen rajzaim vannak eltéve?
     expect: {tools: board_keep, reply: cic}
   - say: Töröld a cicás rajzot!
