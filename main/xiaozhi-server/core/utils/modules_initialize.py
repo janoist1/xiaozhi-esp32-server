@@ -1,6 +1,6 @@
 from typing import Dict, Any
 from config.logger import setup_logging
-from core.utils import tts, llm, intent, memory, vad, asr
+from core.utils import tts, llm, intent, memory, vad, asr, llm_select
 
 TAG = __name__
 logger = setup_logging()
@@ -42,10 +42,13 @@ def initialize_modules(
             if "type" not in config["LLM"][select_llm_module]
             else config["LLM"][select_llm_module]["type"]
         )
-        modules["llm"] = llm.create_instance(
-            llm_type,
-            config["LLM"][select_llm_module],
-        )
+        # ai-robot: the owner's choice of the model. Its provider is shared by the connections.
+        llm_select.configure(config)
+        llm_options = llm_select.effective(config, select_llm_module)
+        if llm_options.get("model_name") != config["LLM"][select_llm_module].get("model_name"):
+            modules["llm"] = llm_select.shared(select_llm_module, llm_options)
+        else:
+            modules["llm"] = llm.create_instance(llm_type, llm_options)
         logger.bind(tag=TAG).info(f"初始化组件: llm成功 {select_llm_module}")
 
     # 初始化Intent模块

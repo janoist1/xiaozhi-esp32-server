@@ -9,9 +9,9 @@ from aiohttp import web
 
 from core import households
 from core.device_scope import private_logs
-from core.admin import audio, diagnostics, kids, tts, voices
+from core.admin import audio, diagnostics, kids, model, tts, voices
 from core.admin.services import DrawingGone, Services, household_name
-from core.utils import turn_record
+from core.utils import llm_select, turn_record
 from core.board.kept import Unreadable
 from core.board.links import CONFIG_HINT, links, public_base, qr_svg
 
@@ -24,7 +24,8 @@ TTS_PREVIEW_TIMEOUT = 20.0
 
 
 async def selected_service(request, legacy, scopes):
-    if not request.path.startswith("/api/"):
+    # The language model is one setting of the server, whichever robot is selected on the page.
+    if not request.path.startswith("/api/") or request.path == "/api/model":
         return legacy
     query = request.query
     if any(len(query.getall(k, [])) > 1 for k in ("scope", "device", "device_id", "household", "session_id")):
@@ -119,6 +120,7 @@ def create_app(services, scopes=None, *, ota=None):
 
     app = web.Application(middlewares=[protect])
     preview_slot = asyncio.Semaphore(1)
+    model_slot = asyncio.Semaphore(1)
     portal = getattr(scopes, "portal", None)
     if portal:
         from core.portal import origin
@@ -353,6 +355,34 @@ def create_app(services, scopes=None, *, ota=None):
             cancel.set()
         return web.Response(body=audio_bytes, content_type="audio/wav")
 
+    async def language_model(request):
+        config = scopes.config if scopes else services.config
+        current = await asyncio.to_thread(model.view, config)
+        if request.method == "GET":
+            return web.json_response(current)
+        wanted = request[BODY]["model"]
+        if not current["available"] or wanted not in llm_select.MODELS:
+            raise ValueError("Unknown model")
+        if model_slot.locked():
+            return web.json_response({"error": "Egy ellenőrzés már folyik."}, status=429)
+        await model_slot.acquire()
+        job = asyncio.create_task(asyncio.to_thread(model.answers, config, wanted))
+        # A timed-out request leaves its worker running until the client gives up.
+        job.add_done_callback(lambda _: model_slot.release())
+        try:
+            ok = await asyncio.wait_for(asyncio.shield(job), timeout=model.CHECK_TIMEOUT)
+        except asyncio.TimeoutError:
+            log.warning("Model check timed out for %s", wanted)
+            ok = False
+        if not ok:
+            return web.json_response({"error": f"A {model.label(wanted)} most nem válaszolt, "
+                                               f"ezért marad a {current['label']}."}, status=502)
+        await asyncio.to_thread(llm_select.store, wanted)
+        log.info("Language model changed to %s", wanted)
+        return web.json_response(await asyncio.to_thread(model.view, config))
+
+    for method in ("GET", "PUT"):
+        app.router.add_route(method, "/api/model", language_model)
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/tts", tts_voice)
     app.router.add_post("/api/tts/preview", tts_preview)

@@ -905,6 +905,22 @@ async function voiceSettings(view) {
   view.prepend(...cards);
 }
 
+async function modelSettings(view) {
+  const data = await api("model");
+  if (!data.available) return;
+  const choice = select(data.models.map(m => [m.id, m.label]), data.model);
+  view.prepend(card(title("Nyelvi modell"),
+    small("Most: " + data.label + (data.source === "admin" ? " (az admin panelen beállítva)." : " (a szerver alapbeállítása).")),
+    field("Modell", choice),
+    small("Minden robotra érvényes, a következő beszélgetéstől; újraindítás nem kell." +
+      (data.vision ? " A képeket is ez a modell értelmezi." : "")),
+    row(button("Mentés", () => {
+      if (!choice.value || choice.value === data.model) throw new Error("Nincs változás.");
+      statusLine.textContent = "Ellenőrzés…";
+      return change("model", "PUT", {model: choice.value});
+    }, "primary"))));
+}
+
 async function settings(view) {
   const {tts_voice_enabled, ...data} = await api("settings");
   view.append(small("Csak olvasható · A bizalmas értékeket elrejtettük."));
@@ -915,6 +931,7 @@ async function settings(view) {
     memories: "Emlékek", history: "Előzmények", admin: "Vezérlőpult"};
   for (const [key, value] of Object.entries(data)) view.append(card(title(labels[key] || key), pretty(value)));
   if (tts_voice_enabled && view.isConnected) await voiceSettings(view);
+  if (view.isConnected) await modelSettings(view);
 }
 
 const otaStates = {
