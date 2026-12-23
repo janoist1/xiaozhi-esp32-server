@@ -1180,3 +1180,100 @@ def test_who_would_rather_play_alone_can_end_the_group_first(party):
     ("Bence", "Lili meg a Bence madaras kvízt szeretne", False), ("Lili", "Lili vagyok, ő meg a kutyám, Bence", False)])
 def test_whose_name_is_a_pets(name, text, pet):
     assert group._is_pet(name, text) is pet
+
+
+# --- "Egyedül" ---------------------------------------------------------------------------------------------------------------
+
+def plays_alone(party, first):
+    """No reply names a player from here on, and the quiz is for one."""
+    assert party.group is None and isinstance(party.game, quiz.Quiz) and party.game.right == 0
+    said = [first, party.say(party.right()), party.say(party.wrong() if party.game and not party.game.solved else "Kvízezzünk!")]
+    assert not re.search("Panni|Zsombi", " ".join(said)) and party.group is None
+
+
+@pytest.mark.parametrize("before", [[], ["Marci vagyok, kvízezzünk!"], ["Marci vagyok, kvízezzünk!", "Nem!"]])
+@pytest.mark.parametrize("text", ["Egyedül szeretnék játszani!", "Nem, egyedül szeretnék játszani!", "Egyedül akarok kvízezni!", "Kvízezzünk, de egyedül!"])
+def test_a_plain_alone_ends_the_group_and_starts_the_game_for_one(party, before, text):
+    party.say(TWO)
+    party.say(party.right())
+    for said in before:
+        party.say(said)
+    said = party.say(text)
+    assert party.calls == 0
+    plays_alone(party, said)
+
+
+def test_alone_with_a_name_is_for_that_child(party):
+    party.say(TWO)
+    party.say("Marci vagyok, egyedül szeretnék kvízezni!")
+    assert party.group is None and party.calls == 0 and party.real.kids_person.name == "Marci" and party.game.item["band"] == "10-13"
+
+
+def test_alone_with_another_game(party):
+    party.say(TWO)
+    party.say("Egyedül szeretnék szókitalálót játszani!")
+    assert party.group is None and isinstance(party.game, games.WordGame)
+
+
+def test_alone_without_a_game_brings_the_offer(party):
+    party.say("Panni és Zsombi vagyunk!")
+    said = party.say("Egyedül szeretnék játszani!")
+    assert said and party.group is None and party.calls == 0 and not re.search("Panni|Zsombi", said)
+
+
+@pytest.mark.parametrize("before", [[], ["Marci vagyok, kvízezzünk!"], ["Marci vagyok, kvízezzünk!", "Nem!"]])
+@pytest.mark.parametrize("arguments", [dict(kind="quiz"), dict(kind="quiz", players=[dict(name="Marci")]), dict(kind="quiz", who="Marci")])
+def test_alone_through_the_model_starts_for_one(party, before, arguments):
+    party.say(TWO)
+    for said in before:
+        party.say(said)
+    said = party.say("Hát, tudod, én most inkább csak úgy egyedül játszanék veled valamit!", [("start_mode", arguments)])
+    assert party.calls == 1
+    plays_alone(party, said)
+
+
+@pytest.mark.parametrize("text", ["Nem akarok egyedül játszani!", "Egyedül kell játszani?", "Tegnap egyedül voltam otthon."])
+def test_another_alone_leaves_the_group(party, text):
+    party.say(TWO)
+    party.say(text, "Értem!")
+    assert names(party) == ["Panni", "Zsombi"] and party.calls == 1
+
+
+def test_alone_that_is_cut_off_ends_the_group_all_the_same(party):
+    party.say(TWO)
+    party.say("Egyedül szeretnék játszani!", heard=False)
+    assert party.group is None
+
+
+# --- Round three --------------------------------------------------------------------------------------------------------------
+
+def test_a_stop_in_a_lesson_after_a_guest_is_for_the_lesson(party):
+    party.say(TWO)
+    party.say("De én Marci vagyok!", "Szia, Marci! Beszállsz?")
+    party.say("Tanuljunk matekot!", "Jó! Mennyi kettő meg három?")
+    assert party.real.lesson
+    said = party.say("Hagyjuk abba!", "Rendben, ügyes voltál!")
+    assert not has(said, "group.end") and party.calls == 1 and (party.real.lesson is None or party.real.lesson.ending)
+
+
+def test_a_wake_drops_the_question_to_the_guest(party):
+    party.say(TWO)
+    party.say("Marci vagyok, kvízezzünk!")
+    humor.retire(party.real)
+    party.real._humor_cancelled = False
+    assert party.group.guest == party.group.asked == "" and names(party) == ["Panni", "Zsombi"]
+
+
+def test_a_players_name_with_a_wish_settles_it(party):
+    party.say(TWO)
+    party.say("Marci vagyok, kvízezzünk!")
+    party.say("Zsombi vagyok, kvízezzünk!", "Jó!")
+    assert party.group.guest == "" and has(party.say(party.right()), "group.next")
+
+
+def test_a_guest_does_not_swallow_the_question_for_the_age(party):
+    party.say("Lili és Bence vagyunk, kvízezzünk!")
+    party.say("Marci vagyok, kvízezzünk!")
+    assert has(party.say("Nem!"), "group.age") and party.group.asked == group.AGE
+    party.say("Hét.")
+    assert party.group.player.age == 7 and party.game.item["band"] == "7-9"
