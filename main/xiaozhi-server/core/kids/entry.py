@@ -64,7 +64,8 @@ def only_to_play(conn):
     model passes on players in the same answer. Everybody else is stored as usual."""
     if not available(conn):
         return False
-    message = next((m for m in reversed(conn.dialogue.dialogue) if m.role == "user" and isinstance(m.content, str)), None)
+    said = getattr(getattr(conn, "dialogue", None), "dialogue", None) or ()
+    message = next((m for m in reversed(said) if m.role == "user" and isinstance(m.content, str)), None)
     if not message:
         return False
     now = group.current(conn)
