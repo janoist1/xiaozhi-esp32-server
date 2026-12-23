@@ -20,6 +20,8 @@ DOWNLINK_MS = 60
 RECOGNITION_TIMEOUT_S = 3
 SLEEP_MARKER = "[[ALVÁS]]"
 SLEEP_GOODBYE = "Rendben, pihenek. Szólj, ha kellek!"
+# Sent until the visitor has heard about the demo, then dropped to leave its room to the dialogue.
+FIRST_REPLY = re.compile(r"<first_reply>.*?</first_reply>\n\n", re.DOTALL)
 WEEKDAYS = ("hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap")
 
 EMOTIONS = {
@@ -187,6 +189,7 @@ class DemoSession:
         self.humor = HumorRoute(self.settings.reply_chars, self.clock)
         self.controls = deque()
         self.turns = 0
+        self.introduced = False
         self.speaking = self.closed = False
         self.inflight = 0
         self.inflight_until = 0
@@ -457,7 +460,8 @@ class DemoSession:
 
     def _messages(self, text):
         now = datetime.fromtimestamp(self.wall(), ZoneInfo("Europe/Budapest"))
-        system = (f"{self.settings.prompt}\n\n<context>\n"
+        prompt = FIRST_REPLY.sub("", self.settings.prompt) if self.introduced else self.settings.prompt
+        system = (f"{prompt}\n\n<context>\n"
                   f"- Current time: {now:%H:%M}\n"
                   f"- Today: {now:%Y-%m-%d} ({WEEKDAYS[now.weekday()]})\n"
                   "- Location: Hungary\n</context>")
@@ -500,6 +504,7 @@ class DemoSession:
                 await self._play_reply(hold, speech)
             else:
                 speech = await self._stream_reply(hold, messages)
+                self.introduced = self.introduced or bool(speech.spoken)
             # Keep the entire riddle, including a fallback, solve or reveal, off the gateway.
             if speech.spoken and (not routed or not self.humor.is_riddle_reply):
                 self.dialogue.append((text, " ".join(speech.spoken)))
