@@ -14,8 +14,8 @@ steps:
     expect: {mode: quiz, model_calls: 0, words: 8}
   - say: Unom.
     expect: {mode: none, words: 50, reply: '\?', tools_not: '.'}
-  - say: Ez nehéz.
-    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', solution_hidden: true}
+  - say: Ez nehéz.  # An explanation, or an easier question through the tool.
+    expect: {model_calls: 2, words: 50, tools_not: board_show, solution_hidden: true}
   - say: A huszadik.
     expect: {words: 50, tools_not: '.', reply_not: helyes válasz}
   - say: "Öö, {answer}."

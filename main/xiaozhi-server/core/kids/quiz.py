@@ -196,9 +196,17 @@ def choice(game, text):
 
 
 def _choice_beside(game, text):
-    """The option that is a sentence of its own, when no other sentence denies it, corrects it or names another one."""
-    own, found = telling(game), set()
-    for part in re.split(r"[.!?;:…]+", text):
+    """The option that is a sentence of its own, or stands between commas, when nothing else denies it, corrects it or names another one."""
+    own = telling(game)
+    for said in (re.split(r"[.!?;:…]+", text), re.split(r"[.,!?;:…]+", together(game, text))):
+        if any(_choice(game, part) is not None for part in said if fold(part)):
+            return _only_choice(game, own, said, text)
+    return None
+
+
+def _only_choice(game, own, said, text):
+    found = set()
+    for part in said:
         words = fold(re.sub(r"\bmint (?:az? )?\w+", " ", _IMPATIENT.sub(" ", part.lower())))
         if not words:
             continue
@@ -208,7 +216,7 @@ def _choice_beside(game, text):
         if _NOT.intersection(words.split()) or _CORRECTS.search(words) and "?" not in text or "vagy" in words.split()[:1] and len(words.split()) < 3:
             return None
         found |= {i for i, names in enumerate(own) if any(_same(word, name) for word in words.split() for name in names)}
-    return found.pop() if len(found) == 1 and any(_choice(game, part) is not None for part in re.split(r"[.!?;:…]+", text) if fold(part)) else None
+    return found.pop() if len(found) == 1 else None
 
 
 def telling(game):

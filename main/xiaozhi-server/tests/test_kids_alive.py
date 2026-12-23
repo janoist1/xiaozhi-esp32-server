@@ -1255,7 +1255,7 @@ def test_a_failed_or_silent_model_still_leaves_the_true_picture(talk, answer, fa
     assert "Megfejtés" not in shown(b)
     boards.settle(real, "older")
     assert "Megfejtés" not in shown(b)
-    if fails:  # The apology is heard, or the voice is down, too, and only the turn ends.
+    if answer or fails:  # The server's own reply is heard, or the voice is down, too, and only the turn ends.
         packet(real, sid, next(text for m in real.queued if (text := getattr(m, "content_detail", "")) and FILLER not in text))
     else:
         boards.settle(real, sid)
@@ -1369,11 +1369,13 @@ def test_a_passed_on_move_beside_a_question_is_spoken_by_the_model(talk):  # noq
     assert "judged the move already" not in state.block(real)
 
 
-def test_a_failed_model_leaves_the_result_to_the_server(talk):  # noqa: F811
+@pytest.mark.parametrize("answer, fails", [("", True), ("", False), ("\n", False)])
+def test_a_failed_or_silent_model_leaves_the_result_to_the_server(talk, answer, fails):  # noqa: F811
     real, b, say = talk
-    judged_turn(real, say, b, filler=False, answer="", fails=True)
+    judged_turn(real, say, b, filler=False, answer=answer, fails=fails)
     said = [text for m in real.queued if (text := getattr(m, "content_detail", None))]
-    assert len(said) == 1 and has(said[0], "quiz.right") and real.dialogue.dialogue[-1].content == said[0]
+    said = [text for text in said if text.strip()]
+    assert len(said) == 1 and has(said[0], "quiz.right") and said[0] in [m.content for m in real.dialogue.dialogue]
     with patch.object(real.llm, "response_with_functions", side_effect=RuntimeError("down")):
         real.queued.clear()
         real.chat("Miért kék az ég?")
@@ -1416,3 +1418,85 @@ def test_yes_to_another_game_ends_the_open_one(talk):  # noqa: F811
     say("Igen.", [("start_mode", dict(kind="menu"))])
     play(real)
     assert isinstance(real.active_riddle, games.Offer) and "amőba" in real.said[0]
+
+
+RIGHT = "A kék bálna! Hol lakik?"
+
+
+@pytest.mark.parametrize("answers, own", [
+    ([[("direct_answer", dict(response="Az bizony, az óceánban lakik!"))]], False), ([[("direct_answer", dict(response=""))]], True),
+    ([[("start_mode", dict(kind="move", topic="a kék bálna"))], ""], True)])
+@pytest.mark.parametrize("viewer", [False, True])
+def test_the_result_of_a_judged_move_is_said_exactly_once(talk, answers, own, viewer):  # noqa: F811
+    real, b, say = talk
+    if viewer:
+        b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = replace(WHALE, last_move=time.monotonic())
+    say(RIGHT.replace("!", "?") if len(answers) > 1 else RIGHT, *answers)
+    said = "".join(getattr(m, "content_detail", None) or "" for m in real.queued)
+    assert real.active_riddle.solved and has(said, "quiz.right") is own and said.count("az óceánban lakik!") == (not own)
+    assert said.count(WHALE.item["explanation"]) == own
+
+
+@pytest.mark.parametrize("viewer", [False, True])
+def test_a_direct_answer_cut_off_by_a_failure_is_not_followed_by_the_result(talk, viewer):  # noqa: F811
+    real, b, say = talk
+    if viewer:
+        b.subscribe()
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = replace(WHALE, last_move=time.monotonic())
+
+    def breaks(*args, **kwargs):
+        yield None, [NS(index=0, id="1", function=NS(name="direct_answer", arguments='{"response": "Az bizony, az óceánban lakik'))]
+        raise RuntimeError("down")
+    with patch.object(real.llm, "response_with_functions", side_effect=breaks):
+        real.queued.clear()
+        real.chat(RIGHT)
+    said = "".join(getattr(m, "content_detail", None) or "" for m in real.queued)
+    assert "Az bizony, az" in said and WHALE.item["explanation"] not in said
+
+
+def test_the_server_adds_nothing_when_the_model_has_begun(talk):  # noqa: F811
+    real, b, say = talk
+    real.kids_judged, real.sentence_id = ("s", "Talált!"), "s"
+    real.tts.store_tts_text("s", "Eltaláltad!")
+    assert not real._say_judged("s")
+    real.tts.store_tts_text("s", "")
+    real._judged_begun = "s"
+    assert not real._say_judged("s")
+    real._judged_begun = None
+    assert real._say_judged("s") and not real._say_judged("s") and not real._say_judged("other")
+
+
+@pytest.mark.parametrize("kind, text", [(kind, f"{move}! {rest}") for kind, move in MOVE.items() if move for rest in (
+    "Te jössz!", "Most te jössz!", "Köszönöm!", "Köszi!", "Kész!", "Mindjárt nyerek!", "Remélem jó lesz!", "Szerencsét!", "Hihi, most figyelek!", "Mondtam már!", "Ezt választom!")] + [
+    ("riddle", "Csiga! Mert háza van!"), ("riddle", "Mondtam már, csiga!"), ("riddle", "Szerintem csiga, mert lassú!"), ("word", "Kacsa! Mert úszik!"), ("tictactoe", "Nem tudom, talán a B2."),
+    ("tictactoe", "Kérlek, C1!"), ("quiz", "Mondtam már, a nyolc!"), ("quiz", "Nyolc, kérlek!"), ("quiz", "Nem tudom, talán a hat."), ("riddle", "Nem tudom, segíts!"), ("word", "Nem jut eszembe! Segíts!")])
+def test_ordinary_words_beside_a_move_need_no_model(kind, text):
+    game = OPEN[kind]()
+    assert humor.current_move(player(game), text).action in remarks.JUDGED and not remarks.beside(game, text)
+
+
+@pytest.mark.parametrize("game, text", [
+    (WHALE, "A kék bálna! Mert az elefánt kisebb!"), (WHALE, "A kék bálna! Mert vicceltem!"), (WHALE, "A kék bálna, dehogy!"), (WHALE, "A kék bálna, vicceltem!"), (WHALE, "Az elefánt, a kék bálna!"),
+    (WHALE, "A kék bálna, fáj a hasam!"), (WHALE, "A kék bálna! Nem tudom!"), (riddle(), "Csiga! Mert fáj a hasam!"), (riddle(), "Csiga! Mert haza akarok menni!"), (riddle(), "Elestem, segítség!"),
+    (riddle(), "Nem tudom kinyitni, segíts!"), (tictactoe(), "C1! Kész, elég!"), (tictactoe(), "C1! Köszönöm, elég!"), (tictactoe(), "C1! Jössz velem?")])
+def test_the_wider_words_hide_no_wish_and_no_denial(game, text):
+    assert humor.current_move(player(game), text).action == "game_talk"
+
+
+@pytest.mark.parametrize("rest", ["Dehogy, vicceltem!", "Dehogy!", "Kizárt!", "Rossz válasz!", "Rossz!", "Mégse az!", "Hagyjuk abba!", "Unom, hagyjuk abba!", "Tévedés!", "Biztos nem!", "Állj!"])
+def test_a_move_taken_back_in_the_same_sentence_is_not_passed_on(talk, rest):  # noqa: F811
+    for game, move in ((WHALE, "a kék bálna"), (riddle(), "csiga"), (tictactoe(), "C1"), (memory(), "hármas és négyes")):
+        assert not passed_on.supported(game, move, f"{move}! {rest}") and passed_on.supported(game, move, f"{rest} {move}!"), move
+        assert passed_on.supported(game, move, f"{move}! Fáj a hasam!") and passed_on.supported(game, move, f"{move}! Nem?"), move
+    real, b, say = talk
+    start(real, say, "Kvízezzünk!")
+    real.active_riddle = replace(WHALE, last_move=time.monotonic())
+    say(f"A kék bálna! {rest}", [("start_mode", dict(kind="move", topic="a kék bálna"))], "Akkor melyik?")
+    assert not real.active_riddle.solved and real.active_riddle.right == 0
+
+
+def test_the_model_is_told_that_an_unknown_place_is_no_move():
+    assert "not among the choices above is no move" in told(question())

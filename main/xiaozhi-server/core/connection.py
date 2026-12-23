@@ -312,6 +312,7 @@ class ConnectionHandler:
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
+        self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
         self._refused_move = None  # the turn in which the model has to answer without start_mode
         self._mode_opening = None  # (turn, first words) of a mode that the model started
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
@@ -1588,9 +1589,9 @@ class ConnectionHandler:
         return True
 
     def _say_judged(self, sid):
-        """The server's own reply to a judged move when the model failed before it said a word. False: there is none."""
+        """The server's own reply to a judged move when the model failed or ended before it said a word. False: there is none, or something was said."""
         judged, text = getattr(self, "kids_judged", None) or (None, "")
-        if judged != sid or not text:
+        if judged != sid or not text or getattr(self, "_judged_begun", None) == sid or self.tts.get_tts_text(sid):
             return False
         self.tts.tts_text_queue.put(
             TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.MIDDLE, content_type=ContentType.TEXT, content_detail=text))
@@ -1774,7 +1775,7 @@ class ConnectionHandler:
             turn_record.flag(self, current_sentence_id, "error")  # ai-robot: LLM failure
             if self._turn_cancelled(current_sentence_id):
                 return
-            if response_message or not self._say_judged(current_sentence_id):
+            if "".join(response_message).strip() or not self._say_judged(current_sentence_id):
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
@@ -1933,6 +1934,7 @@ class ConnectionHandler:
                                         if self._turn_cancelled(current_sentence_id):
                                             return True
                                         tc["_da_sent"] = safe_end
+                                        self._judged_begun = current_sentence_id
                                         self.tts.tts_text_queue.put(
                                             TTSMessageDTO(
                                                 sentence_id=current_sentence_id,
@@ -2076,6 +2078,7 @@ class ConnectionHandler:
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
+                        self._say_judged(current_sentence_id)  # An empty direct_answer.
                         if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
@@ -2302,6 +2305,7 @@ class ConnectionHandler:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
                                     tc["_da_sent"] = safe_end
+                                    self._judged_begun = current_sentence_id
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
                                             sentence_id=current_sentence_id,
@@ -2421,6 +2425,7 @@ class ConnectionHandler:
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
+                        self._say_judged(current_sentence_id)  # An empty direct_answer.
                         if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
@@ -2589,6 +2594,8 @@ class ConnectionHandler:
         # 存储对话内容
         if self._turn_cancelled(current_sentence_id):
             return True
+        if not "".join(response_message).strip():
+            self._say_judged(current_sentence_id)
         if len(response_message) > 0:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)
