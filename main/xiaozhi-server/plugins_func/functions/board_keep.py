@@ -90,15 +90,17 @@ def _when(row, year=False):
     return near or f"{hu_normalize.number_words(day.year) + ' ' if year else ''}{hu_normalize._MONTHS[day.month - 1]} {hu_normalize.day_words(day.day)}i"
 
 
-def _question(row, year=False):
-    """The server asks in its own words: first which drawing, then whether it may go."""
+def _question(row, year=False, nobodys=False):
+    """The server asks in its own words: first which drawing, then whether it may go. nobodys: say that no child is noted."""
     when = _when(row, year)
     whose = row["child"] or ("az" if when[0] in "aáo" else "a")
     title = " ".join(re.sub(r"[^\w\s,.!?'’-]|_", " ", row["title"]).split()).strip(" ,.-")
+    if nobodys and not re.search(r"\w", title):
+        return f"Nem jegyeztem fel, kié {whose} {when} rajz. Biztosan töröljem?"
     if not re.search(r"\w", title):
         return f"Biztosan töröljem {whose} {when} {'rajzát' if row['child'] else 'rajzot'}?"
     return (f"{whose[0].upper()}{whose[1:]} {when} {'rajzának' if row['child'] else 'rajznak'} ez a címe: "
-            f"{title}{'' if title[-1] in '!?' else '.'} Biztosan töröljem?")
+            f"{title}{'' if title[-1] in '!?' else '.'}{' Nem jegyeztem fel, kié.' if nobodys else ''} Biztosan töröljem?")
 
 
 def _agrees(text, entry, others):
@@ -229,6 +231,8 @@ async def _delete(conn, store, home, found, rows, near, said, chosen, sid):
     else:
         return (f"not deleted: these have the same title, day and child, so nobody can say which one is meant: {_named(same[:NAMED])} "
                 "Say that the parents can delete it on their own page, where they see both.")
+    if not found[0]["child"] and any(row["child"] and row["date"] == found[0]["date"] and fold(row["title"]) == fold(found[0]["title"]) for row in rows):
+        question = _question(found[0], year, nobodys=True)  # A named one is just like it.
     conn.drawing_to_delete = (conn.turn_count, sid, found[0], question, getattr(conn, "story_active", False))
     return ActionResponse(Action.RESPONSE, f"not deleted yet, the user is asked: {_named(found)}", question)
 

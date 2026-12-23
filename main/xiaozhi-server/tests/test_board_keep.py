@@ -577,6 +577,29 @@ def test_only_the_drawing_in_the_question_goes(robot, tmp_path):
     assert robot.call("delete").startswith("deleted") and [row["child"] for row in robot.rows] == ["Zsófi"]
 
 
+@pytest.mark.parametrize("title, question", [
+    ("Cica", "A mai rajznak ez a címe: Cica. Nem jegyeztem fel, kié. Biztosan töröljem?"),
+    ("Ki az?", "A mai rajznak ez a címe: Ki az? Nem jegyeztem fel, kié. Biztosan töröljem?"),
+    ("🐱", "Nem jegyeztem fel, kié a mai rajz. Biztosan töröljem?")])
+def test_a_drawing_without_a_name_beside_a_named_one(robot, tmp_path, title, question):
+    robot.keep(dict(CAT, alt=title))
+    robot.keep(dict(DOG, alt=title))
+    change(tmp_path, {}, {"child": "Bence"})
+    assert "kié" not in robot.question(id=robot.rows[1]["id"])
+    robot.ask(id=robot.rows[0]["id"])
+    assert robot.messages[-1].content == question
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted") and [row["child"] for row in robot.rows] == ["Bence"]
+
+
+def test_a_missing_name_is_said_only_beside_the_same_title_and_day(robot, tmp_path):
+    robot.keep(CAT)
+    robot.keep(dict(DOG, alt=CAT["alt"]))
+    for other in ({"child": "Bence", "date": "2025-03-09"}, {"child": "Bence", "title": "Tó"}):
+        change(tmp_path, {}, dict({"date": date.today().isoformat(), "title": CAT["alt"]}, **other))
+        assert "kié" not in robot.question(id=robot.rows[0]["id"])
+
+
 def test_two_that_nobody_can_tell_apart_stay(robot, tmp_path):
     robot.keep(CAT)
     robot.keep(dict(DOG, alt="Cica a kertben"))

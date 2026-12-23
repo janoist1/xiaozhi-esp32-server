@@ -402,7 +402,7 @@ def test_the_server_carries_out_the_yes_and_a_second_one_does_nothing(talk):
     assert talk.say("Igen!", ("Mit játsszunk?", None)) == (None, 1) and talk.left() == 1
     talk.hear("Mit játsszunk?")
     question, _ = talk.say("Igen!", talk.call(action="delete"))  # Even if the model calls the tool, it only asks.
-    assert question.startswith("A mai rajznak") and talk.left() == 1
+    assert question == "A mai rajznak ez a címe: Cica a kertben. Biztosan töröljem?" and talk.left() == 1
 
 
 @pytest.mark.parametrize("said", ["Nem!", "Igen, de ne azt!", "Igen? Miért?", "Igen, Zsófiét!", "Mennyi az idő?"])
