@@ -58,6 +58,7 @@ class Group:
     shouts: int = 0        # answers of somebody else in a row
     together: int = 0      # facts for the goodbye: solved after help was asked
     pairs: int = 0
+    board: int = 0  # the level of all players of unknown age in memory, whose cards they share
     guest: str = field(default="", repr=False)   # said "Marci vagyok" and plays not (yet): until that is settled no reply names a player
     past: tuple = field(default=(), repr=False)  # who played until the goodbye: no group any more, only a memory for "Játsszunk megint együtt!"
     used: float = field(default_factory=time.monotonic, compare=False)
@@ -69,6 +70,11 @@ class Group:
     @property
     def player(self):
         return self.players[self.turn]
+
+    def plays(self, index, request):
+        """The listener of this player for this game."""
+        found = self.players[index].listener
+        return who.unasked(found, self.board) if request in games.NEEDS_BOARD else found
 
     def index(self, name):
         return next((i for i, player in enumerate(self.players) if fold(player.name) == fold(name)), None)
@@ -102,9 +108,9 @@ def _next(group):
     return (group.turn + 1) % len(group.players)
 
 
-def _youngest(group):
+def _youngest(group, request=""):
     bands = kids.data()["bands"]
-    return min(range(len(group.players)), key=lambda i: (bands.index(group.players[i].listener.band), group.players[i].age or 0))
+    return min(range(len(group.players)), key=lambda i: (bands.index(group.plays(i, request).band), group.players[i].age or 0))
 
 
 # --- Connection state ----------------------------------------------------------------------------------------------------
@@ -133,7 +139,7 @@ def when_heard(conn, plan, activate=None):
         before = _ready(conn)
         conn.kids_group = replace(plan.group, used=time.monotonic())
         if plan.group.ready and not before:  # Nothing of the one who talked before is reused, and nobody of the home is guessed instead.
-            conn.kids_person, conn.kids_level, conn.kids_language = who.Person(introduced=True), None, None
+            conn.kids_person, conn.kids_level, conn.kids_language, conn.kids_board_level = who.Person(introduced=True), None, None, 0
         elif before and not plan.group.players and (one := getattr(conn, "kids_person", None)):
             conn.kids_asked = any(player.asked and not player.known and fold(player.name) == fold(one.name) for player in before.players)
     return heard
@@ -478,7 +484,7 @@ def _go(conn, services, group, lead="", *, keep=None, note="", named=True):
         offer = games.Offer(kinds=OURS)
         return _plan(humor.RiddleMove("game_menu", _join(lead, say("group.offer")), offer), replace(group, asked=OFFER))
     if mode == "story" or mode == "game" and (request not in OURS or request == games.MEMORY and not boards.connected(conn)):
-        listener, group = group.players[_youngest(group)].listener, replace(group, mode="", request="")
+        listener, group = group.plays(_youngest(group, request), request), replace(group, mode="", request="")
         if mode == "story":
             outline, remember = modes.pick_tale(conn, listener, request)
             return _plan(_opening(mode, request), group, listener, story=True, tale=True, request=request, lead=lead, outline=outline, remember=remember)
@@ -490,7 +496,7 @@ def _go(conn, services, group, lead="", *, keep=None, note="", named=True):
         text = _join(lead, say("group.age", name=group.player.name))
         move = replace(keep, text=text) if keep else humor.RiddleMove("game_ask", text)
         return _plan(move, replace(group.updated(group.turn, asked=True), asked=AGE))
-    listener = group.players[_youngest(group) if memory else group.turn].listener
+    listener = group.plays(_youngest(group, request) if memory else group.turn, request)
     move = modes._start(conn, services, request, listener) if mode == "game" else _opening(mode, request)
     if named and not group.guest:
         lead = _join(lead, say("group.next" if group.started else "group.first", name=group.player.name))
@@ -990,8 +996,8 @@ def _memory(conn, group, plan, game):
 
 # --- Starting a mode -----------------------------------------------------------------------------------------------------
 
-def listener(conn, fallback, text):
-    """Whom a tale or a game that is not played in turn is for: the youngest of the group."""
+def listener(conn, fallback, text, request=""):
+    """Whom a tale or a game that is not played in turn is for: the youngest of the group. request: the game."""
     group, name = current(conn), fold(fallback.person.name)
     if not group:
         return fallback
@@ -1001,7 +1007,7 @@ def listener(conn, fallback, text):
         return fallback  # "Ketten vagyunk." was said before, but this child speaks of himself.
     if not group.ready or group.asked == PAIRS:
         return who.Listener(person=who.Person(introduced=True, group=True))
-    return group.players[_youngest(group)].listener
+    return group.plays(_youngest(group, request), request)
 
 
 def enter(conn, services, move, mode, text):
@@ -1015,10 +1021,11 @@ def enter(conn, services, move, mode, text):
     running = same and not group.done and state.open_game(conn) is not None
     if not same:
         group = replace(group, mode=mode, request=request, finished=0)
-    index = _youngest(group) if request == games.MEMORY else _next(group) if group.done else group.turn
-    wished, note = modes._wished(conn, group.players[index].listener, modes._wish(text), asks=request != games.MEMORY,
+    index = _youngest(group, request) if request == games.MEMORY else _next(group) if group.done else group.turn
+    wished, note = modes._wished(conn, group.plays(index, request), modes._wish(text), asks=request != games.MEMORY,
                                  played=same and group.started and level.compares(text))
-    return _go(conn, services, group.updated(index, level=wished.level), note=note, named=not running)
+    group = replace(group, board=wished.level) if wished.middle else group.updated(index, level=wished.level)
+    return _go(conn, services, group, note=note, named=not running)
 
 
 def players(value):

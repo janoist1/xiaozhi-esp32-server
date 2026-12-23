@@ -440,6 +440,27 @@ def test_a_pair_keeps_the_turn_and_a_miss_passes_it(party):
     assert has(said, "group.fact.pairs") and "három" in said
 
 
+@pytest.mark.parametrize("who_, cards", [("Lili és Bence", 8), ("Panni és Bence", 6), ("Marci és Bence", 8), ("Marci és Zsombi", 8)])
+def test_a_player_of_unknown_age_counts_as_the_middle_in_memory(party, who_, cards):
+    party.board.subscribe()
+    party.say(f"{who_} vagyunk, játsszunk memóriát!")
+    assert len(party.game.cards) == cards
+
+
+def test_a_wish_in_memory_says_nothing_about_an_unknown_player(party):
+    party.board.subscribe()
+    party.say("Lili és Bence vagyunk, játsszunk memóriát!")
+    said = party.say("Nehezebbet!", [("start_mode", dict(kind="memory"))])
+    assert has(said, "level.up") and len(party.game.cards) == 12 and [player.level for player in party.group.players] == [0, 0]
+    assert has(party.say("Nehezebbet!", [("start_mode", dict(kind="memory"))]), "level.top")
+
+
+def test_children_without_names_get_the_middle(party):
+    party.board.subscribe()
+    party.say("Játsszunk memóriát az unokáimnak!", [("start_mode", dict(kind="memory"))])
+    assert len(party.game.cards) == 8 and party.real.kids_question is None
+
+
 def test_one_card_does_not_pass_the_turn(party):
     party.board.subscribe()
     party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")

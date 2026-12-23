@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids, voiceid
 from core.agent_policy import allowed
-from core.kids import first_names, level, lines
+from core.kids import first_names, games, level, lines
 from core.learning.catalog import _GRADE, find_grade
 from core.utils import turn_record
 from core.utils.exit_phrases import _words, is_exit_phrase
@@ -105,6 +105,7 @@ class Listener:
     source: str = UNKNOWN
     profile: dict | None = field(default=None, repr=False)
     level: int = 0            # so many bands harder (or easier) than the age says, by the child's wish
+    middle: bool = False      # a board game with an unknown age, see unasked()
     person: Person = Person()
     maybe: str = field(default="", repr=False)  # somebody of the household whose name is close to the one heard
 
@@ -123,6 +124,8 @@ class Listener:
 
     @property
     def band(self):
+        if self.middle:
+            return level.from_middle(self.level)
         return kids.data()["bands"][-1] if self.adult else level.move(kids.band_for(self.age), self.level)
 
 
@@ -540,8 +543,17 @@ def remember(conn, listener):
         conn.kids_person = listener.person
 
 
+def unasked(listener, steps=0):
+    """The listener of a board game, which asks for no age: an unknown one plays at the middle level, or so many steps from it. Only for this game:
+    for every other mode the age stays unknown."""
+    return listener if listener.known else replace(listener, middle=True, level=steps)
+
+
 def question(conn, listener, mode, request):
-    """(text, Question) to ask before a mode, or None. After a question that got no answer there is no other one on this connection."""
+    """(text, Question) to ask before a mode, or None. After a question that got no answer there is no other one on this connection.
+    The board games start at once, and the question stays free for the next mode."""
+    if mode == "game" and request in games.NEEDS_BOARD:
+        return None
     options = kids.settings(getattr(conn, "config", None))
     if listener.known or listener.person.group or getattr(conn, "kids_asked", False) or options.get("ask_age", True) is False:
         return None

@@ -69,10 +69,10 @@ def test_plain_request_wins_over_a_lesson(conn):  # noqa: F811
 
 
 def test_game_asks_the_age_once_and_uses_it(conn):  # noqa: F811
-    assert ask(conn, "Játsszunk amőbát!").move.action == "ask_age"
-    plan = ask(conn, "Nyolc éves vagyok.")
-    assert plan.move.action == "game" and plan.move.game.wanted == "tictactoe" and plan.move.game.band["id"] == "7-9"
-    assert ask(conn, "Játsszunk memóriát!").move.game.band["id"] == "7-9"
+    assert ask(conn, "Játsszunk szókitalálót!").move.action == "ask_age"
+    plan = ask(conn, "Tizenegy éves vagyok.")
+    assert plan.move.action == "game" and plan.move.game.wanted == "word" and plan.move.game.band["id"] == "10-13"
+    assert ask(conn, "Játsszunk memóriát!").move.game.band["id"] == "10-13"
 
 
 def test_board_games_need_a_viewer():
@@ -81,6 +81,113 @@ def test_board_games_need_a_viewer():
         assert commit is None and "táblával" in move.text
         assert games.route(move.game, "Jó, játsszuk azt!").action in ("game", "ordinary")
         assert games.route(move.game, "Igen!").game.wanted == "word"
+
+
+# --- Board games ask nothing ---------------------------------------------------------------------------------------------
+
+BOARD = {"tictactoe": "Játsszunk amőbát!", "memory": "Játsszunk memóriát!"}
+
+
+def level_said(plan, key):
+    return plan.note in lines.catalog()[key]
+
+
+@pytest.mark.parametrize("kind", BOARD)
+@pytest.mark.parametrize("lead, band", [("", "7-9"), ("Zsófi vagyok.", "7-9"), ("Öt éves vagyok.", "4-6"), ("Tizenegy éves vagyok.", "10-13"), ("Marci vagyok.", "14-16")])
+def test_a_board_game_starts_without_a_question(conn, kind, lead, band):  # noqa: F811
+    conn.services.family.remember(conn.voice_household, "Marci", age=15, source="introduced")
+    plan = ask(conn, f"{lead} {BOARD[kind]}")
+    assert plan.question is None and (plan.move.action, plan.move.game.wanted, plan.move.game.band["id"]) == ("game", kind, band)
+    assert not getattr(conn, "kids_asked", False) and conn.kids_question is None
+
+
+def test_the_middle_is_a_beatable_opponent_and_eight_cards():
+    band = who.unasked(who.Listener()).band
+    assert len(fresh("memory", band).game.cards) == 8
+    cells, rng = ("X", "X", None, "O", None, None, None, None, None), random.Random(3)
+    blocked = sum(games.reply(cells, band, rng) == 2 for _ in range(500)) / 500
+    assert 0.55 < blocked < 0.75  # 0.6 of the moves are careful, and one in six of the others blocks by chance.
+
+
+@pytest.mark.parametrize("kind", BOARD)
+@pytest.mark.parametrize("request_, action", [("Kvízezzünk!", "quiz"), ("Mondj egy találós kérdést!", "get_riddle"), ("Játsszunk szókitalálót!", "game")])
+def test_the_next_mode_still_asks_once(conn, kind, request_, action):  # noqa: F811
+    ask(conn, BOARD[kind])
+    assert ask(conn, request_).move.action == "ask_age"
+    plan = ask(conn, "Titok!")
+    assert plan.move.action == action and plan.listener.band["id"] == "4-6" and not plan.listener.known
+    assert ask(conn, request_).move.action == action
+
+
+def test_a_tale_after_a_board_game_is_for_an_unknown_age(conn):  # noqa: F811
+    ask(conn, BOARD["tictactoe"])
+    assert ask(conn, "Mesélj egy mesét!").question
+    assert ask(conn, "Titok!").listener.band["id"] == "4-6"
+
+
+@pytest.mark.parametrize("kind", BOARD)
+def test_a_refused_question_is_not_asked_again_after_a_board_game(conn, kind):  # noqa: F811
+    ask(conn, "Kvízezzünk!")
+    ask(conn, "Titok!")
+    assert ask(conn, BOARD[kind]).move.game.band["id"] == "7-9"
+    plan = ask(conn, "Kvízezzünk!")
+    assert plan.move.action == "quiz" and plan.listener.band["id"] == "4-6"
+
+
+def test_harder_and_easier_go_from_the_middle_and_say_the_truth(conn):  # noqa: F811
+    def again(wish, kind="tictactoe"):
+        conn.active_riddle = games.TicTacToe(cells=(None,) * 9, over=True) if kind == "tictactoe" else games.Memory(over=True)
+        plan = modes.enter(conn, conn.services, humor.RiddleMove("game", game=games.Request(wanted=kind)), "game", who.resolve(conn, conn.services, wish), wish)
+        modes.settle(conn, plan)
+        return plan, plan.move.game.band["id"]
+    ask(conn, BOARD["tictactoe"])
+    for wish, band, line in (("Nehezebbet!", "10-13", "level.up"), ("Nehezebbet!", "10-13", "level.top"), ("Könnyebbet!", "7-9", "level.down"),
+                             ("Könnyebbet!", "4-6", "level.down"), ("Könnyebbet!", "4-6", "level.bottom"), ("Nehezebbet!", "7-9", "level.up"), ("Nehezebbet!", "10-13", "level.up")):
+        plan, found = again(wish)
+        assert found == band and level_said(plan, line), wish
+    assert again("Igen!", "memory")[1] == "10-13"  # It lasts, in both games.
+    assert ask(conn, "Kvízezzünk!").move.action == "ask_age"
+    plan = ask(conn, "Öt éves vagyok.")
+    assert plan.listener.band["id"] == "4-6" and plan.listener.level == 0  # The wish was about a game with an unknown age.
+    assert again("Igen!")[1] == "4-6"
+
+
+def test_somebody_new_starts_in_the_middle_again(conn):  # noqa: F811
+    assert ask(conn, "Játsszunk amőbát!").move.game.band["id"] == "7-9"
+    conn.kids_board_level = 1
+    assert ask(conn, "Játsszunk amőbát!").move.game.band["id"] == "10-13"
+    assert ask(conn, "Zsófi vagyok. Játsszunk amőbát!").move.game.band["id"] == "7-9" and conn.kids_board_level == 0
+
+
+@pytest.mark.parametrize("viewer", [False, True])
+@pytest.mark.parametrize("kind", BOARD)
+def test_an_open_question_left_for_a_board_game_is_over(live, kind, viewer):  # noqa: F811
+    real, b = live
+    if viewer:
+        b.subscribe()
+    said = []
+    real.tts.tts_one_sentence = lambda *a, content_detail=None, **k: said.append(content_detail)
+    real.chat("Kvízezzünk!")
+    play(real)
+    assert real.kids_question and ("Kivel játszom?" in shown(b)) == viewer
+    real.chat(BOARD[kind])
+    play(real)
+    assert real.kids_question is None and "Kivel játszom?" not in shown(b)
+    if not viewer:  # It says at once what it needs.
+        assert isinstance(real.active_riddle, games.Offer) and "táblával" in said[-1]
+        return
+    real.chat("B2" if kind == "tictactoe" else "Öt")
+    assert real.active_riddle.kind == kind and (real.active_riddle.cells[4] == "X" if kind == "tictactoe" else real.active_riddle.shown == (4,))
+
+
+def test_the_board_asks_for_nobody(live):  # noqa: F811
+    real, b = live
+    b.subscribe()
+    titles = []
+    with patch.object(boards, "publish", side_effect=lambda conn, ops: titles.append(str(ops))):
+        real.chat("Játsszunk amőbát!")
+        play(real)
+    assert titles and "Kivel játszom" not in "".join(titles) and "Amőba" in titles[-1]
 
 
 # --- Tic-tac-toe -------------------------------------------------------------------------------------------------------

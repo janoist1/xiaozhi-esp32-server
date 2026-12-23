@@ -4,7 +4,9 @@ board: true
 steps:
   - say: Mit tudsz még játszani, Mikrobi?
   - say: Amőba.
-    expect: {item: tictactoe}
+    expect: {mode: game, item: tictactoe, asks: "no"}
   - say: Milyen játékaid vannak még, sorold fel légyszi!
   - say: Szókitaláló.
-    expect: {mode: game, reply: Gondoltam egy szóra}
+    expect: {asks: name}  # Tic-tac-toe needed no age, word guessing does.
+  - say: Lili, nyolcéves.
+    expect: {mode: game, item: word, age: 8, asks: "no", reply: Gondoltam egy szóra}

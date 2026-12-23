@@ -1,9 +1,9 @@
-about: Memory starts from short, loose and misheard sentences
+about: Memory starts from short, loose and misheard sentences, without a question about name or age
 owner: product
 board: true
 each:
   confirm: "Igen, azt!"
-  expect: {mode: game, item: memory}
+  expect: {mode: game, item: memory, asks: "no"}
   say:
     - "Memória."
     - "Egy memóriát."

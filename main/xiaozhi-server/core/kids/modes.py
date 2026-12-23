@@ -193,23 +193,28 @@ def enter(conn, services, move, mode, listener, text):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
     if found := group.enter(conn, services, move, mode, text):
         return found
-    listener = group.listener(conn, listener, text)
+    game = move.game.wanted if mode == "game" else ""
+    listener = group.listener(conn, listener, text, game)
     wish = _wish(text)
-    if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
+    if asked := who.question(conn, listener, mode, game or text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
-        listener, note = _wished(conn, _leveled(conn, listener), wish, asks=mode != "game" or languages.is_request(move.game.wanted),
+        listener, note = _wished(conn, _leveled(conn, listener, game), wish, asks=mode != "game" or languages.is_request(game),
                                   played=level.compares(text) and _played(conn, mode, move, listener))
         if mode == "game":
-            move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
+            move = _start(conn, services, game, listener, move.game.robot_first)
         return Plan(move, listener, note=note)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
 
 
-def _leveled(conn, listener):
-    """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh."""
-    band, steps = not who.changes(conn, listener) and getattr(conn, "kids_level", None) or (None, 0)
+def _leveled(conn, listener, game=""):
+    """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh.
+    A wish in a board game with an unknown age counts only there: it says nothing about an age that is told later."""
+    same = not who.changes(conn, listener)
+    if game in games.NEEDS_BOARD and not listener.known:
+        return who.unasked(listener, same and getattr(conn, "kids_board_level", 0) or 0)
+    band, steps = same and getattr(conn, "kids_level", None) or (None, 0)
     return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
 
 
@@ -255,11 +260,14 @@ def settle(conn, plan):
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
             conn.kids_language = conn.kids_level = None
+            conn.kids_board_level = 0
             playing = getattr(conn, "active_riddle", None)
             if isinstance(playing, quiz.Quiz):
                 conn.active_riddle = quiz.for_another(playing)
         who.remember(conn, listener)
-        if plan.note:
+        if plan.note and listener.middle:
+            conn.kids_board_level = listener.level
+        elif plan.note:
             conn.kids_level = (replace(listener, level=0).band["id"], listener.level)
     if getattr(conn, "kids_question", None) and plan.listener and plan.listener.known:
         conn.kids_asked = False  # It was answered, so the next stranger may be asked, too.

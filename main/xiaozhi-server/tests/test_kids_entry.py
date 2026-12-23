@@ -53,7 +53,10 @@ def test_arguments_of_another_kind_do_no_harm():
 @pytest.mark.parametrize("kind, wanted", [("tic_tac_toe", "tictactoe"), ("memory", "memory"), ("word_guessing", "word")])
 def test_games_ask_the_age_like_a_plain_request(conn, kind, wanted):  # noqa: F811
     plan = enter(conn, "Egy amővelt.", kind=kind)
-    assert plan.move.action == "ask_age" and plan.question.request == wanted
+    if wanted in games.NEEDS_BOARD:  # These start at once.
+        assert plan.question is None and plan.move.game.wanted == wanted and plan.move.game.band["id"] == "7-9"
+    else:
+        assert plan.move.action == "ask_age" and plan.question.request == wanted
     plan = enter(conn, "Nyolc éves vagyok, egy amővelt!", kind=kind)
     assert plan.move.game.wanted == wanted and plan.listener.age == 8
 
@@ -129,6 +132,33 @@ def talk(live, robot):  # noqa: F811
 
 def borders(real):
     return [kind for m in real.queued if (kind := str(m.sentence_type).rpartition(".")[2].upper()) in ("FIRST", "LAST")]
+
+
+def test_harder_during_a_board_game_with_an_unknown_age(talk):
+    real, b, say = talk
+    b.subscribe()
+    say("Egy memorját!", [("start_mode", dict(kind="memory"))])
+    play(real)
+    assert len(real.active_riddle.cards) == 8 and real.kids_question is None and "Kivel játszom?" not in shown(b)
+    say("Nehezebbet!", [("start_mode", dict(kind="memory"))])
+    assert any(real.said[0].startswith(line) for line in lines.catalog()["level.up"])
+    play(real)
+    assert len(real.active_riddle.cards) == 12
+    say("Kvízezzünk!")
+    play(real)
+    assert real.kids_question.mode == "quiz" and "Kivel játszom?" in shown(b)
+
+
+def test_the_model_leaves_a_waiting_question_for_a_board_game(talk):
+    real, b, say = talk
+    b.subscribe()
+    say("Kvízezzünk!")
+    play(real)
+    say("Inkább egy amővelt!", [("start_mode", dict(kind="tic_tac_toe"))])
+    play(real)
+    assert real.kids_question is None and not entry.waiting(real)
+    say("B2")
+    assert real.active_riddle.cells[4] == "X" and not real.llm.response_with_functions.called
 
 
 def test_the_model_starts_a_game_in_its_own_turn(talk):
