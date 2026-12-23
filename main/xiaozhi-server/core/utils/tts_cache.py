@@ -1,6 +1,6 @@
 """ai-robot: disk cache for short fixed phrases ("Szia!", "Rendben.", error lines) keyed by a text hash.
 
-Key = sha1(engine | voice | rate | pitch | pause | sample rate | text after normalization). Only short texts
+Key = sha1(engine | voice | effective rate and pitch | pause | sample rate | text after normalization). Only short texts
 (max_chars) are cached, and only after a complete synthesis, so a hit always plays the whole phrase.
 Least recently used files beyond max_files are deleted. Files are raw 16-bit mono PCM at the key's rate.
 """
@@ -23,7 +23,8 @@ class PhraseCache:
     @staticmethod
     def key(engine, voice, style, rate_hz, text):
         style = style or {}
-        raw = "|".join(str(x) for x in (engine, voice, int(style.get("rate") or 0), int(style.get("pitch") or 0),
+        # "2": older files were stored without the engine's own rate and pitch.
+        raw = "|".join(str(x) for x in ("2", engine, voice, int(style.get("rate") or 0), int(style.get("pitch") or 0),
                                          int(style.get("pause_ms") or 0), rate_hz, text.strip()))
         if style.get("foreign"):
             raw += "|" + "|".join((style["foreign"][0], *style["foreign"][1]))

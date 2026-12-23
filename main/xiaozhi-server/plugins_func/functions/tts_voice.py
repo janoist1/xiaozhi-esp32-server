@@ -13,7 +13,8 @@ DESC = {
         "description": (
             "Change the robot's speaking voice for this device, or list the voices. Use it when asked to "
             "speak with another voice (\"válts másik hangra\", \"más hangon\" -> action next), with a named "
-            "voice (\"beszélj Imre hangján\", \"legyél Noémi\" -> action set, voice=the name), to go back to the "
+            "voice (\"beszélj Imre hangján\", \"legyél Noémi\" -> action set, voice=the name), with a described voice "
+            "(\"egy fiatalabb lányhangot\" -> action list, then action set with the name that fits best), to go back to the "
             "usual voice (\"a régi hangodon\" -> action default) or which voices exist (action list). Then "
             "confirm in one short sentence in the new voice."
         ),
@@ -42,11 +43,12 @@ def tts_voice(conn, action="list", voice=None):
     if not device:
         return ActionResponse(Action.REQLLM, "Voice switching is not available right now.")
     options = multi.selectable(tts.engines)
-    names = [multi.voice_name(tts.engines, e, v) for e, v in options]
+    voices = multi.describe(tts.engines, options)
     current = tts.selection()
     current_name = multi.voice_name(tts.engines, current[0], current[1] or tts.engines[current[0]].default_voice())
     if action == "list":
-        return ActionResponse(Action.REQLLM, f"Voices: {', '.join(names)}. Current: {current_name}.")
+        return ActionResponse(Action.REQLLM, f"Voices: {voices}. Current: {current_name}. If a described voice was asked "
+                                             "for, call action set with the name that fits best.")
     if action == "default":
         tts_select.clear(device)
         now = tts.selection()
@@ -61,7 +63,8 @@ def tts_voice(conn, action="list", voice=None):
     elif action == "set":
         found = multi.find_voice(tts.engines, voice)
         if not found or found not in options:
-            return ActionResponse(Action.REQLLM, f"No voice called {voice!r}. Voices: {', '.join(names)}.")
+            return ActionResponse(Action.REQLLM, f"No voice called {voice!r}. Voices: {voices}. If one of them fits what was "
+                                                 "asked, call action set with its name; otherwise say which voices there are.")
         engine, voice_id = found
     else:
         return ActionResponse(Action.REQLLM, "Unknown action; use next, set, default or list.")

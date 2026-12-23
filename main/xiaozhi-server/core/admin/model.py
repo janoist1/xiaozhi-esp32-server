@@ -1,4 +1,4 @@
-"""The owner's choice of the language model (Beállítások tab). Server-wide, see core/utils/llm_select.py."""
+"""The owner's choice of the language model (Robot tab). Server-wide, see core/utils/llm_select.py."""
 import logging
 
 from core.utils import llm_select

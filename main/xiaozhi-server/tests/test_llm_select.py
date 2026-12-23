@@ -521,7 +521,7 @@ def test_page_selector():
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const text = [];
-const element = tag => ({tag, append(...c) { text.push(...c.filter(x => typeof x === 'string')); }, prepend(...c) { this.shown = c; },
+const element = tag => ({tag, append(...c) { this.shown = c; text.push(...c.filter(x => typeof x === 'string')); },
   add(o) { (this.options ??= []).push(o); }, addEventListener() {}});
 const status = element();
 const document = {querySelector: q => q === '#status' ? status : element(), createElement: element};

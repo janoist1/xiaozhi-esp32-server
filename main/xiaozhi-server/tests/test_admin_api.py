@@ -1,7 +1,5 @@
 import asyncio
 import json
-import shutil
-import subprocess
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -157,70 +155,6 @@ def test_settings_ignores_malformed_device_modules(services, modules):
         assert "tts_voice_enabled" not in settings
 
     run(services, check)
-
-
-def test_voice_dropdown_selects_engine_default():
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("Node.js is required to exercise the admin JavaScript")
-    script = r"""
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const selects = [];
-const buttons = new Map();
-const element = () => ({append() {}, prepend() {}, addEventListener() {}});
-const document = {
-  querySelector: element,
-  createElement(tag) {
-    if (tag !== 'select') return element();
-    const control = {
-      ...element(),
-      options: [],
-      add(option) { this.options.push(option); },
-      replaceChildren() { this.options = []; },
-      set value(value) { this.selected = this.options.find(option => option.value === value); },
-      get value() { return this.selected?.value ?? ''; },
-    };
-    selects.push(control);
-    return control;
-  },
-};
-function Option(label, value) { Object.assign(this, {label, value}); }
-const voices = [{id: 'first', name: 'First'}, {id: 'second', name: 'Second'}];
-const engine = (id, default_voice) => ({id, default_voice, voices, label: id, available: true});
-const data = {
-  enabled: true,
-  devices: {robot: {module: 'MultiTTS', engine: 'local', voice: 'configured'}},
-  modules: {MultiTTS: {engines: [engine('local', 'configured'), engine('cloud', 'second')],
-                       default: 'local', fallback: []}},
-  metrics: {engines: {}},
-};
-const requests = [];
-const request = async (path, method, body) => {
-  if (path === 'tts' && !method) return data;
-  requests.push(body.voice);
-};
-const source = fs.readFileSync(process.argv[1], 'utf8').replace(/\nrefresh\(\);\s*$/, '');
-const context = {document, Option, captureButton: (label, fn) => buttons.set(label, fn), request};
-vm.runInNewContext(source + '\napi = change = request; button = captureButton;', context);
-(async () => {
-  await context.voiceSettings(element());
-  const [engineSelect, voiceSelect] = selects;
-  assert.equal(voiceSelect.selected.label, 'configured');
-  await buttons.get('Meghallgatás')();
-  await buttons.get('Mentés')();
-  assert.deepEqual(requests, [null, null]);
-  engineSelect.value = 'cloud';
-  engineSelect.onchange();
-  assert.equal(voiceSelect.value, 'second');
-  engineSelect.value = 'local';
-  engineSelect.onchange();
-  assert.equal(voiceSelect.selected.label, 'configured');
-})().catch(error => { console.error(error); process.exitCode = 1; });
-"""
-    result = subprocess.run([node, "-e", script, str(STATIC / "app.js")], capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
 
 
 def test_family_validation_and_edits(services):

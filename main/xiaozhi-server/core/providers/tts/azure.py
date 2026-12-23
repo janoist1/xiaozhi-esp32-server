@@ -180,6 +180,10 @@ class TTSProvider(TTSProviderBase):
             timeout=(self.CONNECT_TIMEOUT, self.READ_TIMEOUT),
         )
 
+    def _fx_cfg(self, resp):
+        """robot_fx for this response; multi.py takes it from the voice that really speaks."""
+        return self.robot_fx_cfg
+
     _WEAK_PUNCT = ("，", ",", "、", "~")
     _END_TRAIL = ".!?…\"'”»)]"
 
@@ -364,7 +368,6 @@ class TTSProvider(TTSProviderBase):
         # 16-bit mono -> 2 bytes per sample; feed the encoder in 60 ms pieces
         chunk_bytes = int(rate * 0.06) * 2
         started = False
-        fx = RobotFx.from_config(self.robot_fx_cfg, rate) if self.robot_fx_cfg else None  # fresh state per segment
 
         def abort():
             logger.bind(tag=TAG).info(f"{self.LOG_NAME} aborted: {original_text[:40]}")
@@ -384,6 +387,8 @@ class TTSProvider(TTSProviderBase):
                     if resp.status_code != 200:
                         error_response = resp
                         raise requests.HTTPError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                    fx_cfg = self._fx_cfg(resp)
+                    fx = RobotFx.from_config(fx_cfg, rate) if fx_cfg else None  # fresh state per segment
                     pending = b""
                     for chunk in resp.iter_content(chunk_size=chunk_bytes):
                         if self._cancelled(sentence_id):

@@ -162,7 +162,7 @@ demo:
 
 `enabled:false` returns 404 for mint and rejects demo upgrades. On disable or shutdown cancel active demos and release leases. No new tasks when disabled. Reserve the demo namespace even then. All tunable demo limits live here. Protocol sizes below are fixed validation bounds.
 
-When `selected_module.TTS` points to a `type: multi` entry, the demo checks `default` first (or the first configured engine if no default matches), then `fallback` in order. It uses the first Azure engine's `api_key`, `region`, `voice`, `rate`, `pitch` and `robot_fx`, with the same validation and defaults as a plain Azure entry. The demo reads the configured public voice and falls back to `hu-HU-NoemiNeural` when no `voice` is set. If the chain has no Azure engine, set both `demo.azure` and `demo.voice`.
+When `selected_module.TTS` points to a `type: multi` entry, the demo checks `default` first (or the first configured engine if no default matches), then `fallback` in order. It uses the first Azure engine's `api_key`, `region`, `voice`, `rate`, `pitch` and `robot_fx`, with the same validation and defaults as a plain Azure entry. If that voice has its own `rate`, `pitch` or `robot_fx` in `voices`, those apply. The demo reads the configured public voice and falls back to `hu-HU-NoemiNeural` when no `voice` is set. If the chain has no Azure engine, set both `demo.azure` and `demo.voice`.
 
 ### Deployment checks
 

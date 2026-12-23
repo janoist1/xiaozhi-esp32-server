@@ -224,6 +224,10 @@ class DemoSettings(_Options):
             voice = s.voice or tts.get("voice") or "hu-HU-NoemiNeural"
             if not re.fullmatch(r"[a-z]{2}-[A-Z]{2}-[a-zA-Z0-9-]+Neural", voice):
                 raise ValueError
+            path = f"voices on the {tts_path}"
+            if tts.get("voices"):
+                from core.providers.tts.engines import voice_tuning
+                tts = {**tts, **voice_tuning(tts["voices"]).get(voice, {})}
             path = f"rate or pitch on the {tts_path}"
             rate, pitch = int(tts.get("rate") or 0), int(tts.get("pitch") or 0)
             if not (-50 <= rate <= 100 and -50 <= pitch <= 50):

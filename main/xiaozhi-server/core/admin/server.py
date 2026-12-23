@@ -11,6 +11,7 @@ from core import households
 from core.device_scope import private_logs
 from core.admin import audio, diagnostics, kids, model, tts, voices
 from core.admin.services import DrawingGone, Services, household_name
+from core.providers.tts.engines import EngineError
 from core.utils import llm_select, turn_record
 from core.board.kept import Unreadable
 from core.board.links import CONFIG_HINT, links, public_base, qr_svg
@@ -351,6 +352,9 @@ def create_app(services, scopes=None, *, ota=None):
             audio_bytes = await asyncio.wait_for(asyncio.shield(job), timeout=TTS_PREVIEW_TIMEOUT)
         except asyncio.TimeoutError:
             return web.json_response({"error": "A hangminta készítése túllépte az időkorlátot."}, status=504)
+        except EngineError as exc:
+            log.warning("TTS preview failed (%s)", exc)
+            return web.json_response({"error": "Ez a hang most nem szólalt meg. Próbáld újra, vagy válassz másikat."}, status=502)
         finally:
             cancel.set()
         return web.Response(body=audio_bytes, content_type="audio/wav")

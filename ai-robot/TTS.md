@@ -3,7 +3,7 @@
 Code: `core/providers/tts/multi.py` (router), `core/providers/tts/engines.py` (engines),
 `core/utils/hu_normalize.py` (Hungarian normalizer), `core/utils/tts_select.py` (selection + metrics),
 `core/utils/tts_cache.py` (phrase cache), `plugins_func/functions/tts_voice.py` (voice command),
-`core/admin/tts.py` (admin API). Tests: `tests/test_tts_multi.py`, `tests/test_hu_normalize.py`.
+`core/admin/tts.py` (admin API). Tests: `tests/test_tts_multi.py`, `tests/test_robot_voice.py`, `tests/test_hu_normalize.py`.
 Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
 
 ## How it works
@@ -21,7 +21,8 @@ Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
   3. `hu_normalize` for engines with `normalize: true` (Piper, ZONOS3; Azure/Google read digits well);
   4. phrases of another language (`conn.foreign_speech`, set by the language mode) get their own `<lang>` part, only for an Azure
      voice called "Multilingual"; other engines read the plain text;
-  5. short texts (<= `cache.max_chars`) from `data/tts_cache/` (sha1 of engine, voice, style, rate, text);
+  5. short texts (<= `cache.max_chars`) from `data/tts_cache/` (sha1 of engine, voice, effective tempo and
+     pitch, style, sample rate, text). `robot_fx` is not in the key: it is added at playback;
   6. first audio must arrive within the engine's `first_audio_timeout`, otherwise / on error the next
      engine in `fallback` (then `default`) speaks; logged as `TTS <engine> failed ...; falling back to piper`,
      and the failed engine is skipped for `cooldown_seconds`;
@@ -29,9 +30,11 @@ Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
      and counters in `data/tts_metrics.json` (per day x device x engine: chars, segments, errors, fallbacks,
      cache hits, first-audio avg/max). The admin shows the last 31 days with a list-price cost estimate.
 - Voice command: `tts_voice` (loaded only with the router): next / set (by name: "Imre", "Noémi") /
-  default / list. Dev-only engines (Edge) are never offered. Stored per device like the admin choice.
-- Admin Beállítások: engine + voice dropdowns per device, Mentés / Meghallgatás / Mese-minta (WAV made on the
-  server), Vissza az alapra, usage table. Engine configs never reach the browser.
+  default / list. For "egy fiatalabb lányhangot" the language model gets the configured names and descriptions and
+  picks one. Dev-only engines (Edge) are never offered. Stored per device like the admin choice.
+- Admin **Robot** tab: the voices of all engines in one list with name and description, Meghallgatás / Mese-minta
+  (WAV made on the server with the robot's normalizer, tempo, pitch and `robot_fx`), Mentés, Vissza az alapra.
+  Usage, cost and licences per engine are in Beállítások. Engine configs never reach the browser.
 
 ## Config keys (TTS.MultiTTS)
 
@@ -44,8 +47,48 @@ Measurements, licenses and prices: `docs/TTS.md` in the ai-robot repo.
 | `robot_fx`, `first_segment_min_chars`, `first_segment_force_chars`, `soft_segment_max_chars` | as `azure` | |
 | `engines.<name>` | | engine config, see below |
 
-Every engine: `type`, `label`, `voices` (`{id: name}` or `[{id, name}]`), `voice` (default voice), `rate`,
-`pitch` (percent, the engine's own base), `normalize`, `first_audio_timeout`, `price_per_m`.
+Every engine: `type`, `label`, `voices`, `voice` (default voice, else the first), `rate`, `pitch` (percent, the
+engine's own base; only Azure uses `pitch`), `normalize`, `first_audio_timeout`, `price_per_m`.
+
+`voices` maps an id to a name or to `{name, description, rate, pitch, robot_fx}` (or is a list of these with `id`):
+
+```yaml
+rate: 8
+pitch: 22
+voices:
+  en-US-AndrewMultilingualNeural: Andrew        # rate 8, pitch 22 and the router's robot_fx
+  en-US-AvaMultilingualNeural: {name: Éva, description: "élénk, csengő női hang", rate: 4, pitch: 5}
+```
+
+A value in the voice replaces the engine's (`rate`, `pitch`) or the router's (`robot_fx`, as a whole; `{}` = no
+effect); it is not added to it. Story mode's tempo offset still applies. The fallback engine speaks with the values
+of its own voice, the web demo with those of its voice. Keep Andrew first: the first voice is the default.
+
+## Azure voices
+
+`python tools/azure_voices.py` (from `main/xiaozhi-server`, on the server) lists the voices that speak Hungarian in
+the server's region: name, gender, type, status. It prints no key or setting, and only the exception type on
+failure. Run it before adding a voice. In the add-on the key is in `/config/azure.env`, which `docker exec` does not load:
+
+```
+docker exec CONTAINER sh -c 'set -a; . /config/azure.env; set +a; exec python tools/azure_voices.py'
+```
+
+`config.example.yaml` has six multilingual voices next to Andrew, Noémi and Tamás. Checked on 2026-12-23:
+
+- All `...MultilingualNeural` voices there are standard neural: 15 USD per 1M characters in North and West Europe, like
+  the present ones. Neural HD, Dragon HD and MAI-Voice cost 22 USD and are left out; so are the Azure OpenAI
+  "Turbo" voices (preview, not in these regions).
+- Microsoft lists Hungarian explicitly for Andrew, Ava, Brian and Emma. For the others it only says that multilingual voices
+  speak the language of the text: check Phoebe, Amanda and Florian with the tool.
+- The descriptions follow Microsoft's English ones; `rate`, `pitch` and `robot_fx` are proposals. Nobody has listened to
+  these voices in Hungarian yet.
+
+Sources: [voices](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts),
+[languages of the multilingual voices](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-synthesis-markup-voice),
+[regions](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions?tabs=tts),
+[prices](https://azure.microsoft.com/en-us/pricing/details/speech/),
+[descriptions](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/experience-the-power-of-our-expanded-collection-of-60-realistic-multilingual-voi/4213717).
 
 | type | keys | secret from |
 |---|---|---|

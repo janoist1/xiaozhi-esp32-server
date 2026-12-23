@@ -1,4 +1,4 @@
-"""Admin: per-device TTS engine/voice (Beállítások tab), preview and usage/cost per engine.
+"""Admin: per-device TTS engine/voice (Robot tab), preview, and usage/cost per engine (Beállítások tab).
 
 Only works for devices using the router (type: multi). Engine configs are never sent to the
 browser: only names, voices, license flags and availability (secrets stay on the server).
@@ -160,11 +160,12 @@ def change(services, method, body):
 
 
 def preview(services, body, *, cancelled=lambda: False):
-    """WAV of a short test sentence with the chosen engine, voice and tempo."""
+    """WAV of a short test sentence, processed as the robot does: normalizer, tempo, pitch and robot_fx."""
     device = _device(body["device"]) if "device" in body else None
     module, section = router_section(services.config, device)
     if section is None:
         raise ValueError("TTS router not enabled")
+    from core.providers.tts.robot_fx import RobotFx
     from core.utils import hu_normalize, story_mode
 
     engines = _engine_state(module, section)["engines"]
@@ -184,11 +185,12 @@ def preview(services, body, *, cancelled=lambda: False):
             return
         text = sentence if sentence.endswith(".") else sentence + "."
         text = hu_normalize.normalize(text) if engine.normalize else text
+        fx = RobotFx.from_config(engine.robot_fx(voice, section.get("robot_fx")), rate)  # fresh for each sentence
         with closing(engine.stream(text, voice, style, rate)) as chunks:
             for chunk in chunks:
                 if cancelled():
                     return
-                pcm.extend(chunk)
+                pcm.extend(fx.process(chunk) if fx else chunk)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
