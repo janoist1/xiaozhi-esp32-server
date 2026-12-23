@@ -3,4 +3,4 @@ owner: kids-modes
 speed: 4
 steps:
   - say: Nyolc éves vagyok, kérek egy mesét!
-    expect: {mode: story, says: board.offer.tale, judge: "Is the sentence about the board the very last one, after the end of the tale?"}
+    expect: {mode: story, says: board.offer.tale, judge: "Is the board mentioned only after the end of the tale, in one or two short sentences, with nothing else after them?"}
