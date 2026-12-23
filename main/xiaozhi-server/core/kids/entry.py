@@ -169,11 +169,21 @@ def _wants_topic(conn, topic, text):
 
 
 def _reply(conn, services, asked, wanted, text):
-    """The answer to our question as the model has understood it. Only a name and an age that stand in the child's own sentence count."""
+    """The answer to our question as the model has understood it. What it says about the person is marked, so that nothing of it is stored."""
+    reply, before = _understood(conn, services, asked, wanted, text), getattr(conn, "kids_person", None) or who.Person()
+    person = reply.listener.person
+    return replace(reply, listener=replace(reply.listener, person=replace(person, relayed=person.relayed or person != before)))
+
+
+def _understood(conn, services, asked, wanted, text):
+    """Only a name and an age that stand in the child's own sentence count."""
     introduced = who.introduction(text, who.known_names(conn, services))
     name, age = passed_on.name(wanted.who, text) or introduced, passed_on.age(wanted.age, text)
-    told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
     before = getattr(conn, "kids_person", None)
+    if before and before.introduced and before.name and not before.other and not introduced and fold(name) not in ("", fold(asked.maybe)) \
+            and not passed_on.renames(name, text, before.name):
+        name = ""  # "Hét éves vagyok, a tesóm Bence": Marci stays Marci.
+    told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
     if before and before.other and (adult := who.grown_up(conn, services, text)) is not None and fold(name) in ("", fold(adult)):
         if not any(told) or who.grown_age(told[0]):
             return who.child_again(conn, services, asked, adult)
@@ -182,8 +192,7 @@ def _reply(conn, services, asked, wanted, text):
         return who.child_again(conn, services, asked, "", name)
     if asked.step == who.CONFIRM and not name and re.match(r"\W*(?:nem|dehogy)", text, re.I):
         return who.Reply(who.resolve(conn, services), who.AGAIN)
-    listener = who.settled_as(conn, services, asked, name, told, fold(introduced) == fold(name))
-    return who.reply(conn, replace(listener, person=replace(listener.person, relayed=True)), asked, named=bool(name))
+    return who.reply(conn, who.settled_as(conn, services, asked, name, told, fold(introduced) == fold(name)), asked, named=bool(name))
 
 
 def _waiting_kind(asked):

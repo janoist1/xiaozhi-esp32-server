@@ -3,7 +3,7 @@ for a child who only said "Unom ezt."."""
 import re
 from difflib import SequenceMatcher
 
-from core.kids import games, languages, listener as who, quiz
+from core.kids import first_names, games, languages, listener as who, quiz
 from core.utils import humor
 from core.utils.stop_phrases import fold
 
@@ -16,6 +16,9 @@ _GIVES_UP = re.compile(r"\b(?:felad(?:om|juk|nam|ni)|fel \w+ adni|ad(?:om|juk) f
 _HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem|sosem?|soha|dehogy(?:is)?|sincs) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
 _DENIED = re.compile(r"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"
 _BARE_NO = re.compile(r"\b(?:nem|ne|soha|dehogy(?:is)?)\s*[.,!?;:…]")  # "Nem, feladom!" gives up, "Nem adom fel" does not.
+# "A kék bálna! Dehogy, vicceltem!": what was said before such a part no longer counts.
+_TAKES_BACK = re.compile(r"(?:nem|dehogy(?:is)?|viccel\w*|kizart|teved\w*|rossz|megsem?|hagyjuk|allj|eleg|stop)")
+_BESIDE_IT = frozenset("a az ez csak biztos hat jaj ja na de bocs bocsi bocsanat dolog valasz volt abba igazabol unom mar".split())
 _NUMBER = "|".join(sorted(who._NUMBERS, key=len, reverse=True))
 _ASIDE = re.compile(rf"\bmint (?:az? )?\w+|\b(?:\d+|{_NUMBER}|két|három|négy|öt|hét) (?:éves|perc|óra)\w*")  # "Gyorsabb, mint a nyúl", "Öt éves vagyok"
 _COMPARED = re.compile(r"\bmint (?:az? )?\w+")
@@ -29,7 +32,7 @@ def supported(game, move, sentence):
     if _GIVES_UP.fullmatch(fold(move)):
         said = fold(_BARE_NO.sub(" ", sentence))
         return bool(_GIVES_UP.search(said)) and not _HOLDS_ON.search(said)
-    sentence = quiz.left_of(sentence)
+    sentence = _left(quiz.left_of(sentence))
     asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
     if not asked or not any("mint" in option for option in asked.options):
         sentence = _without(_ASIDE if not asked else _COMPARED, sentence, move)
@@ -74,6 +77,17 @@ def supported(game, move, sentence):
     return _named(content if asked else content[-1:], words) or len(content) > 1 and _joined("".join(content), words)  # "Piros biciklim" is not "piros alma".
 
 
+def _left(sentence):
+    """What still counts after the last part that only takes back or stops."""
+    said = re.findall(r"[^.!?…,;:]+[.!?…,;:]*", sentence)
+    for i in range(len(said) - 1, -1, -1):
+        words = fold(said[i]).split()
+        rest = [word for word in words if not _TAKES_BACK.fullmatch(word)]
+        if len(rest) < len(words) and "?" not in said[i] and _BESIDE_IT.issuperset(rest) and any(fold(one) for one in said[:i]):
+            return "".join(said[i + 1:])
+    return sentence
+
+
 def _without(pattern, sentence, move):
     """The sentence without such words, unless they are the answer itself: "ne felejts", "kakukkos óra"."""
     answer = fold(move).split()
@@ -93,12 +107,24 @@ def name(said, sentence):
     key = fold(wanted[0]) if wanted else ""
     spoken = [(word, clause) for clause in re.split(r"[.,!?;:]+", sentence) for word in re.findall(r"[^\W\d_]+", clause)]
     same = re.compile(rf"{re.escape(key)}(?:[aeo]?t|n[ae]k|(?:v|(\w))[ae]l)?")
+    first = next(iter(re.findall(r"[^\W\d_]+", sentence)), "")
+    spoken = [pair for pair in spoken if fold(pair[0]) not in who.ORDINARY]
+
+    def like_a_name(word):  # "Már" is a little like Marci, and only the start of the sentence.
+        return first_names.is_name(word) or who.inflected(word) and first_names.is_name(who.nominative(word)) or word[0].isupper() and word != first
     found = next((pair for pair in spoken if key and same.fullmatch(fold(pair[0]))), None) \
-        or next((pair for pair in spoken if key and any(_alike(key, fold(form)) for form in (pair[0], who.nominative(pair[0]) if who.inflected(pair[0]) else pair[0]))), None)
+        or next((pair for pair in spoken if key and like_a_name(pair[0]) and any(_alike(key, fold(form)) for form in (pair[0], who.nominative(pair[0]) if who.inflected(pair[0]) else pair[0]))), None)
     if not found or re.search(rf"\b(?:nem|sem|dehogy)(?: (?:vagyok|en|az?))* {fold(found[0])}\b|\b{fold(found[0])} (?:nem|sem)\b", fold(found[1])):
         return ""
     name = wanted[0][:20] if same.fullmatch(fold(found[0])) else who.nominative(found[0]) if who.inflected(found[0]) else found[0]
     return name[:1].upper() + name[1:]
+
+
+def renames(name, sentence, before):
+    """Whether the sentence clearly gives or corrects the name of a child who has one already: "nem Marci, hanem Mati", "mondtam, hogy Mati"."""
+    words, name, before = fold(sentence), re.escape(fold(name)), re.escape(fold(before))
+    return bool(re.search(rf"\b(?:hanem|nevem|hogy)(?: az?)? {name}\b|\b{name}(?: vagyok| a nevem|n[ae]k hivnak)\b|\b(?:nem|sem) {before}\b.*\b{name}\b", words)
+                or re.fullmatch(rf"(?:nem )?{name}", words))
 
 
 def age(value, sentence):

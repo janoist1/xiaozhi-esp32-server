@@ -744,7 +744,7 @@ def enter(conn, services, move, mode, text):
     if not same:
         group = replace(group, mode=mode, request=request, finished=0)
     index = _youngest(group) if request == games.MEMORY else _next(group) if group.done else group.turn
-    wished, note = modes._wished(conn, group.players[index].listener, text, asks=request != games.MEMORY)
+    wished, note = modes._wished(conn, group.players[index].listener, modes._wish(text), asks=request != games.MEMORY)
     return _go(conn, services, group.updated(index, level=wished.level), note=note, named=not running)
 
 

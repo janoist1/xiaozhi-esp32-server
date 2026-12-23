@@ -321,7 +321,7 @@ def test_after_help_only_the_one_who_says_the_name_is_praised(party):
 def test_a_question_beside_the_answer_is_for_the_model_and_the_turn_passes_later(party):
     party.say(TWO)
     first = party.game.item
-    party.say(party.right() + " Az hol lakik, és mit szokott reggelizni?", "Úgy van! Jöhet a következő?")
+    party.say(party.right() + " Miért kék az ég?", "Úgy van! Jöhet a következő?")
     assert party.calls == 1 and party.game.solved and party.turn == "Panni" and party.group.done
     party.say("Igen!")
     assert party.turn == "Zsombi" and party.game.item != first

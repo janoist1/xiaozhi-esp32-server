@@ -26,7 +26,7 @@ _LONG_NUMBERS = _NUMBERS | {"masodik": 2, "kett": 2, "harm": 3, "szaz": 100, "ez
 _NUMBER = r"(?:\d{1,2}|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + ")"
 _AGE = re.compile(rf"\b({_NUMBER})(?: es fel)? ?eves(?:ek)?\b")
 _OWN_AFTER = re.compile(r"^ (?:is |mar |meg |csak )?(?:vagyok|lettem|multam|leszek)\b")
-_OTHER = re.compile(r"\b(?:teso|testver|baty|ocs|hug|nover|barat|unokate|osztalytars|any(?:a|u|ci)|ap(?:a|u|ci)|kisteso|nagy(?:i|mama|papa|mam|pap)"
+_OTHER = re.compile(r"\b(?:teso|testver|baty|ocs|hug|nover|barat|unokate|osztalytars|any(?:a(?!g)|u|ci)|ap(?:a|u|ci)|kisteso|nagy(?:i|mama|papa|mam|pap)"
                     r"|mama|papa|kutya|macska|cica)\w*")
 _NEGATED = re.compile(r"\b(?:nem|sem)(?: vagyok)?(?: meg| mar)?$")
 _NURSERY = ((re.compile(r"\bkiscsoport\w*"), 4), (re.compile(r"\bnagycsoport\w*"), 6),
@@ -40,7 +40,12 @@ _NAME = f"({_WORD})"
 _DATIVE = re.compile(rf"\b{_NAME[:-1]}n[ae]k)(?: is)? h[ií]vnak\b")
 _FINAL_E = frozenset(("Zoé", "Noé", "Chloé", "Kloé", "Salomé", "Máté"))  # Other names end in "e" before the dative: Bencének, Bence.
 _ADULTS = frozenset("anya anyu anyuka anyuci apa apu apuka apuci mama papa nagymama nagypapa nagyi nagyanya nagyapa felnott".split())
-_NO_NAMES = _ADULTS | {"robi", "mikrobi", "kicsi", "nagyi", "ovis", "kesz", "alig", "mindig"}  # near to a name of the household, or the robot itself
+# Never a name, however much they look like one of the household ("mi" and Mia), and whoever says so.
+ORDINARY = frozenset("a az ez azt ezt o en te mi ti ok is es de ha hat hogy mert na no jo ja aha oke igen nem ne se sem mar meg most ma majd csak akkor inkabb is itt ott ide oda "
+                     "ki kit mit mi miert hol egy egyet ket ketto nagy kis kicsi szep uj ugye persze talan valami valamit minden nekem neked velem engem teged "
+                     "kerek kerlek kerem legyszi legyszives kerdezz kerdezzel mondj mondd mondjad meselj jatsszunk kezdjuk kezdd johet mehet gyere varj var vagy vagyok van volt lesz "
+                     "tovabb megint ujra gyorsan robot szia hello hali koszi bocsi eves nehez nehezet nehezebb konnyu konnyut konnyebb".split())
+_NO_NAMES = ORDINARY | _ADULTS | {"robi", "mikrobi", "kicsi", "nagyi", "ovis", "kesz", "alig", "mindig"}  # near to a name of the household, or the robot itself
 _ADULT = re.compile(r"\b(?:apa|apu|apja|anya|anyu|anyja|edes\w+|nagy(?:mama|papa|anya|apa|szulo)\w*|nagy(?:anyja|apja)|mama|papa"
                     r"|ferj\w*|feleseg\w*|szulo\w*|hazigazda|tulajdonos\w*|gazda\w*)\b")
 
@@ -130,6 +135,7 @@ class Question:
     maybe: str = field(default="", repr=False)  # the person it asked about
     asked: float = field(default_factory=time.monotonic)
     turns: int = 0  # of ordinary talk since
+    wish: int = 0  # 1 or -1: harder or easier, said in the request
     again: bool = False  # the same step for the second time: there is no third
 
     @property
@@ -226,14 +232,16 @@ _HELLO = r"(?:szia|sziasztok|szervusz|hello|hali|hallo|jo (?:reggelt|napot|estet
 _INTRODUCTION = re.compile(rf"(?:{_HELLO} )*(?:{_HELLO}|(?!nem )(?:\w+ )?\w+ vagyok|(?:az? )?(?:en )?nevem (?:\w+ )?\w+|(?:\w+ )?\w+n[ae]k hivnak)")
 
 
-def request_only(text):
+def request_only(text, marks=False):
     """The rest of "Szia! Zsófi vagyok. Mondj egy találós kérdést, hét éves vagyok!" or "Mesélj az unokámnak, Bencének!", or "" when it
-    says nothing about anybody."""
+    says nothing about anybody. marks: with the signs behind the parts, as they were."""
     if found := _whom(text, kids.names()):
         return found[1]
-    parts = [part.strip() for part in re.split(r"[,.!?;]+", text) if part.strip()]
-    rest = [part for part in parts if find_age(part) is None and find_grade(part) is None and not _INTRODUCTION.fullmatch(_words(part))]
-    return ", ".join(rest) if len(rest) < len(parts) else ""
+    parts = [(part.strip(), sign) for part, sign in re.findall(r"([^,.!?;]+)([,.!?;]*)", text) if part.strip()]
+    rest = [(part, sign) for part, sign in parts if find_age(part) is None and find_grade(part) is None and not _INTRODUCTION.fullmatch(_words(part))]
+    if len(rest) == len(parts):
+        return ""
+    return " ".join(part + sign for part, sign in rest) if marks else ", ".join(part for part, _ in rest)
 
 
 def age_from_grade(grade):
@@ -468,6 +476,8 @@ def resolve(conn, services, text="", speaker=None, *, request=False, lesson=Fals
             person, told = Person(introduced=True), (kids.data()["adult_age"], None)
         if person.name:
             means, maybe = ("", "") if sure else first_names.match(person.name, known)
+            if not means and before.introduced and before.name and first_names.same(person.name, before.name):
+                means, maybe = before.name, ""  # "Marcika vagyok" after "Marci".
             person = replace(person, name=means or person.name, sure=not maybe)
             if person.key == before.key:
                 person = replace(person, sure=person.sure or before.sure)

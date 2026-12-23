@@ -661,6 +661,7 @@ def current_move(conn, text, game=None):
             return RiddleMove("get_riddle")
         return RiddleMove(requested_tool(text, previous) or "ordinary")
     config = getattr(conn, "config", {})
+    open_ = replace(game, offered=None) if getattr(game, "offered", None) is not None else game  # A suggested card is only for this answer.
     commands = (config.get("wakeup_words"), getattr(conn, "cmd_exit", config.get("exit_commands")),
                 (config.get("barge_in") or {}).get("phrases"))
     words = fold(_transcript(text))
@@ -671,35 +672,31 @@ def current_move(conn, text, game=None):
         return RiddleMove("ordinary")
     if not kids.enabled(conn):
         return _route(game, text, configured, numbers=False)
+    from core.kids import remarks, state
+
     said = without_hesitation(_transcript(text))
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
-        return RiddleMove("game_talk", "", replace(game, talked_at=time.monotonic()))
+        return RiddleMove("game_talk", "", replace(open_, talked_at=time.monotonic()))
     if said:
+        whole = said
         if again := _other_level(game, said):
             return again
         riddle = getattr(game, "riddle", game)
-        said = isinstance(riddle, Riddle) and (_said_twice(said) or _answer_beside(riddle.item, said)) or said
+        verdict = remarks.verdict(game, whole) if state.open_game(conn) else None
+        said = isinstance(riddle, Riddle) and verdict != remarks.OTHER and (_said_twice(said) or _answer_beside(riddle.item, said)) or said
         move = _route(replace(game, hesitated=False, talked=False), said, configured)
+        if move.action in remarks.JUDGED and verdict == remarks.OTHER:
+            move = replace(move, talk=True)
     else:
-        move = _transcript(text).strip() and _still_thinking(game) or RiddleMove("ordinary")
+        move = _transcript(text).strip() and _still_thinking(open_) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
-        return RiddleMove("game_talk", "", replace(game, talked=True, talked_at=time.monotonic()))
+        return RiddleMove("game_talk", "", replace(open_, talked=True, talked_at=time.monotonic()))
     return move
 
 
 def _answer_beside(item, text):
-    """The answer in "Akkor második vagyok? Várj, ugyanaz, mint akit megelőztem!": in a sentence of its own, and nothing after it takes it back."""
-    found = None
-    for part in re.split(r"[.!?…]+", text):
-        words = fold(part).split()
-        if not words or words == ["nem"]:  # "Második vagyok! Nem?"
-            continue
-        if _answers(item, part):
-            found = part
-        elif {"nem", "ne", "sem", "inkabb", "megis", "vagy"}.intersection(words) or found and 0 < len(
-                [w for w in words if w not in _GUESS_FILLERS | _WAIT_FILLERS]) <= 2 and not _DECLINES.search(" ".join(words)):
-            return None  # Perhaps another guess.
-    return found
+    """The answer in "Csiga! Ugye jó?" or "Csiga, ugye?". What else may stand there is decided in remarks.py."""
+    return next((part for ends in (r"[.!?…]+", r"[.,!?…]+") for part in re.split(ends, text) if _answers(item, part)), None)
 
 
 _LEVEL_FILLERS = frozenset("jatek jatekot szo szot szavakat talalos kviz kvizt rejtvenyt feladvanyt tudsz".split())
@@ -765,9 +762,11 @@ def retire(conn):
     """A wake or exit can bypass chat and leave the old sentence ID in place."""
     with getattr(conn, "_turn_lock", nullcontext()):
         conn._humor_cancelled = True
-        conn._pending_riddle = None
+        if drop := getattr(conn, "drop_pending", None):
+            drop()
+        conn._pending_riddle = conn._pending_board = None
         conn.active_riddle = conn.last_humor = conn.kids_left = None
-        conn.kids_question = conn._pending_board = None
+        conn.kids_question = None
 
 
 def _identity(conn, name="humor.json"):

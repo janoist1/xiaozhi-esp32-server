@@ -458,6 +458,12 @@ def test_the_own_grade_stays_the_speakers(conn, text):
     assert teach(conn, text).grade == 6 and conn.lesson.child == "Anna" and conn.kids_person.grade == 6
 
 
+def test_the_material_is_nobodys_mother(conn):
+    family(conn, Anna=None)
+    ask(conn, "Anna vagyok!")
+    assert teach(conn, "Tanuljunk matekot a hatodikos anyagból!").grade == 6 and conn.lesson.child == "Anna"
+
+
 def test_a_pet_name_of_somebody_else(conn):
     family(conn, András=41)
     plan = ask(conn, "Andi vagyok, hét éves. Mondj egy találós kérdést!")
@@ -609,6 +615,28 @@ def test_a_second_child_with_a_question_beside_the_answer_keeps_the_point(talk):
     assert game.solved and game.right == game.streak == game.asked == 1 and real.kids_person.name == "Zsombor"
 
 
+@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok.", "Zsombor vagyok! Nyolc!", "Nyolc! Zsombor vagyok, öt éves.", "Nyolc! Zsombor vagyok. Köszönöm!",
+                                  "Zsombor vagyok. Nem tudom, talán a nyolc.", "Nyolc, mert sok lába van! Zsombor vagyok."])
+def test_an_introduction_beside_the_answer_needs_no_model(talk, text):  # noqa: F811
+    real, _, say = talk
+    family(real, Zsombor=5)
+    real.active_riddle = _quiz(real, asked=4, right=3, streak=3)
+    say(text)
+    game = real.active_riddle
+    assert not real.llm.response_with_functions.called and real.said and real.kids_person.name == "Zsombor"
+    assert game.solved and game.right == game.streak == game.asked == 1
+
+
+@pytest.mark.parametrize("text", ["Nyolc! Zsombor vagyok. Fáj a hasam!", "Zsombor vagyok. Nyolc! Nem, várj, mégse!", "Nyolc! Dehogy, vicceltem! Zsombor vagyok."])
+def test_what_the_game_does_not_understand_beside_an_introduction_is_for_the_model(talk, text):  # noqa: F811
+    real, _, say = talk
+    family(real, Zsombor=5)
+    real.active_riddle = _quiz(real, asked=4, right=3, streak=3)
+    say(text, "Figyelek rád.")
+    game = real.active_riddle
+    assert real.llm.response_with_functions.call_count == 1 and not real.said and not game.solved and game.right == 0 and real.kids_person.name == "Zsombor"
+
+
 # --- How hard, and for whom ----------------------------------------------------------------------------------------------
 
 def test_harder_belongs_to_the_one_who_wished_it(conn):
@@ -628,6 +656,27 @@ def test_harder_stays_after_the_question_about_the_age(conn):
     ask(conn, RIDDLE)
     plan = ask(conn, "Nyolc.")
     assert plan.move.action == "get_riddle" and plan.listener.level == 1
+
+
+@pytest.mark.parametrize("request_, action, step", [
+    ("Mondj egy nehéz találós kérdést!", "get_riddle", 1), ("Mondj egy könnyű találós kérdést!", "get_riddle", -1), ("Mondj egy találós kérdést!", "get_riddle", 0)])
+@pytest.mark.parametrize("replies", [("Lili.",), ("Panni.", "Nyolc.")])
+def test_a_wish_in_the_request_survives_our_questions(conn, request_, action, step, replies):
+    family(conn, Lili=8)
+    ask(conn, request_)
+    for reply in replies:
+        plan = ask(conn, reply)
+    assert plan.move.action == action and plan.listener.level == step
+    assert is_line(plan.note, "level.up.asks", "level.down.asks") if step else not plan.note
+    assert ask(conn, "Mondj egy találós kérdést!").listener.level == step
+
+
+def test_a_wish_for_a_harder_game_survives_the_question(conn):
+    family(conn, Lili=8)
+    plan = enter(conn, "Memóriázzunk, de valami nehezebbet kérek!", kind="memory")
+    modes.settle(conn, plan), modes.when_heard(conn, plan)()
+    plan = ask(conn, "Lili.")
+    assert plan.move.game.band["id"] == "10-13" and is_line(plan.note, "level.up")
 
 
 def test_the_running_round_stays_open_after_a_bare_introduction(live, robot):  # noqa: F811
@@ -924,7 +973,17 @@ def test_an_adult_age_from_the_model_is_not_the_childs(conn):
     family(conn, Bence=None)
     ask(conn, FOR_CHILD), ask(conn, "Bence.")
     plan = through_the_model(conn, "Hetven, de fáj egy kicsit a hátam.", "tale", age=70)
-    assert is_line(plan.move.text, "who.age.other", name="Bence") and _ages(conn) == {"Bence": None}
+    assert is_line(plan.move.text, "who.age.other", name="Bence")
+    assert ask(conn, "Hat.").listener.age == 6 and _ages(conn) == {"Bence": 6}  # The child's name and age were both said plainly.
+
+
+def test_a_name_from_the_model_beside_an_adult_age_is_not_stored(conn):
+    family(conn, Bence=None)
+    ask(conn, FOR_CHILD)
+    plan = through_the_model(conn, "Hetven, de fáj a hátam, a Bence már nagy, a kicsinek kérem.", "tale", who="Bence", age=70)
+    assert is_line(plan.move.text, "who.age.other", name="Bence")
+    plan = ask(conn, "Hat.")
+    assert plan.story and plan.listener.age == 6 and _ages(conn) == {"Bence": None}
 
 
 def test_an_adult_who_plays_keeps_the_own_age(conn):
@@ -938,3 +997,78 @@ def test_the_question_about_the_age_comes_only_once_more(conn):
     assert is_line(ask(conn, "Ilona vagyok, a nagymama.").move.text, "who.age.other", name="Bence")
     plan = ask(conn, "Ilona vagyok, a nagymama.")
     assert plan.story and not plan.question and plan.listener.band["id"] == "4-6" and is_line(plan.lead, "who.skip")
+
+
+# --- Ordinary words are no names ------------------------------------------------------------------------------------------
+
+def test_a_known_child_is_not_renamed_by_an_ordinary_word(talk):  # noqa: F811
+    real, _, say = talk
+    say("Szia robot! tévézezzünk! Kérdezz valamit!", [("start_mode", dict(kind="quiz"))])
+    play_inside(real)
+    say("Marci vagyok! Te Robi vagy? Kérdezz már valamit!", [("start_mode", dict(kind="quiz", who="Marci"))])
+    assert is_line(real.said[-1], "who.age", name="Marci")
+    play_inside(real)
+    say("Hét éves vagyok! Most már kérdezz valamit, légyszi!", [("start_mode", dict(kind="quiz", who="Marci", age=7))])
+    assert real.kids_person.name == "Marci" and real.kids_person.age == 7 and "Már" not in real.said[-1]
+
+
+_ORDINARY = "már most ma de jó na is mi ide oda hogy még ez az igen nem akkor kérek légyszi mondd kérdezz szép".split()
+
+
+@pytest.mark.parametrize("name", ["Marci", "Mia", "Dea", "Jónás", "Mosi", "Ida", "Emese"])
+def test_ordinary_words_are_never_a_name(conn, name):
+    family(conn, **{name: 9})
+    for word in _ORDINARY:
+        for said in (word, word.capitalize()):
+            for text in (f"Hét éves vagyok! {said} kérdezz valamit!", f"{said} hét éves vagyok!", f"Na, {said}, hét."):
+                assert passed_on.name(name, text) == passed_on.name(said, text) == "", (name, text)
+            assert (who.understood(said, (name,)) or who.Said()).name == "" and who.introduction(f"{said} vagyok", (name,)) == ""
+
+
+@pytest.mark.parametrize("text, told", [
+    ("Hét éves vagyok, a tesóm Bence, kezdjük!", "Bence"), ("Hét, és Dinó a kutyám, gyerünk!", "Dinó"), ("Hét, gyorsan kérdezz!", "Gyorsan"), ("Marcika hét, na kérdezz!", "Marcika")])
+def test_only_a_clear_introduction_renames(conn, text, told):
+    ask(conn, RIDDLE), ask(conn, "Marci vagyok.")
+    plan = through_the_model(conn, text, who=told, age=7)
+    assert (plan.listener.name, plan.listener.age, conn.kids_person.name) == ("Marci", 7, "Marci")
+
+
+@pytest.mark.parametrize("text, told", [("Nem Marci, hanem Mati! És hét, na!", "Mati"), ("Mondtam, hogy Mati! Hét, na, kezdjük!", "Mati"), ("Bocsi, Lili vagyok, hét, kezdjük már!", "Lili"),
+                                        ("Engem Lilinek hívnak, hét, kezdjük már!", "Lili")])
+def test_a_correction_still_renames(conn, text, told):
+    ask(conn, RIDDLE), ask(conn, "Marci vagyok.")
+    assert through_the_model(conn, text, who=told, age=7).listener.name == told
+
+
+@pytest.mark.parametrize("first, again", [("Marci", "Marcika"), ("Zsófika", "Zsófi"), ("Zsombor", "Zsombi"), ("Zsófi", "Zsófika")])
+def test_a_shorter_form_of_the_name_is_the_same_child(conn, first, again):
+    ask(conn, f"{first} vagyok, nyolc éves!")
+    plan = ask(conn, f"{again} vagyok, mondj egy találós kérdést!")
+    assert (plan.listener.name, plan.listener.age, plan.lead) == (first, 8, "")
+
+
+# --- "Ennél könnyebbet nem tudok" -------------------------------------------------------------------------------------------
+
+def test_an_easy_item_for_a_new_child_has_no_excuse(talk):  # noqa: F811
+    real, _, say = talk
+    real.kids_asked = True
+    say("Gondolj egy szóra, kitalálom!", [("start_mode", dict(kind="word_guessing"))])
+    play_inside(real)
+    assert real.active_riddle.kind == games.WORD
+    real.kids_asked = False
+    say("Én Zsombi vagyok! Én is akarok! Nekem könnyűt kérdezz!", [("start_mode", dict(kind="word_guessing", who="Zsombi"))])
+    assert is_line(real.said[-1], "who.age", name="Zsombi")
+    play_inside(real)
+    say("Öt vagyok! Nekem könnyűt kérdezz!", [("start_mode", dict(kind="word_guessing", who="Zsombi", age=5))])
+    assert not any(line in real.said[-1] for line in lines.catalog()["level.bottom"]) and real.kids_person.age == 5
+
+
+@pytest.mark.parametrize("text, kind, age", [("Öt éves vagyok.", "quiz", 5), ("Tizenöt éves vagyok.", "quiz", 15), ("Öt éves vagyok.", "riddle", 5), ("Öt éves vagyok.", "memory", 5)])
+def test_the_limit_of_the_levels_is_only_told_after_playing(conn, text, kind, age):
+    ask(conn, text)
+    wish = "Kérek egy könnyűt!" if age == 5 else "Kérek egy nehezet!"
+    plan = enter(conn, wish, kind=kind)
+    assert plan.note == "" and plan.listener.level == 0
+    conn.active_riddle = dict(quiz=_quiz(conn), riddle=humor.Riddle(LEGS, humor.time.monotonic()), memory=games.Memory(cards=("a", "b") * 2, last_move=humor.time.monotonic()))[kind]
+    assert is_line(enter(conn, wish, kind=kind).note, "level.bottom", "level.top")
+    assert enter(conn, f"Zsombi vagyok! {wish}", kind=kind).note == ""

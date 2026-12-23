@@ -34,6 +34,13 @@ def _distance(a, b):
     return row[-1]
 
 
+def same(name, other):
+    """Whether they are forms of one name: "Zsombi" and "Zsombor", "Marci" and "Marcika"."""
+    a, b = sorted((fold(name), fold(other)), key=len)
+    pets = _table()[0]
+    return a == b or b in pets.get(a, ()) or a in pets.get(b, ()) or len(a) > 2 and b[len(a):] in ("ka", "ke") and b.startswith(a)
+
+
 def match(name, known):
     """(the known person the name means, or else the one to ask about). Both are "" for somebody new."""
     key, others, pets = fold(name), {fold(other): other for other in known}, _table()[0]

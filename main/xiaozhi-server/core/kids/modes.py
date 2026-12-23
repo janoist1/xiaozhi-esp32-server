@@ -159,19 +159,15 @@ _TURN_TAKING = re.compile(r"\b(?:en|is|de|most|engem|minket|nekem|kerdezz(?:el)?
 
 def _without_introduction(conn, text, changes):
     """The move in "Zsombi vagyok, a második!", or None. After a finished round "De most én vagyok Zsombi, engem is kérdezz!" accepts the next one."""
-    playing, rest = getattr(conn, "active_riddle", None), who.request_only(text)
+    playing, rest = getattr(conn, "active_riddle", None), who.request_only(text, marks=True)  # A "?" tells remarks.py what is a question.
     if playing and playing.expired:
         return None
     if state.open_game(conn) is None:
         rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or "igen"
-    fresh = changes and isinstance(playing, quiz.Quiz)
-    if fresh:
+    if changes and isinstance(playing, quiz.Quiz):
         playing = quiz.for_another(playing)
     found = humor.current_move(conn, rest, playing) if rest else None
-    if found and found.action not in ("ordinary", "game_talk") and not found.talk:
-        return found
-    whole = humor.current_move(conn, text, playing) if fresh else None  # "Nyolc! Zsombor vagyok. Miért kék az ég?"
-    return whole if whole and whole.action in ("quiz_right", "quiz_wrong", "quiz_reveal") else None
+    return found if found and found.action not in ("ordinary", "game_talk") and not found.talk else None
 
 
 def resume(conn, services, asked, reply):
@@ -181,13 +177,14 @@ def resume(conn, services, asked, reply):
         listener = _leveled(conn, listener)
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
-        question = replace(question, again=asked.again or question.step == asked.step)
+        question = replace(question, wish=asked.wish, again=asked.again or question.step == asked.step)
         return Plan(move("ask_age", text), listener, question, lead=reply.lead)
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)
         return Plan(move("ordinary"), listener, story=True, tale=True, request=asked.request, lead=reply.lead, outline=outline, remember=remember)
+    listener, note = _wished(conn, listener, asked.wish, asks=asked.mode != "game" or languages.is_request(asked.request), played=False)
     start = _start(conn, services, asked.request, listener) if asked.mode == "game" else move("get_riddle" if asked.mode == "riddle" else "quiz")
-    return Plan(start, listener, lead=reply.lead)
+    return Plan(start, listener, lead=reply.lead, note=note)
 
 
 def enter(conn, services, move, mode, listener, text):
@@ -195,10 +192,12 @@ def enter(conn, services, move, mode, listener, text):
     if found := group.enter(conn, services, move, mode, text):
         return found
     listener = group.listener(conn, listener)
+    wish = _wish(text)
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
-        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
+        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
-        listener, note = _wished(conn, _leveled(conn, listener), text, asks=mode != "game" or languages.is_request(move.game.wanted))
+        listener, note = _wished(conn, _leveled(conn, listener), wish, asks=mode != "game" or languages.is_request(move.game.wanted),
+                                  played=_played(conn, mode, move, listener))
         if mode == "game":
             move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
         return Plan(move, listener, note=note)
@@ -212,14 +211,30 @@ def _leveled(conn, listener):
     return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
 
 
-def _wished(conn, listener, text, asks):
-    """(listener, what to say) after "Nehezebbet!". An age in the same sentence already chooses. asks: the mode is made of questions."""
-    step = 0 if listener.adult or who.find_age(text) else level.wanted(text)
-    if not step:
+def _wish(text):
+    """1 or -1 for "Kérek egy nehéz kvízt!". An age in the same sentence already chooses."""
+    return 0 if who.find_age(text) else level.wanted(text)
+
+
+def _played(conn, mode, move, listener):
+    """Whether this child has just played the same, so that "könnyűt" means easier than that."""
+    game = state.left(conn) or getattr(conn, "active_riddle", None)
+    if who.changes(conn, listener):
+        return False
+    if mode == "riddle":
+        return isinstance(game, humor.Riddle) or getattr(conn, "last_humor", None) == "get_riddle"
+    if mode == "quiz":
+        return isinstance(game, quiz.Quiz)
+    return bool(getattr(game, "kind", "")) and game.kind == move.game.wanted.partition(":")[0]
+
+
+def _wished(conn, listener, step, asks, played=True):
+    """(listener, what to say) after "Nehezebbet!". asks: the mode is made of questions. played: there is something to compare with."""
+    if listener.adult or not step:
         return listener, ""
     harder = replace(listener, level=listener.level + step)
     if harder.band == listener.band:
-        return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom")
+        return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom") if played else ""
     if asks:
         return harder, lines.of(conn).say("level.up.asks" if step > 0 else "level.down.asks")
     return harder, lines.of(conn).say("level.up" if step > 0 else "level.down")

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import sys
+import threading
 import time
 from queue import Queue
 from types import SimpleNamespace as NS
@@ -119,6 +120,20 @@ def test_closing_cancels_the_timer(talk):  # noqa: F811
     asyncio.run(real.close())
     timer.cancel.assert_called_once()
     assert real._robot_filler["done"]
+
+
+@pytest.mark.parametrize("judged, shown", [("s", 1), (None, 0)])
+def test_the_end_of_a_turn_shows_the_picture_of_a_judged_move(judged, shown):
+    """The model said nothing after the filler, so no sentence of its own can bring the picture."""
+    async def run():
+        here = player(_turn_lock=threading.Lock(), kids_judged=(judged, "Eltaláltad!"), _pending_board=("s", [{"op": "clear"}]))
+        phrase = textUtils.get_string_no_punctuation_or_emoji(fire(here))
+        with patch.object(sendAudioHandle.kids_boards, "publish") as publish, patch.object(sendAudioHandle, "_wait_for_audio_completion", AsyncMock()):
+            await sendAudioHandle.send_tts_message(here, "sentence_start", phrase)
+            assert thinking_filler.only(here, "s") and not thinking_filler.only(here, "other")
+            await sendAudioHandle.send_tts_message(here, "stop")
+        assert publish.call_count == shown
+    asyncio.run(run())
 
 
 # --- The eyes ------------------------------------------------------------------------------------------------------------

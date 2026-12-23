@@ -17,4 +17,4 @@ steps:
   - say: Unom.
     expect: {mode: none, reply: '\?', tools_not: '.'}
   - say: Igen.
-    expect: {mode: game, item: game_end, model_calls: 1, tools: start_mode}
+    expect: {mode: game, item: game_end|game_menu, model_calls: 1, tools: start_mode}

@@ -172,6 +172,23 @@ def _show_pending(conn, sid):
     publish(conn, pending[1]() if callable(pending[1]) else pending[1])
 
 
+def take_judged(conn):
+    """Under the turn lock: the waiting picture of a move whose result the model speaks, or None. The move counts, whatever is heard of the reply."""
+    pending, judged = getattr(conn, "_pending_board", None), getattr(conn, "kids_judged", None)
+    if not (pending and judged and pending[0] == judged[0]):
+        return None
+    conn._pending_board = None
+    return pending[1]() if callable(pending[1]) else pending[1]
+
+
+def settle(conn, sid):
+    """On the robot's event loop, when a turn is over: the model failed or said nothing after a judged move."""
+    with conn._turn_lock:
+        ops = take_judged(conn) if conn.sentence_id == sid else None
+    if ops:
+        publish(conn, ops)
+
+
 @dataclass
 class Storyboard:
     sid: str

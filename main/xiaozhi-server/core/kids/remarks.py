@@ -1,17 +1,29 @@
-"""What a child says beside a move: "A kék bálna! Az nagyobb, mint a dinoszauruszok?", "C1! Unom már." The move is judged as always; a real
-question or a complaint then gets an answer from the model, which knows the result (state.py)."""
+"""What a child says beside a move: "A kék bálna! Az nagyobb, mint a dinoszauruszok?", "C1! Unom már.", "Az elefánt! Fáj a hasam!"
+
+The server judges a move alone only when it understands everything beside it: the move's own words, fillers and joy. With a real question or a plain
+complaint of boredom beside it the move counts, too, and the model speaks the result with an answer (state.py). Anything else (taking it back, a stop,
+a wish, pain, another answer) is for the model, and the game stays as it was."""
 import re
 
 from core.kids import quiz
 from core.utils import humor
 from core.utils.stop_phrases import fold
 
-_BORED = re.compile(r"\b(?<!nem )(?:unom|unalmas\w*|uncsi\w*|unatkoz\w*)\b")
-# No question to answer: the result says it, or the child is only impatient.
-_ANSWERED = re.compile(r"\b(?:nem (?:erted|hallod|latod|jo|az)|miert nem erted|mondtam|eltalaltam|nyer\w*|gyoztem|jo (?:lesz|volt|lett|lepes|valasz)|igazam|helyes|kerdez\w*"
-                       r"|jon|johet|mehet\w*|kovetkezo|vagy nem)\b")
-_ASKS = humor._QUESTION | frozenset("miert tudsz tudod tudtad szereted szoktal hogy".split())
-_SMALL = quiz._FILLERS | quiz._ASIDES | quiz._TURN_FILLERS | humor._GUESS_FILLERS | frozenset("is de mint te en mi vagy varj robot nem".split())
+JUDGED = frozenset(("correct", "wrong", "hint", "no_hints", "quiz_right", "quiz_wrong", "quiz_reveal", "game_move", "game_won", "game_lost", "game_draw",
+                    "game_hint", "game_letter", "game_right", "game_wrong", "game_missed"))
+ALONE, ASKS, OTHER = "alone", "asks", "other"
+_BORED = re.compile(r"(?:unom|unalmas\w*|uncsi\w*|unatkoz\w*)")
+_ASKS = humor._QUESTION - {"hogy", "ugye"} | frozenset("miert tudsz tudod tudtad szereted szoktal".split())
+_SMALL = quiz._FILLERS | quiz._ASIDES | quiz._TURN_FILLERS | humor._GUESS_FILLERS | frozenset("is de mint te en mi vagy varj robot nem hogy ugye".split())
+_TURNS = frozenset("nem ne se sem vagy inkabb megis hanem varj varjal".split())  # They may take the move back.
+_PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | frozenset(
+    "is de mert na legjobb ugye koszonom koszonjuk koszi kerlek legyszi legyszives remelem szerencset kesz mondtam valasztom valasztok "  # manners
+    "jossz jovok kovetkezel mindjart most nyerek nyersz nyerj nehogy legyozlek figyelek".split())) - _TURNS  # talk about the game
+_ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\w*|ismet\w*)\b")  # "Mit mondtál?" asks for the words again.
+_TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|baj|felek)\b")
+
+
+_LOST = re.compile(rf"(?:{humor._UNSURE.pattern}|\bnem jut (?:az )?eszembe(?: semmi)?)")
 
 
 def parts(text, ends=".!?…"):
@@ -19,20 +31,140 @@ def parts(text, ends=".!?…"):
     return [(said.strip(), mark) for said, mark in re.findall(rf"([^{ends}]+)([{ends}]*)", text) if fold(said)]
 
 
-def is_remark(said, mark, known=frozenset()):
-    """known: words of the game itself, so that "Ugye a Merkúr?" is no question of its own."""
-    words = fold(said)
-    if _BORED.search(words):
-        return True
-    if "?" not in mark or _ANSWERED.search(words):
-        return False
-    content = {word for word in words.split() if word not in _SMALL | _ASKS and not any(quiz._same(word, own) for own in known)}
-    return len(content) >= (1 if _ASKS.intersection(words.split()) else 2)
+def _known(game):
+    """Words of the game itself, so that "Az a legnagyobb állat, ugye?" is no question of its own."""
+    from core.kids import games
+
+    if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        texts = (asked.item["question"], *asked.options)
+    elif isinstance(riddle := getattr(game, "riddle", game), humor.Riddle):
+        size = ("betű betűs szótag szótagú", *quiz._NUMBERS) if riddle is not game else ()
+        texts = (riddle.item["question"], *riddle.item["hints"][:riddle.hints_given], *size)
+    else:
+        return games._PLACE_FILLERS if isinstance(game, games.TicTacToe) else games._CARD_FILLERS
+    return {word for said in texts for word in fold(said).split()}
+
+
+def _move(game, said):
+    """The move in these words when they are nothing but a move, else None."""
+    from core.kids import games
+
+    if isinstance(game, games.TicTacToe):
+        return games.place(said)
+    if isinstance(game, games.Memory):
+        return tuple(games.cards_said(said, len(game.cards)) or games._card_or_picture(game, said) or ()) or None
+    if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        return quiz._choice(asked, said)
+    if isinstance(game, games.WordGame) and (letter := games.letter_asked(said)):
+        return "letter", letter
+    item = getattr(game, "riddle", game).item
+    if humor._answers(item, said) or any(humor.sounds_like(form, said) for form in (item["answer"], *item["accept"])):
+        return item["answer"]
+    if fold(said).startswith("mert "):  # A reason, whatever noun is in it.
+        return None
+    core = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
+    if core and (humor._number_guess(item, fold(said)) is not None or humor._short_guess(said)):
+        return humor._guess_words(said)
+    return fold(core[0]) if len(core) == 1 and humor._short_guess(core[0]) else None  # "Azt mondtam, hogy kacsa"
+
+
+def _is_known(word, known):
+    return word in known or any(quiz._same(word, own) for own in known if len(own) > 3)
+
+
+def _rest(said, mark, known, plain=_PLAIN):
+    """What a part without a move is: ALONE when it says nothing more, ASKS for a real question or boredom, else OTHER."""
+    words = fold(quiz._IMPATIENT.sub(" ", said.lower())).split()
+    folded = " ".join(words)
+    if humor._FEELING.search(folded) or _TROUBLE.search(folded):
+        return OTHER
+    # "Csiga! Mert háza van!": a reason for the answer, when it denies and wishes nothing.
+    if words[:1] == ["mert"] and len(words) < 8 and "?" not in mark and not _TURNS.intersection(words) and not humor.ended(folded) and not quiz.asks_else(folded):
+        return ALONE
+    asks = "?" in mark and bool((humor._QUESTION - {"hogy", "ugye"}).intersection(words))
+    if "?" in mark and folded in ("nem", "vagy nem", "ugye nem"):  # "A gepárd! Nem?"
+        return ALONE
+    new = [word for word in words if word not in plain and (word in _TURNS or not _is_known(word, known))]
+    content = [word for word in words if word not in _SMALL | _ASKS]
+    if not new or asks and content and not [word for word in content if not _is_known(word, known)]:
+        return ALONE if not asks or content else OTHER
+    if all(_BORED.fullmatch(word) for word in new):
+        return ASKS
+    content = " ".join(word for word in content if not _is_known(word, known))
+    if "?" not in mark or not content or humor.ended(folded) or _ABOUT_SPEECH.search(folded) or quiz.TAKES_BACK.search(said.lower()) or quiz.asks_else(content):
+        return OTHER
+    if _ASKS.intersection(words) or words[0] == "hogy":  # "Hogy hívják?"
+        return ASKS
+    # "Az nagyobb, mint egy busz?" is a question, "Felhívod anyát?" a wish.
+    return OTHER if len(content.split()) < 2 or any(word.endswith(("d", "sz", "tok", "tek")) for word in content.split()) else ASKS
+
+
+def _parts(game, text):
+    """Per part of the sentence (what it is, its move or None, the sign behind it)."""
+    from core.kids import games
+
+    known, corrected = _known(game), False
+    if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        corrected = quiz.decided(asked, text) is not None  # "A tüdőd? Nem, várj, a szíved!"
+    plain = _PLAIN | _TURNS if corrected else _PLAIN
+    found = []
+    for said, mark in parts(text):
+        whole = _move(game, said)
+        # "Csiga! Te szereted a csigát?" asks although it names the answer.
+        if whole is not None and not ("?" in mark and _ASKS.intersection(fold(said).split())):
+            found.append((ALONE, whole, mark))
+            continue
+        kind = _rest(said, mark, known, plain)
+        pieces = [(piece, _move(game, piece)) for piece in re.split(r"[,;:]+", said) if fold(piece)]
+        if len(pieces) < 2 or kind != OTHER and all(step is None for _, step in pieces):
+            if kind == ALONE and "?" in mark and isinstance(game, (games.TicTacToe, games.Memory)) and "ugye" not in fold(said).split():
+                kind = OTHER  # "C1! Az jó lesz?" is not decided yet.
+            found.append((kind, None, mark))
+            continue
+        for i, (piece, step) in enumerate(pieces):
+            unsure = _LOST.fullmatch(fold(piece)) and any(later is not None for _, later in pieces[i + 1:])  # "Nem tudom, talán az elefánt."
+            found.append((ALONE if step is not None or unsure else _rest(piece, mark, known, plain), step, mark))
+    return found, corrected
+
+
+def verdict(game, text):
+    """ALONE, ASKS or OTHER for a sentence in which the game has found a move."""
+    whole, text = text, quiz.left_of(text)
+    said = parts(text)
+    if not said:  # "Csiga! Mégse!"
+        return OTHER
+    pieces = parts(text, ".,;:!?…")
+    if any(humor._HINT.fullmatch(humor.request_words(one)) for one, _ in pieces):
+        return _help(game, pieces)
+    if len(said) > 1 and not isinstance(getattr(game, "riddle", game), humor.Riddle) and _move(game, text) is not None:
+        return ALONE  # "Talán a hármas? Meg a négyes?", "Bé... kettő!"
+    found, corrected = _parts(game, text)
+    steps = {step for _, step, _ in found if step is not None}
+    kinds = {kind for kind, _, _ in found}
+    if text != whole and not steps:  # "Csiga! Jaj, tévedtem, valami más állat lesz!"
+        return OTHER
+    if len(steps) > 1 and not corrected or OTHER in kinds:
+        # One sentence that the game itself understood as a whole: "Szerintem a gepárd lesz az, mert az a legjobb!"
+        return ALONE if len(found) == 1 else OTHER
+    if ASKS not in kinds:
+        return ALONE
+    # "A második? Hol lakik?" may still be thinking.
+    return OTHER if any(step is not None and "?" in mark for _, step, mark in found) else ASKS
+
+
+def _help(game, said):
+    """A cry for help is a wish for a hint only beside words about the game: "Az öt betű... Segítség!", not "Elestem! Segítség!"."""
+    known = _known(game)
+    rest = [(one, mark) for one, mark in said if not humor._HINT.fullmatch(humor.request_words(one))]
+    explicit = any(re.search(r"\b(?:tippet|segitseget)\b", fold(one)) for one, _ in said)
+    for one, mark in rest:
+        guess = explicit and "?" in mark and _move(game, one) is not None  # "Piac? Kérek egy segítséget!"
+        if not guess and not _LOST.fullmatch(fold(one)) and _rest(one, mark, known) != ALONE:
+            return OTHER
+    return ALONE
 
 
 def beside(game, text):
-    """Whether a real question or a complaint stands in the sentence of this move."""
-    known = set()
-    if isinstance(game, quiz.Quiz):
-        known = {word for said in (game.item["question"], *game.options) for word in fold(said).split()}
-    return any(is_remark(said, mark, known) for said, mark in parts(text))
+    """Whether something in the sentence of this move wants an answer: a real question, boredom, or trouble."""
+    text = humor.without_hesitation(text) or text
+    return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(humor._FEELING.search(fold(text)) or _TROUBLE.search(fold(text)))
