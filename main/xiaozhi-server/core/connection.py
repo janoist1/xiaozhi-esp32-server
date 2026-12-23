@@ -2605,7 +2605,8 @@ class ConnectionHandler:
         if talk.dropped:
             self.logger.bind(tag=TAG).warning(f"Dropped self-talk of the model: {talk.dropped} characters")
             # Behind a tool call the child may have heard something before it.
-            if talk.lost and not tool_call_flag and not self.tts.get_tts_text(sentence_id):
+            # After a judged move its result is said: the move has counted, so the child has nothing to repeat.
+            if talk.lost and not tool_call_flag and not self.tts.get_tts_text(sentence_id) and not self._say_judged(sentence_id):
                 speak(FALLBACK)
 
     def _finish_response(self, response_message, depth, current_sentence_id):
