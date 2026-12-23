@@ -189,7 +189,7 @@ def _scene(mark):
     """One marker as a board operation, or None: "forest | 🐻 35 70 45 | Maci az erdőben". A bad field costs only itself."""
     back, *parts = (" ".join(field.split()) for field in mark.split("|"))
     alt = parts.pop() if parts else back
-    drawn = [part for part in map(faces.tidy, parts) if PART.fullmatch(part)]
+    drawn = faces.arranged([part for part in map(faces.tidy, parts) if PART.fullmatch(part)], back)
     emojis = " ".join(part.split()[0] for part in drawn[:3])
     for op in ({"op": "draw", "id": "scene", "back": back, "parts": drawn, "alt": alt},
                {"op": "text", "id": "scene", "text": f"{emojis} {alt}".strip()[:160]}):

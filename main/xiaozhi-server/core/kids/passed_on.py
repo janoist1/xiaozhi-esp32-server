@@ -13,9 +13,9 @@ _COMMON = re.compile(r"(?:csinal|kell|tud|hall|mond|ert|un[ok]|unal|akar|szeret|
                      r"nezd|latt|lattam|voltam|megy|menj|jon|gyere|legy|nincs|vannak|nekem|neked|ilyen|olyan|minden|valami|nagyon|megint|mar|meg|csak|de|mert|sem|is)\w*")
 _OWN = ("m", "am", "em", "om", "im", "aim", "eim", "nk", "unk", "ink")  # "kutyám is van" talks about the child's own dog.
 _GIVES_UP = re.compile(r"\b(?:felad(?:om|juk|nam|ni)|fel \w+ adni|ad(?:om|juk) fel|passz|mondd (?:mar |csak )?meg|aruld (?:mar )?el|mi (?:volt )?a (?:helyes )?(?:megoldas|megfejtes|valasz))\b")
-_HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
+_HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem|sosem?|soha|dehogy(?:is)?|sincs) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
 _DENIED = re.compile(r"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"
-_BARE_NO = re.compile(r"\b(?:nem|ne)\s*[.,!?;:…]")  # "Nem, feladom!" gives up, "Nem adom fel" does not.
+_BARE_NO = re.compile(r"\b(?:nem|ne|soha|dehogy(?:is)?)\s*[.,!?;:…]")  # "Nem, feladom!" gives up, "Nem adom fel" does not.
 _NUMBER = "|".join(sorted(who._NUMBERS, key=len, reverse=True))
 _ASIDE = re.compile(rf"\bmint (?:az? )?\w+|\b(?:\d+|{_NUMBER}|két|három|négy|öt|hét) (?:éves|perc|óra)\w*")  # "Gyorsabb, mint a nyúl", "Öt éves vagyok"
 _COMPARED = re.compile(r"\bmint (?:az? )?\w+")

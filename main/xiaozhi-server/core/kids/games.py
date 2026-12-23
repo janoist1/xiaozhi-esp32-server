@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import library, played, quiz
+from core.kids import library, played, quiz, remarks
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -109,7 +109,7 @@ def _examples(game):
         return dict(cell=cell_name(one), other=cell_name(two), on=_on(one))
     if isinstance(game, Memory):
         left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
-        one, two = random.sample(left, 2) if len(left) > 1 else (1, 2)
+        one, two = random.sample(left, 2) if len(left) > 1 else (*left, *left) if left else (1, 2)
         return dict(one=_COUNTED[one], two=_COUNTED[two], this=_CARDS[one] + "t", that=_CARDS[two] + "t")
     return {}
 
@@ -136,6 +136,7 @@ _CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|pe?|ce?|sze?) ?(
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
          "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2)}
+_WON = re.compile(r"\b(?:nyertem|gyoztem)\b")
 _MIDDLE = re.compile(r"kozep\w*")
 _PLACE_FILLERS = frozenset(
     "a az en akkor most na jo hat legyen mezo mezore mezobe mezot sarok sarokba sarokra szelen szelere oldalon oldalra reszre szerintem teszek "
@@ -204,16 +205,26 @@ def _put(cells, index, who):
 
 def _place_beside(text):
     """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
-    if "?" in text or humor._QUOTES.search(text):
+    return _beside(text, place, lambda part: _CELL.search(part))
+
+
+def _beside(text, read, moves):
+    """What read() finds in a sentence of its own. The others may hold no move, no denial and no other wish. A real question or a complaint may stand
+    there: the model answers it (remarks.py)."""
+    if humor._QUOTES.search(text):
         return None
-    for ends in (r"[.!…]+", r"[.,;:!…]+"):
-        parts = [part for part in re.split(ends, text) if fold(part)]
-        cells = [place(part) for part in parts]
-        rest = [fold(part) for part, cell in zip(parts, cells) if cell is None]
-        words = " ".join(rest).split()
-        if len(set(cells) - {None}) == 1 and not any(_CELL.search(part) or humor.ended(part) for part in rest) and len(words) <= MAX_REMARK \
-                and not humor._QUESTION.intersection(words) and "vagy" not in words and not quiz.asks_else(" ".join(words)):
-            return next(cell for cell in cells if cell is not None)
+    for ends in (".!?…", ".,;:!?…"):
+        parts = [(said, mark, read(said)) for said, mark in remarks.parts(text, ends)]
+        found = {step for _, _, step in parts if step is not None}
+        rest = [(fold(said), mark) for said, mark, step in parts if step is None]
+        if len(found) != 1 or any(moves(said) or humor.ended(said) or humor._CONTROL.search(said) for said, _ in rest) \
+                or any(step is not None and "?" in mark for _, mark, step in parts):
+            continue
+        plain = [(said, mark) for said, mark in rest if not remarks.is_remark(said, mark) and not _WON.search(said)]
+        words = " ".join(said for said, _ in plain).split()
+        if len(words) <= MAX_REMARK and not any("?" in mark for _, mark in plain) and not (humor._QUESTION | {"vagy"}).intersection(words) \
+                and not quiz.asks_else(" ".join(words)):
+            return found.pop()
     return None
 
 
@@ -281,6 +292,7 @@ class Memory(Live):
     tries: int = 0
     seen: frozenset = frozenset()  # cards that were open in an earlier try
     streak: int = 0  # pairs in a row
+    offered: int | None = field(default=None, compare=False)  # the card in "Nézzük meg mondjuk a hármast?", until the next turn
 
     kind = MEMORY
 
@@ -312,12 +324,65 @@ def card_numbers(word, count):
     return digits if len(digits) == 2 and all(1 <= d <= count for d in digits) else [int(word)]
 
 
-def _open_cards(game, text):
-    numbers = cards_said(text, len(game.cards))
-    if not numbers:
+_PICTURE_FILLERS = _CARD_FILLERS | frozenset("masik masikat azt akarom kell hol nem tudom hat oke igen ugyanolyan ugyanolyat ilyet ilyen kep kepet robot".split()) - {"hol"}
+
+
+def _card_or_picture(game, text):
+    """The cards of "a békát meg az ötöst": a picture stands for a card that was open before. None in the place of a picture whose card nobody has
+    seen. The whole is None when the sentence is about something else."""
+    text = re.sub(r"\bnem tudom\b", " ", re.sub(r"\bhát\b", " ", text.lower()))
+    if "?" in text and humor._QUESTION.intersection(fold(text).split()):
         return None
     waiting = game.shown if len(game.shown) == 1 else ()
-    say = game.lines.say
+    said, pictures = [], {fold(name): sign for sign, name in PICTURES.items()}
+    for word in fold(text).split():
+        sign = next((sign for name, sign in pictures.items() if word == name or word.startswith(name) and word[len(name):] in quiz._ENDINGS), None)
+        if sign:
+            said.append(sign)
+        elif numbers := card_numbers(word, len(game.cards)):
+            said += numbers
+        elif word not in _PICTURE_FILLERS or word == "nem":
+            return None
+    if not any(isinstance(one, str) for one in said):
+        return None
+    used = {*waiting, *(one - 1 for one in said if isinstance(one, int))}
+    found = []
+    for one in said:
+        if isinstance(one, str):
+            known = sorted(i for i in (game.seen | set(game.shown)) - game.found - used if game.cards[i] == one)
+            one = known[0] + 1 if known else None
+            used |= {known[0]} if known else set()
+        found.append(one)
+    return found
+
+
+_AGREES = frozenset("igen jo azt az oke ok persze rendben legyen nezzuk mehet johet".split())
+
+
+def _open_cards(game, text):
+    read = lambda said: tuple(cards_said(said, len(game.cards)) or ()) or None  # noqa: E731
+    waiting = game.shown if len(game.shown) == 1 else ()
+    say, offered = game.lines.say, game.offered
+    if offered is not None and "?" not in text and (words := set(fold(text).split())) and words <= _AGREES:
+        text = str(offered + 1)
+    game = replace(game, offered=None)
+    if (counts := quiz.left_of(text)) != text:
+        if read(quiz.TAKES_BACK.split(text.lower())[0]) is None and not read(counts):
+            return None
+        if not read(counts):  # "Egy és kettő! Mégse!"
+            return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
+        text = counts
+    numbers = read(text)
+    if not numbers and (numbers := _card_or_picture(game, text)) and None in numbers:
+        left = [i for i in range(len(game.cards)) if i not in game.found and i not in waiting]
+        down = [i for i in left if i not in game.shown] or left
+        card = random.choice([i for i in down if i not in game.seen] or down)
+        this = _CARDS[card + 1] + "t"
+        line = say("memory.picture", one=_COUNTED[card + 1] if card else _CARDS[1], this=this)  # A bare "egy" sounds cut off.
+        return humor.RiddleMove("game_unclear", line, replace(game, unclear=0, offered=card if this in line else None))
+    numbers = numbers or _beside(text, read, lambda part: any(card_numbers(word, len(game.cards)) for word in part.split()))
+    if not numbers:
+        return None
     unclear = lambda key, **slots: humor.RiddleMove("game_unclear", say(key, **slots), replace(game, unclear=0))  # noqa: E731
     if any(not 1 <= n <= len(game.cards) for n in numbers):
         return unclear("memory.range", count=len(game.cards))

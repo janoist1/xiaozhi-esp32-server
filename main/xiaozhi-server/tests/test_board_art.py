@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from core import board, kids
-from core.board import faces
-from core.board.routes import MOODS, STATIC
+from core.board import faces, poses
+from core.board.routes import MADE, MOODS, STATIC
 from core.board.validation import ART, ASSETS, BACKS, Invalid, Scene
 from core.kids import boards, library
 from tools.board_parts import PARTS
@@ -19,9 +19,9 @@ ATTRIBUTES = set("""viewBox id d cx cy r rx ry x y x1 y1 x2 y2 fx fy width heigh
 DRAW = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["☀️ 80 15 25", "🐕 30 70 25 flip"], "alt": "Kutya a réten"}
 
 
-@pytest.mark.parametrize("name", [*ART, *MOODS])
+@pytest.mark.parametrize("name", [*ART, *MADE])
 def test_pictures_are_plain_shapes(name):
-    text = MOODS.get(name) or ART[name].read_text(encoding="utf-8")
+    text = MADE.get(name) or ART[name].read_text(encoding="utf-8")
     assert "<!" not in text and "<?" not in text and len(text) <= 16384
     root = ET.fromstring(text)
     assert root.tag == SVG + "svg" and (name.startswith("part-") or root.get("viewBox") == "0 0 800 600")
@@ -39,7 +39,7 @@ def test_picture_set():
     assert len(BACKS) == 15  # Eleven illustrations and four plain backdrops.
     own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', re.search(r"const ownParts = {(.*?)};", (STATIC / "board.js").read_text(), re.S)[1]))
     parts = {name[5:] for name in ART if name.startswith("part-")}
-    assert parts <= set(own.values()) <= parts | {name[5:] for name in MOODS} and PARTS.keys() <= parts
+    assert parts <= set(own.values()) <= parts | {name[5:] for name in MADE} and PARTS.keys() <= parts
 
 
 def test_moods():
@@ -97,6 +97,105 @@ def test_words_the_picture_does_not_show():
     assert faces.undrawn(None) == faces.undrawn([1, {"op": "draw"}]) == []
 
 
+@pytest.mark.parametrize("parts, arranged", [
+    # The sleeper lies in the bed it was put on, and 💤 leaves its face free.
+    (["🛏️ 50 65 60", "🐻 45 50 40 sleepy"], ["🐻 50 62 66 sleepy bed"]),
+    (["🛏️ 50 80 60", "🐻 45 60 40 sleepy", "💤 45 40 30"], ["🐻 50 64 66 sleepy bed", "💤 78 36 20"]),
+    (["🧸 50 60 70 bed"], ["🧸 50 60 70 bed"]), (["🧸 20 80 25 bed"], ["🧸 20 80 25 bed"]), (["🛏 50 60 60", "🧸 50 60 40 bed sad"], ["🧸 50 57 66 sad bed"]), (["🐱 50 40 60 bed"], ["🐱 50 57 66 bed"]),
+    (["🛏 50 60 70", "🧸 40 50 40 sleepy", "👧🏽 60 50 40 sleepy"], ["🧸 27 65 60 sleepy bed", "👧🏽 73 65 60 sleepy bed"]),
+    (["👧 40 65 50 sleepy bed", "👦 60 65 50 sleepy bed"], ["👧 30 65 50 sleepy bed", "👦 70 65 50 sleepy bed"]),
+    (["👧 90 65 50 bed", "👦 95 65 50 bed", "🧸 99 70 40 bed"], ["👧 23 70 40 bed", "👦 54 70 40 bed", "🧸 85 70 40 bed"]),
+    # A bed elsewhere was meant for the sleeper.
+    (["🛏 20 60 40", "🐱 75 60 50 sleepy bed"], ["🐱 75 57 66 sleepy bed"]), (["🛏 25 60 40", "🐱 80 70 30 bed", "🛏 50 60 40"], ["🛏 36 65 40", "🐱 68 65 40 bed"]),
+    # The three bears: the beds nobody sleeps in stay.
+    (["🛏 20 65 40", "🛏 50 65 40", "🛏 80 65 40", "👧 52 55 30 sleepy"], ["🛏 19 65 40", "👧 50 65 40 sleepy bed", "🛏 81 65 40"]), (["🛏 20 65 50", "🛏 50 65 50", "🛏 80 65 50", "👧 50 60 40 bed", "🐻 82 60 40 bed"], ["🛏 19 70 40", "👧 50 70 40 bed", "🐻 81 70 40 bed"]),
+    (["🛏 20 65 40", "🛏 50 65 40", "🛏 80 65 40", "🐻 20 60 30 bed", "🧸 50 60 30 bed", "👧 80 60 30 bed"], ["🐻 20 65 40 bed", "🧸 50 65 40 bed", "👧 80 65 40 bed"]),
+    # A large rain cloud stays inside.
+    (["🌧️ 50 22 60"], ["🌧️ 50 25 60"]), (["🌧️ 50 5 40"], ["🌧️ 50 17 40"]),
+    (["🛏 20 60 40", "🐱 80 70 40 sleepy"], ["🛏 20 60 40", "🐱 80 70 40 sleepy"]), (["🛏 50 60 50", "🐱 50 40 30 happy"], ["🛏 50 60 50", "🐱 50 40 30 happy"]),
+    (["🛏 50 60 50", "🐢 50 60 40 sleepy"], ["🛏 50 60 50", "🐢 50 60 40 sleepy"]),
+    (["🐰 50 70 40", "🌧️ 50 40 40"], ["🌧️ 50 22 40", "🐰 50 70 40"]),
+    (["☁️ 30 20 30", "🌧️ 50 20 40", "🏠 50 70 40"], ["🌧️ 50 20 40", "🏠 50 70 40"]),
+    # A toy or a second figure on the bed stays in sight, wherever the model listed it.
+    (["🛏 50 65 60", "🧸 35 55 20", "👧 50 55 45 sleepy"], ["👧 50 62 66 sleepy bed", "🧸 35 55 20"]),
+    (["🧸 35 55 20", "👧 50 55 45 sleepy bed"], ["👧 50 57 66 sleepy bed", "🧸 35 55 20"]),
+    (["🛏 50 60 60", "🧒 50 60 40 sleepy kick"], ["🛏 50 60 60", "🧒 50 60 40 sleepy kick", "⚽ 65 68 9"]),
+    # A white cloud goes only where it covers the rain, and a row of weather signs stays a row.
+    (["☁️ 15 20 20", "🌧️ 60 20 30"], ["🌧️ 60 20 30", "☁️ 15 20 20"]), (["☀️ 20 50 25", "☁️ 50 50 25", "🌧️ 80 50 25"], ["☀️ 20 50 25", "☁️ 50 50 25", "🌧️ 80 50 25"]),
+    # The sun does not hang in the tree.
+    (["☀️ 20 20 30", "🌧️ 60 22 40"], ["🌧️ 60 22 40", "☀️ 84 16 30"]), (["🌧️ 80 22 40", "☀️ 20 20 40"], ["🌧️ 80 22 40", "☀️ 52 20 40"]),
+    # Another ball is the ball, and a full drawing gets none.
+    (["👦 40 65 50 kick", "🏀 70 85 15"], ["👦 40 65 50 kick", "🏀 59 74 11"]), (["👦 40 65 50 kick", *["🍎 9 9 9"] * 15], ["👦 40 65 50 kick", *["🍎 9 9 9"] * 15]),
+    # The ball flies from the foot, to the side where the model put it.
+    (["👦 40 65 50 kick", "⚽ 70 85 15"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["⚽ 10 85 15", "👧 50 65 50 happy kick"], ["⚽ 31 74 11", "👧 50 65 50 flip happy kick"]),
+    (["👦 40 65 50 kick"], ["👦 40 65 50 kick", "⚽ 59 74 11"]), (["👦 95 65 60 kick", "⚽ 99 85 15"], ["👦 72 65 60 kick", "⚽ 94 76 13"]),
+    (["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"], ["👦 20 65 40", "👧 80 65 40 flip kick", "⚽ 65 73 9"]),
+    (["🤖 50 60 50 focizó"], ["🤖 50 60 50 kick", "⚽ 65 77 11"]),
+    (["🐱 50 60 50 kick", "⚽ 70 85 15"], ["🐱 50 60 50", "⚽ 70 85 15"]), (["👦 40 65 50", "⚽ 70 85 15"], ["👦 40 65 50", "⚽ 70 85 15"])])
+def test_a_pose_brings_its_bed_or_ball(parts, arranged):
+    ops = faces.tidied([dict(DRAW, parts=parts)])
+    assert ops[0]["parts"] == arranged
+    Scene().apply(ops)
+    assert faces.tidied(ops) == ops  # The model repeats what it reads in its prompt when it adds something.
+
+
+def test_the_backdrop_does_not_repeat_the_house():
+    def back(name, *parts):
+        return faces.tidied([dict(DRAW, back=name, parts=list(parts))])[0]["back"]
+    assert back("yard", "🏠 50 60 50") == back("castle", "🏰 50 60 50") == "meadow"
+    assert back("yard", "🐶 50 60 50") == "yard" and back("night", "🏠 50 60 50") == "night" and back(["yard"], "🏠 50 60 50") == ["yard"]
+    assert back("sea", "🐟 9 70 15", "🦈 50 65 50") == "underwater"  # Not on the beach.
+    assert back("sea", "🐬 50 35 30") == back("sea", "👦 50 70 50", "🐟 70 80 15") == back("sea", "🦈 5") == "sea"
+    for above in (["⛵ 70 30 25", "🐋 40 70 50"], ["👧 20 70 25", "🐬 60 60 50"], ["🎣 20 40 25", "🐟 60 70 50"], [" 1 2 50"], []):
+        assert back("sea", *above) == "sea"
+    with pytest.raises(Invalid):
+        Scene().apply(faces.tidied([dict(DRAW, back="sea", parts=[" 1 2 50"])]))
+    room = faces.tidied([dict(DRAW, back="room", parts=["🐶 50 70 40", "🌧️ 25 40 20", "☁️ 25 40 20"])])[0]
+    assert room["parts"] == ["🐶 50 70 40", "🌧️ 25 40 20", "☁️ 25 40 20"]
+
+
+def test_poses():
+    page = (STATIC / "board.js").read_text()
+    assert poses.SLEEPERS.keys() == faces.FACES.keys() and {"part-bed", "part-girl-dark-sad-kick", "part-robot-kick", "part-bear-sleepy-bed"} <= MADE.keys()
+    assert set(re.findall(r'"(\w+)"', re.search(r"kick: new Set\((.*?)\)", page)[1])) == poses.KICKERS.keys()
+    assert set(re.findall(r'"(\w+)"', re.search(r"const wet = new Set\((.*?)\)", page)[1])) == set(poses.WET)
+    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', page))
+    assert {own[emoji] for emoji in poses.KICKING} == poses.KICKERS.keys()
+    for pose in poses.POSES:
+        assert f'"{pose}"' in board.DRAWING
+    assert faces.undrawn([dict(DRAW, parts=["🐱 50 60 50 kick", "👸 50 60 50 kick", "🦁 5 60 50 bed", "👦 50 60 50 not kick"])]) == ["kick", "bed"]
+    two = ["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"]  # One ball: one of them stands.
+    assert faces.undrawn([dict(DRAW, parts=two)]) == ["a second kick"] and faces.undrawn([dict(DRAW, parts=[*two, "⚽ 30 85 15"])]) == []
+    assert faces.undrawn([dict(DRAW, parts=["🛏️ 50 60 60 bed", "⚽ 70 85 15 kick"])]) == [] and faces.undrawn([dict(DRAW, parts=["⚽ 70 85 15 bed"])]) == ["bed"]
+    assert faces.faceless([dict(DRAW, parts=["🐻 50 60 50 sad bed", "🦁 50 60 50 bed", "🤖 50 60 50 kick"])]) == []
+
+
+def test_no_sun_in_the_rain():
+    for back in BACKS - {"night", "winter"}:  # Every picture with a day sky has a rainy one.
+        assert ('id="sky"' in ART["story-" + back].read_text(encoding="utf-8")) == (back in poses.WET), back
+    for back in poses.WET:
+        text = MADE[f"story-{back}-rain"]
+        assert "part-sun" not in text and "#FFC93C" not in text.split('id="part-cloud')[0] and "#7893A3" in text
+    assert set(re.findall(r'"(\w+)"', re.search(r"const sunny = new Set\((.*?)\)", (STATIC / "board.js").read_text())[1])) == set(poses.SUNNY)
+    assert all("part-sun" not in MADE[f"story-{back}-sunless"] for back in poses.SUNNY)
+    assert sum("part-sun" in ART["story-" + back].read_text(encoding="utf-8") for back in poses.WET) == 4
+
+
+def test_a_pose_that_is_taken_back():
+    for words in ("not in bed", "out of bed", "nem alszik bed", "not bed", "nem kick", "nincs az ágyban"):
+        assert faces.tidy("👧 50 60 50 " + words) == "👧 50 60 50" and faces.undrawn([dict(DRAW, parts=["👧 50 60 50 " + words])]) == []
+    assert faces.tidy("👧 50 60 50 sleeping in bed") == "👧 50 60 50 sleepy bed" and faces.tidy("👧 50 60 50 not sad bed") == "👧 50 60 50 bed"
+
+
+def test_a_skin_tone_with_something_the_picture_does_not_show():
+    def read(part):
+        return faces.tidy(part), faces.undrawn([dict(DRAW, parts=[part])])
+    assert read("👸🏽 50 60 50 proud kick") == ("👸🏽 50 60 50", ["proud", "kick"])
+    assert read("🤖 👦🏽 50 60 50 sad kick") == ("🤖 50 60 50 sad kick", ["👦"])  # The second figure by its name, without the tone.
+    assert read("👧🏿 👦🏽 50 60 50 flip proud bed") == ("👧🏿 50 60 50 flip bed", ["proud", "👦"])
+    assert read("👧🏽 👧🏽 50 60 50 kick") == ("👧🏽 50 60 50 kick", []) and read("🛏️ 🏽 50 60 50 bed") == ("🛏️ 50 60 50", [])
+
+
 def test_unexpected_operations_are_left_to_the_validation():
     for ops in (None, "x", [1], [{"op": "draw"}], [{"op": "draw", "parts": "🤖"}], [{"op": ["draw"]}]):
         assert faces.tidied(ops) == ops
@@ -121,16 +220,17 @@ def test_only_reviewed_pictures_are_served():
     assert found.status == 200 and found.headers["Content-Type"] == "image/svg+xml" and "default-src 'none'" in found.headers["Content-Security-Policy"]
     sad = get("part-robot-sad")
     assert sad.status == 200 and sad.body == MOODS["part-robot-sad"].encode() and sad.headers["Content-Type"] == "image/svg+xml"
-    assert get("part-sun-sad").status == get("part-robot-bored").status == 404
+    assert get("story-meadow-rain").status == get("part-bear-sleepy-bed").status == 200
+    assert get("story-forest-rain").status == get("part-cat-kick").status == get("part-sun-sad").status == get("part-robot-bored").status == 404
     assert [get(name).status for name in ("README", "../validation", "part-nothing", "")] == [404] * 4
 
 
 def test_draw_operation():
     assert Scene().apply([DRAW]).items["pic"] == DRAW
     Scene().apply([dict(DRAW, parts=["👨‍👩‍👧 0 100 120", "❤️ 5 5 3", "⬆️ 50 50 10", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 1 1 9"][:3])])
-    Scene().apply([dict(DRAW, parts=["🤖 50 60 50 sad", "🤖 50 60 50 flip sad", "🍎 50 60 50 sad"])])
+    Scene().apply([dict(DRAW, parts=["🤖 50 60 50 sad", "🤖 50 60 50 flip sad", "🍎 50 60 50 sad", "🐻 50 60 50 flip sleepy bed", "👦 9 9 9 kick"])])
     bad = [[], "☀️ 1 1 9", ["☀️ 1 1 9"] * 17, [1], ["sun 1 1 9"], ["<b> 1 1 9"], ["☀️ 1 1"], ["☀️ 101 1 9"], ["☀️ 1 1 2"], ["☀️ 1 1 121"],
-           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 spin"], ["☀️ 1 1 9 <b>"], ["☀️ 1 1 9 sad1"], ["☀️ 1 1 9  sad"], ["☀️ 1 1 9 sad 5"], ["☀️ 1 1 9 sad flip"], ["☀️ 1 1 9 Sad"], ["🤖 sad 1 1 9"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
+           ["☀️ -1 1 9"], ["☀️ 1.5 1 9"], ["☀️ 1 1 9 spin"], ["☀️ 1 1 9 <b>"], ["☀️ 1 1 9 sad1"], ["☀️ 1 1 9  sad"], ["☀️ 1 1 9 sad 5"], ["☀️ 1 1 9 sad flip"], ["🤖 1 1 9 kick sad"], ["🤖 1 1 9 kick bed"], ["☀️ 1 1 9 Sad"], ["🤖 sad 1 1 9"], ["☀️ 1 1 9\n"], ["\u200d 1 1 9"], ["☀️ ١ 1 9"], ["A☀️ 1 1 9"], ["☀️" * 9 + " 1 1 9"]]
     for change in [*({"parts": parts} for parts in bad), {"back": "moonbase"}, {"back": "../x"}, {"back": ["sky"]}, {"alt": ""}, {"url": "x"}]:
         with pytest.raises(Invalid):
             Scene().apply([{**DRAW, **change}])

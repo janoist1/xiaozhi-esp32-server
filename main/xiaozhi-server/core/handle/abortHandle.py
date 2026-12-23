@@ -1,6 +1,7 @@
 from core import board, voiceid
 from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
+from core.utils import thinking_look  # ai-robot
 from core.utils import spoken_history  # ai-robot: history keeps only what was said
 import json
 from typing import TYPE_CHECKING
@@ -24,6 +25,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     await conn.websocket.send(
         json.dumps({"type": "tts", "state": "stop", "session_id": conn.session_id})
     )
+    await thinking_look.end(conn)
     if consent.enabled(conn):
         from core.handle.sendAudioHandle import stop_playback
 

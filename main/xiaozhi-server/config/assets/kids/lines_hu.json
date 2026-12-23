@@ -494,11 +494,8 @@
    "Akkor most pihen a játék!"
   ],
   "game.leave": [
-   "Abbahagyjuk, vagy segítsek egy kicsit?",
-   "Megálljunk itt, vagy adjak egy ötletet?",
-   "Segítsek, vagy inkább hagyjuk abba?",
-   "Kell egy kis segítség, vagy befejezzük?",
-   "Elég volt mára, vagy inkább segítsek?"
+   "Játsszunk inkább valami mást?",
+   "Válasszunk inkább egy másik játékot?"
   ],
   "game.unclear": [
    "Ezt nem értettem.",
@@ -521,6 +518,65 @@
   ],
   "board.wait": [
    "Kivel játszom?"
+  ],
+  "memory.picture": [
+   "Azt még nem tudjuk, hol van. Mondj egy számot, például azt, hogy {one}!",
+   "Ahhoz mondj egy számot! Nézzük meg mondjuk {this}?",
+   "Keressük meg együtt! Melyik kártyát fordítsam fel? Mondjuk {this}?"
+  ],
+  "level.up": [
+   "Jó, jöjjön valami nehezebb!"
+  ],
+  "level.up.asks": [
+   "Jó, jöjjön valami nehezebb!",
+   "Rendben, mostantól nehezebbeket kérdezek!"
+  ],
+  "level.down": [
+   "Jó, jöjjön valami könnyebb!"
+  ],
+  "level.down.asks": [
+   "Jó, jöjjön valami könnyebb!",
+   "Rendben, mostantól könnyebbeket kérdezek!"
+  ],
+  "level.top": [
+   "Ennél nehezebbet nem tudok, de jön egy másik!"
+  ],
+  "level.bottom": [
+   "Ennél könnyebbet nem tudok, de jön egy másik!"
+  ],
+  "filler.game": [
+   "Na, lássuk csak...",
+   "Nézem a játékot...",
+   "Nézzük csak, hol tartunk...",
+   "Várj csak, nézem...",
+   "Hadd nézzem meg jobban..."
+  ],
+  "filler.tale": [
+   "Hmm, mesék, mesék...",
+   "Lapozok egyet gondolatban...",
+   "Hadd gondolkozzam egy kicsit...",
+   "Hogy is van ez...",
+   "Jár az agyam..."
+  ],
+  "filler.draw": [
+   "Elképzelem magamban...",
+   "Hmm, vonalak, formák...",
+   "Hogy is nézhet ez ki...",
+   "Próbálom magam elé képzelni...",
+   "Milyen is lehet ez..."
+  ],
+  "filler.learn": [
+   "Ezt végiggondolom...",
+   "Nézzük csak szép sorban...",
+   "Átfutom magamban...",
+   "Egy kis fejtörés...",
+   "Ezt alaposan megnézem..."
+  ],
+  "filler": [
+   "Hmm, gondolkodom...",
+   "Hadd gondoljam át...",
+   "Egy pillanat...",
+   "Ezen gondolkodom egy kicsit..."
   ]
  }
 }

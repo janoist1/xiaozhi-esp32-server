@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import boards, games, languages, library, lines, listener as who, played, quiz, routines, state
+from core.kids import boards, games, languages, level, library, lines, listener as who, played, quiz, routines, state
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
@@ -38,6 +38,7 @@ class Plan:
     request: str = field(default="", repr=False)  # the tale asked for before the question
     lead: str = field(default="", repr=False)  # a few words to the person before the mode begins
     waits: bool = False  # ordinary talk: what was asked for before our question can still begin
+    note: str = ""  # said before the next item: that it is harder or easier now
 
     @property
     def asks_story(self):
@@ -125,7 +126,7 @@ def _route(conn, query, speaker, move, asked):
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
             if kind := games.requested(text) or games.requested(who.request_only(text)):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
-            elif (kind := languages.requested(text) or languages.requested(who.request_only(text))) and not getattr(conn, "lesson", None) \
+            elif (kind := languages.requested(text) or languages.requested(who.request_only(text)) or languages.bare(conn, text)) and not getattr(conn, "lesson", None) \
                     and languages.speakable(conn):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
             elif (games.menu_requested(text) or games.menu_requested(who.request_only(text))) and not getattr(conn, "lesson", None):
@@ -160,15 +161,21 @@ def _without_introduction(conn, text, changes):
         return None
     if state.open_game(conn) is None:
         rest = " ".join(_TURN_TAKING.sub(" ", _words(rest)).split()) or "igen"
-    if changes and isinstance(playing, quiz.Quiz):
+    fresh = changes and isinstance(playing, quiz.Quiz)
+    if fresh:
         playing = quiz.for_another(playing)
     found = humor.current_move(conn, rest, playing) if rest else None
-    return found if found and found.action not in ("ordinary", "game_talk") and not found.talk else None
+    if found and found.action not in ("ordinary", "game_talk") and not found.talk:
+        return found
+    whole = humor.current_move(conn, text, playing) if fresh else None  # "Nyolc! Zsombor vagyok. Miért kék az ég?"
+    return whole if whole and whole.action in ("quiz_right", "quiz_wrong", "quiz_reveal") else None
 
 
 def resume(conn, services, asked, reply):
     """The answer to who is there leads to the next question, or at last to what was asked for."""
     listener, move = reply.listener, humor.RiddleMove
+    if asked.mode != "story":
+        listener = _leveled(conn, listener)
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
         return Plan(move("ask_age", text), listener, question, lead=reply.lead)
@@ -183,12 +190,32 @@ def enter(conn, services, move, mode, listener, text):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
     if asked := who.question(conn, listener, mode, move.game.wanted if mode == "game" else text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, asked[1])
-    if mode == "game":
-        return Plan(_start(conn, services, move.game.wanted, listener, move.game.robot_first), listener)
     if mode != "story":
-        return Plan(move, listener)
+        listener, note = _wished(conn, _leveled(conn, listener), text, asks=mode != "game" or languages.is_request(move.game.wanted))
+        if mode == "game":
+            move = _start(conn, services, move.game.wanted, listener, move.game.robot_first)
+        return Plan(move, listener, note=note)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
+
+
+def _leveled(conn, listener):
+    """The listener with what was wished for earlier. It belongs to this age and person: a brother or sister starts afresh."""
+    band, steps = not who.changes(conn, listener) and getattr(conn, "kids_level", None) or (None, 0)
+    return replace(listener, level=steps) if steps and band == listener.band["id"] and not listener.adult else listener
+
+
+def _wished(conn, listener, text, asks):
+    """(listener, what to say) after "Nehezebbet!". An age in the same sentence already chooses. asks: the mode is made of questions."""
+    step = 0 if listener.adult or who.find_age(text) else level.wanted(text)
+    if not step:
+        return listener, ""
+    harder = replace(listener, level=listener.level + step)
+    if harder.band == listener.band:
+        return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom")
+    if asks:
+        return harder, lines.of(conn).say("level.up.asks" if step > 0 else "level.down.asks")
+    return harder, lines.of(conn).say("level.up" if step > 0 else "level.down")
 
 
 def _start(conn, services, kind, listener, robot_first=False):
@@ -201,10 +228,13 @@ def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
-            conn.kids_language, playing = None, getattr(conn, "active_riddle", None)
+            conn.kids_language = conn.kids_level = None
+            playing = getattr(conn, "active_riddle", None)
             if isinstance(playing, quiz.Quiz):
                 conn.active_riddle = quiz.for_another(playing)
         who.remember(conn, listener)
+        if plan.note:
+            conn.kids_level = (replace(listener, level=0).band["id"], listener.level)
     if getattr(conn, "kids_question", None) and plan.listener and plan.listener.known:
         conn.kids_asked = False  # It was answered, so the next stranger may be asked, too.
     conn.kids_waits = plan.waits and getattr(conn, "kids_question", None) is not None

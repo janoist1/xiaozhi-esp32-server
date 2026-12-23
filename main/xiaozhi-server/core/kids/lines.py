@@ -37,6 +37,13 @@ class Lines:
     def last(self, key):
         return self._last.get(key, "")
 
+    def once(self, key):
+        """A line that this conversation has not heard yet, or None when all were said."""
+        with self._lock:
+            if key not in self._bags:
+                self._bags[key] = random.sample(catalog()[key], len(catalog()[key]))
+            return self._bags[key].pop() if self._bags[key] else None
+
     def teach(self, key, times=2):
         """Whether to explain it (again): True for the first calls of a conversation."""
         with self._lock:

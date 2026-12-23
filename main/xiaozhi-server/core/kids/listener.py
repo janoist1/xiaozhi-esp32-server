@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 
 from core import kids, voiceid
 from core.agent_policy import allowed
-from core.kids import first_names, lines
+from core.kids import first_names, level, lines
 from core.learning.catalog import _GRADE, find_grade
 from core.utils import turn_record
 from core.utils.exit_phrases import _words, is_exit_phrase
@@ -99,6 +99,7 @@ class Listener:
     grade: int | None = None
     source: str = UNKNOWN
     profile: dict | None = field(default=None, repr=False)
+    level: int = 0            # so many bands harder (or easier) than the age says, by the child's wish
     person: Person = Person()
     maybe: str = field(default="", repr=False)  # somebody of the household whose name is close to the one heard
 
@@ -117,7 +118,7 @@ class Listener:
 
     @property
     def band(self):
-        return kids.data()["bands"][-1] if self.adult else kids.band_for(self.age)
+        return kids.data()["bands"][-1] if self.adult else level.move(kids.band_for(self.age), self.level)
 
 
 @dataclass(frozen=True)

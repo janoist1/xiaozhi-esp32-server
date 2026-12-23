@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .faces import MOODS
+from .poses import POSES
 
 # Reviewed local pictures (see art/README.md). story-* are also backdrops, part-* replace single emojis in the viewer.
 ART = {path.stem: path for path in sorted((Path(__file__).parent / "art").glob("*.svg"))}
@@ -27,10 +28,10 @@ FIELDS = {
     "countdown": "id ends total",
     "highlight": "target part",
 }
-# "emoji x y size[ flip][ mood]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
-# unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood on a part without moods plain.
+# "emoji x y size[ flip][ mood][ pose]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
+# unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood or pose on a part without it plain.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
-                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: flip)?(?: (?:" + "|".join(MOODS) + "))?", re.A)
+                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: flip)?(?: (?:" + "|".join(MOODS) + "))?(?: (?:" + "|".join(POSES) + "))?", re.A)
 UNSAFE = re.compile(
     r"[\x00-\x1f\x7f-\x9f]|<\s*[/!?a-z]|://|//\S|\b(?:www\.|(?:data|javascript|mailto|file|https?|ftp):)"
     r"|\[[^\]]*\]\(", re.I

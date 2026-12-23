@@ -50,7 +50,8 @@ JUST_SET = 15          # The same wish again this soon is an echo or a repeated 
 _TELL = re.compile(r"\b(?:szolj|jelezz)\b")
 _TIMER_FILLERS = frozenset(
     "a az egy most akkor na jo hat be el ra allits allitsd allitsunk indits inditsd inditsunk inditanal allitanal kerek kerem kerunk legyen szeretnek johet "
-    "tartsunk tartok tartunk kell meg mulva ha letelt lejart utan mulvara vissza merj merjel szamolj idot is robi mikrobi "
+    "tartsunk tartok tartunk kell meg mulva ha letelt lejart utan mulvara vissza merj merjel merd merjunk szamolj idot is robi mikrobi "
+    "nekem nekunk legy szives legyszives legyszi kerlek "
     "kis kicsi tudsz tudnal beallitani inditani allitani".split())
 
 
@@ -153,7 +154,7 @@ def timer_requested(text):
         return None
     if named and (seconds or set(rest) & {"allits", "allitsd", "allitsunk", "indits", "inditsd", "inditsunk", "kerek", "kerem", "szeretnek", "be"}):
         return Timer(seconds or 0, label)
-    if seconds and (label or set(rest) & {"merj", "merjel", "szamolj"}):
+    if seconds and (label or set(rest) & {"merj", "merjel", "merd", "merjunk", "szamolj"}):
         return Timer(seconds, label)
     return None
 

@@ -576,6 +576,37 @@ def test_an_unknown_second_child_is_asked_for_the_age_first(conn):
     assert plan.move.action == "quiz" and plan.listener.band["id"] == "4-6"
 
 
+def test_a_second_child_with_a_question_beside_the_answer_keeps_the_point(talk):  # noqa: F811
+    real, _, say = talk
+    family(real, Zsombor=5)
+    real.active_riddle = _quiz(real, asked=4, right=3, streak=3)
+    say("Nyolc! Zsombor vagyok. Miért kék az ég?", "Eltaláltad! A fény miatt.")
+    game = real.active_riddle
+    assert real.llm.response_with_functions.call_count == 1 and real.kids_judged[0] == real.sentence_id and not real.said
+    assert game.solved and game.right == game.streak == game.asked == 1 and real.kids_person.name == "Zsombor"
+
+
+# --- How hard, and for whom ----------------------------------------------------------------------------------------------
+
+def test_harder_belongs_to_the_one_who_wished_it(conn):
+    family(conn, Lili=8, Zsombor=8)
+    ask(conn, "Lili vagyok, mondj egy találós kérdést!")
+    conn.last_humor = "get_riddle"
+    assert ask(conn, "Nehezebbet!").listener.level == 1
+    assert ask(conn, "Mondj egy találós kérdést!").listener.level == 1
+    plan = ask(conn, "Zsombor vagyok, mondj egy találós kérdést!")
+    assert plan.listener.level == 0 and conn.kids_level is None
+    assert ask(conn, "Mondj egy találós kérdést!").listener.level == 0
+
+
+def test_harder_stays_after_the_question_about_the_age(conn):
+    ask(conn, "Lili vagyok.")
+    conn.kids_level = ("7-9", 1)
+    ask(conn, RIDDLE)
+    plan = ask(conn, "Nyolc.")
+    assert plan.move.action == "get_riddle" and plan.listener.level == 1
+
+
 def test_the_running_round_stays_open_after_a_bare_introduction(live, robot):  # noqa: F811
     real, b = live
     family(real, Zsombor=5)
@@ -717,16 +748,31 @@ def test_the_button_drops_the_request(live):  # noqa: F811
     assert real.kids_question is None and abort.await_count == 1
 
 
+@pytest.mark.parametrize("key", ["filler", "filler.game", "filler.tale", "filler.draw", "filler.learn"])
 @pytest.mark.parametrize("text, answer", [("Kvízezzünk!", None), ("Mesélj a Holdról!", "Egyszer régen.")])
-def test_a_filler_keeps_the_question_open(talk, text, answer):  # noqa: F811
+def test_a_filler_keeps_the_question_open(talk, text, answer, key):  # noqa: F811
     from core.utils import spoken_history
 
     real, say, note = _asked(talk)
     say(text, *filter(None, [answer]))
-    spoken_history.spoken(real, "Hmm, gondolkodom...")
-    play(real)
-    assert real.kids_question and real._pending_riddle
+    for phrase in lines.catalog()[key]:
+        real._robot_filler, real._spoken_turn = dict(sid=real.sentence_id, phrase=phrase), None
+        for part in phrase.split(","):  # The voice may split it there.
+            spoken_history.spoken(real, part)
+            play(real)
+            assert real.kids_question and real._pending_riddle, phrase
     spoken_history.spoken(real, real.said[0] if real.said else answer)
+    play(real)
+    assert real.kids_question is None
+
+
+def test_words_of_the_reply_that_are_like_a_filler_count(talk):  # noqa: F811
+    from core.utils import spoken_history
+
+    real, say, note = _asked(talk)
+    say("Mesélj a Holdról!", "Egy pillanat...")
+    real._robot_filler = dict(sid="older", phrase="Egy pillanat...")
+    spoken_history.spoken(real, "Egy pillanat...")
     play(real)
     assert real.kids_question is None
 

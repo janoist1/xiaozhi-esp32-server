@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import library, played
+from core.kids import level, library, played
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -16,12 +16,12 @@ _REQUEST = re.compile(
     rf"(?:(?:na|jo|akkor|most|gyere) )*(?:(?:kvizezzunk|kvizezhetnenk|kvizezunk)(?: (?:egyet|egy kicsit|egy jot))?"
     rf"|(?:szeretnek|szeretnenk|akarok|akarunk) kvizezni|{_ASK} (?:(?:egy|a|uj|rovid|kis|valami|par|nehany|nekem|nekunk) )*{_QUIZ}"
     rf"|(?:(?:egy|uj) )?{_QUIZ}(?: (?:kerek|kerunk|johet|legyen|szeretnek|szeretnenk|akarok))?)")
-_YES = frozenset("igen jo johet mehet mehetunk persze kerek kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
+_YES = frozenset("igen jo johet mehet mehetunk persze kerek kerunk kerem aha nana hogyne oke ok tovabb folytassuk egyet egy kovetkezo kovetkezot van nezzunk nezzuk "
                  "feltehetsz tegyel mondj mondjal".split())
 _NO = frozenset("nem ne nincs eleg hagyjuk abba abbahagyjuk vege befejeztuk fejezzuk be".split())
 ENOUGH = _NO - {"nem", "ne", "nincs", "be"}  # These also end an open question.
 _TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj fel egyhez "
-                                 "kedvem ujabb ujabbat uj".split())
+                                 "kedvem ujabb ujabbat uj szepen".split())
 _FILLERS = frozenset("a az egy ez azt ugye szerintem talan biztos biztosan na jo legyen valasz valaszom tipp tippem betu lesz lehet mondjuk robi mikrobi "
                      "mondom hogy es persze gondolom hiszem tuti tutira vagyok benne van volt biztosra en asszem akkor hoppa ja jaj o oh".split())
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
@@ -38,6 +38,7 @@ _ASIDES = frozenset("konnyu egyszeru nehez megvan tudom ezt igen hu hihi jee hmm
 # "A tüdőd? Nem, várj, a szíved!": what comes after one of these replaces what was said before.
 _CORRECTS = re.compile(r"\b(varj|varjal|inkabb|megis|hanem|jaj|vagy nem)\b")
 _UNFINISHED = re.compile(r" (?:varj|varjal|inkabb|megis|hanem|jaj|vagy nem)$")  # "A Gellért-hegy? Jaj," was cut off before the correction.
+_IMPATIENT = re.compile(r"\bnem (?:érted|hallod|látod|tudtad)\b")
 _BARE_NO = re.compile(r"(?:(?:de|ja|vagy|o|nem) )*nem(?: (?:jo|az|is))?")
 _SMALL = frozenset("csak is mert hogy nem ne se sem".split())  # In an option these do not name it.
 _NOT = frozenset("nem ne se sem".split())
@@ -58,7 +59,7 @@ _JOY = frozenset("jaj jee je juhu hurra hihi haha hehe hu huha wow yes ez az ann
                  "tetszik tetszett joo juj".split())
 _PRAISED = frozenset("okos ugyes szuper klassz kiraly meno vicces jo".split())
 # "B2! Mégse!", "Bocsi, tévedtem": what was said before it no longer counts. "Mégse B2" denies what comes after.
-TAKES_BACK = re.compile(r"\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|visszavonom(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
+TAKES_BACK = re.compile(r"(?:\b(?:bocs\w*|jaj|ja|hoppá)[\s,.!]+)*\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|vissza(?:vonom)?(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
 MODE = "quiz"
 
@@ -139,7 +140,7 @@ def start(conn, band, previous=None, *, rng=random):
         previous = None
     options = [item["answer"], *item["wrong"]]
     rng.shuffle(options)
-    game = Quiz(item, tuple(options), time.monotonic(), asked=previous.asked + 1 if previous else 1, right=previous.right if previous else 0,
+    game = Quiz(item, tuple(options), time.monotonic(), asked=previous.asked + previous.solved if previous else 1, right=previous.right if previous else 0,
                 streak=previous.streak if previous else 0, lines=lines_of(conn))
 
     def activate():
@@ -188,6 +189,8 @@ def choice(game, text):
     if _UNFINISHED.search(fold(text)):
         return None
     said = _choice(game, text)
+    if said is None:
+        said = _choice_beside(game, text)
     if nth := _NTH.fullmatch(text.strip()):
         place = _choice(game, f"a {('első', 'második', 'harmadik')[int(nth[3]) - 1]}")
         if said is None:
@@ -195,6 +198,22 @@ def choice(game, text):
         if nth[2] and said != place:
             return None
     return said
+
+
+def _choice_beside(game, text):
+    """The option that is a sentence of its own, when no other sentence denies it, corrects it or names another one."""
+    own, found = telling(game), set()
+    for part in re.split(r"[.!?;:…]+", text):
+        words = fold(re.sub(r"\bmint (?:az? )?\w+", " ", _IMPATIENT.sub(" ", part.lower())))
+        if not words:
+            continue
+        if (picked := _choice(game, part)) is not None:
+            found.add(picked)
+            continue
+        if _NOT.intersection(words.split()) or _CORRECTS.search(words) and "?" not in text or "vagy" in words.split()[:1] and len(words.split()) < 3:
+            return None
+        found |= {i for i, names in enumerate(own) if any(_same(word, name) for word in words.split() for name in names)}
+    return found.pop() if len(found) == 1 and any(_choice(game, part) is not None for part in re.split(r"[.!?;:…]+", text) if fold(part)) else None
 
 
 def telling(game):
@@ -206,6 +225,8 @@ def telling(game):
 def decided(game, text, *, loose=False):
     """The option that is left after "nem", "várj", "inkább" and the like, None without such a word or when it stays open. Only plain words may stand
     beside it; loose: any words may, but another option was named, too."""
+    if len({frozenset(fold(option).split()) for option in game.options}) < len(game.options):
+        return None  # The colours of the flag: only their order differs, and here words are compared without it.
     words_of, asked = telling(game), fold(game.item["question"]).split()
     order = [i for i in range(len(game.options)) if i != game.gone]
     places = {word: order[n] if n < len(order) else n for word, n in _LETTERS.items() if len(word) > 2 and word not in asked}
@@ -255,7 +276,7 @@ def goes_on(text, more=frozenset()):
             return False
         if _DONE & words or "vagy" in words and not _PRAISED & words:  # "Igen, ennyi mára!", "Igen... vagy"
             return False
-        agreed = agreed or bool(words & (_GO | more))
+        agreed = agreed or bool(words & (_GO | more) or level.wanted(said))
     return agreed
 
 
