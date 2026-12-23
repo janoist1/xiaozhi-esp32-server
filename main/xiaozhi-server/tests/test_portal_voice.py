@@ -16,7 +16,7 @@ from core import portal
 from core.kids import listener
 from core.ota import consent
 from core.portal import Sessions, voice
-from core.utils import barge_in, hu_normalize, private_speech, tts_select
+from core.utils import barge_in, hu_normalize, humor, private_speech, tts_select
 from tests.test_portal import run, site  # noqa: F401
 from tests.test_portal_signin import later, mount
 from tests.test_tts_multi import Fake, FakeSSML, _import, multi
@@ -317,6 +317,18 @@ async def test_repeat_limit_and_open_questions(home):
             await voice.handle(conn, NUMBER[0])
             assert sentence() == voice.ASKED and home.sessions.live("unit1") is None
             vars(conn).update(dict.fromkeys(question))
+    conn.stop_event.set()
+
+
+@run
+async def test_an_open_riddle_can_be_solved_afterwards(home):
+    conn = await connect(home)
+    item = humor._catalog("riddles")[0]
+    conn.active_riddle = humor.Riddle(item, time.monotonic())
+    with patch.object(listen, "_speak_once"):
+        assert await voice.handle(conn, NUMBER[0])
+    move = humor.current_move(conn, item["answer"])
+    assert move.action == "correct" and item["explanation"] in move.text
     conn.stop_event.set()
 
 

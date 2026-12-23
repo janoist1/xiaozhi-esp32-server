@@ -8,6 +8,7 @@ unchanged. Only these are replaced, before app.py is imported:
 - network: any connection that is not to this machine is refused, so no real service can be reached by mistake
 - voice activity and recognition: the simulated robot sends the sentence itself inside the "audio" (SPEECH + text)
 - Azure speech synthesis: silence of realistic length; segmenting, emotions and playback pacing stay the real code
+- the robot's device key: the connection counts as one that proved it
 - the clock, when a simulated day is given (the monotonic clock is untouched)
 """
 import asyncio
@@ -122,6 +123,18 @@ def replace_services():
     engines.AzureEngine._synth = synth
 
 
+def prove_the_key():
+    from core.websocket_server import WebSocketServer
+
+    original = WebSocketServer._serve_robot
+
+    async def serve(self, websocket, *args):
+        websocket.device_key_fingerprint = "scenario"
+        await original(self, websocket, *args)
+
+    WebSocketServer._serve_robot = serve
+
+
 def listen_locally():
     """The admin listener binds every interface. Keep the sandbox on this machine."""
     from aiohttp import web
@@ -144,6 +157,7 @@ def main(sandbox, now=None):
     # The sandbox comes first: config and data are found relative to it, never in the checkout.
     sys.path[0] = sandbox
     replace_services()
+    prove_the_key()
     listen_locally()
     app = runpy.run_path(os.path.join(sandbox, "app.py"), run_name="scenario_app")
 

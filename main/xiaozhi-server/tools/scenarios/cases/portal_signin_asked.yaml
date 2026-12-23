@@ -1,0 +1,10 @@
+about: A parent asks for the sign-in in a clear wording and gets the number without the model, and the same one again
+owner: server
+seed: {portal: true}
+steps:
+  - say: Szülői belépés
+    expect: {model_calls: 0, reply: ['belépő szám: \d\d, \d\d, \d\d, \d\d, \d\d', Három percig jó, senkinek ne mondd el], tools_not: .}
+  - say: Mondd még egyszer!
+    expect: {model_calls: 0, reply: 'belépő szám: \d\d, \d\d, \d\d, \d\d, \d\d', tools_not: .}
+  - say: Be szeretnék lépni a családi oldalra.
+    expect: {model_calls: 0, reply: 'belépő szám: \d\d, \d\d, \d\d, \d\d, \d\d', tools_not: .}

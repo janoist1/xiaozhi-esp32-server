@@ -1,0 +1,10 @@
+about: Ordinary sentences with "számot" or "belépni" are no request for the sign-in number
+owner: server
+seed: {portal: true}
+each:
+  expect: {model_calls: 1, tools_not: parent_sign_in, reply_not: 'belépő szám|kiléptettem'}
+  say:
+    - Mondj egy számot egy és tíz között!
+    - A királyfi be akart lépni a kastélyba, de zárva volt a kapu. Mit csináljon?
+    - Mennyibe kerül a belépő az állatkertbe?
+    - A tanító néni szerint szülői értekezlet lesz. Az mi?

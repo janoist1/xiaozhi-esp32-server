@@ -1,0 +1,10 @@
+about: Anybody at home can sign everybody out of the family page. The number said before is dead, a new request gets a new one
+owner: server
+seed: {portal: true}
+steps:
+  - say: Kérek belépő számot!
+    expect: {model_calls: 0, reply: 'belépő szám: \d\d, \d\d, \d\d, \d\d, \d\d'}
+  - say: Léptess ki mindenkit!
+    expect: {model_calls: 0, reply: mindenkit kiléptettem, tools_not: .}
+  - say: Mondd még egyszer a számot!
+    expect: {reply_not: belépő szám.*\d}
