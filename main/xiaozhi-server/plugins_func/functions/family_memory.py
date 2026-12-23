@@ -26,7 +26,7 @@ DESC = {
             "Long-term memory about the people of this home. action=remember: save or update one person "
             "(name, who they are in the family, age, one fact worth remembering such as a favourite thing, "
             "a pet or a birthday), only when it was said clearly; source tells whether they were introduced or only talked about. action=forget: forget one fact (fact given) or the whole person (no fact). "
-            "One person per call. Names said together with a wish to play or for a tale are not for this tool: call start_mode instead."
+            "One person per call. Several children named because they want to play or hear a tale together are not for this tool: call start_mode with players instead."
         ),
         "parameters": {
             "type": "object",

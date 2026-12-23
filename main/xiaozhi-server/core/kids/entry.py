@@ -60,13 +60,17 @@ def model_decides(conn, text):
 
 
 def only_to_play(conn):
-    """Whether the people in the sentence of this turn were named for a game: it holds a plain wish, answers our question to a group, or the model passes
-    on players."""
+    """Whether the people in the sentence of this turn were named for a game of several children: it starts a group, answers our question to one, or the
+    model passes on players in the same answer. Everybody else is stored as usual."""
     if not available(conn):
         return False
     message = next((m for m in reversed(conn.dialogue.dialogue) if m.role == "user" and isinstance(m.content, str)), None)
-    asked = getattr(group.current(conn), "asked", "") in (group.NAMES, group.AGE)
-    return bool(message) and group.only_to_play(message.content, asked or getattr(conn, "kids_players_sid", None) == conn.sentence_id)
+    if not message:
+        return False
+    now = group.current(conn)
+    asked = now and now.asked in (group.NAMES, group.AGE) and not now.turns
+    return bool(asked or getattr(conn, "kids_players_sid", None) == conn.sentence_id
+                or group.meant(message.content, who.known_names(conn, turn_record.bound(conn))))
 
 
 def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None):
@@ -92,6 +96,10 @@ def plan(conn, wanted, text, speaker):
 
     text is what the child said: an age or a name in it counts as usual."""
     return group.judged(conn, group.passed_on(conn, wanted, text, _wish(wanted, text)) or _plan(conn, wanted, text, speaker), text)
+
+
+def over_the_head(conn, wanted, text):
+    return group.over_the_head(conn, _wish(wanted, text), wanted, text)
 
 
 def _wish(wanted, text):

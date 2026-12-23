@@ -767,6 +767,8 @@ def retire(conn):
         conn._pending_riddle = conn._pending_board = None
         conn.active_riddle = conn.last_humor = conn.kids_left = None
         conn.kids_question = None
+        if getattr(getattr(conn, "kids_group", None), "past", ()):  # Another conversation: who played before is forgotten.
+            conn.kids_group = None
 
 
 def _identity(conn, name="humor.json"):

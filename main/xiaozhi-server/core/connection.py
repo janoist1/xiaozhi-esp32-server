@@ -1643,6 +1643,8 @@ class ConnectionHandler:
                 lesson.save_notes(self, turn)
                 lesson.record(self, sid)
                 return None, "Learning mode is on. Follow the <lesson> rules and begin now."
+            if asks := kids_entry.over_the_head(self, wanted, text):
+                return None, asks
             plan = kids_entry.plan(self, wanted, text, speaker)
             if plan and plan.move.action == "ordinary":  # A tale, told by the model.
                 with self._turn_lock:
@@ -3135,9 +3137,16 @@ class ConnectionHandler:
         return result
 
     def _note_players(self, tool_calls, sid):
-        """Before any tool runs: with players in start_mode, family_memory in the same answer stores none of them (kids_entry.only_to_play)."""
-        if any(call["name"] == "start_mode" and re.search(r'"players"\s*:\s*\[\s*[^\s\]]', call.get("arguments") or "") for call in tool_calls):
-            self.kids_players_sid = sid
+        """Before any tool runs: with several players in start_mode, family_memory in the same answer stores none of them (kids_entry.only_to_play)."""
+        for call in tool_calls:
+            if call["name"] != "start_mode":
+                continue
+            try:
+                players = kids_group.players(json.loads(call.get("arguments") or "{}").get("players"))
+            except (ValueError, AttributeError):
+                continue
+            if len(players) > 1 or players and kids_group.current(self):
+                self.kids_players_sid = sid
 
     def _merge_tool_calls(self, tool_calls_list, tools_call):
         """合并工具调用列表

@@ -128,10 +128,11 @@ def _kind(game):
 
 
 def answers_remark(conn, move, text):
-    """Whether the model speaks the reply to this judged move, because a real question or a complaint stands beside it. Not in a language round: the
+    """Whether the model speaks the reply to this judged move, because a real question, a complaint or a new child stands beside it. Not in a language round: the
     foreign words need the prepared voice."""
     return (move.action in remarks.JUDGED and bool(move.text) and kids.enabled(conn) and getattr(conn, "intent_type", "") == "function_call"
-            and not isinstance(move.game, languages.Round) and remarks.beside(getattr(conn, "active_riddle", None), humor._transcript(text)))
+            and not isinstance(move.game, languages.Round) and (
+                remarks.beside(getattr(conn, "active_riddle", None), humor._transcript(text)) or group.comes(conn, humor._transcript(text))))
 
 
 def _judged(text, leave):
@@ -170,7 +171,8 @@ def block(conn):
     sid, result = getattr(conn, "kids_judged", None) or (None, "")
     if result and sid == conn.sentence_id:
         going = open_game(conn)  # After a finished one a yes means another round, so its question stays.
-        return _judged(result, going.lines.say("game.leave") if going and going.lines else "")
+        judged = _judged(result, going.lines.say("game.leave") if going and going.lines else "")
+        return "\n".join([judged, *group.about_guest(group.current(conn))])
     game = open_game(conn) if kids.enabled(conn) else None
     if not game:
         busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)

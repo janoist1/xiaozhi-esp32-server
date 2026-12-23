@@ -251,6 +251,7 @@ def _start(conn, services, kind, listener, robot_first=False):
 def settle(conn, plan):
     """The turn is ours: keep what was said. Only assigns attributes, so it is safe under the turn lock."""
     group.touch(conn)
+    group.settle(conn, plan)
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
             conn.kids_language = conn.kids_level = None
