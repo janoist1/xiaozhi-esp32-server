@@ -215,7 +215,8 @@ def _understood(conn, services, asked, wanted, text):
         if not first_names.same(name, before.name):
             age = None  # Perhaps that of the other one. What the child says about themselves is read below.
         name = introduced  # "Hét éves vagyok, a tesóm Bence": Marci stays Marci.
-    told = (age, None) if age else who.age_in(text, name)  # The model often leaves out what the sentence says.
+    own = who.age_in(text, name)  # The model often leaves out what the sentence says, or takes the sister's: "Hat, de a húgom négy."
+    told = own if not age or own[0] and not (before and before.other) else (age, None)
     if before and before.other and (adult := who.grown_up(conn, services, text)) is not None and fold(name) in ("", fold(adult)):
         if not any(told) or who.grown_age(told[0]):
             return who.child_again(conn, services, asked, adult)

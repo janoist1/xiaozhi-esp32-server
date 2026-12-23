@@ -650,7 +650,7 @@ def age_in(text, name=""):
     """The (age, grade) of the speaker, or of the named child, in a sentence that says more: "Hat, de a húgom négy.". Behind words about
     somebody or something else ("Van egy kutyám, hét éves.") only the first person counts, and of two ages none."""
     found, elsewhere = set(), False
-    for part in filter(str.strip, re.split(r"[.,!?;:]+", text)):
+    for part in filter(str.strip, re.split(r"[.,!?;:]+|\b(?:de|és(?! fél))\b", text, flags=re.I)):
         words = _words(part)
         said, own = understood(re.sub(r"^\s*(?:hanem|de|és|vagy)\b", "", part, flags=re.I)), _FIRST_PERSON.search(words)
         if _OTHER.search(words) or not said and not own:
