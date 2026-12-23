@@ -246,10 +246,10 @@ async def test_digits_reach_only_the_voice_and_the_robot(home, caplog, way, engi
         assert spoken_words(digits)[0] in hu_normalize.normalize(asked)  # The service has to get it.
         if engines != "failed":
             assert re.sub(r"\D", "", conn.shown) == digits
-            assert "A belépő szám" in conn.shown and "Három percig jó" in conn.shown and "senkinek ne mondd el" in conn.shown
+            assert "Mondom a belépő számot" in conn.shown and "Három percig jó" in conn.shown and "senkinek ne mondd el" in conn.shown
             assert getattr(conn, "_barge_pending_ref", None) in (None, bytearray())
         rows = home.a.history.read(home.a.history.dates()[0]) if way == "wording" else []
-        assert [r["user"] for r in rows] == NUMBER[:len(rows)] and (way == "tool" or engines == "failed" or "A belépő szám" in rows[0]["assistant"])
+        assert [r["user"] for r in rows] == NUMBER[:len(rows)] and (way == "tool" or engines == "failed" or "Mondom a belépő számot" in rows[0]["assistant"])
         assert not list(home.registry.data.parent.rglob("*.flac")) + list((home.registry.data.parent / "cache").rglob("*.*"))
     finally:
         conn.stop_event.set()

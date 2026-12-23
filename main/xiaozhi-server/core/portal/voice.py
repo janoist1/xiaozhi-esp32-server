@@ -84,7 +84,8 @@ def _number(conn):
         minutes = math.ceil(wait / 60)
         return uuid.uuid4().hex, f"Most nem mondhatok több új számot. Próbáld újra {minutes} perc múlva!"
     pairs = ", ".join(re.findall("..", number.digits))
-    return private_speech.new_sid(), (f"A belépő szám: {pairs}. {_lasts(number.left)} "
+    # The voice cuts the first piece at the first mark, so the number is a sentence of its own: the screen shows it in one piece.
+    return private_speech.new_sid(), (f"Mondom a belépő számot! {pairs}. {_lasts(number.left)} "
                                       "Csak a családi oldalra írd be, és senkinek ne mondd el!")
 
 
