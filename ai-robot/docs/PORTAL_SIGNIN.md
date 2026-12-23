@@ -7,7 +7,7 @@ the robot says at home when somebody there asks for it (the approval).
 
 ## Flow
 1. At home the parent says "Szülői belépés". The server recognises clear wordings; for others the model has a tool without parameters that does the same.
-2. The robot says: "A belépő szám: 47, 83, 12, 65, 90. Három percig jó. Csak a családi oldalra írd be, és senkinek ne mondd el!" The number is in the text
+2. The robot says: "Mondom a belépő számot! 47, 83, 12, 65, 90. Három percig jó. Csak a családi oldalra írd be, és senkinek ne mondd el!" The number is in the text
    on its screen, too.
 3. On `/portal/login` the parent types the family code and the number. `POST signin {code, number}` checks both in one step, uses the number up and
    sets the session cookie: random 256 bits, `__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`.
