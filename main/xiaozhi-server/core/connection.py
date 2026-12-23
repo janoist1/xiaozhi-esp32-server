@@ -2281,7 +2281,7 @@ class ConnectionHandler:
         def held():
             """A sentence that may be self-talk, or text behind a marker without an end. In direct_answer it comes with the
             rest of that call."""
-            return talk.held or marks and marks.mark is not None and not any(tc["name"] == "direct_answer" for tc in tool_calls_list)
+            return talk.held or talk.thinking or marks and marks.mark is not None and not any(tc["name"] == "direct_answer" for tc in tool_calls_list)
 
         try:
             if self._turn_cancelled(current_sentence_id):
