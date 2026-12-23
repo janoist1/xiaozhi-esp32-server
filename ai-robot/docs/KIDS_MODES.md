@@ -260,13 +260,13 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
   "Ne ajánlgasd a táblát!" per robot, no names and no words.
 - **Bedtime:** "esti mese", "elalváshoz", "alvás előtt" and the like, an evening routine under way, or 19:00-06:00.
 - **What the child says:** "Kérjük a táblát!", "Jöhet a tábla!", "Mutasd a táblán!" work at any time, a bare "Igen!" only right after the offer and only
-  while a yes means nothing to the open game. The reply says how to open the board and asks the open question once more. "Nem kell tábla!" stops the
+  while a yes means nothing to the open game, or when a solved riddle ended with the offer. The reply says how to open the board and asks the open question once more. "Nem kell tábla!" stops the
   offers until somebody asks for the board. Only whole sentences count; anything else is for the game or the model.
 - **Required:** the game or timer waits for 3 minutes. The conversation is kept open; the robot gets a silent message every 45 s while it only listens, because it hangs up after
   120 s without one. When the board opens it begins by itself at the next free moment, a timer with its full time. In doubt the wish ends,
-  because a game nobody waits for must never start: with any refusal ("Nem!", "Hagyjuk a memóriát!"), another mode or the question for a name or an age
-  before it, a stop, the button, a wake word or a closed connection. Only the same request again, silence, a remark about something else (also "Nem találom a
-  tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
+  because a game nobody waits for must never start: with any refusal ("Nem!", "Hagyjuk a memóriát!", "Nincs tablet."), another plan ("Játsszunk mást!", "Rajzolj egy cicát!",
+  "Megyek aludni."), another mode or the question for a name or an age before it, a stop, the button, a wake word or a closed connection. Only the same request again, also after a no ("Nem, memóriát!"), silence, "Várj!", "Még nem.",
+  "Ne kezdd el nélkülem!", a remark about something else (also "Nem találom a tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
 - **A board that opens in the middle** shows the open question with the hints given, never the solution, unless something newer was drawn on
   it. Nothing is said about it.
 - `open_board()` is the one place that says how to open the board. The link and its token are never spoken, logged or stored here.

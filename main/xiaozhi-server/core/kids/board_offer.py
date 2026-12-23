@@ -47,15 +47,20 @@ _STOPS = re.compile(rf"(?:(?:(?:nem|na|jo|de|tobbet|tobbszor) )*(?:{_NOT_WANTED}
                     r"|ne ajanl(?:gasd|gassad|d) (?:(?:tobbet|folyton|mindig) )*(?:a )?tablat)(?: (?:tobbet|tobbszor))?(?: |$))+")
 _STOPS_THIS = re.compile(r"(?:(?:tobbet|tobbszor) )?ne ajanl(?:gasd|gassad|d)(?: (?:ezt|azt|tobbet|tobbszor|folyton|mindig))*")  # right after the offer
 _YES = re.compile(r"(?:na )?igen(?: (?:igen|persze|jo|kerem|kerjuk|kerek|kerunk|szeretnem|szeretnenk|johet|mehet))*")
-# While a game waits for the board every no ends the waiting, unless it is only about the board that does not open. A lost wish costs one more
-# sentence; a game nobody waits for must never start.
-_GIVES_UP = re.compile(r"\b(?:megse|megsem|hagyj\w*|hagyd\w*|abbahagy\w*|mindegy|un(?:om|juk|alm\w*)|eleg|inkabb|kesobb|maskor|holnap|dehogy\w*|kedv\w*|erdekes|vege)\b")
+# While a game waits for the board every no and every other plan ends the waiting. A lost wish costs one more sentence; a game nobody waits for must
+# never start. Not a no: asking the robot to wait (left out before the rest is judged), and a board that does not open.
+_PLAYS = r"(?:kell|ker(?!es)|akar|szeretn|jat(?:sz|ssz)|memori|amob|idozit|var|kezd|indit)\w*"
+_WAITS = re.compile(rf"(?<!ne )\bvarj\w*|\bmeg nem\b(?! {_PLAYS})|\bne menj\w*|\bne (?:\w+ ){{1,3}}nelkul(?:em|unk)\b|\bhogy(?:an)? kell\b")
 _NO = re.compile(r"\b(?:nem|ne|se|sem)\b")
-_REFUSED = re.compile(r"\b(?:kell|ker\w*|akar\w*|szeretn\w*|jat(?:sz|ssz)\w*|memori\w*|amob\w*|idozit\w*|var\w*|kezd\w*|indit\w*)\b")
-_TROUBLE = re.compile(r"\b(?:tud\w*|talal\w*|lat\w*|nyil\w*|nyit\w*|mukod\w*|megy|toltve|kapcsol\w*|baj)\b")
+_TROUBLE = re.compile(r"\b(?:tud\w*|talal\w*|lat\w*|nyil\w*|nyit\w*|mukod\w*|megy|tolt\w*|jon be|kapcsol\w*)\b")
+_ENDS = re.compile(rf"^(?=.*{_NO.pattern}).*\b{_PLAYS}|^(?!.*\b(?:tablet|telefon|tabla|hoz|keres|erte|nyit|kinyit))(?:.* )?(?:el)?megy(?:ek|unk)\b"
+                   r"|\b(?:megse|megsem|hagyj\w*|hagyd\w*|abbahagy\w*|mindegy|un(?:om|juk|alm\w*)|eleg|inkabb|kesobb|maskor|holnap|dehogy\w*|kedv\w*|erdekes|vege|akkor ne|nem baj"
+                   r"|mas(?:t|ik)?(?! (?:tablet|telefon|szoba))|nelkul|rajzol\w*|zene\w*|aludni|alszom|alszunk|almos\w*|(?:el)?farad\w*|vacsor\w*|nincs (?:tablet|telefon)\w*|(?:tablet|telefon)\w* nincs$)\b")
+_INSISTS = re.compile(r"(?: *\b(?:en|mi|inkabb|hanem|csak|szeretnek|szeretnenk|kerek|kerunk|akarok|akarunk|jatsszunk|jatszani)\b)* *")
 _ONLY_NO = re.compile(r"(?:(?:na|jo|akkor|inkabb|de|nem|ne|se|sem|megse|megsem|mindegy|hagyjuk|hagyd|abba|abbahagyjuk|unom|unjuk|erdekes|eleg|a|az|azt|ezt|jatek|jatekot|kell|kerem|kerek"
                       r"|kerjuk|kerunk|akarok|akarunk|akarom|szeretnek|szeretnenk|kedvem|nincs|hozza|jatszani|jatszom|jatszunk|jatsszunk|jatsszuk|memoria|memoriat|memoriazni|memoriazzunk"
                       r"|amoba|amobat|amobazni|amobazzunk|tobbet)(?: |$))+")
+_NOTHING = frozenset("wait unclear quiz_wait quiz_unclear game_wait game_unclear ordinary game_talk".split())  # moves that make nothing of the sentence
 _AGREES = frozenset("merj merjel annyit inditsd inditsuk indulhat harom perc percet rendben".split())
 _BEDTIME = re.compile(r"\b(?:esti|elalv\w*|elalsz\w*|elalud\w*|alvas\w*|alud\w*|aludj\w*|lefekv\w*|lefeksz\w*|fekves\w*|altato\w*|almos\w*|jo ?ejszak\w*|agyba\w*)")
 
@@ -317,7 +322,7 @@ def hear(conn, services, text, move):
     before = ""
     if talk and words:
         before = getattr(conn, "previous_sentence_id", None) or ""
-        if talk.instead and talk.instead == before and _agrees_to_three(words):
+        if talk.instead and talk.instead == before and quiz.agrees(set(words.split()), _AGREES):
             return _planned(routines.set_timer(conn, routines.Timer(routines.SHORT)))
         wants = wants or talk.offered and talk.offered == before and bool(_YES.fullmatch(words)) and _yes_is_free(conn, move)
     if wants or _SHOWS.fullmatch(words):
@@ -332,18 +337,11 @@ def _said(text):
     return " ".join(word for word in humor.request_words(text).split() if word not in _ASIDE)
 
 
-def _agrees_to_three(words):
-    return quiz.agrees(set(words.split()), _AGREES)
-
-
-_NOTHING = frozenset("wait unclear quiz_wait quiz_unclear game_wait game_unclear ordinary game_talk".split())
-
-
 def _yes_is_free(conn, move):
-    """Whether something new is open and a yes is no answer to it."""
+    """Whether a yes answers nothing else: something new is open, or a solved riddle ended with the offer."""
     from core.kids import state
 
-    return state.open_game(conn) is not None and move.action in _NOTHING
+    return move.action in _NOTHING and (state.open_game(conn) is not None or conn.kids_board.mode == "riddle")
 
 
 def _only_named(conn):
@@ -506,10 +504,12 @@ def refused(conn, plan, text):
     """The plan of a sentence that ends the waiting, whatever else it means. A bare no to a game gets the goodbye of the games."""
     if not (wish := waiting(conn)):
         return plan
-    words = fold(text)
-    denied = _NO.search(words) and (_REFUSED.search(words) or not _TROUBLE.search(words))
-    if not (denied or _GIVES_UP.search(words) or humor.ended(" ".join(humor.request_words(text).split()))):
-        return plan
+    named = games._NAMED.get(getattr(wish.what, "wanted", ""))
+    if named and any(named.search(part) and _INSISTS.fullmatch(named.sub("", part)) for part in map(fold, text.split(",")[1:])):
+        return plan  # "Nem, memóriát!" answers the offer of another game.
+    words = " ".join(_WAITS.sub(" ", humor.request_words(text) or fold(text)).split())
+    if not (_ENDS.search(words) or _NO.search(words) and not _TROUBLE.search(words) or humor.ended(words)):  # "Még nem." declines nothing.
+        return replace(plan, move=humor.RiddleMove("ordinary")) if not words and plan.move.text == games.ANOTHER_TIME else plan
     last = conn.kids_board.explained == (getattr(conn, "previous_sentence_id", None) or "")  # Else it answers what was asked since, "Biztosan töröljem?".
     if last and isinstance(wish.what, games.Request) and plan.move.action == "ordinary" and not plan.story and _ONLY_NO.fullmatch(_said(text)):
         plan = replace(plan, move=humor.RiddleMove("game_end", games.ANOTHER_TIME))
@@ -601,7 +601,7 @@ def _held(conn):
 def show(conn):
     """On the event loop: a board that opens in the middle gets what it has missed, unless something newer was drawn on it already."""
     talk, held = conn.kids_board, _held(conn)
-    drawn = held.items if talk.behind is _NO_BOARD else held is not talk.behind
+    drawn = held.items and held is not talk.behind
     talk.behind, talk.knows = None, True
     if not drawn and (ops := scene(conn)):
         boards.publish(conn, ops)

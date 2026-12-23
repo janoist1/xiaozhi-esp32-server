@@ -23,6 +23,14 @@ NOON = datetime(2027, 3, 9, 12).timestamp()
 
 REFUSALS = ("Nem akarok már játszani.", "Már nem akarok memóriázni.", "Mégse kérem a memóriát.", "Hagyjuk a memóriát!", "Nem kell a memória.", "Ne játsszunk!", "Most nem játszunk.",
             "Mindegy, hagyjuk.", "Nem érdekes, hagyjuk.", "Már nem kell.", "Mégse, inkább rajzolok.", "Nem kell, köszi, megyek vacsorázni.", "Unom.")
+SOMETHING_ELSE = ("Játsszunk mást!", "Valami mást szeretnék.", "Jó, akkor mást csinálok.", "Tablet nélkül játsszunk!", "Rajzolj egy cicát!", "Játssz zenét!", "Megyek aludni.",
+                  "Megyek vacsorázni.", "Elmegyek a nagyihoz.", "Elfáradtam.", "Álmos vagyok.", "Sziasztok, megyünk!", "Nem működik, akkor ne.", "Nem találom, nem baj.",
+                  "Nincs tablet.", "Nincs tabletünk.", "Ne várj!", "Ne kezdd el!", "Még nem akarok játszani.", "Nem megy, nem akarom.", "Nem memóriát, valami mást!", "Nem memóriát szeretnék!",
+                  "Nem tudom, hogy kell, hagyjuk!")
+KEEPS = ("Hol van a tablet?", "Nem találom a tabletet!", "Nem találom, keresem!", "Nem tudom, hol van a telefon.", "Mindjárt jövök!", "Mindjárt!", "Kérjük a táblát!", "Még nem nyílt ki.",
+         "Nem látom a táblát.", "Nem megy.", "Nem működik.", "Itt a tablet!", "Várj, hozom!", "Várj egy kicsit!", "Várj!", "Várj, még nem!", "Még nem.", "Ne kezdd el nélkülem!", "Ne menj el!",
+         "Nem tudom, hogy kell megnyitni.", "Nem tölt be.", "Nem jön be.", "Megyek a tabletért!", "Megyek, hozom!", "A másik szobában van a tablet.",
+         "Nem, memóriát!", "Nem szókitalálót, memóriát!", "Nem, én memóriát szeretnék!", "Nem szókitalálót szeretnék, hanem memóriát!", "Nem, inkább memóriát játsszunk!")
 
 
 def is_line(text, *keys):
@@ -159,6 +167,14 @@ def test_a_riddle_that_was_solved(home):
     assert not has(home.say("Kérek egy tippet!"), "board.offer") and not has(home.say(home.game.item["question"]), "board.offer")
     said = home.say("Feladom!")
     assert any(said.endswith(line) for line in lines.catalog()["board.offer"])
+    assert has(home.say("Igen!"), "board.open") and not home.game
+
+
+def test_a_yes_to_the_model_after_a_riddle_is_not_for_the_board(home):
+    home.say("Kérek egy találós kérdést!")
+    home.say("Feladom!")
+    home.say("Láttam ma egy kutyát.", "Tetszett?")
+    assert home.say("Igen!", "De jó!") == "De jó!"
 
 
 def test_a_word_that_was_given_up(home):
@@ -366,6 +382,16 @@ def test_a_fresh_drawing_stays(home, known):
     assert "Kutya" in shown(home.board) and home.listen() is None and "Kutya" in shown(home.board)
 
 
+def test_an_empty_board_after_a_reset_shows_the_open_question(home):
+    home.open()
+    home.close()
+    home.quiz()
+    home.board.reset()
+    home.open()
+    home.listen()
+    assert home.game.item["question"] in shown(home.board)
+
+
 def test_nothing_is_drawn_while_the_child_speaks_or_when_nothing_is_open(home):
     home.quiz()
     home.open()
@@ -403,7 +429,7 @@ def test_the_same_wish_again_is_short_and_waits_anew(home):
 
 
 @pytest.mark.parametrize("then", ["Igen!", "Hagyjuk!", "Mégse!", "Kérek egy kvízkérdést!", "Kérek egy találós kérdést!", "Mossunk fogat!", "Állíts be kétperces időzítőt!", "Mondj egy viccet!", "stop",
-                                  "Nem kell tábla!", "Nem!", "Nem kell!", "Nem, köszönöm.", "Nem kérem!", *REFUSALS, "time", "button", "wake", "close"])
+                                  "Nem kell tábla!", "Nem!", "Nem kell!", "Nem, köszönöm.", "Nem kérem!", *REFUSALS, *SOMETHING_ELSE, "time", "button", "wake", "close"])
 def test_a_game_nobody_waits_for_never_begins(home, then):
     home.say("Játsszunk memóriát!")
     assert board_offer.waiting(home.real)
@@ -419,7 +445,7 @@ def test_a_game_nobody_waits_for_never_begins(home, then):
     assert home.listen() is None and not isinstance(home.game, games.Memory)
 
 
-@pytest.mark.parametrize("text", ["Hol van a tablet?", "Nem találom a tabletet!", "Nem tudom, hol van a telefon.", "Mindjárt jövök!", "Kérjük a táblát!", "Még nem nyílt ki."])
+@pytest.mark.parametrize("text", KEEPS)
 def test_other_talk_keeps_the_wish(home, text):
     home.say("Játsszunk memóriát!")
     home.say(text, "Talán a polcon.")
