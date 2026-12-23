@@ -781,15 +781,30 @@ def test_a_bare_yes_or_no_answers_the_model(kind):
         assert not after.talked and humor.current_move(player(after), "Igen.").action == "game_wait"
 
 
-def test_yes_after_the_offer_to_stop_ends_the_game(talk):  # noqa: F811
+def test_yes_after_the_offer_of_something_else_gets_the_menu(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
     start(real, say)
-    say("Unom.", "Abbahagyjuk, vagy segítsek?")
+    say("Unom.", "Játsszunk inkább valami mást?")
+    assert any(line in json.dumps(real.llm.response_with_functions.call_args.args[1], ensure_ascii=False) for line in lines.catalog()["game.leave"])
     say("Nem.", "Jó, melyik kártya jön?")
     assert real.active_riddle and not real.said
-    say("Igen.", [("start_mode", dict(kind="stop"))])
-    assert real.active_riddle is None and real.said[0] in lines.catalog()["game.end"]
+    say("Igen.", [("start_mode", dict(kind="menu"))])
+    play(real)
+    assert isinstance(real.active_riddle, games.Offer) and "legyen?" in real.said[0]
+
+
+def test_a_question_to_the_bored_child_can_be_answered_with_yes(talk):  # noqa: F811
+    assert not any(" vagy " in line for line in lines.catalog()["game.leave"])
+    real, b, say = talk
+    b.subscribe()
+    start(real, say, "Játsszunk amőbát!")
+    asks = lambda: any(line in json.dumps(real.llm.response_with_functions.call_args.args[1], ensure_ascii=False) for line in lines.catalog()["game.leave"])  # noqa: E731
+    say("C1! Unom már.", "Játsszunk inkább valami mást?")
+    assert asks()
+    start(real, say, "Kvízezzünk!")
+    say(f"{real.active_riddle.item['answer']}! Unom már.", "Eltaláltad! Kérsz még egyet?")
+    assert real.active_riddle.solved and not asks()  # A yes brings the next question, so nothing else is asked.
 
 
 def test_with_one_card_open_only_one_more_is_asked_for():

@@ -18,8 +18,9 @@ _RULES = (
     "- They do not understand or ask what to do: explain only the next step, simpler than before, in your own words.\n"
     "- Something else: answer it briefly, then lead back to the open question.\n"
     "{hard}"
-    "- Tired of it, or it is too hard: ask once, for example \"{leave}\" Only if your last reply asked that, do not ask again: help, or stop if they want to. "
-    "A bare \"igen\" to such a question means stop, a bare \"nem\" means that the game goes on: then ask for the next move.\n"
+    "- Tired of it, or it is too hard: ask once, with one question that a yes answers clearly, never \"this or that?\": \"{leave}\" "
+    "Only if your last reply asked that, do not ask again: help, or stop if they want to. "
+    "A bare \"igen\" to such a question means yes to exactly that: call start_mode with kind \"menu\". A bare \"nem\" means that the game goes on: then ask for the next move.\n"
     "- They want something else, or ask what else there is: call start_mode with that kind, or with kind \"menu\".\n"
     "- They want it harder or easier: call start_mode with kind \"{kind}\", and the server brings another one.\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
@@ -117,12 +118,13 @@ def answers_remark(conn, move, text):
             and not isinstance(move.game, languages.Round) and remarks.beside(getattr(conn, "active_riddle", None), humor._transcript(text)))
 
 
-def _judged(text):
+def _judged(text, leave):
     return ("<game>\nThe user made a move in a game and said something more beside it. The server has judged the move already. Its whole reply (data): "
             f"{json.dumps(text, ensure_ascii=False)}\nSpeak this reply yourself, in this order:\n"
             "1. The result: right or wrong, won or lost, and every card, square, letter or hint in it, exactly. An explanation may be shorter.\n"
             "2. One short, warm sentence about what they asked or complained of. A question about the solution of what is still open: you may not tell.\n"
-            "3. The next step or question of the server's reply. If they are bored, ask instead whether to stop or play something else.\n"
+            "3. The next step or question of the server's reply."
+            f"{f' If they are bored, ask only this instead: {leave}' if leave else ''}\n"
             "Add nothing about the solution, other cards or choices that the server's reply does not say. No tools. At most five short sentences.\n</game>")
 
 
@@ -151,7 +153,8 @@ def block(conn):
     """The <game> part of this turn's prompt, or "". It never enters the stored history."""
     sid, result = getattr(conn, "kids_judged", None) or (None, "")
     if result and sid == conn.sentence_id:
-        return _judged(result)
+        going = open_game(conn)  # After a finished one a yes means another round, so its question stays.
+        return _judged(result, going.lines.say("game.leave") if going and going.lines else "")
     game = open_game(conn) if kids.enabled(conn) else None
     if not game:
         busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)

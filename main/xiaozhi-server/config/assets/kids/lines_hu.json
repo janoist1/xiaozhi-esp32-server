@@ -482,11 +482,8 @@
    "Akkor most pihen a játék!"
   ],
   "game.leave": [
-   "Abbahagyjuk, vagy segítsek egy kicsit?",
-   "Megálljunk itt, vagy adjak egy ötletet?",
-   "Segítsek, vagy inkább hagyjuk abba?",
-   "Kell egy kis segítség, vagy befejezzük?",
-   "Elég volt mára, vagy inkább segítsek?"
+   "Játsszunk inkább valami mást?",
+   "Válasszunk inkább egy másik játékot?"
   ],
   "game.unclear": [
    "Ezt nem értettem.",
