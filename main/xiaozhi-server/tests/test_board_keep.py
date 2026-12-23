@@ -477,6 +477,19 @@ def test_a_question_that_was_not_heard_to_its_end(robot):
     assert robot.call("delete").startswith("deleted")
 
 
+def test_a_question_whose_voice_broke_off(robot):
+    robot.keep(CAT)
+    question = robot.question(title="cica")
+    robot.conn.broken_speech = robot.conn.sentence_id
+    robot.answer(question)
+    assert spoken_history.spoken_texts(robot.conn, robot.conn.sentence_id) == [question]  # For the others it was said.
+    robot.say("Igen!")
+    robot.answer(asyncio.run(robot.tool.board_keep(robot.conn, action="delete")).response)  # Asked again.
+    assert len(robot.rows) == 1
+    robot.say("Igen!")
+    assert robot.call("delete").startswith("deleted")
+
+
 def other_turn(robot):
     robot.say("Mennyi az idő?")
     robot.answer("Három óra. Mit játsszunk?")

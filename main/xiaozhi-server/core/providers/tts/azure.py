@@ -413,6 +413,7 @@ class TTSProvider(TTSProviderBase):
                     return abort()
                 if started:
                     # Audio already went out: retrying would repeat words. Close the stream and move on.
+                    self.conn.broken_speech = sentence_id  # No yes counts after it (spoken_history.finished).
                     logger.bind(tag=TAG).error(f"{self.LOG_NAME} broke mid-stream: {e}")
                     encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
                     return None
