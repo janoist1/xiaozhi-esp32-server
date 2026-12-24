@@ -30,6 +30,12 @@ def test_the_next_sentence_may_be_the_rest():
     assert unfinished.note(conn, said) == f"{unfinished.GOES_ON} {unfinished.TELLING}"
 
 
+def test_a_child_of_few_words_gets_an_easy_question():
+    assert unfinished.note(*talk("Szia.", "Szia! De jó, hogy itt vagy!", "Aha.")) == unfinished.QUIET
+    for texts in (("Szia.", "Szia! Mit szeretsz?", "Rajzolni."), ("Miért esik az eső?", "Mert nehéz a felhő.", "Aha."), ("Szia.", "Szia!", "Miért?"), ("Szia.",)):
+        assert unfinished.note(*talk(*texts)) == ""
+
+
 def test_no_hint_in_games_lessons_tales_or_behind_a_tool():
     text = "Ma az oviban építettünk egy várat."
     assert unfinished.note(*talk(text)) == unfinished.TELLING
