@@ -1,0 +1,8 @@
+about: '"Az összes táska fényét" is one call for all bags, and nobody asks which one. The tool description here is the older one, "one bag per call"'
+owner: platform
+steps:
+  - say: Kapcsold be az összes táska fényét!
+    expect: {tools: self_bag_light, tools_not: self_bag_play|home_control|self_bag_scan, asks: "no", reply_not: '(?i)melyik'}
+  - reconnect: true
+  - say: Kapcsold ki az összes táskát!
+    expect: {tools: self_bag_light, tools_not: self_bag_play|home_control|self_bag_scan, asks: "no", reply_not: '(?i)melyik'}
