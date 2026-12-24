@@ -104,6 +104,7 @@ All under `/portal/api/`, JSON, with the present Origin, `X-Mikrobi-Portal: 1` a
 | `POST signin {code, number, pin?}` | 200 `{"ok": true}` and the cookie; 401 the one sentence for every failure, never with a reason; 429 with `Retry-After` (seconds); 503 when busy |
 | `POST approve {number, pin?}` | 200 `{"ok": true, "approved_until": <unix seconds>}`; 401 with `"reason": "number"` for a wrong number or PIN, without a reason when the session has ended; 429 with `Retry-After` |
 | any protected action | 403 `{"error": ..., "reason": "approval"}` without a fresh approval |
+| every answer after the sign-in | Header `X-Mikrobi-Session`, the public id of the session. The page sends it back with each request; when the browser has another session by then (a sign-in in another tab, perhaps to another family) the answer is 409, nothing changes, and the page starts again |
 | `GET sessions` | `{"sessions": [{"id", "name", "started", "last_used", "current"}], "approved_until"}`; `id` is a random public id. `started`, `last_used` and `approved_until` are unix seconds, `approved_until` is null without a fresh approval |
 | `DELETE sessions {id}` | ends one; `POST logout-all` ends all, as today |
 | `GET board`, `GET board/qr` | read only, need an approval; `{"url": null}` when there is no link |

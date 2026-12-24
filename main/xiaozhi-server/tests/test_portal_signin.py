@@ -143,6 +143,24 @@ async def test_busy_workers_tell_nothing_and_use_up_no_try(site):  # noqa: F811
 
 
 @run
+async def test_a_page_of_one_family_never_acts_on_another(home):
+    first, second = await signin(home), await signin(home, home.b)
+    answer = await home.public.get(API + "overview", headers=first)
+    page = {routes.SESSION: answer.headers[routes.SESSION]}
+    assert page[routes.SESSION] == (await request(home, first, "sessions"))["sessions"][0]["id"]
+    before = home.sessions.path.read_bytes()
+    # The cookie is the browser's, and a sign-in in another tab has replaced it while a question was open.
+    for method, name, body in (("DELETE", "history", {"confirm": "TÖRLÉS"}), ("DELETE", "memories", {"id": "x"}), ("POST", "board/rotate", {}),
+                               ("POST", "logout", {}), ("POST", "logout-all", {}), ("DELETE", "sessions", {"id": "x"})):
+        response = await home.public.request(method, API + name, json=body, headers={**GUARDS, **second, **page})
+        assert response.status == 409, name
+    assert (await home.public.get(API + "overview", headers={**second, **page})).status == 409
+    assert home.sessions.path.read_bytes() == before
+    assert (await request(home, {**first, **page}, "overview"))["name"] == "Menta"
+    await request(home, second, "overview")
+
+
+@run
 async def test_a_body_that_never_comes(home):
     async def nothing():
         await asyncio.Event().wait()

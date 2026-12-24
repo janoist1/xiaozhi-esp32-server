@@ -12,7 +12,7 @@ from core.board.links import links, public_base, qr_svg
 from core.board.routes import headers
 from core.device_auth import _client_ip
 from core.log_privacy import private_logs
-from . import SESSION_TTL, NeedsApproval, content, origin
+from . import SESSION_TTL, NeedsApproval, OtherSession, content, origin
 from .limits import Limiter
 
 STATIC = Path(__file__).parent / "static"
@@ -22,6 +22,7 @@ WORKERS = 8
 BODY_WAIT = 10  # seconds
 FAILED = "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!"
 LIMITED = ("login", "signin", "approve")
+SESSION = "X-Mikrobi-Session"  # Which session the page was opened with. Tabs share the cookie, so it alone cannot tell.
 SELECTORS = {"scope", "device", "device_id", "device-id", "household", "profile", "session_id"}
 
 
@@ -32,6 +33,7 @@ def error(status, message=None, **extra):
         403: "A kérés nem engedélyezett.",
         404: "Nem található.",
         405: "Ez a művelet nem érhető el.",
+        409: "Közben újra beléptek ebben a böngészőben. Nézd át, melyik Mikrobi oldala ez!",
         413: "Túl hosszú az üzenet.",
         415: "Hibás formátum.",
         429: "Túl sok próbálkozás. Várj tíz percet!",
@@ -164,7 +166,9 @@ def _mount(app, scopes, base, board_base):
         # What deletes, changes or shows a link that outlives the session. Anything new with these methods is protected, too.
         fresh = name.startswith("board") or method in ("PUT", "DELETE") and name != "sessions"
         try:
-            scope = await asyncio.to_thread(sessions.resolve, token, logout=name == "logout", fresh=fresh)
+            scope = await asyncio.to_thread(sessions.resolve, token, page=request.headers.get(SESSION), logout=name == "logout", fresh=fresh)
+        except OtherSession:
+            return error(409)
         except NeedsApproval:
             return error(403, "Ehhez új engedély kell. Kérj számot Mikrobitól!", reason="approval")
         if not scope:
@@ -185,6 +189,7 @@ def _mount(app, scopes, base, board_base):
             response = await board(scope, scopes, board_base, name)
         else:
             response = await asyncio.to_thread(serve, scope, action, params)
+        response.headers[SESSION] = sessions.public_id(token)
         # Discard in-flight reads if logout or reassignment happened during I/O.
         return response if await asyncio.to_thread(sessions.resolve, token) == scope else error(401)
 
