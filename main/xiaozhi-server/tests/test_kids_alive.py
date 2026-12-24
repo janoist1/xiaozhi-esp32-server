@@ -957,11 +957,13 @@ def drawing(text):
 
 
 def test_the_note_names_openings_and_repeated_drawings():
-    assert variety.note([]) == variety.note([message("user", "Szia!")]) == ""
+    assert variety.note([], first=True) == variety.note([message("user", "Szia!")]) == variety.note([message("user", "Hány óra van?")], first=True) == ""
+    assert variety.note([message("user", "Szia!")], first=True) == variety.FIRST  # A newcomer heard "De jó, hogy újra itt vagy".
     talk_ = [message("user", "Szia!"), message("assistant", "🙂 Szia, de jó, hogy <itt> vagy!"), message("user", "Mi újság?")]
     assert '["Szia, de jó,"]' in variety.note(talk_) and "drawings" not in variety.note(talk_)
     examples = [message("user", "拜拜", is_temporary=True), message("assistant", "再见", is_temporary=True)]
-    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")]) == ""
+    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")], first=True) == variety.FIRST
+    assert "újra" not in variety.note(talk_) and variety.note([message("user", "Szia!")], met=True, first=True) != variety.FIRST
     drawn = [*drawing("Máris rajzolok egyet!"), *drawing("Máris itt a kutya!"), message("user", "Rajzolj cicát!")]
     assert "2 drawings in a row" in variety.note(drawn)
     assert "drawings" not in variety.note([*drawn, message("assistant", "Rendben."), message("user", "Hány óra van?")])
@@ -2523,13 +2525,13 @@ def test_the_name_of_the_own_pet_stands_in_any_form():
         assert humor.judge_guess(player(_riddle("r0016")), said).action != "correct", said
 
 
-@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!"])
+@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!", "Marcinak ne ovisat!", "Annának ne ovisat!"])
 def test_a_remark_about_somebody_else_is_no_wish(text):
     assert not level.not_small(text)
 
 
 @pytest.mark.parametrize("text", ["A tesóm nem ovis, és én sem vagyok az, ne ovisat!", "A tesóm ovis de nekem ne ovisat!", "Apa szerint ez túl ovis!", "A tesóm azt mondta, nem vagyok ovis!",
-                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis"])
+                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis", "Ennek a robotnak mondom, hogy ne ovisat!"])
 def test_a_wish_beside_somebody_else_still_counts(text):
     assert level.not_small(text)
 

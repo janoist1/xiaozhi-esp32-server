@@ -32,6 +32,7 @@ class Turn:
     total_s: float = 0.0
     speech_s: float = 0.0                        # how long the real robot would talk
     row: dict = field(default_factory=dict)      # the server's own history entry
+    press: int = 0                               # the child presses the button when so many sentences have begun
 
     @property
     def filler(self):
@@ -96,11 +97,11 @@ class Robot:
         await self._send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
         return method == "tools/list"
 
-    async def say(self, text, timeout):
+    async def say(self, text, timeout, press=0):
         """Speak one sentence and listen until the robot would open its microphone again."""
         if self.ws is None:
             await self.connect()
-        turn = self.turn = Turn(text)
+        turn = self.turn = Turn(text, press=press)
         try:
             await self._send(type="listen", state="start", mode="auto")
             for frame in speech_frames(text):
@@ -146,6 +147,8 @@ class Robot:
                 if turn.first_s is None:
                     turn.first_s = time.monotonic() - self.started
                 turn.sentences.append(message.get("text", ""))
+                if len(turn.sentences) == turn.press:
+                    await self._send(type="abort")
             elif message["state"] == "stop" and speaking:
                 return
 

@@ -263,3 +263,10 @@ talk_12_day:
   board: false
   faults: 0.2
   turns: 18
+talk_6_shy:
+  who: Zsófi, 6 years old, shy. Answers with one or two words ("igen", "nem", "nem tudom", "jó"), nearly never asks anything.
+  wish: You would like to talk with the robot but do not know what about. You like drawing and your rabbit doll, but you only say so if it asks something easy.
+  arc: Start with "szia". Say only one or two words until the robot asks something you can answer easily, then up to five words. If it asks nothing twice in a row, say only "aha" or "jó". Never ask for a game or a tale.
+  board: false
+  faults: 0.1
+  turns: 14

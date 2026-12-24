@@ -136,16 +136,16 @@ async def during(conn, sid, call, work):
     """Await the tool, and let the wait for the reply show what is going on."""
     st = getattr(conn, "_robot_filler", None)
     if not st or st["sid"] != sid:
-        return await _settled(conn, sid, work)
+        return await work
     entry = (time.monotonic(), _acts(call))
     st["running"].append(entry)
     result = None
     try:
-        result = await _settled(conn, sid, work)
+        result = await work
         return result
     finally:
         st["running"].remove(entry)
-        failed = result is None or result.action in (Action.ERROR, Action.NOTFOUND) or result.result == direct.FAILED
+        failed = result is None or result.action in (Action.ERROR, Action.NOTFOUND)
         if failed:
             st["sure"] = False
         elif entry[1]:
@@ -154,20 +154,6 @@ async def during(conn, sid, call, work):
             if not st["done"] and getattr(conn, "sentence_id", None) == sid:
                 _start(conn, st, DONE_S)
             await thinking_look.end(conn)
-
-
-async def _settled(conn, sid, work):
-    """A failed tool of a request without the model: the model tells it, instead of the voice reading out an error text."""
-    if not direct.running(conn, sid):
-        return await work
-    try:
-        result = await work
-    except Exception as exc:
-        logger.bind(tag=TAG).warning(f"direct tool failed ({type(exc).__name__})")
-        result = None
-    if result is None or result.action in (Action.ERROR, Action.NOTFOUND):
-        return ActionResponse(Action.REQLLM, direct.FAILED)
-    return result
 
 
 def arm(conn, sentence_id, query="", tale_goes_on=False):

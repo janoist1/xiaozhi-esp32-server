@@ -58,7 +58,7 @@ from core.kids import board_offer, boards as kids_boards, entry as kids_entry, g
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
-from core import direct, thinking_filler, turn_repair
+from core import direct, early_start, thinking_filler, turn_repair
 from core.utils import llm_select, thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
@@ -261,6 +261,7 @@ class ConnectionHandler:
 
         # 为每个连接单独管理声纹识别
         self.voiceprint_provider = None
+        self.early_draft = self.early_reader = None
 
         # vad相关变量
         self.client_audio_buffer = bytearray()
@@ -1019,46 +1020,23 @@ class ConnectionHandler:
 
         tool_names = {t.get("function", {}).get("name") for t in tools}
 
-        # === few-shot 示例（is_temporary）===
-        # 展示 direct_answer 携带 response 参数的用法，一次调用完成回复
+        # Examples in the robot's language. Nobody said them (is_temporary), but the model remembers what is in them: a hedgehog in an example turned up
+        # in the talk with a sad child. So they hold nothing to talk about, and no goodbye, or a newcomer hears "de jó, hogy újra itt vagy".
+        # Asked for the first question of the talk, the robot named the one of the example: so each says itself that it is none.
+        NOT_SAID = "Only an example of a tool call: nobody asked or said this. The talk begins after the examples."
 
-        # 示例1：direct_answer（回复内容写在 response 参数里，无需递归）
-        da_tc_id = "fewshot_da_001"
-        self.dialogue.put(Message(role="user", content="给我讲个故事吧", is_temporary=True))
-        self.dialogue.put(Message(
-            role="assistant",
-            tool_calls=[{
-                "id": da_tc_id,
-                "function": {"arguments": '{"response": "好呀，你想听什么类型的呀？童话、冒险还是搞笑的？选一个我给你开讲~"}', "name": "direct_answer"},
-                "type": "function", "index": 0,
-            }],
-            is_temporary=True,
-        ))
-        self.dialogue.put(Message(
-            role="tool", tool_call_id=da_tc_id,
-            content="已直接回复", is_temporary=True,
-        ))
+        def example(number, said, name, arguments, result):
+            call_id = f"fewshot_{number}"
+            call = dict(id=call_id, type="function", index=0, function=dict(name=name, arguments=json.dumps(arguments, ensure_ascii=False)))
+            for message in (Message(role="user", content=said), Message(role="assistant", tool_calls=[call]),
+                            Message(role="tool", tool_call_id=call_id, content=result)):
+                message.is_temporary = True
+                self.dialogue.put(message)
 
-        # 示例2：真实工具调用（handle_exit_intent）
+        eyes = "🙂 " if (self.features or {}).get("emoji", True) else ""
+        example(1, "Mennyi kettő meg három?", "direct_answer", {"response": f"{eyes}Öt."}, NOT_SAID)
         if "handle_exit_intent" in tool_names:
-            tc_id = "fewshot_exit_001"
-            self.dialogue.put(Message(role="user", content="拜拜", is_temporary=True))
-            self.dialogue.put(Message(
-                role="assistant",
-                tool_calls=[{
-                    "id": tc_id,
-                    "function": {"arguments": '{"say_goodbye": "再见，下次再聊~"}', "name": "handle_exit_intent"},
-                    "type": "function", "index": 0,
-                }],
-                is_temporary=True,
-            ))
-            self.dialogue.put(Message(
-                role="tool", tool_call_id=tc_id,
-                content="退出意图已处理", is_temporary=True,
-            ))
-            self.dialogue.put(Message(
-                role="assistant", content="再见，下次再聊~", is_temporary=True,
-            ))
+            example(2, "Most ne figyelj!", "handle_exit_intent", {"say_goodbye": "Rendben, pihenek."}, NOT_SAID)
 
         self.logger.bind(tag=TAG).debug("已注入工具调用 few-shot 示例")
 
@@ -1898,7 +1876,10 @@ class ConnectionHandler:
 
             messages, advertised_tools = llm_request.messages(self, self.dialogue, current_sentence_id, functions, memory_str, speaker_for_system)
             if functions is not None:
-                llm_responses = direct.responses(self, query, depth, current_sentence_id, functions) or self.llm.response_with_functions(
+                llm_responses = direct.responses(self, query, depth, current_sentence_id, functions)
+                if llm_responses is None and depth == 0:
+                    llm_responses = early_start.adopt(self, messages, functions, self.logger.bind(tag=TAG))
+                llm_responses = llm_responses or self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,
                 )
             else:
@@ -2738,11 +2719,12 @@ class ConnectionHandler:
                     mode, told = self._prepare_mode(result.response, current_sentence_id, speaker)
                 need_llm_tools.append((ActionResponse(Action.REQLLM, told), tool_call_data))  # Only recorded if a mode speaks.
                 continue
-            if result.action in [
-                Action.RESPONSE,
-                Action.NOTFOUND,
-                Action.ERROR,
-            ]:
+            if result.action in (Action.NOTFOUND, Action.ERROR):  # ai-robot: an error text is for programmers, often Chinese. The model tells it.
+                told = " ".join(voiceid.output(self, str(result.response or result.result or "")).split())[:200]
+                need_llm_tools.append((ActionResponse(Action.REQLLM, f"{direct.FAILED} Error: {told}" if told else direct.FAILED),
+                                       dict(tool_call_data, arguments="{}") if tool_call_data["name"] in board.TOOLS else tool_call_data))  # No drawing in the history.
+                continue
+            if result.action == Action.RESPONSE:
                 text = voiceid.output(self, result.response or result.result)
                 # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
                 if streamed_text and tool_call_data["name"] != board.KEEP:  # Its question is said whole, or no yes counts.

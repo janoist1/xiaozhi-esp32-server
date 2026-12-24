@@ -4,7 +4,7 @@ from core import board
 from core.agent_policy import isolated
 from core.kids import board_offer, boards, entry, modes, state
 from core.learning import lesson
-from core.utils import variety
+from core.utils import story_mode, unfinished, variety
 
 DIRECT_ANSWER_TOOL = {
     "type": "function",
@@ -58,14 +58,21 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
     if playing := state.block(conn):
         board.with_instruction(request, playing)
     else:
+        if said := state.server_said(conn, dialogue.dialogue):
+            board.with_instruction(request, said)
         lesson.with_lesson(conn, request, "board_show" in advertised_tools)
         modes.with_story(conn, request)
+        if getattr(conn, "story_resumes", False):
+            board.with_instruction(request, story_mode.RESUME)
         if offered := board_offer.instruction(conn, sid):
             board.with_instruction(request, offered)
     if offered := board_offer.just_offered(conn):
         board.with_instruction(request, offered)
     if "start_mode" in advertised_tools and (waiting := entry.waiting(conn)):
         board.with_instruction(request, waiting)
-    if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False))):
+    if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False),
+                                                                                  first=getattr(conn, "turn_count", 0) == 1)):
         board.with_instruction(request, varied)
+    if short := unfinished.note(conn, dialogue.dialogue):
+        board.with_instruction(request, short)
     return request, advertised_tools

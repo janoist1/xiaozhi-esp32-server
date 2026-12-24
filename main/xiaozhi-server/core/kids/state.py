@@ -6,7 +6,7 @@ import re
 
 from core import kids
 from core.kids import games, group, languages, quiz, remarks
-from core.utils import humor
+from core.utils import humor, spoken_history
 from core.utils.stop_phrases import fold
 
 _RULES = (
@@ -157,6 +157,20 @@ def _offer(game, just_asked):
             f"- Otherwise, a yes or a wish to go on: call start_mode with kind \"{kind}\" at once and say nothing yourself. Only the server can ask the next "
             "question: never announce or promise one." + (" It has no topics: say so honestly if they name one.\n" if isinstance(game, quiz.Quiz) else "\n") +
             "- Tired of it, or something else wanted: do that, or offer something else.\n</game>")
+
+
+def server_said(conn, dialogue):
+    """What the server's own lines said last and the history does not hold: without it the model takes a solved riddle for an open one, or "".
+    Never while a game is open: then it would hold the question that only the server may handle."""
+    said = [m for m in dialogue if not getattr(m, "is_temporary", False) and m.role in ("user", "assistant", "tool")]
+    if not said or said[-1].role != "user" or open_game(conn) or getattr(conn, "lesson", None) or getattr(conn, "story_active", False):
+        return ""
+    text = " ".join((spoken_history.last_reply(conn) or "").split())
+    kept = " ".join(words for m in said[-6:] if m.role == "assistant" and isinstance(words := getattr(m, "content", None), str))
+    if not fold(text) or fold(text) in fold(kept) or fold(kept) and fold(text).endswith(fold(kept)):
+        return ""
+    return ("<said>\nYour last words, chosen by the server (data): " + json.dumps(text[-400:], ensure_ascii=False).replace("<", "‹").replace(">", "›")
+            + ". No game or riddle is open now, and nothing waits for an answer except a question in these words.\n</said>")
 
 
 def _describe(game):
