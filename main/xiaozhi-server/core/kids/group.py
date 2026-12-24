@@ -140,6 +140,7 @@ def when_heard(conn, plan, activate=None):
         conn.kids_group = replace(plan.group, used=time.monotonic())
         if plan.group.ready and not before:  # Nothing of the one who talked before is reused, and nobody of the home is guessed instead.
             conn.kids_person, conn.kids_level, conn.kids_language, conn.kids_board_level = who.Person(introduced=True), None, None, 0
+            conn.kids_warmed_up = False
         elif before and not plan.group.players and (one := getattr(conn, "kids_person", None)):
             conn.kids_asked = any(player.asked and not player.known and fold(player.name) == fold(one.name) for player in before.players)
     return heard

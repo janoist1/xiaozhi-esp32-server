@@ -63,6 +63,7 @@ class Request(Live):
     """A game to be started by start()."""
     wanted: str = ""
     robot_first: bool = False
+    warmed_up: bool = False  # see holds_back()
 
     @property
     def item(self):
@@ -141,6 +142,7 @@ _PLACE_FILLERS = frozenset(
 class TicTacToe(Live):
     cells: tuple = (None,) * 9
     robot_first: bool = False
+    warmed_up: bool = False  # a child of unknown age has won or drawn a round, or has asked for a harder one
     offered: tuple | None = field(default=None, compare=False)  # ("row" or "col", its index, whether a corner): the half in our question about the other half, until the next turn
     heard: tuple = field(default=(), compare=False)  # such halves in the last two sentences that went to the model, the older one first; None for none
 
@@ -241,9 +243,17 @@ def _ask_other_half(game, text):
     return humor.RiddleMove("game_unclear", ask, replace(game, unclear=0, offered=(axis, line, corner)))
 
 
-def reply(cells, band, rng=random):
-    """The robot's cell. Small children meet a careless opponent, older ones one that can still be beaten."""
+def holds_back(game):
+    """Whether the robot leaves its own three alone. It never says so."""
+    return (game.band or {}).get("id") == "4-6" or game.age_unknown and not game.warmed_up
+
+
+def reply(cells, band, rng=random, *, gentle=False):
+    """The robot's cell. Small children meet a careless opponent, older ones one that can still be beaten.
+    gentle: it completes its own three only when nothing else is free, as always with small children."""
     free = [i for i, c in enumerate(cells) if not c]
+    if gentle or (band or {}).get("id") == "4-6":
+        free = [i for i in free if winner(_put(cells, i, ROBOT)) != ROBOT] or free
     care = {"4-6": 0.0, "7-9": 0.6}.get((band or {}).get("id"), 1.0)
     if rng.random() < care:
         for who in (ROBOT, CHILD):
@@ -298,11 +308,11 @@ def _place_move(game, text, rng):
         return _finish(game, "game_won", "ttt.won", cells=cells)
     if all(cells):
         return _finish(game, "game_draw", "ttt.draw", cells=cells)
-    mine = reply(cells, game.band, rng)
+    mine = reply(cells, game.band, rng, gentle=holds_back(game))
     stopped = winner(_put(cells, mine, CHILD)) == CHILD
     cells, said = _put(cells, mine, ROBOT), game.lines.say(_line(game, "ttt.put"), cell=_on(game, mine))
     if winner(cells):
-        return _finish(game, "game_lost", "ttt.lost", said, cells=cells)
+        return _finish(game, "game_lost", _line(game, "ttt.lost"), said, cells=cells)
     if all(cells):
         return _finish(game, "game_draw", "ttt.draw", said, cells=cells)
     game = replace(game, cells=cells, unclear=0)
@@ -640,7 +650,8 @@ def start(conn, wanted, viewer, *, rng=random):
         return board_offer.game_needs(conn, wanted), None
     if kind == TICTACTOE:
         cells = (None,) * 9
-        game = TicTacToe(band=band, age_unknown=wanted.age_unknown, lines=lines, cells=cells, robot_first=wanted.robot_first)
+        game = TicTacToe(band=band, age_unknown=wanted.age_unknown, lines=lines, cells=cells, robot_first=wanted.robot_first,
+                         warmed_up=wanted.warmed_up)
         if wanted.robot_first:
             first = reply(cells, band, rng)
             game = replace(game, cells=_put(cells, first, ROBOT))

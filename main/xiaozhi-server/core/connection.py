@@ -320,6 +320,7 @@ class ConnectionHandler:
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_board_level = 0  # the steps in tic-tac-toe and memory while the age is unknown
+        self.kids_warmed_up = False  # tic-tac-toe with an unknown age: a round was won or drawn, or a harder one wished for
         self.kids_confirm = None  # (turn, the judged move) for a right answer beside a wish that the model carries out
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
         self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
