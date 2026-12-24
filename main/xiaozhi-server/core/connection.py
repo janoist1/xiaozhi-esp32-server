@@ -23,7 +23,7 @@ import numpy as np
 from core.agent_policy import allowed, isolated
 from core.device_scope import private_logs, services_for
 from core.utils.llm_guard import harden_llm_client, selected_llm_config
-from core.utils.self_talk import FALLBACK, SelfTalk
+from core.utils.self_talk import FALLBACK, SelfTalk, self_talk
 from core.utils.log_redact import redact, safe_headers
 from core.utils.util import (
     extract_json_from_string,
@@ -1960,7 +1960,7 @@ class ConnectionHandler:
         tool_calls_list = []  # 格式: [{"id": "", "name": "", "arguments": ""}]
         content_arguments = ""
         tags = voiceid.TagFilter() if voiceid.enabled(self) else None
-        talk = SelfTalk()
+        talk = self_talk(self)
         emotion_flag = True
 
         def speak(content):
@@ -2317,7 +2317,7 @@ class ConnectionHandler:
         content_arguments = ""
         pending = ""
         tags = voiceid.TagFilter() if voiceid.enabled(self) else None
-        talk = SelfTalk()
+        talk = self_talk(self)
         emotion_flag = True
 
         def emotion(content):
@@ -2682,10 +2682,11 @@ class ConnectionHandler:
             if talk.lost and not tool_call_flag and not self.tts.get_tts_text(sentence_id) and not self._say_judged(sentence_id):
                 speak(FALLBACK)
 
-    @staticmethod
-    def _direct_part(call, text):
+    def _direct_part(self, call, text):
         """The next piece of a streamed direct_answer, without the model's self-talk."""
-        return call.setdefault("_talk", SelfTalk()).push(text)
+        if "_talk" not in call:
+            call["_talk"] = self_talk(self)
+        return call["_talk"].push(text)
 
     def _clean_direct_part(self, call, text):
         """A piece that is only a space or a quotation mark waits for the next one: alone it would be taken for JSON."""
@@ -2706,7 +2707,7 @@ class ConnectionHandler:
         if talk.lost:  # As in _after_self_talk.
             silent = not more_calls and not self.tts.get_tts_text(sentence_id) and not self._say_judged(sentence_id)
             return (FALLBACK, FALLBACK) if silent else ("", "")
-        whole = SelfTalk()
+        whole = SelfTalk(talk.foreign, talk.names)
         return rest, whole.push(text) + whole.finish()
 
     def _finish_response(self, response_message, depth, current_sentence_id):

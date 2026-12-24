@@ -11,8 +11,8 @@ LEAK = (ANSWER + "\n\nWait, I must use only allowed emojis.\n\n<think>The user a
         "🙂 Szívesen! Nekem jó napom volt, mert sokat beszélgettem veletek. Te mit csináltál ma?")
 
 
-def run(text, sizes=(1,)):
-    talk, out, sizes = SelfTalk(), [], list(sizes)
+def run(text, sizes=(1,), names=frozenset({"peti"})):
+    talk, out, sizes = SelfTalk(names=names), [], list(sizes)
     while text:
         n = sizes[len(out) % len(sizes)]
         out.append(talk.push(text[:n]))
@@ -127,8 +127,9 @@ def streams(board):
 
     from tests.test_llm_guard import make_connection
 
-    def turn(pieces, calls=None, before=None, cancel_after=None):
+    def turn(pieces, calls=None, before=None, cancel_after=None, asked="Szia!"):
         _, conn = make_connection()
+        conn.dialogue.dialogue = [NS(role="user", content=asked)]
         conn.tts.get_tts_text, conn.tts.store_tts_text = lambda sid: before, Mock()
         if cancel_after is not None:
             def pieces_then_cancel(all_pieces=tuple(pieces)):
@@ -273,3 +274,108 @@ def test_an_ordinary_direct_answer_is_whole(board, width):
     text = "Szia! Jól vagyok, és te? Let me"
     spoken, kept, _ = direct(board, text, width)
     assert kept == text and "".join(spoken.split()) == "".join(text.split())
+
+
+CAT = " A cica is a new drawing, so it replaces the dog.\n\n🙂 Jöjjön egy puha kis cica!\n"
+KNOWN = 'Peti is already known, so just chat. Must start with an allowed emoji, differently from "Szia, Peti!"\n\n😊 De jó! Úgy látom, nagyon büszke vagy Pamacsra.'
+
+
+@pytest.mark.parametrize("sizes", [(1,), (2,), (3, 7), (11,), (40, 3), (10000,)])
+def test_english_about_the_task_is_dropped_and_the_hungarian_stays(sizes):
+    assert run(CAT, sizes)[0].split() == "🙂 Jöjjön egy puha kis cica!".split()
+    assert run(KNOWN, sizes)[0].split() == "😊 De jó! Úgy látom, nagyon büszke vagy Pamacsra.".split()
+    assert run("Szia! " + CAT, sizes)[0].split() == "Szia! 🙂 Jöjjön egy puha kis cica!".split()
+
+
+@pytest.mark.parametrize("text", [
+    "The child wants a cat, so I should draw a new picture.", "The drawing is already on the board, so I should not call it again.",
+    "I need to keep the reply short because the child is five.", "The user wants a song.", 'The new drawing is a "kutya", so it replaces the old one.',
+    "Hmm, the child asked for a car, so the new drawing replaces the cat.",
+])
+@pytest.mark.parametrize("size", [1, 5, 10000])
+def test_more_thoughts_about_the_task(text, size):
+    said, talk = run(text, (size,))
+    assert not any(map(str.isalnum, said)) and talk.lost, said
+
+
+FOREIGN = [  # With nothing else known about the conversation.
+    "I couldn't find my key, so I waited in the rain.", "How do you say this in English?", "Where's Anna?", "The dog is in the garden.",
+    "What has hands but cannot clap?", "The more you take, the more you leave behind. What am I?", "I have cities, but no houses.",
+    "Yesterday I walked to school, because the bus was late.", "She has lived here since 2020.", "If it rains tomorrow, I will stay at home.",
+    "Let it go, let it go! The cold never bothered me anyway!", "Twinkle, twinkle, little star, how I wonder what you are!",
+    "We all live in a yellow submarine.", "The Lion King, The Jungle Book.", "Hello, how are you? Nice to meet you!", "I need to answer the phone.",
+    "The answer is seven.", "The picture is on the wall.", "The child is happy.", "My favourite movie is Finding Nemo, it is about a fish.",
+    "I must go home now, because my mother is waiting for me.", "Ich habe einen Hund, und er ist sehr groß.", "Der Hund ist im Garten, also gehen wir hinaus.",
+    "Mi piace il gelato, ma non posso mangiarlo.", "The dog is called kutya in Hungarian.", "You should draw a cat, it is easy!",
+    'Mondd utánam: "I must keep the answer short, so I should ask the child."', "A cica is aludt, a kutya is.", "A tale a mese, a story a történet.",
+]
+
+
+@pytest.mark.parametrize("text", FOREIGN)
+def test_foreign_speech_survives_without_any_context(text):
+    for sizes in ((1,), (2, 5), (10000,)):
+        said, talk = run(text, sizes)
+        assert said == text and not talk.dropped
+
+
+THOUGHTFUL = ["The child wants a new drawing, so I should draw the cat.", "The new picture replaces the old one, so it must be the answer.",
+              "I should keep the answer short, because the child said it already."]
+
+
+@pytest.mark.parametrize("text", THOUGHTFUL)
+def test_when_foreign_speech_goes_on_even_such_sentences_are_said(text):
+    from types import SimpleNamespace as NS
+
+    from core.utils.self_talk import foreign_talk
+
+    def conn(*said, **more):
+        return NS(dialogue=NS(dialogue=[NS(role=role, content=words) for role, words in said]), **more)
+
+    talks = [conn(("user", "Hogy van angolul az, hogy a gyerek új rajzot szeretne?")), conn(("user", "Tanuljunk idegen nyelvet!"), ("assistant", "Jó!"), ("user", "Még egyet!")),
+             conn(("user", "I couldn't find my key, so I waited in the rain. Ez jó így?")), conn(("user", "Hello, what is your name?")),
+             conn(("user", "Fordítsd le ezt!")), conn(("user", "Jó."), lesson=NS(subject="angol")), conn(("user", "Kutya."), active_riddle=NS(kind="language")),
+             conn(("assistant", "Jöjjön egy angol mondat!"), ("user", "Jó."))]
+    for here in talks:
+        talk = SelfTalk(foreign_talk(here))
+        assert foreign_talk(here) and "".join(map(talk.push, text)) + talk.finish() == text
+    for here in (conn(), conn(("user", "Most rajzolj egy cicát!")), conn(("user", "A kutya is jó, a cica is.")), conn(("assistant", "queued: on the board."), ("user", "Szia!")),
+                 conn(("user", "Szia!"), lesson=NS(subject="matematika"), active_riddle=NS(kind="quiz")), NS()):
+        assert not foreign_talk(here)
+    for before in ("Angolul így mondjuk: ", "Az angol mondat ez. ", 'Ezt mondta: "Hello! ', "Ismételd: „Jó. "):  # The same reply says so.
+        assert run(before + text, (4,))[0] == before + text
+
+
+def test_hungarian_never_waits_past_its_first_comma():
+    """Speech is cut at a comma or later, so words that wait no longer than that cost no time."""
+    for text in ("A cica, amelyik alszik, a tiéd.", "Peti, gyere ide, a kutya is itt van!", "A kutya is a cica is alszik, a nyuszi nem.", "Most, hogy itt vagy, a tale a mese.",
+                 "Is-is, a new kutya, meg a macska.", "Nekem is tetszik, amit mondtál.", "Oké, a képen a cica, a nap, a fa.", "Hát, a the szó, az angol."):
+        for n in range(1, len(text) + 1):
+            talk = SelfTalk()
+            said = talk.push(text[:n])
+            assert "," not in talk.held[:-1] and len(talk.held.split()) <= 5, (text[:n], said)
+
+
+@pytest.mark.parametrize("board", [False, True])
+def test_the_cat_through_the_real_loop(board):
+    spoken, kept, conn = streams(board)([" A c", "ica is a", " new drawing, so", " it replaces the dog.\n\n", "🙂 Jöjjön egy", " puha kis cica!\n"])
+    assert spoken.split() == kept.split() == "🙂 Jöjjön egy puha kis cica!".split()
+    assert "Dropped self-talk" in str(conn.logger.mock_calls) and "replaces" not in str(conn.logger.mock_calls)
+
+
+def test_the_name_of_whoever_talks_is_known():
+    from types import SimpleNamespace as NS
+
+    from core.utils.self_talk import self_talk
+
+    for here in (NS(kids_person=NS(name="Peti")), NS(system_introduced_speakers={"Peti", "Nagy Anna"})):
+        talk = self_talk(here)
+        assert not talk.push("Peti is already known, so just chat.") and talk.dropped
+        assert talk.push("Peti,") == "Peti,"
+    assert run("Peti is already known, so just chat.", names=frozenset())[0]  # A stranger's name: said, as anything unclear.
+
+
+@pytest.mark.parametrize("board", [False, True])
+def test_the_loop_knows_that_foreign_speech_goes_on(board):
+    text = "The child wants a new drawing, so I should draw the cat."
+    assert streams(board)([text], asked="Mondj egy mondatot angolul!")[0] == text
+    assert text not in streams(board)([text])[0]

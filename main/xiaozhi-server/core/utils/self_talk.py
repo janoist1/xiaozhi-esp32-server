@@ -8,6 +8,8 @@ Seen once in about 285 scenario runs, behind a complete reply: "Wait, I must use
   about ("allowed emojis", "tool call", "board_show"). One of the two is not enough, and neither are words such as "emoji",
   "tool" or "reply": language rounds say "Let me use the red tool!". A missed leak is better than a damaged reply;
 - a sentence that begins like self-talk directly behind a dropped one;
+- while no foreign speech goes on (foreign_talk): an English sentence, apart from a few names and quoted words, that both names a
+  drawing, a reply or the like and reasons about it: "A cica is a new drawing, so it replaces the dog." When in doubt it is said;
 - after such a leak, the sentences that the child has already heard.
 Text is held back only while a sentence may still turn out to be one of these, so other replies are not delayed.
 """
@@ -27,12 +29,98 @@ _END = re.compile(r"[.!?…\n]+[\"”»)]*\s*")
 _LEAD = re.compile(r"[^\w<]+")
 _FILLERS = frozenset("wait hmm hm ok okay so no oh oops sorry actually now right but also first".split())
 _OPENERS = tuple(tuple(words.split()) for words in (
-    "i must", "i should", "i shouldn t", "i need to", "i have to", "i can only", "i ll", "i m supposed to", "i m not supposed to", "i used the wrong",
+    "must", "i must", "i should", "i shouldn t", "i need to", "i have to", "i can only", "i ll", "i m supposed to", "i m not supposed to", "i used the wrong",
     "we must", "we should", "we need to", "need to", "let me", "calling", "the user", "the previous", "my previous", "my last", "that emoji", "this emoji"))
 _INSIDE = re.compile(
     r"\b(?:allowed|invalid|whitelisted|wrong) emojis?\b|\bemojis? (?:is|are) not allowed\b|\bemoji (?:white)?list\b|\bemojis? from the list\b"
     r"|\bthe user (?:asks|asked|wants|wanted|said|says|is asking|is talking)\b|\btool calls?\b|\b[a-z]{3,}_[a-z]{3,}|\bsystem prompt\b|\bself-correction\b"
     r"|\bprevious (?:draft|reply|response)\b|\b(?:reply|respond|answer)(?: \w+){0,3} in hungarian\b", re.I)
+
+# Of these words an English sentence about the task is mostly made. Hardly any is also a Hungarian word.
+_ENGLISH = frozenset("""
+    about after again allowed already also an and another any answer answered are ask asked asking asks avoid because been before begin being board but by call can child
+    clear comfort could did different differently do does don draw drawing drawn emoji emojis first for from give given good greet greeting had have he her his how hungarian
+    i if instead into it its just keep keeps kid known last like mention my name need needs new next nothing now of old one only other our picture praise previous question
+    react replace replaces reply request respond response said same say says sentence she short should show simple since so something speak start stay still talk tell than that
+    the their them then there these they this to tool tools turn use used user wait want wanted wants was we were what when which will with without word words would yes yet you your
+    must know knows not""".split())
+_EITHER = frozenset("a is be me no on in at as or has am s t d m ll re ve".split())  # Also Hungarian words, or the ends of "it's" and "don't".
+# How such a sentence begins: only these words may wait, and the name of whoever talks to the robot ("Peti is already known, so just chat").
+_STARTS = frozenset("a an the this that it i we they he she my so since because if must need already new drawing no".split())
+_THING = re.compile(
+    r"\b(?:the|an?|my|this|that|new|old|previous|another|same|short) (?:\w+ )?(?:drawing|picture|board|reply|response|answer|emojis?|tools?|turn)\b"
+    r"|\balready (?:known|introduced|greeted|asked|said|answered|drawn)\b|\bin hungarian\b", re.I)
+_REASONS = re.compile(
+    r"\breplaces? (?:the|it|this|that)\b|\bso (?:just|only|no need)\b"
+    r"|\b(?:i|we|it) (?:must|should|need to|have to)(?: not| just| only)? (?:be|reply|respond|answer|draw|call|use|keep|ask|say|speak|greet|react|praise|comfort"
+    r"|mention|avoid|start|show|clear|stay|give|tell)\b", re.I)
+_USER = re.compile(r"\bthe user\b", re.I)
+_QUOTED = re.compile(r"\"[^\"]*(?:\"|$)|[„“][^”“]*(?:[”“]|$)")
+# Only English is ever dropped, so other languages need no mention here.
+_LANGUAGE = re.compile(r"\b(?:angol|amerikai|idegen ?nyelv|nyelvtan|(?:le)?ford[ií]t|magyarul|engli)", re.I)
+_RECENT = 12  # Messages.
+
+
+def _words(text):
+    return re.findall(r"[^\W\d_]+", text.lower())
+
+
+def _quoting(said):
+    return said.count('"') % 2 == 1 or said.count("„") + said.count("“") > said.count("”")
+
+
+def foreign_talk(conn):
+    """Whether English is being spoken, taught or asked for: then an English sentence belongs to the reply."""
+    if getattr(getattr(conn, "active_riddle", None), "kind", None) == "language" or getattr(getattr(conn, "lesson", None), "subject", None) == "angol":
+        return True
+    recent = [m for m in getattr(getattr(conn, "dialogue", None), "dialogue", None) or () if not getattr(m, "is_temporary", False)][-_RECENT:]
+    for message in recent:
+        text = getattr(message, "content", None)
+        if not isinstance(text, str) or message.role not in ("user", "assistant"):
+            continue
+        if _LANGUAGE.search(text):
+            return True
+        if message.role == "user":  # "Hello, what is your name?", or one English sentence in a Hungarian line.
+            for sentence in _END.split(text):
+                words = _words(sentence)
+                if len({w for w in words if w in _ENGLISH}) >= 2 and sum(w in _ENGLISH or w in _EITHER for w in words) * 2 >= len(words):
+                    return True
+    return False
+
+
+def _talkers(conn):
+    names = {getattr(getattr(conn, "kids_person", None), "name", None), *(getattr(conn, "system_introduced_speakers", None) or ())}
+    return frozenset(words[0] for name in names if isinstance(name, str) and (words := _words(name)))
+
+
+def self_talk(conn):
+    """The filter for one reply on this connection."""
+    return SelfTalk(foreign_talk(conn), _talkers(conn))
+
+
+def _reasoning(sentence, whole, names=frozenset()):
+    """True: an English sentence about the task. None: may still become one. False: it is not, or not surely."""
+    text = _QUOTED.sub(" ", sentence)
+    words = _words(text)
+    while words and words[0] in _FILLERS:  # "Hmm, the child"
+        text = text[text.lower().index(words[0]) + len(words[0]):].lstrip(" ,.:;-–")
+        words = words[1:]
+    starts = _STARTS | names
+    if words and words[0] not in starts and (whole or len(words) > 1 or not text[-1:].isalpha() or not any(w.startswith(words[0]) for w in starts)):
+        return False
+    open_word = words.pop() if words and not whole and text[-1:].isalpha() else ""
+    known = sum(w in _ENGLISH for w in words)
+    unknown = sum(w not in _ENGLISH and w not in _EITHER for w in words)
+    if open_word and not any(w.startswith(open_word) for w in _ENGLISH | _EITHER):
+        unknown += 1
+    if unknown > max(1, known):
+        return False
+    if not whole:
+        # Speech may be cut at a comma, so a sentence waits longer than that only when it is English.
+        return None if known >= 2 or not re.search(r"[,;:~]", text) else False
+    if known < max(3, 2 * unknown):
+        return False
+    return bool(_USER.search(text) or _INSIDE.search(text) or known > 3 and _THING.search(text) and _REASONS.search(text))
 
 
 def _kind(tag):
@@ -74,7 +162,8 @@ def _opening(sentence):
 class SelfTalk:
     """push() the pieces of one reply, finish() at its end or before a tool call. Both return what may be spoken."""
 
-    def __init__(self):
+    def __init__(self, foreign=False, names=frozenset()):
+        self.foreign, self.names = foreign, names  # foreign_talk(): only the clear signs count.
         self.held = ""
         self.said = ""
         self.dropped = 0  # Characters. Above 0 the reply had a leak.
@@ -148,6 +237,9 @@ class SelfTalk:
                     break
             sentence = self.held[:stop]
             if self._start:
+                if self._leaking and (closing := re.match(r"[\"”»)]+", self.held)):  # Of the dropped sentence; it came in a later piece.
+                    self._drop(closing.end())
+                    continue
                 if self._heard:
                     if not whole:
                         break
@@ -159,9 +251,11 @@ class SelfTalk:
                     keep(lead.end())
                     continue
                 opening = _opening(sentence)
-                if opening is not False and not whole:
+                foreign = self.foreign or _quoting(self.said) or _LANGUAGE.search(self.said)
+                reasoning = False if foreign else _reasoning(sentence, whole, self.names)
+                if not whole and (opening is not False or reasoning is None):
                     break
-                if opening and (self._leaking or _INSIDE.search(sentence)):
+                if reasoning or opening and (self._leaking or _INSIDE.search(sentence)):
                     self._leaking = True
                     self._leak(stop)
                     continue
