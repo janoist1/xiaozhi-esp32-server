@@ -12,6 +12,7 @@ _LONG = 12  # words; no settled answer is longer
 _ASKS_OPEN = re.compile(  # Folded. "ki" may be a preverb and "mi" may be "we": then it is only taken for ordinary talk.
     r"\b(?:ki(?:k|t|ket|nek|vel|rol|hez|tol|e|ert)?|mi(?:k|t|ket|nek|vel|rol|hez|tol|bol|be|ben|re|n|ert|kor|ota|lyen\w*|fele)?|hany\w*|mennyi\w*|mely\w*|mekkora\w*"
     r"|hol|hova|honnan|merre|merrol|meddig|hogyan)\b|^(?:(?:es|na|de|te) )*hogy\b|\bvagy (?=\w)")  # "Kék vagy zöld?", but "Fáradt vagy?"
+_ASKS_SETTING = re.compile(r"\b(?:ki(?=\s+\w)|ki(?:k|t|vel|nel|nek|hez|tol|rol)|mikor|hol|hova|honnan|merre|meddig|melyik)\b")
 _UNFINISHED = re.compile(r"[?]|(?:[,…–—-]|\.\.)\s*$")
 _DOUBT = re.compile(r"\b(?:talan|lehet\w*|esetleg|hatha|de)\b")
 _ASKS_NUMBER = re.compile(r"\b(?:hany\w*|mennyi\w*)\b")
@@ -43,10 +44,11 @@ def situation(conn):
 
 def settled(conn, text):
     """"answer": the right answer without any doubt, giving up, stop, a wish for help or a yes to our offer. "move": a complete move on the board.
-    "guess": a whole answer by its form that is not the right one, or in a lesson not known to be. Else ""."""
+    "guess": a whole answer by its form that is not the right one, or in a lesson not known to be. "asked": in ordinary talk the robot has asked when, where or who, so "Tegnap." is a whole answer. Else ""."""
     game = state.open_game(conn)
     if not game and not _lesson(conn):
-        return ""
+        last = re.findall(r"[^.!?…]+[.!?…]*", spoken_history.captions(conn))[-1:]
+        return "asked" if last and last[0].rstrip().endswith("?") and _ASKS_SETTING.search(fold(last[0])) else ""
     text = humor.without_hesitation(text)
     if not text or _UNFINISHED.search(text) or len(text.split()) > _LONG:
         return ""

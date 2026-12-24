@@ -25,13 +25,13 @@ def line(conn, *speech, **known):
 
 
 def test_a_kept_start_says_how_much_earlier_it_was():
-    assert line(talk(), (0.2, 1, "Tegnap este.")) == "early start (not made): 1 possible, the last one kept, 1.16 s earlier"
+    assert line(talk(), (0.2, 1, "Tegnap elestem.")) == "early start (not made): 1 possible, the last one kept, 1.16 s earlier"
     assert line(talk(), (0.2, 1, "Mesélj valamit!")) == "early start (not made): 1 possible, the last one kept, 0.48 s earlier"
 
 
 def test_a_child_who_goes_on_drops_it():
-    assert "2 possible, the last one kept, 1.16 s" in line(talk(), (0.2, 1, "Tegnap este."), (2, 2.6, "Láttam egy sünit."))
-    assert "2 possible, none kept" in line(talk(), (0.2, 1, "Tegnap este."), (2, 2.6, "Láttam egy sünit."), (3.6, 4.2, "A kertben."))  # Never a third.
+    assert "2 possible, the last one kept, 1.16 s" in line(talk(), (0.2, 1, "Tegnap elestem."), (2, 2.6, "Láttam egy sünit."))
+    assert "2 possible, none kept" in line(talk(), (0.2, 1, "Tegnap elestem."), (2, 2.6, "Láttam egy sünit."), (3.6, 4.2, "A kertben."))  # Never a third.
 
 
 @pytest.mark.parametrize("text", ["", "Mesélj egy", "Várj!", "Robi,", "Halkabban!"])
@@ -69,13 +69,13 @@ def test_looking_changes_nothing():
     for conn in (talk(), talk(game=dog()), talk(game=memory())):
         before = copy.copy(vars(conn))
         with patch("core.kids.lines.Lines.draw", side_effect=AssertionError):
-            for text in ("Tegnap este.", "Kérek egy találós kérdést!", "Nem tudom."):
+            for text in ("Tegnap elestem.", "Kérek egy találós kérdést!", "Nem tudom."):
                 early_start.plain(conn, text)
         assert vars(conn) == before
 
 
 def test_the_line_has_no_words_and_a_fault_never_blocks_the_turn():
-    assert "este" not in line(talk(), (0.2, 1, "Tegnap este."))
+    assert "elestem" not in line(talk(), (0.2, 1, "Tegnap elestem."))
     with patch.object(early_start, "plain", side_effect=RuntimeError("private")):
-        turn = listen(talk(), (0.2, 1, "Tegnap este."))
-    assert turn.text == "Tegnap este." and all("private" not in str(c) for c in turn.stream.logger.warning.call_args_list)
+        turn = listen(talk(), (0.2, 1, "Tegnap elestem."))
+    assert turn.text == "Tegnap elestem." and all("private" not in str(c) for c in turn.stream.logger.warning.call_args_list)

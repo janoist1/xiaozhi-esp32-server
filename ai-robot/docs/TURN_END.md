@@ -31,6 +31,7 @@ Some words matter more than the situation:
 | A whole answer that is not the right one: one option of the quiz, a number in a lesson, a single word as a riddle guess ("szerintem a macska") | 1.5 s |
 | No words yet, also a bare "ööö" that the recogniser leaves out | at least 1.2 s |
 | An unfinished sentence ("mesélj egy", "mert", "szeretnék") or a usual beginning ("képzeld", "és utána", "nekem van") | at least 1.8 s |
+| Only a time, a place or a person in ordinary talk ("tegnap", "képzeld a kutyám"); after a question of the robot with when, where or who it is a whole answer | at least 1.8 s |
 | Only a name ("Robi,") | at least 2 s |
 | Thinking aloud ("várj", "gondolkodom", "ööö", "várj, megszámolom") | 4.5 s, and it never counts as a wrong answer |
 
@@ -75,6 +76,7 @@ If judging the situation fails, the turn falls back to the waits of ordinary tal
 
 ## Limits
 
+- Azure often writes no comma in short speech. So "képzeld", "figyelj", "nézd", "hallod", "tudod" and "várj" at the front are taken off with and without one, and what follows decides. A new rule has to be tried without commas, too.
 - What tells something is decided by the kind of sentence, not by phrases: `tells()` looks for a question word, a "?", an imperative or a set phrase, and in doubt says "telling". So "Éhes vagyok." is answered 0.7 s later than a question.
 - Words cannot tell everything. "Igen" may be the whole answer or the start of "igen, mert...". The old server then cuts in; the new stack will be able to take back an answer that has not been heard yet.
 - The voice detector notices a voice up to 0.4 s late. If a turn ends in that gap, its sound after the last voice becomes the lead-in of the next turn, so that the start of the word is not lost.

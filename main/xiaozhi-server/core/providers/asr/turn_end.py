@@ -141,7 +141,7 @@ _REACTION = re.compile(
     r"|szuper|klassz|király|remek|nagyszerű|csodás|csodaszép|fantasztikus|szép|jó|vicces|menő|csúcs|állati|izgi|érdekes|furcsa|fura|rossz|kár"
     r"|h[űú]+(?:ha)?|húha|ejha|azta|wow|jé+|juhé|juhú|hurrá|éljen|naná|ja|aha|haha\w*|fúj|pfuj|jaj|juj|ajaj|bocsi?|bocsánat"
     r"|értem|tényleg|dehogy(?:is)?|biztos(?:an)?|pontosan|persze|talán|lehet)(?: |$))+")
-_NO_ORDER = {"föld", "zöld", "kezd", "küld", "kard", "térd", "friss", "kiss", "férj", "szomj", "fürj", "éhes"}
+_NO_ORDER = {"föld", "zöld", "kezd", "küld", "kard", "térd", "friss", "kiss", "férj", "szomj", "fürj", "éhes", "rend", "gond", "csend", "hold", "majd", "szabad", "kedd", "múltkor"}
 # An order in -j has a consonant before it ("adj", "írj"): "új", "tej", "papagáj" and "olaj" are none. "lőj", "nőj" and "szőj" are.
 _ORDER = re.compile(r"\w*[^\Waáeéiíoóöőuúüű]j|\w+(?:őj|j[áé]l|gy[áé]l|junk|jünk|zunk|zünk|ssunk|ssünk|zz|ss|ts|jatok|jetek|[bdglnrszy]d)|gyere|gyertek")
 _ASKS_FOR = {"kérek", "kérnék", "kérhetek", "kérem", "szeretnék", "szeretném", "szeretnénk", "akarok", "lehet"}
@@ -155,6 +155,39 @@ _DEPENDS = {"ami", "amit", "amiben", "amiről", "aki", "akit", "akinek", "ahol",
 _LISTEN = {"figyelj", "figyeljél", "nézd", "nézzed", "várj", "képzeld"}
 # Behind it somebody else's words follow: "anya azt mondta, gyere".
 _SAID = re.compile(r"(?:.* )?(?:azt |így |rám )?(?:mond(?:t[aeá]\w*|ja|ják|tam|tuk)|szólt\w*|kiabál\w*|kiált\w*|kért\w*|kérte\w*|üzen\w*|válaszol\w*)(?: \w+)?")
+
+
+# Only asks for attention; what comes behind it decides. Azure often leaves the comma out: "Képzeld tegnap elestem."
+_ATTENTION = re.compile(r"(?:(?:na|hát|és|de|te|szia|hé|jaj|hű|ó) )*(?:várj(?: csak)?(?! (?:csak|egy|még|meg|rám?|itt|ott|amíg|kicsit)\b)|képzeld(?: csak)?(?: el)?|figyelj(?:él)?(?: csak| ide)?|figyi|nézd(?: csak)?|hallgass ide|hallod|tudod)(?: hogy)? (?=\w)")
+# "nézd meg az időt", "nézd a kutyát", "képzeld el hogy sárkány vagy": here it is the order itself.
+_TRY_IT = re.compile(r"(?:.* )?(?:nézd (?:meg|az? (?:\w+ )?\w+t)\b.*|képzeld (?:csak )?el (?:hogy )?(?!.*\b(?:tegnap|ma)\b)(?:te .*|.* (?:vagy|lennél|vagyunk|lennénk)))")
+_FIRST_PERSON = re.compile(r"\w+(?:j|gy|s|z)(?:ak|ek|am|em|unk|ünk)")  # "hogy őszinte legyek" is no question
+_I_DID = re.compile(r"\w+(?:t[ae]m|tunk|tünk)|voltam|voltunk")
+# No order counts behind these: it is somebody else's, or part of what is told.
+_NOT_TO_US = re.compile(r"mond(?:t[aeá]\w*|ja|ják|tam|tuk)|szólt\w*|kiabál\w*|kiált\w*|kért\w*|kérte\w*|üzen\w*|válaszol\w*|hogy|ha|mert|mintha|hiába|amikor|ami\w*|aki\w*")
+
+# A time, a place or a person alone: nothing has been told yet, and in ordinary talk it is a beginning.
+_DAY = r"(?:hétfő|kedd|szerda|szerdá|csütörtök|péntek|szombat|vasárnap)(?:[eoö]n|n)?"
+_TIME = (rf"(?:tegnap(?:előtt)?|ma|holnap(?:után)?|reggel|délelőtt|délben|délután|este|éjjel|éjszaka|hajnalban|most|nemrég|régen|egyszer|múltkor|az előbb|{_DAY}"
+         r"|hétvégén|(?:a )?(?:múlt|jövő|ezen a|a) (?:héten|hétvégén|hónapban|évben)|egy(?:ik)? (?:nap|reggel|este|délután)|nyáron|télen|tavasszal|ősszel|karácsonykor|húsvétkor)")
+_PLACE = r"(?:az? (?:\w+ )?\w{2,}(?:ban|ben|ba|be|n[áé]l|on|en|ön|ra|re|hoz|hez|höz)|(?!többen)\w{3,}(?:ban|ben|nál|nél)|itthon|otthon|suliba|oviba|kint|bent)"
+_PERSON = (r"(?:(?:az? )?(?:én )?(?:kis|nagy)?(?:anyu?(?:ci|kám)?|anya|apu?(?:ci|kám)?|apa|mama|papa|nagyi|nagypapa|nagymama|tes[óo]m|öcsém|bátyám|húgom|nővérem|barátom|barátnőm)"
+           r"|az? (?:kis |nagy |legjobb )?\w{2,}[aeoöáéóőúűiíuü]m|az? (?!\w*(?:dik|[aeioöuüáéíóőúű]t|lt)\b)\w{3,})")  # "A békát!" and "A huszadik." choose something.
+_SETTING = re.compile(rf"(?:(?:(?:és|meg|én|mi|is|na|hát|szóval) )*(?:{_TIME}|{_PLACE}|{_PERSON})(?: is| meg| és)?(?: |$))+")
+
+
+def only_setting(text, names=DEFAULT_NAMES):
+    """"tegnap", "ma az oviban", "képzeld el a kutyám": when, where or who, but not yet what."""
+    said = _behind_attention(" ".join(word for word in _words(text) if word not in {name.lower() for name in names}))
+    return "?" not in text and not _REACTION.fullmatch(said) and bool(_SETTING.fullmatch(said))
+
+
+def _behind_attention(said):
+    if _TRY_IT.fullmatch(said):
+        return said
+    while match := _ATTENTION.match(said):
+        said = said[match.end():]
+    return said
 
 
 def _deciding(sentence):
@@ -175,21 +208,30 @@ def tells(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
         return False
     names = {name.lower() for name in names}
     said = " ".join(word for word in _words(parts[-1]) if word not in names)
-    if _REACTION.fullmatch(said):
+    if _REACTION.fullmatch(said) or _TRY_IT.fullmatch(said):
         return False
     words = [word for word in _deciding(parts[-1]) if word not in names]
+    words = _behind_attention(" ".join(words)).split()
     said = " ".join(words)
     if not words or _SET_PHRASE.fullmatch(said) or _YOU_ARE.fullmatch(said):
         return False
     while len(words) > 1 and words[0] in _SKIPPED:
         words.pop(0)
     we = words[0] == "mi" and any(map(_WE.fullmatch, words))  # "Mi elmentünk", not "Mi ez".
+    if words[0] == "mikor" and len(words) > 3 and any(map(_I_DID.fullmatch, words[1:3])):  # "Mikor hazaértem, ott volt a nagyi."
+        return True
     for word in words[:3]:
-        if (word in QUESTION_WORDS and not we or word == "hogy" and word is words[0] or word in _ASKS_FOR or word in OPEN_VERBS and word != "tudod"
+        if (word in QUESTION_WORDS and not we or word == "hogy" and word is words[0] and not any(map(_FIRST_PERSON.fullmatch, words[1:3])) or word in _ASKS_FOR or word in OPEN_VERBS and word != "tudod"
                 or word not in _NO_ORDER and _ORDER.fullmatch(word)):
             return False
-        if _TOLD.fullmatch(word):
+        if _TOLD.fullmatch(word) or word == "hiába":
             break
+    # Without a comma: "holnap dolgozatot írok segíts tanulni", "fáradt vagyok kérek egy mesét".
+    for word in words:
+        if _NOT_TO_US.fullmatch(word):
+            return True
+        if word in ("kérek", "kérnék") or word not in _NO_ORDER | _LISTEN | {"mond"} and _ORDER.fullmatch(word):
+            return False
     return True
 
 
@@ -232,12 +274,14 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
 
 def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES,
                   waits: dict = WAITS) -> Tuple[int, str]:
-    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move" or "", see patience.settled()."""
+    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move", "asked" or "", see patience.settled()."""
     kind = classify(text, names)
     if settled == "move" or settled in ("answer", "guess") and kind == "complete":  # "B egy" is a cell although it ends in an article.
         kind = settled
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
+    elif situation == "talk" and kind == "complete" and only_setting(text, names):
+        kind = "complete" if settled == "asked" else "incomplete"
     elif situation == "talk" and kind == "complete" and tells(text, names):
         kind = "telling"
     wait = waits[situation if kind == "complete" else kind]
