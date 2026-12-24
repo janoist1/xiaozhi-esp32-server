@@ -2142,7 +2142,7 @@ class ConnectionHandler:
                         if da_response:
                             # Flush the unsent tail.
                             sent_len = tc.get("_da_sent", 0)
-                            remaining, da_response = self._direct_rest(tc, da_response, sent_len, bool(real_tool_calls), current_sentence_id)
+                            remaining, da_response = self._direct_rest(tc, da_response, sent_len)
                             if remaining:
                                 remaining = self._clean_response_garbage(remaining)
                                 if remaining:
@@ -2166,7 +2166,7 @@ class ConnectionHandler:
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
-                        self._say_judged(current_sentence_id)  # An empty direct_answer.
+                        self._after_direct(direct_answer_calls, response_message, current_sentence_id)
                         if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
@@ -2484,7 +2484,7 @@ class ConnectionHandler:
                         if da_response:
                             # 刷新流式缓冲区中未发送的部分
                             sent_len = tc.get("_da_sent", 0)
-                            remaining, da_response = self._direct_rest(tc, da_response, sent_len, bool(real_tool_calls), current_sentence_id)
+                            remaining, da_response = self._direct_rest(tc, da_response, sent_len)
                             if marks:
                                 remaining = marks.push(remaining) + marks.finish()
                             if remaining:
@@ -2515,7 +2515,7 @@ class ConnectionHandler:
                             self.dialogue.put(Message(role="assistant", content=da_response))
 
                     if not real_tool_calls:
-                        self._say_judged(current_sentence_id)  # An empty direct_answer.
+                        self._after_direct(direct_answer_calls, response_message, current_sentence_id)
                         if depth == 0 and not self._turn_cancelled(current_sentence_id):
                             self.tts.tts_text_queue.put(
                                 TTSMessageDTO(
@@ -2696,7 +2696,7 @@ class ConnectionHandler:
             call["_blank"] = text
         return cleaned
 
-    def _direct_rest(self, call, text, sent, more_calls, sentence_id):
+    def _direct_rest(self, call, text, sent):
         """The end of a direct_answer: (what is still to be said, the whole answer for the history), without self-talk."""
         rest = call.pop("_blank", "") + self._direct_part(call, text[sent:])
         talk = call["_talk"]
@@ -2704,11 +2704,23 @@ class ConnectionHandler:
         if not talk.dropped:
             return rest, text
         self.logger.bind(tag=TAG).warning(f"Dropped self-talk of the model: {talk.dropped} characters")
-        if talk.lost:  # As in _after_self_talk.
-            silent = not more_calls and not self.tts.get_tts_text(sentence_id) and not self._say_judged(sentence_id)
-            return (FALLBACK, FALLBACK) if silent else ("", "")
-        whole = SelfTalk(talk.foreign, talk.names)
+        if talk.lost:
+            return "", ""
+        whole = SelfTalk(talk.names)
         return rest, whole.push(text) + whole.finish()
+
+    def _after_direct(self, calls, response_message, sentence_id):
+        """Behind the last direct_answer: a judged move's result when all were empty, or the line for a reply of thoughts only, as in _after_self_talk."""
+        if self._say_judged(sentence_id) or not any("_talk" in call and call["_talk"].lost for call in calls) or self.tts.get_tts_text(sentence_id) \
+                or self._turn_cancelled(sentence_id):
+            return
+        text = "".join(response_message)
+        if not any(c.isalnum() for c in text):
+            text = FALLBACK
+            self.tts.tts_text_queue.put(
+                TTSMessageDTO(sentence_id=sentence_id, sentence_type=SentenceType.MIDDLE, content_type=ContentType.TEXT, content_detail=text))
+        self.tts.store_tts_text(sentence_id, text)
+        self.dialogue.put(Message(role="assistant", content=text))
 
     def _finish_response(self, response_message, depth, current_sentence_id):
         # 存储对话内容

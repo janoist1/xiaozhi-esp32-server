@@ -234,14 +234,19 @@ def direct(board, text, width=6, before=None, judged=False):
     conn.func_handler.get_functions.return_value = []
     conn.tts.get_tts_text, conn.tts.store_tts_text = lambda sid: "".join(stored) or before, lambda sid, said: stored.append(said)
     conn._say_judged = Mock(return_value=judged)
-    arguments = json.dumps({"response": text}, ensure_ascii=False)
 
     def merge(calls, new):
-        if not calls:
-            calls.append({"id": "1", "name": "direct_answer", "arguments": ""})
-        calls[0]["arguments"] += new
+        while len(calls) <= new[0]:
+            calls.append({"id": str(len(calls)), "name": "direct_answer", "arguments": ""})
+        calls[new[0]]["arguments"] += new[1]
     conn._merge_tool_calls = merge
-    stream = [(None, arguments[i:i + width]) for i in range(0, len(arguments), width)]
+    parts, stream = iter([0, text] if isinstance(text, str) else text), []
+    for part in parts:  # Plain text, or the number of a call and its answer.
+        if isinstance(part, str):
+            stream.append((part, None))
+            continue
+        arguments = json.dumps({"response": next(parts)}, ensure_ascii=False)
+        stream += [(None, (part, arguments[i:i + width])) for i in range(0, len(arguments), width)]
     if board:
         conn._board_response(iter(stream), frozenset({"board_show"}), [], Mock(), 0, None, conn.sentence_id)
     else:
@@ -288,14 +293,53 @@ def test_english_about_the_task_is_dropped_and_the_hungarian_stays(sizes):
 
 
 @pytest.mark.parametrize("text", [
-    "The child wants a cat, so I should draw a new picture.", "The drawing is already on the board, so I should not call it again.",
-    "I need to keep the reply short because the child is five.", "The user wants a song.", 'The new drawing is a "kutya", so it replaces the old one.',
-    "Hmm, the child asked for a car, so the new drawing replaces the cat.",
-])
+    "The cat is a new picture, so it replaces the dog.", 'A "cica" is a new drawing so it replaces the dog.', "The user is seven years old.", "The user has a dog and likes it.",
+    "Must use an allowed emoji."])
 @pytest.mark.parametrize("size", [1, 5, 10000])
-def test_more_thoughts_about_the_task(text, size):
+def test_the_same_forms_in_other_words(text, size):
     said, talk = run(text, (size,))
-    assert not any(map(str.isalnum, said)) and talk.lost, said
+    assert talk.lost, said
+
+
+GUEST = """I can answer in English or in Hungarian.
+I can answer in English or in Hungarian. Let me tell you a joke!
+We can talk, but I usually answer in Hungarian.
+Hi John! I speak Hungarian, but I can reply in English and in Hungarian too.
+I have a new drawing for you, so just look at the board!
+This is a new picture, so just tell me what you see!
+It is your turn, so just say a word!
+It is my turn, so just wait!
+The answer is wrong, so we should try again.
+The answer is not right, but we can keep going, so just give it another try!
+We should draw a new picture together!
+We must draw a picture of your dog!
+We have to give the picture to your mother.
+I have to ask you a question before I show the answer.
+I must say, that is a good drawing!
+I must say that it is a good answer!
+I should say sorry, my answer was not good.
+I need to ask you something about the picture.
+The old picture replaces the new one.
+If you want a new drawing, we have to clear the board first.
+If you need another drawing, just say so, or we can keep this picture.
+No, that is not the answer, so just try again!
+My name is Mikrobi, and I can draw a picture, so just ask!
+The boy said he must draw a picture, so just wait.
+The Beatles egy angol zenekar.
+The Lion King a kedvenc mesém.
+A the szó mit jelent?
+It is a new day, so we should start with a short answer.
+The cat is a new drawing, so it replaces your dog.
+The cat is a new drawing, so I think it replaces the dog.
+The song is already known, so just sing it with me!
+Peti is already known here.""".split("\n")
+
+
+@pytest.mark.parametrize("text", GUEST)
+def test_what_a_guest_is_told_in_english_is_never_dropped(text):
+    for sizes in ((1,), (2, 5), (10000,)):
+        said, talk = run(text, sizes)
+        assert said == text and not talk.dropped
 
 
 FOREIGN = [  # With nothing else known about the conversation.
@@ -318,31 +362,47 @@ def test_foreign_speech_survives_without_any_context(text):
         assert said == text and not talk.dropped
 
 
-THOUGHTFUL = ["The child wants a new drawing, so I should draw the cat.", "The new picture replaces the old one, so it must be the answer.",
-              "I should keep the answer short, because the child said it already."]
-
-
-@pytest.mark.parametrize("text", THOUGHTFUL)
-def test_when_foreign_speech_goes_on_even_such_sentences_are_said(text):
+@pytest.mark.parametrize("asked", ["Hello Mikrobi!", "Hi robot!", "Tell me a joke!", "Good morning!", "Sing a song!", "Where is Anna?", "My name is John.", "I am from London.",
+                                   "Let's play a game!", "Draw a cat!", "Can you draw a cat?", "Thank you!", "Hogy van angolul az, hogy új rajz?"])
+def test_english_from_the_user_switches_the_new_rule_off(asked):
     from types import SimpleNamespace as NS
 
-    from core.utils.self_talk import foreign_talk
+    from core.utils.self_talk import self_talk
 
-    def conn(*said, **more):
-        return NS(dialogue=NS(dialogue=[NS(role=role, content=words) for role, words in said]), **more)
+    def conn(text, **more):
+        return NS(dialogue=NS(dialogue=[NS(role="user", content=text), NS(role="tool", content="the dog")]), **more)
 
-    talks = [conn(("user", "Hogy van angolul az, hogy a gyerek új rajzot szeretne?")), conn(("user", "Tanuljunk idegen nyelvet!"), ("assistant", "Jó!"), ("user", "Még egyet!")),
-             conn(("user", "I couldn't find my key, so I waited in the rain. Ez jó így?")), conn(("user", "Hello, what is your name?")),
-             conn(("user", "Fordítsd le ezt!")), conn(("user", "Jó."), lesson=NS(subject="angol")), conn(("user", "Kutya."), active_riddle=NS(kind="language")),
-             conn(("assistant", "Jöjjön egy angol mondat!"), ("user", "Jó."))]
-    for here in talks:
-        talk = SelfTalk(foreign_talk(here))
-        assert foreign_talk(here) and "".join(map(talk.push, text)) + talk.finish() == text
-    for here in (conn(), conn(("user", "Most rajzolj egy cicát!")), conn(("user", "A kutya is jó, a cica is.")), conn(("assistant", "queued: on the board."), ("user", "Szia!")),
-                 conn(("user", "Szia!"), lesson=NS(subject="matematika"), active_riddle=NS(kind="quiz")), NS()):
-        assert not foreign_talk(here)
-    for before in ("Angolul így mondjuk: ", "Az angol mondat ez. ", 'Ezt mondta: "Hello! ', "Ismételd: „Jó. "):  # The same reply says so.
-        assert run(before + text, (4,))[0] == before + text
+    for here in (conn(asked), conn("Kutya.", lesson=NS(subject="angol")), conn("Kutya.", active_riddle=NS(kind="language"))):
+        talk = self_talk(here)
+        assert talk.push(CAT) == CAT
+    for here in (conn("Most rajzolj egy cicát!"), conn("A kutya is jó, a cica is."), conn("Szia!", lesson=NS(subject="matematika"), active_riddle=NS(kind="quiz")), NS()):
+        talk = self_talk(here)
+        assert talk.push(CAT) != CAT
+
+
+def test_a_broken_state_leaves_the_plain_filter():
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    from core.utils.self_talk import self_talk
+
+    class Broken:
+        @property
+        def dialogue(self):
+            raise RuntimeError("secret")
+
+    here = NS(dialogue=Broken(), logger=Mock())
+    talk = self_talk(here)
+    assert talk.push("<think>hm</think>Szia!") == "Szia!" and "secret" not in str(here.logger.mock_calls)
+
+
+@pytest.mark.parametrize("start", ["A cica is a new drawing ", "Let me ", "The user ", "<think>x</think>Szia "])
+def test_a_sentence_without_an_end_is_said_after_240_characters(start):
+    talk = SelfTalk()
+    for piece in [start] + ["and so on "] * 100:
+        talk.push(piece)
+        assert len(talk.held) <= 240
+    assert talk.said.endswith("and so on ")
 
 
 def test_hungarian_never_waits_past_its_first_comma():
@@ -352,7 +412,7 @@ def test_hungarian_never_waits_past_its_first_comma():
         for n in range(1, len(text) + 1):
             talk = SelfTalk()
             said = talk.push(text[:n])
-            assert "," not in talk.held[:-1] and len(talk.held.split()) <= 5, (text[:n], said)
+            assert "," not in talk.held[:-1] and len(talk.held.split()) <= 4, (text[:n], said)
 
 
 @pytest.mark.parametrize("board", [False, True])
@@ -368,6 +428,7 @@ def test_the_name_of_whoever_talks_is_known():
     from core.utils.self_talk import self_talk
 
     for here in (NS(kids_person=NS(name="Peti")), NS(system_introduced_speakers={"Peti", "Nagy Anna"})):
+        here.dialogue = NS(dialogue=[])
         talk = self_talk(here)
         assert not talk.push("Peti is already known, so just chat.") and talk.dropped
         assert talk.push("Peti,") == "Peti,"
@@ -375,7 +436,19 @@ def test_the_name_of_whoever_talks_is_known():
 
 
 @pytest.mark.parametrize("board", [False, True])
-def test_the_loop_knows_that_foreign_speech_goes_on(board):
-    text = "The child wants a new drawing, so I should draw the cat."
-    assert streams(board)([text], asked="Mondj egy mondatot angolul!")[0] == text
+def test_the_loop_knows_what_the_user_said(board):
+    text = "The cat is a new drawing, so it replaces the dog."
+    assert streams(board)([text], asked="Draw a cat!")[0] == text
     assert text not in streams(board)([text])[0]
+
+
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("parts, said", [
+    (["Szia, Peti! Jól vagyok.", 0, "<think>The user asks</think>"], "Szia, Peti! Jól vagyok."),
+    ([0, "<think>The user asks</think>", 1, "Szia, Peti!"], "Szia, Peti!"), ([0, "Szia, Peti!", 1, "<think>The user asks</think>"], "Szia, Peti!"),
+    ([0, "<think>a</think>", 1, "<think>b</think>"], None)])
+def test_thoughts_beside_a_good_answer_bring_no_extra_line(board, parts, said):
+    from core.utils.self_talk import FALLBACK
+
+    spoken, kept, _ = direct(board, parts)
+    assert spoken == kept == (said or FALLBACK)
