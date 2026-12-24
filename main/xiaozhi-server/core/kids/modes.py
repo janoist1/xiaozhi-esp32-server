@@ -287,11 +287,17 @@ def _wished(conn, listener, step, asks, played=True, quizzed=False):
     return harder, lines.of(conn).say("level.up" if step > 0 else "level.down")
 
 
+def _warmed_up(conn, listener):
+    """Whether tic-tac-toe with an unknown age needs no holding back any more: a round was won or drawn, or a harder one was wished for."""
+    same = not who.changes(conn, listener)
+    return same and getattr(conn, "kids_warmed_up", False) or listener.level > (same and getattr(conn, "kids_board_level", 0) or 0)
+
+
 def _start(conn, services, kind, listener, robot_first=False):
     if languages.is_request(kind):
         kind = languages.resolve(conn, services, kind, listener)
     return humor.RiddleMove("game", game=games.Request(band=listener.band, wanted=kind, robot_first=robot_first,
-                                                             age_unknown=listener.board and not listener.known))
+                                                             age_unknown=listener.board and not listener.known, warmed_up=_warmed_up(conn, listener)))
 
 
 def settle(conn, plan):
@@ -302,15 +308,18 @@ def settle(conn, plan):
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
             conn.kids_language = conn.kids_level = None
-            conn.kids_board_level = 0
+            conn.kids_board_level, conn.kids_warmed_up = 0, False
             playing = getattr(conn, "active_riddle", None)
             if isinstance(playing, quiz.Quiz):
                 conn.active_riddle = quiz.for_another(playing)
         who.remember(conn, listener)
         if plan.note and listener.board and not listener.known:
+            conn.kids_warmed_up = _warmed_up(conn, listener)
             conn.kids_board_level = listener.level
         elif plan.note:
             conn.kids_level = (replace(listener, level=0, board=False).band["id"], listener.level)
+    if plan.move.action in ("game_won", "game_draw") and isinstance(plan.move.game, games.TicTacToe):
+        conn.kids_warmed_up = True
     if getattr(conn, "kids_question", None) and plan.listener and plan.listener.known:
         conn.kids_asked = False  # It was answered, so the next stranger may be asked, too.
     conn.kids_waits = plan.waits and getattr(conn, "kids_question", None) is not None
@@ -395,7 +404,8 @@ def instruction(plan):
                      "Tell that story now, starting right away.")
     rules += ["Every step must follow from the one before, and what you say about the real world must be true. Add no new ending to a "
               "traditional tale and do not explain its lesson.",
-              f"Length: at most {band['story_words']} words in all, dialogue included. Plan few scenes, so that the whole tale fits."]
+              f"Length: at most {band['story_words']} words in all, dialogue included. Plan few scenes, so that the whole tale fits. "
+              f"If they asked for a short one, at most {band['story_words'] // 2}."]
     return "\n".join(rules + ["</story>"])
 
 
