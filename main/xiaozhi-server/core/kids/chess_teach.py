@@ -101,9 +101,9 @@ def ways(piece, legal):
 
 # --- What the robot says -------------------------------------------------------------------------------------------------
 
-def _placed(piece, at, own):
+def _placed(piece, at, own, forms=said_moves.YOURS):
     """ "a vezéredet", or "az e4 mezőn álló bástyádat" when the child has more than one of them."""
-    name = said_moves.YOURS[piece]
+    name = forms[piece]
     return f"a {name}" if own.count(piece) < 2 else f"{the(at)} mezőn álló {name}"
 
 
@@ -138,21 +138,28 @@ _HINTED = {"mate": None, "promotes": None, "takes": said_moves.MINE, "saves": sa
 _MEANT = {"promotes": None, "takes": said_moves.YOURS, "saves": said_moves.MINE, "escapes_check": None, "check": None, "fork": None, "attacks": said_moves.YOURS,
           "castles": None, "develops": None, "centre": None}
 _PRAISED = {"takes": said_moves.MINE, "saves": said_moves.YOURS, "fork": None}
-_WORTH = ("mate", "takes.free", "fork", "saves", "attacks", "promotes", "takes", "escapes_check", "check", "castles", "develops", "centre")
+_WORTH = ("mate", "promotes", "takes.big", "takes.free", "fork", "saves", "attacks", "takes", "escapes_check", "check", "castles", "develops", "centre")
 
 
 def _worth(motive):
-    kind = "takes.free" if motive["kind"] == "takes" and motive.get("free") else motive["kind"]
+    kind = motive["kind"]
+    if kind == "takes":  # A queen or a rook is what a child has to see first, also when the robot can take back.
+        kind = "takes.big" if motive.get("piece") in (said_moves.QUEEN, said_moves.ROOK) else "takes.free" if motive.get("free") else kind
     return _WORTH.index(kind) if kind in _WORTH else len(_WORTH)
 
 
-def _motive(say, group, forms, motives):
-    """The line of the motive that is worth the most to a child and has one, or "". The service lists them in another order."""
-    for motive in sorted(motives, key=_worth):
-        kind = motive["kind"]
-        if kind not in forms or forms[kind] and not motive.get("piece"):
-            continue
-        slots = {"piece": forms[kind][motive["piece"]]} if forms[kind] else {}
+def _best(forms, motives):
+    """The motive that is worth the most to a child and has a line, or None. The service lists them in another order."""
+    return next((m for m in sorted(motives, key=_worth) if m["kind"] in forms and (not forms[m["kind"]] or m.get("piece"))), None)
+
+
+def _motive(say, group, forms, motives, own=()):
+    """The line of the best motive, or "". own: the letters of the child's pieces, where one of them is named that may have a twin."""
+    if motive := _best(forms, motives):
+        kind, piece = motive["kind"], motive.get("piece")
+        slots = {"piece": forms[kind][piece]} if forms[kind] else {}
+        if (group, kind) in (("hint", "saves"), ("why", "attacks")):
+            slots["piece"] = _placed(piece, motive["at"], own, forms[kind])
         return say(f"chess.{group}.{kind}{'.free' if kind == 'takes' and motive.get('free') and group != 'praise' else ''}", **slots)
     return ""
 
@@ -162,27 +169,30 @@ def steps(say, move, motives, legal, own, whole):
     many = own.count(move["piece"]) > 1
     yours = said_moves.YOURS[move["piece"]]
     found = [lambda: say("chess.hint.piece.at", piece=yours, at=the(move["from"])) if many else say("chess.hint.piece", piece=yours)]
-    if _motive(lambda key, **slots: key, "hint", _HINTED, motives):
-        found.append(lambda: _motive(say, "hint", _HINTED, motives))
+    if _best(_HINTED, motives):
+        found.append(lambda: _motive(say, "hint", _HINTED, motives, own))
     if whole:
         found.append(lambda: say("chess.hint.move", move=_way(move, legal)))
     return found
 
 
-def meant(say, motives):
+def meant(say, motives, own):
     """Why the robot has moved, when the child asks."""
-    return _motive(say, "why", _MEANT, motives) or say("chess.why.none")
+    return _motive(say, "why", _MEANT, motives, own) or say("chess.why.none")
 
 
 def _strong(motives):
     return [m for m in motives if m["kind"] in ("fork", "attacks", "saves") or m["kind"] == "takes" and m.get("free")]
 
 
-def reason(say, motives):
+def reason(say, motives, own):
     """Why the robot has moved, unasked: only when there is something to see, else ""."""
-    return _motive(say, "why", _MEANT, _strong(motives))
+    return _motive(say, "why", _MEANT, _strong(motives), own)
 
 
-def praise(say, motives):
-    """What was good about the child's move, or ""."""
-    return _motive(say, "praise", _PRAISED, _strong(motives))
+def praise(say, motives, landed, reasons=()):
+    """What was good about the child's move, or "". landed: where the robot has moved since; reasons: the motives of its move, if one was just told. Nothing is
+    praised as saved that was taken or attacked at once, and no fork right after a fork."""
+    told = _best(_MEANT, _strong(reasons)) or {}
+    return _motive(say, "praise", _PRAISED, [m for m in _strong(motives) if not (
+        m["kind"] == "saves" and (m["at"] == landed or told.get("kind") == "attacks" and told["piece"] == m["piece"]) or m["kind"] == told.get("kind") == "fork")])

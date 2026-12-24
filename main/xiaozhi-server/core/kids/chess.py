@@ -575,21 +575,35 @@ def _perhaps(conn, what, *more):
 
 def _doubt(conn, base, move, moves_):
     """tanuló: "Biztosan ezt szeretnéd lépni?" before a move that loses something at once, or None. The question is stored, the move is not made. It is not
-    asked again for SURE_REST half moves, so the same move said or tapped again is made."""
-    if base.mode != LEARN or len(moves_) - 1 - base.sure_at < SURE_REST or _alone(base):
+    asked twice in one position, so the same move said or tapped again is made, and then not for SURE_REST half moves, unless the queen or the game is at stake."""
+    rested = len(moves_) - 1 - base.sure_at
+    if base.mode != LEARN or rested <= 0 or _alone(base):
         return None
     known = _position(conn, base)
     if said_moves.paths(known["legal"]) == 1 or not (risk := _perhaps(conn, "risk", moves_)):  # Whoever has no choice is not asked.
         return None
+    if rested < SURE_REST and (risk[0] not in ("mate", said_moves.QUEEN) or risk[:1] == base.risk[:1]):  # Nor twice in a row about the same.
+        return None
+    if risk[0] == "mate" and _lost(conn, base, known):
+        return None
     new = replace(base, state=OPEN, asked=SURE, options=(move["uci"],), risk=risk, sure_at=len(base.moves), moved=time.time())
     return Step(asking(new, known, lines.of(conn).say), base, new, known)
+
+
+def _lost(conn, base, known):
+    """Whether even the best move cannot prevent the mate: then no question sends the child looking for a way out."""
+    try:
+        best = service.hint(url(conn), base.moves, known["legal"])[0]["uci"]
+    except (service.Unavailable, service.Illegal):
+        return False
+    return (_perhaps(conn, "risk", (*base.moves, best)) or ())[:1] == ("mate",)
 
 
 def asking(match, known, say=None):
     """The words of the open question about a dangerous move, or "". Without say in its first wording, for the board."""
     if match.asked != SURE:
         return ""
-    return teach.warning(say or (lambda key, **slots: lines.catalog()[key][0].format(**slots)), match.risk, [p["piece"] for p in _own(known, match)])
+    return teach.warning(say or (lambda key, **slots: lines.catalog()[key][0].format(**slots)), match.risk, _letters(known, match, match.options[0]))
 
 
 def arrows(match):
@@ -630,7 +644,7 @@ def _moded(conn, base, now, mode, *, less=False):
         now = replace(now, requests=tuple(r for r in now.requests if not _NO_HELP.fullmatch(humor.request_words(r))))
         text, now = _introduced(conn, _say(conn, "chess.learn"), replace(now, mode=mode))
     else:
-        text = _say(conn, {QUIET: "chess.quiet", CHATTY: "chess.chatty"}.get(mode) or ("chess.less" if less else "chess.normal.back" if base.mode in (LEARN, CHATTY) else "chess.normal"))
+        text = _say(conn, {QUIET: "chess.quiet", CHATTY: "chess.chatty"}.get(mode) or (("chess.less.learn" if base.mode == LEARN else "chess.less") if less else "chess.normal.back" if base.mode in (LEARN, CHATTY) else "chess.normal"))
     return _aside(conn, base, Step(text, base, replace(now, mode=mode, moved=time.time())))
 
 
@@ -670,14 +684,14 @@ def _helped(conn, base, now, again=False):
             return Step(_say(conn, "chess.hint.away"), base, now)
         conn.chess_hint = (now.moves, found)
     move, motives = found
-    steps = teach.steps(say, move, motives, known["legal"], [p["piece"] for p in _own(known, now)], now.mode == LEARN)
+    steps = teach.steps(say, move, motives, known["legal"], _letters(known, now), now.mode == LEARN)
     if now.hint >= len(steps) and now.mode != LEARN:
         return Step(_say(conn, "chess.hint.enough"), base, now)
     at = min(now.hint, len(steps) - 1)
     text = steps[at]()
     if at == len(steps) - 1 and now.mode == LEARN:
         now = replace(now, arrows=(move["uci"][:4],))
-    elif at == 0 and lines.of(conn).teach("chess.hint.more"):
+    elif at == 0 and len(steps) > 1 and lines.of(conn).teach("chess.hint.more"):
         text = f'{text} {_say(conn, "chess.hint.more")}'
     if again:
         text = f'{_say(conn, "chess.help.again")} {text}'
@@ -689,7 +703,7 @@ def _why(conn, match):
     if not match.moves:
         return Step(_say(conn, "chess.first"))
     motives = _perhaps(conn, "why", match.moves)
-    return _aside(conn, match, Step(_say(conn, "chess.why.away") if motives is None else teach.meant(lines.of(conn).say, motives)))
+    return _aside(conn, match, Step(_say(conn, "chess.why.away") if motives is None else teach.meant(lines.of(conn).say, motives, _letters(_position(conn, match), match))))
 
 
 SURE_REST = 6  # half moves between two such questions: at most one in three moves
@@ -703,11 +717,12 @@ def taught(conn, step):
     past = [(key, at, kind) for key, at, kind in getattr(conn, "chess_extras", ()) if moves_[:at] == key]
     may = lambda kind: len(moves_) - max((at for _, at, was in past if was == kind), default=-len(moves_) - 9) >= _EXTRAS[kind]  # noqa: E731
     room = 1 if step.position["check"] else 2
-    if may("why") and not _alone(step.after) and (text := teach.reason(say, _perhaps(conn, "why", moves_) or ())):
+    if may("why") and not _alone(step.after) and (text := teach.reason(say, motives := _perhaps(conn, "why", moves_) or (), _letters(step.position, step.after))):
         said.append(("why", text))
     # No praise for a piece that was taken at once.
+    motives = motives if said else ()
     if len(said) < room and may("praise") and moves_[-1][2:4] != step.judged[-1][2:4]:
-        text = teach.praise(say, _perhaps(conn, "why", step.judged) or ())
+        text = teach.praise(say, _perhaps(conn, "why", step.judged) or (), moves_[-1][2:4], motives)
         if text and judged(conn, step) in ("best", "good"):
             said.append(("praise", text))
     conn.chess_extras = [*past, *((moves_, len(moves_), kind) for kind, _ in said)][-10:]
@@ -774,6 +789,15 @@ def _one(conn, base, found, match=None, known=None):
         return _play(conn, base, found[0])
     match = match or base
     return Step(_say(conn, "chess.promote"), base, replace(match, asked="promotion", options=tuple(m["uci"] for m in found), moved=time.time()), known)
+
+
+def _letters(known, match, uci=""):
+    """The letters of the child's pieces, after this move of theirs if there is one."""
+    found = [p["piece"] for p in _own(known, match)]
+    if uci[4:]:
+        found.remove(said_moves.PAWN)
+        found.append(uci[4:])
+    return found
 
 
 def _own(known, match):

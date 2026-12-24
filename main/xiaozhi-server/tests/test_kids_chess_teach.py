@@ -154,6 +154,30 @@ def test_the_same_position_is_not_asked_about_twice(table):  # noqa: F811
     assert moves(table) == "e2e4 e7e5 d1h5 b8c6" and len(asked(table, "risk")) == 2
 
 
+def test_the_queen_and_the_game_are_worth_a_question_at_any_time_but_not_the_same_twice(table):  # noqa: F811
+    learn(table, "e7e5", "b8c6", "g8f6", "f8c5", "e8g8")
+    knight = dict(kind="piece", piece="n", at="f3", by=dict(piece="b", at="g4"))
+    table.service.risks = {"g1f3": knight, "b1c3": knight, "a2a3": QUEEN, "h2h3": QUEEN}
+    table("e4")
+    assert has(table("huszár f3"), "chess.sure")
+    table("Igen!")
+    table("huszár c3")  # A knight again: it rests.
+    assert moves(table) == "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6"
+    assert has(table("gyalog a3"), "chess.sure") and match(table).risk[0] == "q"
+    table("Igen!"), table("gyalog h3")  # They know about the queen.
+    assert moves(table).endswith("a2a3 f8c5 h2h3 e8g8")
+
+
+def test_a_mate_that_nothing_prevents_is_not_asked_about(table):  # noqa: F811
+    learn(table, "e7e5", "b8c6")
+    mate = dict(kind="mate_in_one")
+    table("e4")
+    table.service.risks = {uci: mate for uci in ("g1f3", "b1c3", "d2d4", "a2a3")}
+    table.service.tips = {"e2e4 e7e5": ("d2d4", [])}
+    table("huszár f3")
+    assert moves(table) == "e2e4 e7e5 g1f3 b8c6"
+
+
 def test_the_question_survives_a_restart_and_an_older_game_still_loads(table):  # noqa: F811
     doubtful(table, "b8c6")
     again(table)
@@ -265,7 +289,7 @@ def test_three_steps_and_the_arrow(table):  # noqa: F811
     table("e4")
     tip(table, dict(kind="check"), dict(kind="attacks", piece="p", at="e5"), dict(kind="develops"))
     first = table("Segíts!")
-    assert has(first, "chess.hint.piece.at") and "huszárodat, amelyik a g1 mezőn áll" in first and has(first, "chess.hint.more") and sentences(first) == 2
+    assert has(first, "chess.hint.piece.at") and "a g1 mezőn álló huszárodat" in first and has(first, "chess.hint.more") and sentences(first) == 2
     assert "f3" not in first and not match(table).arrows
     second = table("Még!")
     assert has(second, "chess.hint.attacks") and "gyalogomat" in second and "f3" not in second
@@ -395,7 +419,7 @@ def test_a_whole_game_of_a_learner_is_not_talked_to_death(table):  # noqa: F811
 
 
 def test_with_a_check_only_one_thing_more(table):  # noqa: F811
-    step = chess.Step("Vezérrel h4-re lépek. Sakk!", None, chess.Match(moves=("e2e4", "e7e5"), mode="tanuló"), dict(check=True), teaches=True, judged=("e2e4",))
+    step = chess.Step("Vezérrel h4-re lépek. Sakk!", None, chess.Match(moves=("e2e4", "e7e5"), mode="tanuló"), dict(check=True, fen="rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"), teaches=True, judged=("e2e4",))
     table.service.motives = {"e2e4": [dict(kind="fork")], "e7e5": [dict(kind="fork")]}
     assert sentences(chess.taught(table.real, step)) == 1
 
@@ -407,9 +431,22 @@ def test_every_motive_has_its_line_and_the_best_one_is_said():
             motive = dict(kind=kind, **(dict(piece="q", at="e4", free=free) if kind in ("takes", "saves", "attacks") else {}))
             assert chess_teach._motive(say, "hint", chess_teach._HINTED, [motive]), kind
             assert kind == "mate" or chess_teach._motive(say, "why", chess_teach._MEANT, [motive]), kind
-            assert bool(chess_teach.praise(say, [motive])) == (kind in ("fork", "saves") or kind == "takes" and free), kind
-    assert not chess_teach.reason(say, [dict(kind="unknown"), dict(kind="attacks")])
-    assert has(chess_teach.meant(say, [dict(kind="takes", piece="n"), dict(kind="check"), dict(kind="fork")]), "chess.why.fork")
+            assert bool(chess_teach.praise(say, [motive], "h8")) == (kind in ("fork", "saves") or kind == "takes" and free), kind
+    assert not chess_teach.reason(say, [dict(kind="unknown"), dict(kind="attacks")], [])
+    best = lambda *motives: chess_teach.meant(say, motives, ["q", "n", "n"])  # noqa: E731
+    fork, free, pawn = dict(kind="fork"), dict(kind="takes", piece="n", at="e4", free=True), dict(kind="takes", piece="p", at="e4")
+    assert has(best(pawn, dict(kind="check"), fork), "chess.why.fork") and has(best(fork, free), "chess.why.takes.free")
+    assert "vezéredet" in best(free, dict(kind="attacks", piece="n", at="h6"), dict(kind="takes", piece="q", at="b6"))  # Also when it can be taken back.
+    assert "a h6 mezőn álló huszárodat" in best(dict(kind="attacks", piece="n", at="h6")) and "a vezéredet" in best(dict(kind="attacks", piece="q", at="h5"))
+
+
+def test_no_praise_that_the_next_move_makes_untrue():
+    say = lines.Lines().say
+    saved, fork = dict(kind="saves", piece="n", at="c3"), dict(kind="fork")
+    assert chess_teach.praise(say, [saved], "h6") and not chess_teach.praise(say, [saved], "c3")
+    assert not chess_teach.praise(say, [saved], "h6", [dict(kind="attacks", piece="n", at="c3")])
+    assert chess_teach.praise(say, [saved], "h6", [dict(kind="attacks", piece="q", at="d1")])
+    assert chess_teach.praise(say, [fork], "h6") and not chess_teach.praise(say, [fork], "h6", [fork])
 
 
 def test_the_lines_can_be_spoken_and_shame_nobody():

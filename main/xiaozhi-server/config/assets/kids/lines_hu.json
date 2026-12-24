@@ -875,7 +875,7 @@
    "Mondd a bábut és a mezőt, például így: gyalog e4. Ha van sakktáblád, lépd meg azon az én lépéseimet is!"
   ],
   "chess.teach.black": [
-   "Mondd a bábut és a mezőt, például így: gyalog e5. Ha van sakktáblád, lépd meg azon az én lépéseimet is!"
+   "Mondd a bábut és a mezőt, például így: gyalog e6. Ha van sakktáblád, lépd meg azon az én lépéseimet is!"
   ],
   "chess.unfinished": [
    "Van egy félbehagyott játszmánk. Folytassuk, vagy kezdjünk újat?"
@@ -1091,13 +1091,13 @@
    "Jó, akkor segítek tanulni!"
   ],
   "chess.learn.new": [
-   "Szólok, ha veszélybe kerülne egy bábud, és tippet is adok, ha azt mondod: segíts!"
+   "Néha szólok, ha nagy veszélybe kerülne egy bábud, és tippet is adok, ha azt mondod: segíts!"
   ],
   "chess.learn.say.white": [
    "Mondd a bábut és a mezőt, például így: gyalog e4."
   ],
   "chess.learn.say.black": [
-   "Mondd a bábut és a mezőt, például így: gyalog e5."
+   "Mondd a bábut és a mezőt, például így: gyalog e6."
   ],
   "chess.chatty": [
    "Rendben, akkor dumáljunk is közben!",
@@ -1119,7 +1119,7 @@
    "Nézzük csak! Ha ezt léped, a következő lépésemmel mattot adhatok. Biztosan ezt szeretnéd?"
   ],
   "chess.sure.still": [
-   "És a te lépésed, {move}: biztosan ezt szeretnéd?"
+   "És a te lépésed: {move}. Biztosan ezt szeretnéd?"
   ],
   "chess.sure.no": [
    "Rendben, ezt nem léptük meg. Mit lépsz helyette?",
@@ -1130,8 +1130,8 @@
    "Figyeld csak a {piece}!"
   ],
   "chess.hint.piece.at": [
-   "Nézd meg a {piece}, amelyik {at} mezőn áll!",
-   "Figyeld csak a {piece}, amelyik {at} mezőn áll!"
+   "Nézd meg {at} mezőn álló {piece}!",
+   "Figyeld csak {at} mezőn álló {piece}!"
   ],
   "chess.hint.more": [
    "Ha kell még segítség, mondd azt: még!"
@@ -1148,14 +1148,14 @@
   ],
   "chess.hint.takes.free": [
    "Le tudja ütni a {piece}, és nem tudok visszaütni!",
-   "Ezzel ingyen leütheted a {piece}!"
+   "Ezzel leütheted a {piece}, és nem tudok visszaütni!"
   ],
   "chess.hint.saves": [
-   "Veszélyben van a {piece}, és ezzel meg tudod menteni.",
-   "A {piece} veszélyben van, és ezzel segíthetsz rajta!"
+   "Veszélyben van {piece}, de meg tudod menteni!",
+   "Most segíteni kell: veszélyben van {piece}!"
   ],
   "chess.hint.escapes_check": [
-   "Sakkban vagy, és ezzel meg tudod védeni a királyodat."
+   "Sakkban vagy, de így meg tudod védeni a királyodat."
   ],
   "chess.hint.check": [
    "Ezzel sakkot tudsz adni!"
@@ -1165,7 +1165,7 @@
   ],
   "chess.hint.attacks": [
    "Ezzel meg tudod támadni a {piece}.",
-   "Innen veszélybe tudod hozni a {piece}."
+   "Így veszélybe tudod hozni a {piece}."
   ],
   "chess.hint.castles": [
    "Most sáncolni is tudsz vele."
@@ -1190,7 +1190,7 @@
    "Megígértem, hogy nem segítek. Ha meggondoltad magad, mondd azt: most már segíts!"
   ],
   "chess.hint.away": [
-   "Most nem tudok tippet adni. Lépj, amit jónak látsz!"
+   "Most nem tudok tippet adni. Lépd azt, amit jónak látsz!"
   ],
   "chess.help.again": [
    "Jó, újra segítek!"
@@ -1199,20 +1199,20 @@
    "Azért, mert így leüthettem a {piece}."
   ],
   "chess.why.takes.free": [
-   "A {piece} nem védte senki, ezért ütöttem le.",
-   "Észrevettem, hogy a {piece} nem védi senki."
+   "Azért ütöttem le, mert nem tudsz visszaütni.",
+   "Észrevettem, hogy itt nem tudsz visszaütni."
   ],
   "chess.why.fork": [
    "Így egyszerre több bábudat is megtámadom.",
    "Innen egyszerre több bábudat is támadom."
   ],
   "chess.why.attacks": [
-   "Így megtámadom a {piece}.",
-   "Innen most a {piece} támadom."
+   "Így megtámadom {piece}.",
+   "Most {piece} támadom."
   ],
   "chess.why.saves": [
    "Így megmentem a {piece}.",
-   "Ezzel kihoztam a veszélyből a {piece}."
+   "Ezzel megvédtem a {piece}."
   ],
   "chess.why.promotes": [
    "Azért, mert így a gyalogom átváltozhatott."
@@ -1230,18 +1230,18 @@
    "Azért, mert ki akartam hozni ezt a bábumat a játékba."
   ],
   "chess.why.centre": [
-   "Azért, mert szerettem volna helyet foglalni a tábla közepén."
+   "Azért, mert el akartam foglalni egy jó helyet a tábla közepén."
   ],
   "chess.why.none": [
    "Ez csak egy nyugodt lépés volt, nem volt vele különös tervem.",
    "Semmi különös, ez most csak egy nyugodt lépés volt."
   ],
   "chess.why.away": [
-   "Ezt most nem tudom megmondani. Te jössz!"
+   "Ezt most nem tudom megmondani."
   ],
   "chess.praise.takes": [
-   "Jól láttad az előbb, hogy ingyen leütheted a {piece}!",
-   "Az előbb ügyesen észrevetted, hogy a {piece} nem védi senki!"
+   "Az előbb ügyesen leütötted a {piece}, nem tudtam visszaütni!",
+   "Az előbb ügyesen észrevetted, hogy nem tudok visszaütni!"
   ],
   "chess.praise.fork": [
    "Az előbbi lépésed nagyon ügyes volt, egyszerre több bábumat is megtámadtad!",
@@ -1251,11 +1251,14 @@
    "Az előbb ügyesen megmentetted a {piece}!",
    "Szép volt az előbb, ahogy megmentetted a {piece}!"
   ],
+  "chess.less.learn": [
+   "Rendben, kevesebbet beszélek. Ha megint tanulnál, mondd azt: tanuló mód!"
+  ],
   "chess.how.pawn": [
-   "A gyalog egyet lép előre, de az első lépésével kettőt is mehet. Ütni csak ferdén tud, egy mezőre előre."
+   "A gyalog egyet lép előre, de az első lépésével kettőt is mehet. Ütni viszont csak ferdén előre tud, egy mezőt."
   ],
   "chess.how.knight": [
-   "A huszár kettőt lép egyenesen, aztán egyet oldalra. Csak ő tudja átugrani a többi bábut!"
+   "A huszár kettőt lép egyenesen, aztán egyet oldalra. Lépés közben csak ő ugorhatja át a többi bábut!"
   ],
   "chess.how.bishop": [
    "A futó ferdén lép, akármilyen messzire, amíg szabad az útja."
@@ -1267,10 +1270,10 @@
    "A vezér egyenesen és ferdén is léphet, akármilyen messzire, amíg szabad az útja. Ő a legerősebb bábu!"
   ],
   "chess.how.king": [
-   "A király bármerre léphet, de mindig csak egy mezőt. Olyan mezőre nem mehet, ahol le lehetne ütni."
+   "A király bármerre léphet, de csak egy mezőt. Olyan mezőre nem mehet, ahol megtámadnák. Csak sáncoláskor lép kettőt."
   ],
   "chess.how.castle": [
-   "A sáncnál a király kettőt lép a bástya felé, a bástya pedig átugrik a másik oldalára. Akkor lehet, ha még egyikük sem lépett, üres köztük a hely, és a király nincs sakkban, és nem is megy át olyan mezőn, amit támadnak."
+   "Sáncnál a király kettőt lép a bástya felé, a bástya pedig átugrik a király másik oldalára. Akkor szabad, ha még egyikük sem lépett, és nem áll köztük senki. A király közben nem lehet sakkban, és támadott mezőn sem mehet át, oda sem érkezhet."
   ],
   "chess.how.check": [
    "Sakk az, amikor valaki megtámadja a királyt. Ilyenkor rögtön meg kell védeni!"
@@ -1279,16 +1282,16 @@
    "Matt az, amikor a király sakkban van, és már sehogy sem lehet megvédeni. Aki mattot ad, az nyer!"
   ],
   "chess.how.stalemate": [
-   "Patt az, amikor valaki nem tud szabályosan lépni, de a királya nincs sakkban. Ilyenkor senki sem nyer, döntetlen."
+   "Patt az, amikor az, aki következik, sehová sem tud szabályosan lépni, de nincs sakkban. Ilyenkor senki sem nyer, döntetlen."
   ],
   "chess.how.passing": [
-   "Ha egy gyalog kettőt lép, és pont az ellenfél gyalogja mellé ér, az úgy ütheti le, mintha csak egyet lépett volna. De csak rögtön, a következő lépésben!"
+   "Ha egy gyalog kettőt lép, és pont egy ellenséges gyalog mellé ér, az a gyalog leütheti, mintha csak egyet lépett volna: ferdén mögé lép. De csak rögtön, a következő lépésben!"
   ],
   "chess.how.promotion": [
    "Ha a gyalog beér a tábla túlsó végére, átváltozik vezérré, bástyává, futóvá vagy huszárrá. Te választod ki, hogy mi legyen!"
   ],
   "chess.how.worth": [
-   "A gyalog egy pontot ér, a huszár és a futó hármat, a bástya ötöt, a vezér kilencet. A királynak nincs ára, őt sosem lehet leütni!"
+   "A gyalog egy pontot ér, a huszár és a futó hármat-hármat, a bástya ötöt, a vezér kilencet. A királynak nincs ára, őt sosem lehet leütni!"
   ]
  }
 }
