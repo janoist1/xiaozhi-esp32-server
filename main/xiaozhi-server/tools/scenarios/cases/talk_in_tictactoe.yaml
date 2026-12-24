@@ -11,7 +11,7 @@ steps:
   - say: Nem értem.
     expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', new_opening: true}
   - say: B2.
-    expect: {mode: game, model_calls: 0, reply: foglalt|nem üres}
+    expect: {mode: game, model_calls: 0, reply: foglalt|az enyém|a tiéd|megvan neked}
   - say: Kilenc.
     expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: 'betű|mező|[ABC][123]'}
   - say: Holnap megyünk a nagymamához!
