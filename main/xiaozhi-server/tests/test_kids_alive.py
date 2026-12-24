@@ -1735,7 +1735,7 @@ def test_joy_is_no_trouble():
     assert not remarks.beside(question(), "Nyolc! Megvagy!") and not remarks.beside(question(), "Nyolc! Megvagyok!") and remarks.beside(question(), "Nyolc! Megvágtam a kezem!")
 
 
-@pytest.mark.parametrize("hurt", ["A lábam!", "Jaj, a kezem!", "A fejem!", "Jaj jaj, a hasam!", "Az ujjam!", "Aú, a térdem!", "Jaj a fogam!"])
+@pytest.mark.parametrize("hurt", ["A lábam!", "Jaj, a kezem!", "A fejem!", "Jaj jaj, a hasam!", "Az ujjam!", "Aú, a térdem!", "Jaj a fogam!", "A bal lábam!", "A kisujjam!"])
 def test_a_hurt_body_part_beside_an_answer_is_trouble(hurt):
     for text in (f"Nyolc! {hurt}", f"{hurt} Nyolc!"):
         assert remarks.beside(question(), text), text
@@ -1754,6 +1754,7 @@ def test_a_body_part_that_is_the_answer_is_no_trouble():
     for text in ("A szívem!", "A szívem! A szívem!", "A kezem!"):
         assert not remarks.beside(heart, text), text
     assert remarks.beside(heart, "A szív! A lábam!")
+    assert not remarks.beside(heart, "Tudom! A kezem!") and not remarks.beside(heart, "A hasam!")  # A wrong guess.
 
 
 def test_a_long_pause_ends_the_score_also_across_the_question(talk):  # noqa: F811

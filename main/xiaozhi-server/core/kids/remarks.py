@@ -23,9 +23,9 @@ _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\
 _TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|megvag(?!y)\w*|meg(?:eget|harap|csip)\w*|be(?:ut|ver)(?:ott|t)\w*|fullad\w*|hany(?:ok|tam)|eg a \w+|rosszul vagyok|baj(?:ban|om)?|felek)\b")
 
 _BODY = frozenset(  # What may hurt. A list, as "a kedvencem" and "a tippem" have the same ending. Without "szám", which is a number, too.
-    "labam labaim labujjam kezem kezeim ujjam ujjaim karom konyokom csuklom vallam terdem terdeim bokam talpam sarkam fejem homlokom arcom szemem szemeim fulem fuleim "
+    "labam labaim labujjam kisujjam kezem kezeim ujjam ujjaim karom konyokom csuklom vallam terdem terdeim bokam talpam sarkam fejem homlokom arcom szemem szemeim fulem fuleim "
     "orrom fogam fogaim nyelvem torkom nyakam hajam hatam derekam mellkasom szivem hasam pocakom gyomrom popsim fenekem".split())
-_BESIDE_BODY = frozenset("a az en is most jaj jajj jajaj aj ajaj au auu juj".split())
+_BESIDE_BODY = frozenset("a az en is most bal jobb jaj jajj jajaj aj ajaj au auu juj".split())
 
 
 _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I)  # "Nehogy nyerj!", but "Nehogy!" takes the move back.
@@ -375,5 +375,7 @@ def beside(game, text):
     text = humor.without_hesitation(text) or text
     words = fold(text)
     cries = _CRY.search(words) and _help(game, parts(text, ".,;:!?…")) == OTHER  # "Nem tudom, segíts!" only wants a hint.
-    hurts = any(_hurt(game, one) for one, mark in parts(text, ".,;:!?…") if "?" not in mark)
+    said = parts(text, ".,;:!?…")
+    sore = [one for one, mark in said if "?" not in mark and _hurt(game, one)]
+    hurts = sore and any(one not in sore and _move(game, one) is not None for one, _ in said)  # Alone it may be a guess: "A hasam!"
     return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(cries or hurts or humor._FEELING.search(words) or _TROUBLE.search(words))
