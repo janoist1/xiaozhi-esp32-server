@@ -32,9 +32,9 @@ _AGAIN = re.compile(_LEAD + rf"(?:{_SAY} a belepo ?szamot|a belepo ?szamot {_SAY
 _REPEAT = re.compile(_LEAD + rf"(?:{_SAY}(?: a szamot)?|a szamot {_SAY}|meg egyszer)" + _TAIL)  # only straight after the number
 # Said in a hurry, often as the answer to NOTICES. The model cannot do it, so more forms than elsewhere.
 _PUT = r"(?:leptess(?:el)?|lepj|jelentkeztess(?:el)?)"
-_OUT = re.compile(r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|vagyunk|leptunk be|leptem be)|(?:voltunk|voltam) (?:mi|en)|ismer(?:em|juk)(?: ot)?) )*" + _LEAD
-                  + rf"(?:{_PUT} ki (?:onnan )?mindenkit|mindenkit {_PUT} ki)(?: {_PAGE}rol| onnan)?"
-                  + r"(?: (?:most|azonnal|rogton|gyorsan|(?:legy|legyen|legyel) sziv(?:es|esen)|legyszives|legyszi|kerlek|koszonom|koszi))*")
+_DENIED = r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|vagyunk|leptunk be|leptem be)|(?:voltunk|voltam) (?:mi|en)|ismer(?:em|juk)(?: ot)?) )*"
+_HURRY = r"(?: (?:most|azonnal|rogton|gyorsan|(?:legy|legyen|legyel) sziv(?:es|esen)|legyszives|legyszi|kerlek|koszonom|koszi))*"
+_OUT = re.compile(_DENIED + _LEAD + rf"(?:{_PUT} ki (?:onnan )?mindenkit|mindenkit {_PUT} ki)(?: {_PAGE}rol| onnan)?" + _HURRY)
 
 ASKED = "Előbb válaszolj a kérdésemre, utána kérj belépő számot!"
 SIGNED_OUT = "Kész, mindenkit kiléptettem a családi oldalról."
@@ -69,11 +69,95 @@ def holds(conn):
     return bool(portal and (getattr(conn, "portal_wish", None) or portal.live(conn.scope.device_id)))
 
 
-def _asking(conn):
+# --- Shared with the paired boards (core/board/voice.py) ----------------------------------------------------------------------------
+
+def asking(conn):
     """The server itself has asked something, and the next sentence is the answer."""
     question, drawing = getattr(conn, "kids_question", None), getattr(conn, "drawing_to_delete", None)
     return bool(consent.blocked(conn) or question and not question.expired or drawing and drawing[0] == getattr(conn, "turn_count", 0))
 
+
+def _own_turn(conn, sid):
+    with conn._turn_lock:
+        if conn.sentence_id == sid:
+            conn.foreign_speech, conn._playback_only_sid = None, sid
+
+
+async def show_words(conn, text):
+    from core.handle.sendAudioHandle import send_stt_message
+
+    story = getattr(conn, "story_active", False)
+    await send_stt_message(conn, text)
+    conn.story_active = story  # The words are no turn of the tale.
+
+
+def begin(conn, sid, text, speaker):
+    """A turn of the server's own. The model never hears of it, and whatever is open stays open."""
+    conn.sentence_id = sid
+    turn_record.begin(conn, sid, text, speaker=speaker)
+    conn.client_abort = False
+    _own_turn(conn, sid)
+
+
+def overtaken(conn, sid):
+    return conn.sentence_id != sid or conn.client_abort
+
+
+def _state(conn, key):
+    """notice -> how often it was begun in this conversation"""
+    if getattr(conn, f"{key}_said", None) is None:
+        setattr(conn, f"{key}_said", {})
+    return getattr(conn, f"{key}_said")
+
+
+def heard(conn, key, told):
+    """Call it with every frame, before tell(). Once a notice was heard to its end, `await told(notices)` writes that down."""
+    sid, notices = getattr(conn, f"{key}_telling", None) or (None, ())
+    if notices and (getattr(conn, "heard_reply", None) or ("",))[0] == sid:
+        setattr(conn, f"{key}_telling", (sid, ()))
+        said = _state(conn, key)
+        said.update(dict.fromkeys(notices, TIMES))
+        setattr(conn, f"{key}_task", asyncio.create_task(_told(told, notices, said)))
+
+
+def _occupied(conn, have_voice):
+    recognising = getattr(getattr(getattr(conn, "asr", None), "_turn", None), "finishing", False) is True  # A sentence that is no turn yet.
+    return routines.busy(conn, have_voice) or getattr(conn, "_history_turn", None) or recognising
+
+
+async def tell(conn, have_voice, key, notices, sentence):
+    """Say sentence(notices) in a quiet moment. key: the prefix of what the connection remembers of it."""
+    said, now = _state(conn, key), time.monotonic()
+    if not (notices := [n for n in notices if said.get(n, 0) < TIMES]):
+        return
+    if _occupied(conn, have_voice) or asking(conn):
+        setattr(conn, f"{key}_quiet", None)
+        return
+    if not getattr(conn, f"{key}_quiet", None):
+        setattr(conn, f"{key}_quiet", now)
+    if now - getattr(conn, f"{key}_quiet") < QUIET:
+        return
+    setattr(conn, f"{key}_quiet", None)
+    for notice in notices:
+        said[notice] = said.get(notice, 0) + 1
+
+    def begins(sid):
+        _own_turn(conn, sid)
+        setattr(conn, f"{key}_telling", (sid, notices))
+
+    await follow_up.speak(conn, sentence(notices), begins)
+
+
+async def _told(told, notices, said):
+    try:
+        await told(notices)
+        for notice in notices:  # The next sign-in is news again.
+            said.pop(notice, None)
+    except Exception as exc:
+        log.warning("Notice stays (%s)", type(exc).__name__)
+
+
+# --- The number and signing out ------------------------------------------------------------------------------------------------------
 
 def _lasts(seconds):
     return "Három percig jó." if seconds > 150 else "Két percig jó." if seconds > 90 else "Egy percig jó." if seconds > 45 else "Már csak fél percig jó."
@@ -81,7 +165,7 @@ def _lasts(seconds):
 
 def _number(conn):
     """(sid, sentence). Nothing but this pair ever holds the digits outside the portal's own memory."""
-    if _asking(conn):
+    if asking(conn):
         return uuid.uuid4().hex, ASKED
     number, wait = _portal(conn).number(conn.scope)
     if not number:
@@ -91,12 +175,6 @@ def _number(conn):
     # The voice cuts the first piece at the first mark, so the number is a sentence of its own: the screen shows it in one piece.
     return private_speech.new_sid(), (f"Mondom a belépő számot! {pairs}. {_lasts(number.left)} "
                                       "Csak a családi oldalra írd be, és senkinek ne mondd el!")
-
-
-def _own_turn(conn, sid):
-    with conn._turn_lock:
-        if conn.sentence_id == sid:
-            conn.foreign_speech, conn._playback_only_sid = None, sid
 
 
 def _wanted(conn, text):
@@ -117,23 +195,17 @@ async def handle(conn, text, speaker=None):
     if not (wanted := _wanted(conn, text)):
         return False
     from core.handle.textHandler.listenMessageHandler import _speak_once
-    from core.handle.sendAudioHandle import send_stt_message
 
-    story = getattr(conn, "story_active", False)
-    await send_stt_message(conn, text)
-    conn.story_active = story  # The words are no turn of the tale.
+    await show_words(conn, text)
     sid, sentence = _number(conn) if wanted == "number" else (uuid.uuid4().hex, SIGNED_OUT)
-    conn.sentence_id = sid
-    turn_record.begin(conn, sid, text, speaker=speaker)
-    conn.client_abort = False
-    _own_turn(conn, sid)
+    begin(conn, sid, text, speaker)
     if wanted == "out":
         try:
             await asyncio.to_thread(_portal(conn).logout_all, conn.scope)
         except Exception as exc:
             log.warning("Portal sign-out not written (%s)", type(exc).__name__)
             sentence = NOT_SAVED
-        if conn.sentence_id != sid or conn.client_abort:
+        if overtaken(conn, sid):
             return True
     _speak_once(conn, sentence)
     return True
@@ -151,51 +223,16 @@ async def check(conn, have_voice):
 
 
 async def _check(conn, portal, have_voice):
-    now = time.monotonic()
-    said = getattr(conn, "portal_said", None)
-    if said is None:
-        said = conn.portal_said = {}  # notice -> how often it was begun in this conversation
-    telling = getattr(conn, "portal_telling", None)
-    if telling and (getattr(conn, "heard_reply", None) or ("",))[0] == telling[0]:  # Heard to its end.
-        conn.portal_telling = None
-        conn.portal_task = asyncio.create_task(_told(portal, conn.scope, telling[1], said))
+    heard(conn, "portal", lambda notices: asyncio.to_thread(portal.told, conn.scope, notices))
     asked = getattr(conn, "portal_wish", None)
-    if asked and now - asked > WISH_TTL:
+    if asked and time.monotonic() - asked > WISH_TTL:
         asked = conn.portal_wish = None
-    notices = [n for n in portal.notices(conn.scope.device_id) if said.get(n, 0) < TIMES]
-    if not asked and not notices:
-        return
-    recognising = getattr(getattr(getattr(conn, "asr", None), "_turn", None), "finishing", False) is True  # A sentence that is no turn yet.
-    if routines.busy(conn, have_voice) or getattr(conn, "_history_turn", None) or recognising or _asking(conn) and not asked:
+    if not asked:
+        await tell(conn, have_voice, "portal", portal.notices(conn.scope.device_id), lambda notices: " ".join(NOTICES[n] for n in notices))
+    elif _occupied(conn, have_voice):
         conn.portal_quiet = None
-        return
-    if asked:
+    else:
         conn.portal_wish = None
         if ready(conn):
             sid, sentence = _number(conn)
             await follow_up.speak(conn, sentence, lambda sid: _own_turn(conn, sid), sid=sid)
-        return
-    if not getattr(conn, "portal_quiet", None):
-        conn.portal_quiet = now
-    if now - conn.portal_quiet < QUIET:
-        return
-    conn.portal_quiet = None
-    for notice in notices:
-        said[notice] = said.get(notice, 0) + 1
-
-    def begins(sid):
-        _own_turn(conn, sid)
-        conn.portal_telling = sid, notices
-
-    await follow_up.speak(conn, " ".join(NOTICES[n] for n in notices), begins)
-
-
-async def _told(portal, scope, notices, said):
-    for notice in notices:
-        said[notice] = TIMES
-    try:
-        await asyncio.to_thread(portal.told, scope, notices)
-        for notice in notices:  # The next sign-in is news again.
-            said.pop(notice, None)
-    except Exception as exc:
-        log.warning("Portal notice stays (%s)", type(exc).__name__)
