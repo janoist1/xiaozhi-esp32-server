@@ -1847,6 +1847,15 @@ def test_an_objection_is_no_second_wrong_guess(talk, text):  # noqa: F811
     assert "\"burkol\"" in block and "why" in block and "fal" not in re.findall(r"\w+", block)
 
 
+def test_the_solution_is_no_objection_though_the_wrong_answer_was_near(talk):  # noqa: F811
+    real, b, say = talk
+    dog = dict(WALL, question="Ki örül neked ennyire?", answer="a kutya", accept=["kutyus"])
+    real.active_riddle = replace(humor.Riddle(dog, time.monotonic()), missed="A kutyám, Bodri", misses=1)
+    say("A kutya! Az én kutyám! Hát kutya, nem?", [("start_mode", dict(kind="move", topic="kutya"))])
+    play(real)
+    assert not real.active_riddle
+
+
 def test_another_guess_beside_an_objection_is_judged():
     game = humor.route_riddle(humor.Riddle(WALL, time.monotonic()), "burkol", sure=True).game
     assert humor.judge_guess(player(game), "a fal").action == "correct"

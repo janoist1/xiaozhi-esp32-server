@@ -376,7 +376,10 @@ def missed(game):
 
 
 def is_missed(game, said):
-    """Whether these words are that answer again and nothing else."""
+    """Whether these words are that answer again and nothing else. After "A kutyám, Bodri" the solution "kutya" is not."""
+    riddle = getattr(game, "riddle", game)
+    if isinstance(riddle, humor.Riddle) and humor.names_answer(riddle.item, said):
+        return False
     own, words = fold(missed(game)).split(), [word for word in fold(said).split() if word not in quiz._FILLERS]
     return bool(words) and all(any(quiz._same(word, name) for name in own) for word in words)
 
