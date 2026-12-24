@@ -29,6 +29,17 @@ Pretended (`isolated_server.py`, `fakes.py`, `robot.py`): speech recognition (th
 of realistic length, played 10× faster), the clock, the robot's device key, Home Assistant, the departures service and the robot's own tools. The server
 listens on 127.0.0.1 and cannot connect anywhere else. Its data folder is new and empty: no live data, robot or key is involved.
 
+## Chess
+
+The chess service is a program of its own (`mikrobi-chess`, on this Mac only). Cases with `seed: {chess: true}` play against the real one:
+
+```bash
+CHESS_URL=http://127.0.0.1:8391 tools/scenarios/run.sh chess_first_moves
+CHESS_URL=http://127.0.0.1:8391 python -m pytest tests/test_chess_service.py   # the recorded answers of the unit tests against the real service
+```
+
+Without `CHESS_URL` a run of all scenarios leaves them out and says so. All other scenarios run without chess, as the live robot does.
+
 ## Staying like the live robot
 
 `server_config.yaml` has the live robot's behaviour settings and tools of 2026-12-22. After a change on the robot, list what differs.

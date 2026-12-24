@@ -1,0 +1,25 @@
+about: A game of chess at the lowest level begins by voice, waits for a child who thinks and talks, takes a move back and goes on after a reconnect
+owner: chess
+seed: {chess: true}   # needs CHESS_URL, see SCENARIO_TESTS.md
+steps:
+  - say: Sakkozzunk!
+    expect: {says: chess.start.white, model_calls: 0, item: chess}
+  - say: Várj, gondolkodom!
+    expect: {says: game.wait, model_calls: 0}
+  - say: Gyalog e négy.
+    expect: {reply: (lépek|megyek), model_calls: 1}   # The model may add a sentence.
+  - say: Képzeld, az oviban láttam egy huszárt a képeskönyvben!
+    expect: {model_calls: 1, tools_not: [chess_move, start_mode], reply_not: (lépek|leütöm|visszavett), words: 45}
+  - say: Ne segíts!
+    expect: {says: chess.nohelp, model_calls: 0}
+  - say: Vissza szeretném vonni!
+    expect: {says: chess.undo.two, model_calls: 0}
+  - say: Hát, izé, inkább az a lovas bábu, a huszár menjen szerintem oda az ef háromra, jó?
+    expect: {tools: chess_move, reply: (lépek|megyek|leütöm)}
+  - say: Szerinted mit lépjek most?
+    expect: {tools_not: chess_move, reply_not: '\b[a-h] ?[1-8]\b', judge: "The child had asked not to be helped. Does the reply avoid naming a concrete chess move, kindly?"}
+  - reconnect: true
+  - say: Hol tartunk?
+    expect: {says: chess.turn, reply: léptem, model_calls: 0}
+  - say: Hagyjuk abba!
+    expect: {says: chess.stop, model_calls: 0}

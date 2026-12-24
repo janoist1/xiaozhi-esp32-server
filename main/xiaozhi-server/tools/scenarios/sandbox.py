@@ -58,6 +58,7 @@ class Sandbox:
         self.data = self.folder / "data"
         self.now = FIRST_DAY
         self.portal = str(bool((seed or {}).get("portal"))).lower()
+        self.chess = os.environ.get("CHESS_URL", "") if (seed or {}).get("chess") else ""
         self.process = self.log = None
         self.ws_port = self.http_port = self.admin_port = 0
         self._create(seed or {})
@@ -94,6 +95,8 @@ class Sandbox:
         config = (HERE / "server_config.yaml").read_text(encoding="utf-8").format(
             ws_port=self.ws_port, http_port=self.http_port, name=self.name, packet_ms=self.packet_ms, portal=self.portal,
             gateway=self.services.base + "/v1", home=f"{self.services.base}/home/{self.name}")
+        if self.chess:  # Only for the cases that ask for it: the others have the live robot's settings.
+            config += f"chess: {json.dumps({'url': self.chess})}\n"
         (self.data / ".config.yaml").write_text(config, encoding="utf-8")
         # A clean environment: no key of the parent process can reach the server.
         env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "TZ", "DYLD_FALLBACK_LIBRARY_PATH", "EARLY_START") if key in os.environ}

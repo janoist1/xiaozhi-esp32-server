@@ -35,6 +35,14 @@ def test_the_portal_is_on_only_where_the_case_asks_for_it(tmp_path, seed):
     assert bool(portal.origin(config)) is bool(seed) and portal.trusted_proxies(config)
 
 
+@pytest.mark.parametrize("seed, address", [({}, ""), ({"chess": True}, "http://127.0.0.1:1")])
+def test_chess_is_there_only_for_the_cases_that_ask_for_it(tmp_path, monkeypatch, seed, address):
+    from tools.scenarios.sandbox import Sandbox
+
+    monkeypatch.setenv("CHESS_URL", "http://127.0.0.1:1")
+    assert Sandbox(tmp_path / "s", "x", SimpleNamespace(base="b"), seed=seed).chess == address
+
+
 def seen(sentences=(), mode=None, board=()):
     row = {"kids": {"mode": mode}} if mode else {}
     turn = SimpleNamespace(reply=" ".join(sentences), sentences=list(sentences), row=row, frames=[(0, list(board))], device_calls=[])
