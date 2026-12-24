@@ -132,9 +132,12 @@ def praise(game):
     return game.lines.say("quiz.right.streak" if game.streak > 1 else "quiz.right")
 
 
-def start(conn, band, previous=None, *, rng=random):
+def start(conn, band, previous=None, *, hard=False, rng=random):
     """(text, PickCommit) of a new question. The game starts when its first sound is played."""
-    item, remember = played.draw(conn, MODE, pool(band or kids.band_for(None)), rng=rng)
+    items = pool(band or kids.band_for(None))
+    if hard:
+        items = [item for item in items if item.get("hard")] or items
+    item, remember = played.draw(conn, MODE, items, rng=rng)
     if not item:
         return "Most nincs hozzád való kvízkérdésem.", None
     if previous and previous.expired:

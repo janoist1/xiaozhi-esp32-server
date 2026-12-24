@@ -189,7 +189,8 @@ def resume(conn, services, asked, reply):
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)
         return Plan(move("ordinary"), listener, story=True, tale=True, request=asked.request, lead=reply.lead, outline=outline, remember=remember)
-    listener, note = _wished(conn, listener, asked.wish, asks=asked.mode != "game" or languages.is_request(asked.request), played=False)
+    listener, note = _wished(conn, listener, asked.wish, asks=asked.mode != "game" or languages.is_request(asked.request), played=False,
+                             quizzed=asked.mode == "quiz")
     start = _start(conn, services, asked.request, listener) if asked.mode == "game" else move("get_riddle" if asked.mode == "riddle" else "quiz")
     return Plan(start, listener, lead=reply.lead, note=note)
 
@@ -205,7 +206,7 @@ def enter(conn, services, move, mode, listener, text, counted=None):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish))
     if mode != "story":
         listener, note = _wished(conn, _leveled(conn, listener, game), wish, asks=mode != "game" or languages.is_request(game),
-                                  played=level.compares(text) and _played(conn, mode, move, listener))
+                                  played=level.compares(text) and _played(conn, mode, move, listener), quizzed=mode == "quiz")
         if mode == "game":
             move = _start(conn, services, game, listener, move.game.robot_first)
         return Plan(move, listener, note=note, group=group.leveled(conn, listener) if note and shared else None)
@@ -244,12 +245,13 @@ def _played(conn, mode, move, listener):
     return bool(getattr(game, "kind", "")) and game.kind == move.game.wanted.partition(":")[0]
 
 
-def _wished(conn, listener, step, asks, played=True):
-    """(listener, what to say) after "Nehezebbet!". asks: the mode is made of questions. played: there is something to compare with."""
+def _wished(conn, listener, step, asks, played=True, quizzed=False):
+    """(listener, what to say) after "Nehezebbet!". asks: the mode is made of questions. played: there is something to compare with. quizzed: the quiz has
+    hard questions beyond the last band."""
     if listener.adult or not step:
         return listener, ""
     harder = listener.wished(step)
-    if harder.band == listener.band:
+    if harder.band == listener.band and (harder.hard == listener.hard or step > 0 and not quizzed):
         return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom") if played else ""
     if asks:
         return harder, lines.of(conn).say("level.up.asks" if step > 0 else "level.down.asks")

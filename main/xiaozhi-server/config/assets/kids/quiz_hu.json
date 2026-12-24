@@ -1460,6 +1460,7 @@
   {
    "id": "q083",
    "band": "14-16",
+   "hard": true,
    "question": "Időben melyik eseményhez élt a legközelebb Kleopátra?",
    "answer": "a holdra szálláshoz",
    "wrong": [
@@ -1480,6 +1481,7 @@
   {
    "id": "q084",
    "band": "14-16",
+   "hard": true,
    "question": "Hány embertől kezdve valószínűbb, hogy van köztük két azonos születésnapú, mint hogy nincs?",
    "answer": "huszonháromtól",
    "wrong": [
@@ -1501,6 +1503,7 @@
   {
    "id": "q085",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik európai nyelvnek nincs egyetlen ismert élő rokona sem?",
    "answer": "a baszknak",
    "wrong": [
@@ -1521,6 +1524,7 @@
   {
    "id": "q086",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik országnak van a legtöbb időzónája, ha a tengerentúli területeit is számoljuk?",
    "answer": "Franciaországnak",
    "wrong": [
@@ -1540,6 +1544,7 @@
   {
    "id": "q087",
    "band": "14-16",
+   "hard": true,
    "question": "Milyen színű az ég a lenyugvó Nap körül a Marson?",
    "answer": "kék",
    "wrong": [
@@ -1559,6 +1564,7 @@
   {
    "id": "q088",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik város olimpiájáról származik a maratonfutás mai, hivatalos távja?",
    "answer": "Londonéról",
    "wrong": [
@@ -1581,6 +1587,7 @@
   {
    "id": "q089",
    "band": "14-16",
+   "hard": true,
    "question": "Kinek az elmélete miatt kell külön beállítani az órákat a helymeghatározó műholdakon?",
    "answer": "Einsteiné",
    "wrong": [
@@ -1602,6 +1609,7 @@
   {
    "id": "q090",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik szakma leghíresebb amerikai díját alapította a makói születésű Pulitzer József?",
    "answer": "az újságírókét",
    "wrong": [
@@ -1626,6 +1634,7 @@
   {
    "id": "q091",
    "band": "14-16",
+   "hard": true,
    "question": "Hol született Harry Houdini, a világhírű szabadulóművész?",
    "answer": "Budapesten",
    "wrong": [
@@ -1645,6 +1654,7 @@
   {
    "id": "q092",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik hangszer nevét találták ki a magyar nyelvújítók?",
    "answer": "a zongoráét",
    "wrong": [
@@ -1665,6 +1675,7 @@
   {
    "id": "q093",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik gerinces állat él a legtovább?",
    "answer": "a grönlandi cápa",
    "wrong": [
@@ -1684,6 +1695,7 @@
   {
    "id": "q094",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik élőlényekkel állnak a legközelebbi rokonságban a gombák?",
    "answer": "az állatokkal",
    "wrong": [
@@ -1704,6 +1716,7 @@
   {
    "id": "q095",
    "band": "14-16",
+   "hard": true,
    "question": "Hol termelődik a Föld oxigénjének körülbelül a fele?",
    "answer": "az óceánokban",
    "wrong": [
@@ -1728,6 +1741,7 @@
   {
    "id": "q096",
    "band": "14-16",
+   "hard": true,
    "question": "Az ókori világ melyik csodájáról nem tudjuk, hogy valóban létezett-e?",
    "answer": "a babiloni függőkertről",
    "wrong": [
@@ -1751,6 +1765,7 @@
   {
    "id": "q097",
    "band": "14-16",
+   "hard": true,
    "question": "Melyik konyhai gépet köszönhetjük a radarkutatásnak?",
    "answer": "a mikrohullámú sütőt",
    "wrong": [
@@ -1774,6 +1789,7 @@
   {
    "id": "q098",
    "band": "14-16",
+   "hard": true,
    "question": "Egy ütő és egy labda együtt ezerszáz forint. Az ütő ezer forinttal drágább a labdánál. Mennyibe kerül a labda?",
    "answer": "ötven forintba",
    "wrong": [

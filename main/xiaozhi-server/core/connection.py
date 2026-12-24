@@ -326,6 +326,7 @@ class ConnectionHandler:
         self._judged_preamble = None  # what the model had said before the move was judged
         self._refused_move = None  # the turn in which the model has to answer without start_mode
         self._mode_opening = None  # (turn, first words) of a mode that the model started
+        self.kids_quiz_hard = False
         self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
         # tts相关变量
@@ -1505,11 +1506,11 @@ class ConnectionHandler:
             text, commit = reply.response, reply.commit
 
         elif move.action == "quiz":
-            band = plan.listener.band if plan.listener else self.kids_quiz_band
+            band, hard = (plan.listener.band, plan.listener.hard) if plan.listener else (self.kids_quiz_band, self.kids_quiz_hard)
             started = next((game for game in (getattr(plan.answered, "game", None), previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
             changed = plan.group == kids_group.ALONE or plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
-            text, commit = kids_quiz.start(self, band, None if changed else started)
-            self.kids_quiz_band = band
+            text, commit = kids_quiz.start(self, band, None if changed else started, hard=hard)
+            self.kids_quiz_band, self.kids_quiz_hard = band, hard
 
         elif move.action == "game":
             move, commit = kids_games.start(self, move.game, kids_boards.connected(self))

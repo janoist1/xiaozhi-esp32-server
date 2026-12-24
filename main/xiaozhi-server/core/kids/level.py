@@ -39,6 +39,12 @@ def on_board(band, steps):
     return band if at == strength(band, 0) else next(b for b in kids.data()["bands"] if b["id"] == _STRENGTHS[at])
 
 
+def beyond(band, steps):
+    """Whether so many places further is past the last band: the quiz has hard questions for that."""
+    bands = kids.data()["bands"]
+    return bands.index(band) + steps >= len(bands)
+
+
 def move(band, steps):
     """The band so many places further, within the bands there are."""
     bands = kids.data()["bands"]

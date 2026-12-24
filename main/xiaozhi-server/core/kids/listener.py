@@ -130,6 +130,11 @@ class Listener:
         return level.on_board(self._own, self.level) if self.board else level.move(self._own, self.level)
 
     @property
+    def hard(self):
+        """Wished for harder than the last band."""
+        return not self.adult and not self.board and level.beyond(self._own, self.level)
+
+    @property
     def _own(self):
         """The band before any wish. Nobody is asked before a board game, so an unknown age is taken for 7-9 there."""
         return kids.band_for(self.age if self.known or not self.board else UNASKED_AGE)

@@ -8,7 +8,7 @@ import pytest
 
 from core import board, kids
 from core.admin import kids as admin
-from core.kids import boards, games, library, lines, listener as who, modes
+from core.kids import boards, games, library, lines, listener as who, modes, quiz
 from core.learning import catalog
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -165,6 +165,31 @@ def test_a_step_in_a_board_game_is_a_real_one(conn, kind, age, band, wishes):  #
         plan = modes.enter(conn, conn.services, humor.RiddleMove("game", game=games.Request(wanted=kind)), "game", who.resolve(conn, conn.services, wish), wish)
         modes.settle(conn, plan)
         assert plan.move.game.band["id"] == wanted and level_said(plan, line), wish
+
+
+def test_beyond_the_last_band_the_quiz_has_hard_questions(conn):  # noqa: F811
+    def wish(text, mode="quiz"):
+        conn.active_riddle = quiz.Quiz({"id": "x"}, (), 0) if mode == "quiz" else humor.Riddle({"id": "x"}, 0)
+        plan = modes.enter(conn, conn.services, humor.RiddleMove(mode), mode, who.resolve(conn, conn.services, text), text)
+        modes.settle(conn, plan)
+        return plan
+    ask(conn, "Tizenöt éves vagyok.")
+    assert not ask(conn, "Kvízezzünk!").listener.hard
+    for said, hard, line in (("Nehezebbet!", True, "level.up.asks"), ("Nehezebbet!", True, "level.top"), ("Könnyebbet!", False, "level.down.asks"), ("Nehezebbet!", True, "level.up.asks")):
+        plan = wish(said)
+        assert (plan.listener.band["id"], plan.listener.hard) == ("14-16", hard) and level_said(plan, line), said
+    ask(conn, "Tizenegy éves vagyok.")
+    assert [wish("Nehezebbet!").listener.hard for _ in range(3)] == [False, True, True]
+    assert level_said(wish("Nehezebbet!", "riddle"), "level.top")
+
+
+def test_a_hard_quiz_draws_only_hard_questions(monkeypatch):
+    items = [dict(item, hard=n < 2) for n, item in enumerate(quiz.pool(kids.band_for(15))[:8])]
+    monkeypatch.setattr(quiz, "pool", lambda band: items)
+    drawn = lambda hard: {quiz.start(SimpleNamespace(), kids.band_for(15), hard=hard)[1].item["id"] for _ in range(60)}  # noqa: E731
+    assert drawn(True) == {item["id"] for item in items[:2]} and len(drawn(False)) > 2
+    items[:] = items[2:]
+    assert drawn(True)  # None is left: any other one.
 
 
 def test_a_wish_from_the_quiz_stays_true_in_a_board_game(conn):  # noqa: F811
