@@ -2454,6 +2454,15 @@ def test_the_own_one_of_the_child_is_the_answer():
         assert humor.judge_guess(player(_riddle(rid)), said).action != "correct", (rid, said)
 
 
+def test_the_marks_of_the_child_count_not_those_of_the_model(talk):  # noqa: F811
+    real, b, say = talk
+    for said, topic, right in (("Hárman. Nagyapa, apa, fiú.", "Hárman, nagyapa, apa, fiú", True), ("Hárman. Négyen.", "Hárman, négyen", False)):
+        real.active_riddle = _riddle("r0267")
+        say(said, [("start_mode", dict(kind="move", topic=topic))])
+        assert (real.active_riddle is None or real.active_riddle.item["id"] != "r0267") == right, said
+        play(real)
+
+
 def test_an_explanation_after_the_answer_does_not_spoil_it():
     """r0267: "Hárman. Nagyapa, apa, fiú." was judged wrong."""
     for rid, said in (("r0267", "Hárman. Nagyapa, apa, fiú."), ("r0016", "Kutya! Nálunk is van."), ("r0016", "Kutya, mert mindig ugat."), ("r0016", "A kutya! Zsófi!"),

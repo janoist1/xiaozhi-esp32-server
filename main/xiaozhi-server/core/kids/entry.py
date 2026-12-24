@@ -172,6 +172,8 @@ def _begin(conn, wanted, text, speaker, counted=None):
         if not game:
             return _next_round(conn, services, text, speaker)
         said = wanted.topic or wanted.answer
+        if isinstance(game, humor.Riddle) and "?" not in text and fold(said) == fold(humor._transcript(text)):
+            said = humor._transcript(text)  # The same words: the child's own marks count. "Hárman. Nagyapa, apa, fiú." is one answer, with commas alone it is a list.
         if remarks.objects(game, text) and remarks.is_missed(game, said):
             return None  # The model says why it does not fit (state.py).
         still = replace(game, talked=False) if getattr(game, "offered", None) else None  # The half place said before counts in this turn, too.
