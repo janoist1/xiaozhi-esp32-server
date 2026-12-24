@@ -1027,10 +1027,11 @@ class ConnectionHandler:
                 message.is_temporary = True
                 self.dialogue.put(message)
 
+        eyes = "😍 " if (self.features or {}).get("emoji", True) else ""
         example(1, "Képzeld, ma láttam egy sünit a kertben!", "direct_answer",
-                {"response": "😍 De jó! A sünik este bogarakat keresgélnek, és közben hangosan szuszognak."}, "Elmondtad.")
+                {"response": f"{eyes}De jó! A sünik este bogarakat keresgélnek, és közben hangosan szuszognak."}, "Elmondtad.")
         if "handle_exit_intent" in tool_names:
-            example(2, "Jó éjt, Robi!", "handle_exit_intent", {"say_goodbye": "😴 Jó éjt, szép álmokat!"}, "Elköszöntél.")
+            example(2, "Jó éjt, Robi!", "handle_exit_intent", {"say_goodbye": "Jó éjt, szép álmokat!"}, "Elköszöntél.")
 
         self.logger.bind(tag=TAG).debug("已注入工具调用 few-shot 示例")
 
