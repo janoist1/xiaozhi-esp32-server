@@ -745,14 +745,14 @@
    "Nézem a játékot...",
    "Nézzük csak, hol tartunk...",
    "Várj csak, nézem...",
-   "Hadd nézzem meg jobban..."
+   "Hmm, mi is van itt..."
   ],
   "filler.tale": [
    "Hmm, mesék, mesék...",
    "Lapozok egyet gondolatban...",
-   "Hadd gondolkozzam egy kicsit...",
+   "Várj csak egy kicsit...",
    "Hogy is van ez...",
-   "Jár az agyam..."
+   "Lássuk csak, lássuk..."
   ],
   "filler.draw": [
    "Elképzelem magamban...",
@@ -762,11 +762,11 @@
    "Milyen is lehet ez..."
   ],
   "filler.learn": [
-   "Ezt végiggondolom...",
-   "Nézzük csak szép sorban...",
-   "Átfutom magamban...",
+   "Hmm, várj csak...",
+   "Na, nézzük csak...",
+   "Gondolkodom egy kicsit...",
    "Egy kis fejtörés...",
-   "Ezt alaposan megnézem..."
+   "Hmm, csak egy pillanat..."
   ],
   "filler": [
    "Hmm, gondolkodom...",
