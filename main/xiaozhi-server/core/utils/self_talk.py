@@ -19,9 +19,9 @@ from core.utils.spoken_dedupe import MIN_WORDS, _norm
 
 FALLBACK = "Hoppá, most belezavarodtam. Mondd el még egyszer, kérlek!"
 
-_NAMES = ("think", "thinking", "thought", "reasoning")
+_NAMES = ("think", "thinking", "thought", "thoughts", "reasoning", "reflection", "scratchpad")
 _CALLS = ("function_calls", "function_call", "tool_calls", "tool_call", "tool_use", "tool_result", "invoke", "parameter")
-_TAG = re.compile(rf"<(/?)(?:({'|'.join(_NAMES)})|(?:\w{{1,12}}:)?({'|'.join(_CALLS)})(?:\s[^<>]{{0,200}}|/)?)>", re.I)
+_TAG = re.compile(rf"<(/?)(?:\w{{1,12}}:)?(?:({'|'.join(_NAMES)})|({'|'.join(_CALLS)}))(?:\s[^<>]{{0,200}}|/)?>", re.I)
 _LONGEST = 240  # Characters of a tag.
 _END = re.compile(r"[.!?…\n]+[\"”»)]*\s*")
 _LEAD = re.compile(r"[^\w<]+")
@@ -46,9 +46,9 @@ def _may_be_tag(text):
     name = re.match(r"\S*", text[1:].removeprefix("/").lower())[0]
     _, colon, rest = name.partition(":")
     if len(name) < len(text[1:].removeprefix("/")):  # Attributes follow.
-        return (rest if colon else name) in _CALLS
+        return (rest if colon else name) in _NAMES + _CALLS
     if colon:
-        return any(call.startswith(rest) for call in _CALLS)
+        return any(tag.startswith(rest) for tag in _NAMES + _CALLS)
     return any(tag.startswith(name) for tag in _NAMES + _CALLS) or re.fullmatch(r"\w{1,12}", name) is not None  # Or a prefix, as in "<ns:invoke>".
 
 

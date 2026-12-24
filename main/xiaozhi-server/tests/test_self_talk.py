@@ -209,3 +209,67 @@ def test_a_held_word_is_spoken_before_the_error_line(board):
         raise TimeoutError
 
     assert streams(board)(broken())[0].startswith("Szia! Let me")
+
+
+@pytest.mark.parametrize("tags", [("<thinking type=\"x\">", "</thinking>"), ("<ns:think>", "</ns:think>"), ("<Think >", "</Think >"), ("<thoughts>", "</thoughts>"),
+                                  ("<scratchpad>", "</scratchpad>"), ("<reflection>", "</reflection>")])
+def test_other_forms_of_a_think_tag(tags):
+    for sizes in ((1,), (2, 5), (7,), (10000,)):
+        assert run(f"Szia! {tags[0]}The secret plan.{tags[1]} Jól vagyok.", sizes)[0].split() == ["Szia!", "Jól", "vagyok."]
+        assert run(f"Szia! {tags[0]}The secret plan. Never closed.", sizes)[0].strip() == "Szia!"
+
+
+def direct(board, text, width=6, before=None, judged=False):
+    """A direct_answer streamed as arguments, without or with an open board: spoken text and what is kept."""
+    import json
+    from types import SimpleNamespace as NS
+    from unittest.mock import Mock
+
+    from tests.test_llm_guard import make_connection
+
+    _, conn = make_connection()
+    conn.intent_type, conn.features, conn.system_introduced_speakers = "function_call", {"emoji": False}, set()
+    conn.func_handler, stored = Mock(), []
+    conn.func_handler.get_functions.return_value = []
+    conn.tts.get_tts_text, conn.tts.store_tts_text = lambda sid: "".join(stored) or before, lambda sid, said: stored.append(said)
+    conn._say_judged = Mock(return_value=judged)
+    arguments = json.dumps({"response": text}, ensure_ascii=False)
+
+    def merge(calls, new):
+        if not calls:
+            calls.append({"id": "1", "name": "direct_answer", "arguments": ""})
+        calls[0]["arguments"] += new
+    conn._merge_tool_calls = merge
+    stream = [(None, arguments[i:i + width]) for i in range(0, len(arguments), width)]
+    if board:
+        conn._board_response(iter(stream), frozenset({"board_show"}), [], Mock(), 0, None, conn.sentence_id)
+    else:
+        conn.llm.response_with_functions.return_value = iter(stream)
+        conn.chat("Hogy telt a napod?")
+    return "".join(m.content_detail for m in conn.tts.tts_text_queue.queue if m.sentence_type == "middle"), "".join(stored), conn
+
+
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("width", [3, 11, 5000])
+def test_a_direct_answer_is_filtered_too(board, width):
+    spoken, kept, conn = direct(board, "Szia, Peti! <think>The user asks how my day was.</think> Jól vagyok.", width)
+    for text in (spoken, kept):
+        assert "".join(text.split()) == "Szia,Peti!Jólvagyok."
+    assert "Dropped self-talk" in str(conn.logger.mock_calls) and "how my day" not in str(conn.logger.mock_calls)
+
+
+@pytest.mark.parametrize("board", [False, True])
+def test_a_direct_answer_of_thoughts_only_is_no_silence(board):
+    from core.utils.self_talk import FALLBACK
+
+    assert direct(board, "<think>The user asks how")[:2] == (FALLBACK, FALLBACK)
+    assert direct(board, "<think>The user asks how", judged=True)[0] == ""
+    assert direct(board, "<think>done</think>", before="Felkapcsoltam.")[0] == ""
+
+
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("width", [1, 4, 5000])
+def test_an_ordinary_direct_answer_is_whole(board, width):
+    text = "Szia! Jól vagyok, és te? Let me"
+    spoken, kept, _ = direct(board, text, width)
+    assert kept == text and "".join(spoken.split()) == "".join(text.split())

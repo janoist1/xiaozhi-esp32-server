@@ -2010,16 +2010,16 @@ class ConnectionHandler:
                             if da_text and len(da_text) > sent_len:
                                 safe_end = max(sent_len, len(da_text) - _DA_STREAM_BUFFER)
                                 if safe_end > sent_len:
-                                    new_part = da_text[sent_len:safe_end]
+                                    new_part = self._direct_part(tc, da_text[sent_len:safe_end])
+                                    tc["_da_sent"] = safe_end  # Also when it is held back or dropped.
                                     # 清理 delta 中可能泄漏的 JSON 闭合垃圾
                                     # The filtered stream already contains decoded text. Preserve
                                     # its spaces so the emitted prefix matches _da_sent exactly.
                                     if tags is None:
-                                        new_part = self._clean_response_garbage(new_part)
+                                        new_part = self._clean_direct_part(tc, new_part)
                                     if new_part:
                                         if self._turn_cancelled(current_sentence_id):
                                             return True
-                                        tc["_da_sent"] = safe_end
                                         self._judged_begun = current_sentence_id
                                         self.tts.tts_text_queue.put(
                                             TTSMessageDTO(
@@ -2142,7 +2142,7 @@ class ConnectionHandler:
                         if da_response:
                             # Flush the unsent tail.
                             sent_len = tc.get("_da_sent", 0)
-                            remaining = da_response[sent_len:]
+                            remaining, da_response = self._direct_rest(tc, da_response, sent_len, bool(real_tool_calls), current_sentence_id)
                             if remaining:
                                 remaining = self._clean_response_garbage(remaining)
                                 if remaining:
@@ -2159,6 +2159,8 @@ class ConnectionHandler:
                             # Store the reply in history.
                             if self._turn_cancelled(current_sentence_id):
                                 return True
+                            if not da_response:
+                                continue
                             da_response = self._clean_response_garbage(da_response)
                             self.tts.store_tts_text(current_sentence_id, da_response)
                             self.dialogue.put(Message(role="assistant", content=da_response))
@@ -2380,18 +2382,17 @@ class ConnectionHandler:
                         if da_text and len(da_text) > sent_len:
                             safe_end = max(sent_len, len(da_text) - _DA_STREAM_BUFFER)
                             if safe_end > sent_len:
-                                new_part = da_text[sent_len:safe_end]
+                                new_part = self._direct_part(tc, da_text[sent_len:safe_end])
+                                tc["_da_sent"] = safe_end  # Also when it is held back or dropped, or inside a marker.
                                 # The filtered stream already contains decoded text. Preserve
                                 # its spaces so the emitted prefix matches _da_sent exactly.
                                 if marks:
                                     new_part = marks.push(new_part)  # Before the clean-up, which takes "]]" for JSON.
-                                    tc["_da_sent"] = safe_end  # Also inside a marker, when there is nothing to say.
                                 if tags is None:
-                                    new_part = self._clean_response_garbage(new_part)
+                                    new_part = self._clean_direct_part(tc, new_part)
                                 if new_part:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
-                                    tc["_da_sent"] = safe_end
                                     self._judged_begun = current_sentence_id
                                     self.tts.tts_text_queue.put(
                                         TTSMessageDTO(
@@ -2483,7 +2484,7 @@ class ConnectionHandler:
                         if da_response:
                             # 刷新流式缓冲区中未发送的部分
                             sent_len = tc.get("_da_sent", 0)
-                            remaining = da_response[sent_len:]
+                            remaining, da_response = self._direct_rest(tc, da_response, sent_len, bool(real_tool_calls), current_sentence_id)
                             if marks:
                                 remaining = marks.push(remaining) + marks.finish()
                             if remaining:
@@ -2502,6 +2503,8 @@ class ConnectionHandler:
                             # 写入对话历史
                             if self._turn_cancelled(current_sentence_id):
                                 return True
+                            if not da_response:
+                                continue
                             if marks:
                                 da_response = kids_boards.without_marks(da_response)
                             da_response = self._clean_response_garbage(da_response)
@@ -2678,6 +2681,33 @@ class ConnectionHandler:
             # After a judged move its result is said: the move has counted, so the child has nothing to repeat.
             if talk.lost and not tool_call_flag and not self.tts.get_tts_text(sentence_id) and not self._say_judged(sentence_id):
                 speak(FALLBACK)
+
+    @staticmethod
+    def _direct_part(call, text):
+        """The next piece of a streamed direct_answer, without the model's self-talk."""
+        return call.setdefault("_talk", SelfTalk()).push(text)
+
+    def _clean_direct_part(self, call, text):
+        """A piece that is only a space or a quotation mark waits for the next one: alone it would be taken for JSON."""
+        text = call.pop("_blank", "") + text
+        cleaned = self._clean_response_garbage(text)
+        if text and not cleaned:
+            call["_blank"] = text
+        return cleaned
+
+    def _direct_rest(self, call, text, sent, more_calls, sentence_id):
+        """The end of a direct_answer: (what is still to be said, the whole answer for the history), without self-talk."""
+        rest = call.pop("_blank", "") + self._direct_part(call, text[sent:])
+        talk = call["_talk"]
+        rest += talk.finish()
+        if not talk.dropped:
+            return rest, text
+        self.logger.bind(tag=TAG).warning(f"Dropped self-talk of the model: {talk.dropped} characters")
+        if talk.lost:  # As in _after_self_talk.
+            silent = not more_calls and not self.tts.get_tts_text(sentence_id) and not self._say_judged(sentence_id)
+            return (FALLBACK, FALLBACK) if silent else ("", "")
+        whole = SelfTalk()
+        return rest, whole.push(text) + whole.finish()
 
     def _finish_response(self, response_message, depth, current_sentence_id):
         # 存储对话内容
