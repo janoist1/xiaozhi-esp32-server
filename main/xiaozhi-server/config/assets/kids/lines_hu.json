@@ -252,6 +252,15 @@
    "Bocsi, ezt el kellett állnom!",
    "Figyelek ám, jó terv volt!"
   ],
+  "ttt.half.row": [
+   "Balra, középre vagy jobbra tegyem?"
+  ],
+  "ttt.half.column": [
+   "Felülre, középre vagy alulra tegyem?"
+  ],
+  "ttt.half.corner": [
+   "{one} vagy {other} sarokba tegyem?"
+  ],
   "ttt.taken.yours": [
    "{cell} már a tiéd, ott van az X-ed. Válassz egy üres mezőt!",
    "Oda már tettél egy X-et, {cell} a tiéd. Melyik legyen helyette?",

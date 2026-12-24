@@ -5,6 +5,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from core import kids
 from core.kids import library, played, quiz, remarks, wish
@@ -140,6 +141,7 @@ _PLACE_FILLERS = frozenset(
 class TicTacToe(Live):
     cells: tuple = (None,) * 9
     robot_first: bool = False
+    offered: tuple | None = field(default=None, compare=False)  # ("row" or "col", its index, whether a corner): the half in our question about the other half, until the next turn
 
     kind = TICTACTOE
 
@@ -186,6 +188,49 @@ def place(text):
     return next(iter(found)) if len(found) == 1 and _PLACE_FILLERS.issuperset(rest) else None
 
 
+def _directions(text):
+    """The directions in a sentence that says nothing else, as {("row" or "col", index)}, the middle as (None, 1), else None."""
+    said = set()
+    for word in fold(text).split():
+        if side := _SIDE.get(word) or _SIDE.get(re.sub(r"(?:ra|re|ba|be|t)$", "", word)):
+            said.add(side)
+        elif _MIDDLE.fullmatch(word):
+            said.add((None, 1))
+        elif word not in _PLACE_FILLERS:
+            return None
+    return said
+
+
+def place_in(game, text):
+    """place(), or the cell that the missing half completes after our question: "Alulra!" "Balra, középre vagy jobbra tegyem?" "Jobbra!"."""
+    said = game.offered and _directions(text)
+    if not said or len(said) > 1:
+        return place(text)
+    (held, line, corner), (axis, index) = game.offered, *said
+    if axis == held or axis is None and corner or "inkabb" in fold(text).split():
+        return None
+    return line * 3 + index if held == "row" else line + index * 3
+
+
+def _ask_other_half(game, text):
+    """Our question when only a row or a side was said: "Oda alulra! A sarokba!". None when it is not certain, or was asked just now."""
+    words, said = fold(text).split(), _directions(text)
+    if not said or len(said) > 1 or (None, 1) in said:
+        return None
+    (axis, line), noun = *said, any(re.match(r"oldal|resz|sar[ok]|sor|szel", word) for word in words)
+    if not noun and {"jobb", "fel", "le"}.intersection(words) or game.offered and game.offered[:2] == (axis, line):  # "Az jobb!" only likes something.
+        return None
+    corner = any(word.startswith("sarok") for word in words)
+    if all(game.cells[line * 3 + i if axis == "row" else line + i * 3] for i in ((0, 2) if corner else (0, 1, 2))):
+        return None
+    if corner:
+        one, other = ("A bal", "a jobb") if axis == "row" else ("A felső", "az alsó")
+        ask = game.lines.say("ttt.half.corner", one=one, other=other)
+    else:
+        ask = game.lines.say("ttt.half.row" if axis == "row" else "ttt.half.column")
+    return humor.RiddleMove("game_unclear", ask, replace(game, unclear=0, offered=(axis, line, corner)))
+
+
 def reply(cells, band, rng=random):
     """The robot's cell. Small children meet a careless opponent, older ones one that can still be beaten."""
     free = [i for i, c in enumerate(cells) if not c]
@@ -204,9 +249,9 @@ def _put(cells, index, who):
     return (*cells[:index], who, *cells[index + 1:])
 
 
-def _place_beside(text):
+def _place_beside(text, read=place):
     """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
-    return _beside(text, place, lambda part: _CELL.search(part) or not _SIDE.keys().isdisjoint(part.split()))
+    return _beside(text, read, lambda part: _CELL.search(part) or not _SIDE.keys().isdisjoint(part.split()))
 
 
 def _beside(text, read, moves):
@@ -223,9 +268,13 @@ def _beside(text, read, moves):
 
 def _place_move(game, text, rng):
     counts = quiz.left_of(text)
-    index = place(counts)
+    read = partial(place_in, game)
+    index = read(counts)
     if index is None:
-        index = _place_beside(counts)
+        index = _place_beside(counts, read)
+    asks, game = index is None and _ask_other_half(game, counts), replace(game, offered=None)
+    if asks:
+        return asks
     if index is None:
         if counts != text and _CELL.search(fold(text)) and not _CELL.search(fold(counts)):  # "B2! Mégse!"
             return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
@@ -683,8 +732,7 @@ def route(game, transcript, *, rng=random):
     step = _place_move(game, text, rng) if isinstance(game, TicTacToe) else _open_cards(game, text)
     if step:
         return step
-    if isinstance(game, Memory):
-        game = replace(game, offered=None)
+    game = replace(game, offered=None)
     if humor._REPEAT.fullmatch(words) or _WHERE.fullmatch(words):
         return move("game_repeat", _where_tictactoe(game) if isinstance(game, TicTacToe) else _where_memory(game), game)
     if humor._waits(words):

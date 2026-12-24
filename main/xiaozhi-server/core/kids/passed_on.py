@@ -44,8 +44,8 @@ def supported(game, move, sentence):
                 sentence = re.sub(rf"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?(?:(?:{parts})\b\s*)+", " nem ", sentence)
     whole, sentence = sentence, _without(_DENIED, sentence, move)
     words = fold(sentence).split()
-    if isinstance(game, games.TicTacToe) and (cell := games.place(move)) is not None:
-        return _cell_said(cell, words, "á" in re.findall(r"\w+", sentence))
+    if isinstance(game, games.TicTacToe) and (cell := games.place_in(game, move)) is not None:
+        return _cell_said(cell, words, "á" in re.findall(r"\w+", sentence), game.offered)
     if isinstance(game, games.Memory) and (numbers := games.cards_said(move, len(game.cards))):
         if len(set(numbers)) > 2 and {"vagy", "inkabb"}.intersection(words):
             return False  # One pair or the other: they have to say which.
@@ -163,8 +163,8 @@ def _joined(wanted, words):
     return any(SequenceMatcher(None, wanted, said).ratio() >= 0.8 for said in (*words, *map("".join, zip(words, words[1:]))))
 
 
-def _cell_said(cell, words, letter_a):
-    """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
+def _cell_said(cell, words, letter_a, held=None):
+    """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre". held: the half said a turn before (TicTacToe.offered)."""
     words = games.by_the_middle(" ".join(words)).split()
     if {"fole", "folott", "ala", "alatt", "melle", "mellett"}.intersection(words):
         return False  # "B2 fölé", "az X alá": the model has to ask which one is meant.
@@ -178,6 +178,8 @@ def _cell_said(cell, words, letter_a):
         rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
         if side := games._SIDE.get(word) or games._SIDE.get(stem):
             (columns if side[0] == "col" else rows).add(side[1])
+    if held and not (lines := rows if held[0] == "row" else columns):
+        lines.add(held[1])
     if any(map(games._MIDDLE.fullmatch, words)):  # "Fent középen": the middle is what the other word leaves open.
         both = bool(columns) == bool(rows)
         columns, rows = columns | {1} if both or not columns else columns, rows | {1} if both or not rows else rows

@@ -26,7 +26,7 @@ SNAIL = next(r for r in humor._catalog("riddles") if r["id"] == "r0001")
 SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}, "who.hello": {"name"}, "memory.start": {"count", "pairs"}, "memory.won": {"tries"}, "memory.range": {"count"},
          "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
-SLOTS |= {"group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
+SLOTS |= {"ttt.half.corner": {"one", "other"}, "group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
 EXAMPLES = {"ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
 
@@ -1779,3 +1779,65 @@ def test_the_model_may_pass_on_two_pairs_but_not_an_alternative():
     assert passed_on.supported(memory(), both, "Hű, várj csak, egy és négy az alma, kettő és öt meg a kutya, én emlékszem!")
     for said in ("Egy és négy, vagy inkább kettő és öt, nem is tudom!", "Egy és négy, nem, kettő és öt!"):
         assert not passed_on.supported(memory(), both, said), said
+
+
+# --- A place said in two halves ---------------------------------------------------------------------------------------------
+
+def halves(first, *then, game=None):
+    """The last move after these sentences, each of them a turn that the server or the model answers."""
+    real = player(game or tictactoe())
+    for text in (first, *then):
+        move = humor.current_move(real, text)
+        real.active_riddle = move.game
+    return move
+
+
+@pytest.mark.parametrize("first, line, then, cell", [
+    ("Oda alulra! A sarokba!", "corner", "Jobbra!", "C3"), ("Alulra!", "row", "Jobbra!", "C3"), ("Ott fent!", "row", "Középre!", "B1"), ("Az alsó sorba!", "row", "Hát, a közepére!", "B3"),
+    ("A jobb oldalra!", "column", "Középre!", "C2"), ("Balra!", "column", "Lent!", "A3"), ("A jobb sarokba!", "corner", "A felsőbe!", "C1"), ("Fent!", "row", "Balra! Nyerek!", "A1"),
+    ("Fent!", "row", "B2!", "B2"), ("Fent!", "row", "Lent jobbra!", "C3")])
+def test_a_place_may_come_in_two_halves(first, line, then, cell):
+    asked = halves(first)
+    assert asked.action == "game_unclear" and has(asked.text, f"ttt.half.{line}") and asked.game.cells == (None,) * 9
+    move = halves(first, then)
+    assert move.action == "game_move" and move.game.cells.count("X") == 1 and move.game.cells[games.place(cell)] == "X" and move.game.offered is None
+
+
+@pytest.mark.parametrize("then", [("Képzeld, van egy kutyám!", "Jobbra!"), ("Öö...", "Jobbra!"), ("Nem alulra!", "Jobbra!"), ("Nem! Jobbra!",), ("Inkább jobbra!",), ("Inkább középre!",), ("Alulra!",),
+                                  ("Jobbra vagy balra!",), ("Fent!",), ("Mi a helyzet?", "Jobbra!"), ("Az X mellé!", "Jobbra!")])
+def test_half_a_place_is_forgotten(then):
+    move = halves("Alulra!", *then)
+    assert move.action in ("game_unclear", "game_talk") and move.game.cells == (None,) * 9, then
+
+
+def test_after_a_corner_the_middle_is_no_answer():
+    assert halves("Alulra, a sarokba!", "Középre!").action == "game_talk"
+
+
+def test_half_a_place_is_forgotten_after_a_move():
+    game = halves("Alulra!", "B2!", game=tictactoe(cells=(None,) * 9)).game
+    assert humor.current_move(player(game), "Jobbra!").game.cells == game.cells
+
+
+@pytest.mark.parametrize("text", ["Az jobb!", "Jobb lesz így!", "Fel!", "Fent van a macska a fán!", "Nem alulra!", "Alulra vagy fentre!", "A bal oldalon van a kutyám.", "Alulra, fáj a hasam!"])
+def test_no_half_is_heard_where_none_is_certain(text):
+    assert halves(text).action == "game_talk" and halves(text).game.offered is None
+
+
+def test_a_full_row_is_not_asked_about():
+    assert halves("Alulra!", game=tictactoe(cells=(None, None, None, None, None, None, "X", "O", "X"))).action == "game_talk"
+
+
+def test_the_model_may_pass_on_the_other_half(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    for sentence, topic, cell in (("Jobbra, ahol a süni lakik!", "jobbra", "C3"), ("Jobbra, ahol a süni lakik!", "C3", "C3"), ("Középre, ahol a süni lakik!", "középre", "B3"),
+                                  ("Nem alulra! Jobbra, ahol a süni lakik!", "C3", None), ("Ahol a süni lakik!", "C3", None)):
+        real.active_riddle = tictactoe(last_move=time.monotonic())
+        say("Alulra!")
+        play(real)
+        assert real.active_riddle.offered == ("row", 2, False)
+        say(sentence, [("start_mode", dict(kind="move", topic=topic))], "Hová tegyem?")
+        play(real)
+        cells = real.active_riddle.cells
+        assert cells.count("X") == bool(cell) and (not cell or cells[games.place(cell)] == "X"), (sentence, topic)

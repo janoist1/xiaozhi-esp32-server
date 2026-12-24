@@ -699,6 +699,7 @@ def current_move(conn, text, game=None):
         return RiddleMove(requested_tool(text, previous) or "ordinary")
     config = getattr(conn, "config", {})
     open_ = replace(game, offered=None) if getattr(game, "offered", None) is not None else game  # A suggested card is only for this answer.
+    game = open_ if game.talked else game
     commands = (config.get("wakeup_words"), getattr(conn, "cmd_exit", config.get("exit_commands")),
                 (config.get("barge_in") or {}).get("phrases"))
     words = fold(_transcript(text))
@@ -727,7 +728,8 @@ def current_move(conn, text, game=None):
     else:
         move = _transcript(text).strip() and _still_thinking(open_) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
-        return RiddleMove("game_talk", "", replace(open_, talked=True, talked_at=time.monotonic()))
+        kept = game if isinstance(getattr(game, "offered", None), tuple) and not remarks.replaces(said) else open_  # The model may pass on the other half of a place.
+        return RiddleMove("game_talk", "", replace(kept, talked=True, talked_at=time.monotonic()))
     return move
 
 
