@@ -278,6 +278,8 @@ def _beside(text, read, moves):
 
 def _place_move(game, text, rng):
     counts = quiz.left_of(text)
+    if counts != text:
+        game = replace(game, offered=None)  # "Alulra!" "Mégse! Jobbra!": the half is taken back, too.
     read = partial(place_in, game)
     index = read(counts)
     if index is None:

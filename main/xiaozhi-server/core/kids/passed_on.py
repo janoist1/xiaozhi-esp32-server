@@ -51,7 +51,7 @@ def supported(game, move, sentence):
         letter_a = "á" in re.findall(r"\w+", sentence)
         return _cell_said(cell, words, letter_a) or bool(held) and _cell_said(cell, words, letter_a, held)
     if isinstance(game, games.Memory) and (numbers := games.cards_said(move, len(game.cards))):
-        if len(set(numbers)) > 2 and {"vagy", "inkabb"}.intersection(words):
+        if len(set(numbers)) > 2 and (taken_back or {"vagy", "vagyis"}.intersection(words)):
             return False  # One pair or the other: they have to say which.
         return set(numbers) <= {n for word in words for n in games.card_numbers(word, len(game.cards))}
     secret = game.riddle.item if isinstance(game, games.WordGame) else game.item if isinstance(game, humor.Riddle) else None
@@ -89,6 +89,8 @@ def half_said(sentence):
     """("row" or "col", index) when the sentence names one direction and no other, else None: "Nem, fent, ahol a kutyám alszik!"."""
     left = _left(quiz.left_of(sentence.lower()))
     words = fold(left).split()
+    if not any(re.match(r"oldal|resz|sar[ok]|sor|szel", word) for word in words):
+        words = [word for word in words if word not in ("jobb", "fel", "le")]  # "Ma jobb napom van!"
     sides = {side for word in words if (side := games._SIDE.get(word) or games._SIDE.get(re.sub(r"(?:ra|re|ba|be|t)$", "", word)))}
     return sides.pop() if len(sides) == 1 and not remarks.replaces(left) and not any(map(games._MIDDLE.fullmatch, words)) else None
 
@@ -184,10 +186,11 @@ def _cell_said(cell, words, letter_a, held=None):
         return True
     columns, rows = set(), set()
     for word in words:
-        if word in games._COLUMN and (word != "a" or letter_a):  # else the article
+        if not held and word in games._COLUMN and (word != "a" or letter_a):  # else the article
             columns.add(games._COLUMN[word])
         stem = re.sub(r"(?:ra|re|ba|be|t)$", "", word)
-        rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
+        if not held:  # "Balra!" "Két kutyám van!": only a direction completes the other half.
+            rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
         if side := games._SIDE.get(word) or games._SIDE.get(stem):
             (columns if side[0] == "col" else rows).add(side[1])
     if held and not (lines := rows if held[0] == "row" else columns):

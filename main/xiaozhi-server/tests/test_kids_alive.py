@@ -1790,7 +1790,7 @@ def test_the_model_may_pass_on_two_pairs_but_not_an_alternative():
     both = "egy és négy, kettő és öt"
     assert "two pairs" in state.block(player(memory(last_move=time.monotonic()))) and "two pairs" not in state.block(player(memory(shown=(0,))))
     assert passed_on.supported(memory(), both, "Hű, várj csak, egy és négy az alma, kettő és öt meg a kutya, én emlékszem!")
-    for said in ("Egy és négy, vagy inkább kettő és öt, nem is tudom!", "Egy és négy, nem, kettő és öt!"):
+    for said in ("Egy és négy, vagy inkább kettő és öt, nem is tudom!", "Egy és négy, nem, kettő és öt!", "Egy és négy! Ne, kettő és öt!", "Egy és négy, mégis kettő és öt!", "Egy és négy. Vagyis kettő és öt."):
         assert not passed_on.supported(memory(), both, said), said
 
 
@@ -1817,10 +1817,17 @@ def test_a_place_may_come_in_two_halves(first, line, then, cell):
 
 
 @pytest.mark.parametrize("then", [("Képzeld, van egy kutyám!", "Jobbra!"), ("Öö...", "Jobbra!"), ("Nem alulra!", "Jobbra!"), ("Nem! Jobbra!",), ("Inkább jobbra!",), ("Inkább középre!",), ("Alulra!",),
-                                  ("Jobbra vagy balra!",), ("Fent!",), ("Mi a helyzet?", "Jobbra!"), ("Az X mellé!", "Jobbra!")])
+                                  ("Jobbra vagy balra!",), ("Fent!",), ("Mi a helyzet?", "Jobbra!"), ("Az X mellé!", "Jobbra!"),
+                                  ("Mégse! Jobbra!",), ("Bocs, tévedtem, jobbra!",), ("Rosszul mondtam! Jobbra!",)])
 def test_half_a_place_is_forgotten(then):
     move = halves("Alulra!", *then)
     assert move.action in ("game_unclear", "game_talk") and move.game.cells == (None,) * 9, then
+
+
+@pytest.mark.parametrize("first, then, cells", [("Alulra!", "Meggondoltam magam, középre!", "B2"), ("Balra!", "Tévedtem! Fent!", None)])
+def test_after_a_half_was_taken_back_only_the_new_words_count(first, then, cells):
+    marks = halves(first, then).game.cells
+    assert marks.count("X") == bool(cells) and (not cells or marks[games.place(cells)] == "X")
 
 
 def test_after_a_corner_the_middle_is_no_answer():
@@ -1861,6 +1868,8 @@ def test_the_model_may_pass_on_the_other_half(talk):  # noqa: F811
     ("Fent, ahol a süni lakik!", "Lent jobbra, ahol az ablak!", "C1", None), ("Fent, ahol a süni lakik!", "Jobbra, ahol az ablak!", "C3", None),
     ("Fent, ahol a süni lakik!", "Nem fent! Jobbra, ahol az ablak!", "C1", None), ("Nem fent van a süni!", "Jobbra, ahol az ablak!", "C1", None),
     ("Fent vagy lent lakik a süni?", "Jobbra, ahol az ablak!", "C1", None), ("Fent, ahol a süni lakik!", "Nézd, ott az ablak!", "C1", None),
+    ("Ma jobb napom van!", "Fent, ahol az ablak!", "C1", None), ("Le kell mennem vacsorázni!", "Jobbra, ahol az ablak!", "C3", None), ("A jobb oldalon, tudod, ahol a süni lakik!", "Fent, ahol az ablak!", "C1", "C1"),
+    ("Balra, ahol a süni lakik!", "Két kutyám van!", "A2", None),
     ("Fent, ahol a süni lakik!", "Középre, ahol az ablak!", "középre", "B2")])
 def test_the_model_may_join_two_halves_said_in_two_turns(talk, before, sentence, topic, cell):  # noqa: F811
     real, b, say = talk
@@ -1876,7 +1885,7 @@ def test_the_model_may_join_two_halves_said_in_two_turns(talk, before, sentence,
 def test_the_model_joins_no_half_from_two_turns_ago_or_before_a_move(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
-    for between in ("Képzeld, van egy kutyám!", "A2!"):
+    for between in ("Képzeld, van egy kutyám!", "A2!", "Nem!"):
         real.active_riddle = tictactoe(last_move=time.monotonic(), cells=(None,) * 9)
         say("Fent, ahol a süni lakik!", "Melyik oldalra?")
         say(between, "De jó!")

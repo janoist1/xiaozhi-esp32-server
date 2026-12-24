@@ -843,6 +843,8 @@ def _own_wish(conn, group, text):
 
 def _wished(group, index, step):
     player = group.players[index]
+    if step < 0 and player.listener.hard and group.mode != "quiz":
+        step -= 1  # As in modes._wished.
     harder = replace(player, level=player.level + step)
     real = harder.listener.band != player.listener.band or group.mode == "quiz" and harder.listener.hard != player.listener.hard
     return group.updated(index, level=harder.level) if real else group

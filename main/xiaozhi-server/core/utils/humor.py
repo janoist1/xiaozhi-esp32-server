@@ -714,6 +714,8 @@ def current_move(conn, text, game=None):
 
     said = without_hesitation(_transcript(text))
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
+        if getattr(open_, "heard", ()) and remarks.doubts(said):
+            open_ = replace(open_, heard=())  # "Fentre gondolsz?" "Nem!"
         return RiddleMove("game_talk", "", replace(open_, talked_at=time.monotonic()))
     if said:
         whole = said = remarks.without_reason(game, said)

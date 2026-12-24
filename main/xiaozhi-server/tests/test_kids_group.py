@@ -638,6 +638,12 @@ def test_beyond_the_last_band_a_player_gets_hard_questions(party):
     assert has(party.say("Könnyebbet!"), "level.down.asks") and not party.game.item.get("hard")
 
 
+def test_easier_beside_the_quiz_leads_out_of_the_last_band_at_once(party):
+    player = group.Player(name="Anna", age=15, level=1)
+    for mode, level in (("riddle", -1), ("quiz", 0)):
+        assert group._wished(group.Group(players=(player,), mode=mode), 0, -1).players[0].level == level, mode
+
+
 def test_a_tale_is_for_the_youngest(party):
     party.say("Marci és Panni vagyunk. Mesélj egy mesét!", "Egyszer volt, hol nem volt.")
     assert party.real.story_active and party.real.kids_story.listener.age == 5 and not party.real.kids_story.question
