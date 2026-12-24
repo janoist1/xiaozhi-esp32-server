@@ -1852,6 +1852,22 @@ def test_an_objection_in_the_quiz_reaches_the_model(talk, text):  # noqa: F811
     assert "\"hat\"" in state.block(real) and humor.current_move(player(question(gone=0)), "Miért nem a hat? Akkor nyolc!").action in ("quiz_right", "game_talk")
 
 
+def test_how_to_give_up_is_told_once_per_riddle():
+    game = humor.Riddle(WALL, time.monotonic())
+    first = humor.route_riddle(game, "burkol", sure=True)
+    second = humor.route_riddle(first.game, "zabál", sure=True)
+    assert has(first.text, "riddle.remind") and second.text in lines.catalog()["riddle.wrong"]
+    late = humor.route_riddle(replace(second.game, last_move=time.monotonic() - 60), "járólap", sure=True)
+    assert late.text in lines.catalog()["riddle.wrong"]
+    assert has(humor.route_riddle(replace(game, lines=first.game.lines), "burkol", sure=True).text, "riddle.remind")  # The next riddle.
+
+
+def test_no_reminder_right_after_the_one_for_unclear_words():
+    unclear = humor.route_riddle(humor.Riddle(WALL, time.monotonic()), "Brekeke zutty bumm trallala")
+    assert unclear.action == "unclear" and has(unclear.text, "riddle.remind")
+    assert humor.route_riddle(unclear.game, "burkol", sure=True).text in lines.catalog()["riddle.wrong"]
+
+
 HONEST = "Erről most nincs találós kérdésem, mondok egy másikat."
 
 

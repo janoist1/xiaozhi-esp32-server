@@ -159,6 +159,7 @@ class Riddle:
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)  # The model had the last word, so a bare "Igen" answers it.
     talked_at: float | None = field(default=None, compare=False)
+    reminded: bool = field(default=False, compare=False)  # how to go on was said in this riddle
     missed: str = field(default="", compare=False, repr=False)  # the last wrong guess
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
@@ -651,7 +652,7 @@ def _ask_again(game, unclear, words, lines=None):
         lead = "Semmi baj!" if unsure else lines.say("game.unclear") if lines else "Ezt sem értettem."
         return RiddleMove("unclear", f"{lead} {HINT_OFFER}", replace(game, asked_hint=True), talk)
     text = f"{lines.say('game.unclear')} {riddle_reminder(game)}" if lines else "Ezt nem értettem. Tippelj újra, vagy mondd, hogy feladom!"
-    return RiddleMove("unclear", text, game, talk)
+    return RiddleMove("unclear", text, replace(game, reminded=True), talk)
 
 
 def route_riddle(game, transcript, *, numbers=True, sure=False):
@@ -737,8 +738,8 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
         return _ask_again(game, unclear, words, lines)
     missed = replace(game, misses=game.misses + 1, missed=" ".join(word for word in _spoken(text) if fold(word) not in _GUESS_FILLERS))
     if lines:
-        remind = lines.teach("riddle.remind") or paused(game)
-        return RiddleMove("wrong", " ".join([lines.say("riddle.wrong"), *([riddle_reminder(game)] if remind else [])]), missed)
+        remind = not game.reminded and (lines.teach("riddle.remind") or paused(game))
+        return RiddleMove("wrong", " ".join([lines.say("riddle.wrong"), *([riddle_reminder(game)] if remind else [])]), replace(missed, reminded=game.reminded or remind))
     retry = ("Nem talált. Próbáld újra, vagy mondd, hogy feladom!",
              "Még nem az. Tippelj újra, vagy mondd, hogy feladom!",
              "Most nem találtad el. Próbálkozz újra, vagy mondd, hogy feladom!")
