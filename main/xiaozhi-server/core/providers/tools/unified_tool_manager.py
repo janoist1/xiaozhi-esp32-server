@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Any
 from core import board
 from core.agent_policy import allowed, isolated
 from config.logger import setup_logging
+from core.providers.tools import tool_failure
 from plugins_func.register import Action, ActionResponse
 from .base import ToolType, ToolDefinition, ToolExecutor
 
@@ -105,7 +106,7 @@ class ToolManager:
             if not tool_type:
                 return ActionResponse(
                     action=Action.NOTFOUND,
-                    response=f"工具 {tool_name} 不存在",
+                    response=tool_failure.FAILED,
                 )
 
             # 获取对应的执行器
@@ -113,7 +114,7 @@ class ToolManager:
             if not executor:
                 return ActionResponse(
                     action=Action.ERROR,
-                    response=f"工具类型 {tool_type.value} 的执行器未注册",
+                    response=tool_failure.FAILED,
                 )
 
             # 执行工具
@@ -129,7 +130,7 @@ class ToolManager:
         except Exception as e:
             error = "A tábla nem érhető el." if tool_name == "board_show" else str(e)
             self.logger.error(f"Tool {tool_name} failed: {error}")
-            return ActionResponse(action=Action.ERROR, response=error)
+            return ActionResponse(action=Action.ERROR, response=error if tool_name == "board_show" else tool_failure.FAILED)
 
     def get_supported_tool_names(self) -> List[str]:
         """获取所有支持的工具名称"""

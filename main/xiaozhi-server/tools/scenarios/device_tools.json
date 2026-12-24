@@ -18,15 +18,19 @@
  },
  {
   "name": "self.bag.contents",
-  "description": "What is ON the selected LED bag now: the titles of its animations and which ones are playing. Use for 'mi van a táskán?', 'mi megy most a táskán?'. Fast (cloud only, no Bluetooth).",
+  "description": "What is ON an LED bag: the titles of its animations and which ones are playing. Use for 'mi van a táskán?', 'mi megy most a táskán?'. The bag may be switched off. bag: the bag's name in the user's words if they said one ('Kamilla táskája', 'a névtelen'), one bag per call; else empty: the bag in use or the only switched-on one is taken, and if that is not clear, the result says what to ask.",
   "inputSchema": {
    "type": "object",
-   "properties": {}
+   "properties": {
+    "bag": {
+     "type": "string"
+    }
+   }
   }
  },
  {
   "name": "self.bag.light",
-  "description": "The LED bag's light: brightness and on/off ('legyen világosabb a táska', 'halványabban', 'kapcsold ki a táska fényét', 'kapcsold be a táskát'). action: up, down, off, on, or set (with level 1-4, 4 = brightest). off only darkens the display, the animations stay on it.",
+  "description": "The LED bag's light: brightness and on/off ('legyen világosabb a táska', 'halványabban', 'kapcsold ki a táska fényét', 'kapcsold be a táskát'). action: up, down, off, on, or set (with level 1-4, 4 = brightest). off only darkens the display, the animations stay on it. bag: the bag's name in the user's words if they said one ('Kamilla táskája', 'a névtelen'), one bag per call; else empty: the bag in use or the only switched-on one is taken, and if that is not clear, the result says what to ask.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -37,6 +41,9 @@
      "type": "integer",
      "minimum": 0,
      "maximum": 100
+    },
+    "bag": {
+     "type": "string"
     }
    },
    "required": [
@@ -61,7 +68,7 @@
  },
  {
   "name": "self.bag.magic",
-  "description": "Magic ('varázsolj'): draw a NEW animation from a text description with AI and put it on an LED bag. Use when the user says 'varázsolj a táskára ...' / 'varázsolj Kamilla táskájára ...' or asks to draw, create or generate a new picture or animation for the bag. It first checks that the bag is on and reachable (if several bags are on, the result asks which one: then self.bag.select and call magic again). It takes a while and runs in the background; the robot announces by itself when it is on the bag. description: what to draw, in the user's own words (Hungarian is fine), e.g. 'egy pillangó'. bag: optional bag name if the user named one, else empty. photo: true when the magic should be made from what the robot's CAMERA sees ('fotózd le, és varázsolj belőle animációt a táskára', 'varázsold a táskára ezt, amit mutatok'): the robot takes the picture at once, so call it when the user shows the thing; description is then optional (what to make of it, in the user's words).",
+  "description": "Magic ('varázsolj'): draw a NEW animation from a text description with AI and put it on an LED bag. Use when the user says 'varázsolj a táskára ...' / 'varázsolj Kamilla táskájára ...' or asks to draw, create or generate a new picture or animation for the bag. It first checks that the bag is on and reachable. It takes a while and runs in the background for that bag; to have the drawing on another bag too, use self.bag.show_anim with bag when it is ready. The robot announces by itself when it is on the bag. Then only the new one plays; the earlier ones stay stored on the bag (self.bag.play starts them on request). description: what to draw, in the user's own words (Hungarian is fine), e.g. 'egy pillangó'. bag: the bag's name in the user's words if they said one ('Kamilla táskája', 'a névtelen'), one bag per call; else empty: the bag in use or the only switched-on one is taken, and if that is not clear, the result says what to ask. photo: true when the magic should be made from what the robot's CAMERA sees ('fotózd le, és varázsolj belőle animációt a táskára', 'varázsold a táskára ezt, amit mutatok'): the robot takes the picture at once, so call it when the user shows the thing; description is then optional (what to make of it, in the user's words).",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -103,7 +110,7 @@
  },
  {
   "name": "self.bag.play",
-  "description": "Choose which animations ALREADY ON the LED bag play ('a pillangó menjen a táskán', 'a szív és a hóember menjen', 'menjen az összes', 'a gyáriak menjenek véletlen sorrendben'). anims: titles in the user's words, comma separated (accents and endings optional), or 'all' for everything on the bag, or 'factory' for the built-in ones. mode: loop (in order, default for several), random, or single (one animation only). If a title is not on the bag the result says so: then offer self.bag.show_anim (gallery) or self.bag.magic (new).",
+  "description": "Choose which animations ALREADY ON the LED bag play ('a pillangó menjen a táskán', 'a szív és a hóember menjen', 'menjen az összes', 'a gyáriak menjenek véletlen sorrendben'). anims: titles in the user's words, comma separated (accents and endings optional), or 'all' for everything on the bag, or 'factory' for the built-in ones. Only the listed ones play: for 'a szív is menjen' (too) list what plays now (self.bag.contents) and the new title together. mode: loop (in order, default for several), random (default for the factory ones), or single (one animation only). If a title is not on the bag the result says so: then offer self.bag.show_anim (gallery) or self.bag.magic (new). bag: the bag's name in the user's words if they said one ('Kamilla táskája', 'a névtelen'), one bag per call; else empty: the bag in use or the only switched-on one is taken, and if that is not clear, the result says what to ask.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -111,6 +118,9 @@
      "type": "string"
     },
     "mode": {
+     "type": "string"
+    },
+    "bag": {
      "type": "string"
     }
    },
@@ -121,15 +131,15 @@
  },
  {
   "name": "self.bag.remove_anim",
-  "description": "Take an animation OFF the selected LED bag ('vedd le a táskáról a ...', 'töröld a táskáról ...'). anim: its title in the user's words (accents optional) or slot number. If several match, the result asks back: ask the user. factory: true only if the user explicitly asks to remove a factory (built-in) program. The item stays in the gallery and can be put back later with self.bag.show_anim.",
+  "description": "Take one animation OFF an LED bag ('vedd le a táskáról a ...', 'töröld a táskáról ...'). anim: its title in the user's words (accents optional) or slot number. If several match, the result asks back: ask the user. The factory (built-in) ones cannot be taken off. The item stays in the gallery and can be put back later with self.bag.show_anim. bag: the bag's name in the user's words if they said one ('Kamilla táskája', 'a névtelen'), one bag per call; else empty: the bag in use or the only switched-on one is taken, and if that is not clear, the result says what to ask.",
   "inputSchema": {
    "type": "object",
    "properties": {
     "anim": {
      "type": "string"
     },
-    "factory": {
-     "type": "boolean"
+    "bag": {
+     "type": "string"
     }
    },
    "required": [
@@ -139,7 +149,7 @@
  },
  {
   "name": "self.bag.rename",
-  "description": "Name (or rename) an LED bag; the name is saved in the cloud too, so the web app shows it ('nevezd el ezt a táskát Nándi táskájának', 'a névtelen legyen Viola táskája'). bag: which one (its current name, 'névtelen' for the unnamed one, or empty for the selected one / the only unnamed switched-on one). name: the new name.",
+  "description": "Name (or rename) an LED bag; the name is saved in the cloud too, so the web app shows it ('nevezd el ezt a táskát Nándi táskájának', 'a névtelen legyen Viola táskája'). bag: which one (its current name, 'névtelen' for the unnamed one; empty: the one in use, or the only switched-on or only unnamed one). name: the new name.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -157,7 +167,7 @@
  },
  {
   "name": "self.bag.scan",
-  "description": "Look for the switched-on LED bags over Bluetooth and read their names from the cloud ('milyen táskák vannak bekapcsolva?', 'keresd meg a táskát'). One visible: it is selected. Several: the result lists their names: read them out and ask which one to use. Unnamed ones can be named with self.bag.rename.",
+  "description": "Look for the switched-on LED bags over Bluetooth and read their names from the cloud ('milyen táskák vannak bekapcsolva?', 'keresd meg a táskát', 'látod a táskát?'). Takes ~5 s. Not needed before the other bag tools: they look for the bag by themselves. Unnamed ones can be named with self.bag.rename.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -171,7 +181,7 @@
  },
  {
   "name": "self.bag.select",
-  "description": "Choose which LED bag to control, by its name in the user's words ('Kamilla táskája', 'Nándiét', 'a névtelent'). The other bag tools then use it.",
+  "description": "Choose the LED bag for the next requests when the user only names a bag ('legyen Kamilla táskája', 'inkább Nándié', 'a névtelent'); the bag tools then use it for 10 minutes. If the request itself is known, call its tool with bag instead.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -186,11 +196,14 @@
  },
  {
   "name": "self.bag.show_anim",
-  "description": "Put an EXISTING animation from the gallery (or the family's earlier drawings) onto the LED bag by name and play it first ('tegyél fel a táskára egy pillangót', 'tedd fel a hóembert'). anim: the title in the user's words, or an id from self.bag.list_anims. Picks the best match by itself; if it is already on the bag it is only started. Takes ~20 s. For something new that is not in the gallery use self.bag.magic.",
+  "description": "Put an EXISTING animation from the gallery (or the family's earlier drawings) onto the LED bag by name and play it alone; what was on the bag stays stored there ('tegyél fel a táskára egy pillangót', 'tedd fel a hóembert'). anim: the title in the user's words, or an id from self.bag.list_anims. Picks the best match by itself; if it is already on the bag it is only started. Takes ~20 s. For something new that is not in the gallery use self.bag.magic. bag: the bag's name in the user's words if they said one ('Kamilla táskája', 'a névtelen'), one bag per call; else empty: the bag in use or the only switched-on one is taken, and if that is not clear, the result says what to ask.",
   "inputSchema": {
    "type": "object",
    "properties": {
     "anim": {
+     "type": "string"
+    },
+    "bag": {
      "type": "string"
     }
    },
@@ -201,7 +214,7 @@
  },
  {
   "name": "self.bag.status",
-  "description": "List the saved LED bags (BLE LED-matrix backpacks), which one is selected and connected. For what is ON a bag use self.bag.contents.",
+  "description": "The LED bags the robot knows by name, switched on or not, and which one was chosen last. For which ones are on use self.bag.scan, for what is ON a bag self.bag.contents.",
   "inputSchema": {
    "type": "object",
    "properties": {}

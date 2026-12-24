@@ -46,6 +46,7 @@ from core.utils.dialogue import Message, Dialogue
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.textHandle import handleTextMessage
 from core.handle.sendAudioHandle import send_tts_message
+from core.providers.tools import tool_failure
 from core.providers.tools.unified_tool_handler import UnifiedToolHandler
 from plugins_func.functions.humor import get_riddle, tell_joke
 from plugins_func.loadplugins import auto_import_modules
@@ -2197,7 +2198,7 @@ class ConnectionHandler:
                 for future, tool_call_data, tool_input in futures_with_data:
                     try:
                         # Poll for barge-in without resetting the per-tool timeout.
-                        deadline = time.monotonic() + tool_call_timeout
+                        deadline = time.monotonic() + tool_failure.time_limit(tool_call_data["name"], tool_call_timeout)
                         while True:
                             if self._turn_cancelled(current_sentence_id):
                                 cancel_pending_tools()
@@ -2221,7 +2222,7 @@ class ConnectionHandler:
                                 f"Tool {tool_call_data['name']} returned no result"
                             )
                             result = ActionResponse(
-                                action=Action.ERROR, result="工具没有返回结果，请稍后再试下！"
+                                action=Action.ERROR, result=tool_failure.FAILED
                             )
                         tool_results.append((result, tool_call_data))
                         # ai-robot: the spoken reply may differ from this tool result.
@@ -2246,7 +2247,7 @@ class ConnectionHandler:
                                              type(e).__name__, True)
                         # Return an error on timeout.
                         tool_results.append((
-                            ActionResponse(action=Action.ERROR, result="哎呀，网络遇到点问题，请稍后再试下！"),
+                            ActionResponse(action=Action.ERROR, result=tool_failure.FAILED),
                             tool_call_data
                         ))
                         # Report the tool error.
@@ -2558,7 +2559,7 @@ class ConnectionHandler:
                 for future, tool_call_data, tool_input, observation in futures_with_data:
                     try:
                         # Poll for barge-in without resetting the per-tool timeout.
-                        deadline = time.monotonic() + tool_call_timeout
+                        deadline = time.monotonic() + tool_failure.time_limit(tool_call_data["name"], tool_call_timeout)
                         while True:
                             if self._turn_cancelled(current_sentence_id):
                                 cancel_pending_tools()
@@ -2582,7 +2583,7 @@ class ConnectionHandler:
                                 f"Tool {tool_call_data['name']} returned no result"
                             )
                             result = ActionResponse(
-                                action=Action.ERROR, result="工具没有返回结果，请稍后再试下！"
+                                action=Action.ERROR, result=tool_failure.FAILED
                             )
                     except Exception as e:
                         if self._turn_cancelled(current_sentence_id):
@@ -2592,7 +2593,7 @@ class ConnectionHandler:
                         self.logger.bind(tag=TAG).error(
                             f"Tool call failed: {tool_call_data['name']}, {redact(error)}"
                         )
-                        result = ActionResponse(action=Action.ERROR, result="哎呀，网络遇到点问题，请稍后再试下！")
+                        result = ActionResponse(action=Action.ERROR, result=tool_failure.FAILED)
                         failure = type(e).__name__
                     else:
                         failure = None

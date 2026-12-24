@@ -13,6 +13,7 @@ from core import board
 from core.board import kept as _kept  # noqa: F401  Loaded before patch.dict below, which forgets what is first loaded inside it: a second copy would miss the patches.
 from core.board.routes import send
 from core.kids import boards as kids_boards
+from core.providers.tools import tool_failure
 from core.voiceid import decide as _decide  # noqa: F401
 from tests.test_llm_guard import make_connection
 from tools.board_demo import FRAMES
@@ -196,7 +197,7 @@ def test_unadvertised_board_call_is_unknown_even_if_viewer_joins(robot, native):
         assert all(f["function"]["name"] != "board_show"
                    for f in conn.llm.response_with_functions.call_args.kwargs["functions"])
         assert b.seq == 0
-        assert "board_show" in conn.tts.tts_one_sentence.call_args.kwargs["content_detail"]
+        assert tool_failure.FAILED in conn.tts.tts_one_sentence.call_args.kwargs["content_detail"]
         for observer in (conn.logger, module.turn_record, module.enqueue_tool_report, conn.dialogue):
             assert "pizza4" not in str(observer.mock_calls)
 
