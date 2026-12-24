@@ -88,10 +88,10 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.final(text, reason, detail)
         await self.provider._send_stop_request()
 
-    async def test_continuation_after_complete_turn_starts_with_preroll_and_bumps_wait(self):
+    async def test_continuation_after_complete_turn_starts_with_preroll_and_is_logged_as_a_cutoff(self):
         turn = await self.frame(1)
         self.final("A téma egész este igen.")
-        ticks = iter([1.45, 1.79, 1.81])
+        ticks = iter([1.45, 1.89, 1.91])
 
         async def tick(_):
             self.now.return_value = next(ticks)
@@ -99,21 +99,21 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.stream, "asyncio", wraps=asyncio) as loop:
             loop.sleep = tick
             await turn.watchdog
-        self.assertEqual(self.conn.turn_t["eot"], 1.81)
-        self.assertIn("eot=complete/800ms short=800", self.stream.logger.info.call_args.args[0])
+        self.assertEqual(self.conn.turn_t["eot"], 1.91)
+        self.assertIn("eot=complete/900ms situation=talk", self.stream.logger.info.call_args.args[0])
 
         preroll = [bytes([i]) * 1920 for i in range(1, 5)]
         for i, frame in enumerate(preroll, start=1):
-            self.assertIsNone(await self.frame(1.81 + i * 0.06, False, frame))
+            self.assertIsNone(await self.frame(1.91 + i * 0.06, False, frame))
         self.provider._start.assert_called_once()
         voice = b"v" * 1920
-        continuation = await self.frame(2.11, data=voice)
+        continuation = await self.frame(2.21, data=voice)
         self.assertEqual(self.provider._start.call_count, 2)
         self.assertEqual([c.args[0] for c in continuation.stream.write.call_args_list], preroll + [voice])
-        self.assertEqual(self.provider.bumps, 0)
+        self.assertEqual(self.provider.cutoffs, 0)
         await self.finish(4, "És még valami fontos.")
-        self.assertEqual(self.provider.bumps, 1)
-        self.assertEqual(self.provider.params["short_ms"], 950)
+        self.assertEqual(self.provider.cutoffs, 1)
+        self.stream.logger.info.assert_any_call("turn_end: likely cut-off, 0.30s after the previous turn (1 on this connection)")
 
     async def test_a_turn_starts_with_the_sound_the_lead_in_keeps(self):
         self.stream.speech_lead_in = Mock(side_effect=lambda frames, preroll_ms: frames[-2:])
@@ -155,8 +155,7 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.conn.asr_audio)
             self.assertEqual(self.conn.turn_t, marks)
             self.assertTrue(any("status=Empty" in c.args[0] for c in self.stream.logger.info.call_args_list))
-        self.assertEqual(self.provider.bumps, 0)
-        self.assertEqual(self.provider.params["short_ms"], 800)
+        self.assertEqual(self.provider.cutoffs, 0)
         self.provider.handle_voice_stop.assert_not_awaited()
         self.conn.websocket.send.assert_not_awaited()
 
@@ -194,55 +193,10 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
             None, "Mondd újra!", raw_text="Gond újra!", bot_reply="Tessék?"
         )
         self.assertEqual(self.conn.turn_t, dict(speech_end=3, eot=5, asr_final=5))
-        self.stream.logger.info.assert_any_call("turn_end: short_ms 800 -> 950 (pauses p75 0, bumps 1)")
-        self.assertEqual(turn_end.turn_end_wait("Mesélj egy mesét", self.provider.params), (950, "complete"))
-        self.assertEqual(turn_end.turn_end_wait("Mondd újra", self.provider.params), (450, "quick"))
-        self.assertEqual(turn_end.turn_end_wait("mondd", self.provider.params), (1800, "incomplete"))
-        self.assertEqual(self.config["turn_end"], {})
+        self.assertEqual(self.provider.cutoffs, 1)
         await self.frame(8)
         await self.finish(9, "Elég.")
-        self.assertEqual(self.provider.bumps, 1)
-        self.assertIn("short=950", self.stream.logger.info.call_args.args[0])
-
-    async def test_bumps_decay_after_five_clean_turns(self):
-        await self.frame(1)
-        await self.finish(2, "Első mondat.")
-        await self.frame(3)
-        await self.finish(4, "Folytatás.")  # started 1 s after the previous turn → cut-off bump
-        self.assertEqual(self.provider.bumps, 1)
-        self.assertEqual(self.provider.params["short_ms"], 950)
-        for i in range(5):
-            await self.frame(10 + i * 10)
-            await self.finish(11 + i * 10, "Rendben.")
-        self.assertEqual(self.provider.bumps, 0)
-        self.assertEqual(self.provider.params["short_ms"], 800)
-
-    async def test_only_resumed_silences_enter_rolling_window(self):
-        await self.frame(1)
-        await self.frame(1.05, False)
-        await self.frame(1.2)
-        await self.frame(1.3, False)
-        await self.frame(1.9)
-        self.assertEqual(list(self.provider.pauses_ms), [700])
-        self.assertEqual(self.provider.params["short_ms"], 800)
-        for i in range(8):
-            await self.frame(2 + i * 0.25, False)
-            await self.frame(2.15 + i * 0.25)
-        self.assertEqual(list(self.provider.pauses_ms), [250] * 8)
-        self.assertEqual(self.provider.params["short_ms"], 600)
-
-    async def test_configured_short_wait_bounds(self):
-        provider = self.stream.ASRProvider(
-            {"turn_end": {"short_ms": "850", "min_short_ms": "700", "adaptive_max_ms": "1000"}}, True
-        )
-        self.addAsyncCleanup(provider.close)
-        self.assertEqual(provider.params["short_ms"], 850)
-        provider.pauses_ms.extend([250, 300, 350])
-        provider._adapt_short_wait()
-        self.assertEqual(provider.params["short_ms"], 700)
-        provider.bumps = 3
-        provider._adapt_short_wait()
-        self.assertEqual(provider.params["short_ms"], 1000)
+        self.assertEqual(self.provider.cutoffs, 1)
 
     async def test_empty_stream_result_retries_rest_once_and_delivers(self):
         await self.frame(1)

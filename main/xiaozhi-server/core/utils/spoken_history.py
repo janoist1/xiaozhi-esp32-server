@@ -63,6 +63,12 @@ def heard_last(conn, sid, text, seconds):
             and time.monotonic() - at <= seconds)
 
 
+def captions(conn):
+    """The robot's last words so far, whether the model or the server chose them, "" before the first ones."""
+    turn = getattr(conn, "_spoken_turn", None) or {"texts": ()}
+    return " ".join(text if text.endswith((",", ".", "!", "?", "…", ":", ";")) else f"{text}." for text in turn["texts"])  # Captions lose their full stops.
+
+
 def last_reply(conn):
     """What the robot said last, also when the server answered without the model: "" before its first words, None when it was not heard to its end
     or another turn went by without a word."""
@@ -71,7 +77,7 @@ def last_reply(conn):
     heard, said, _ = getattr(conn, "heard_reply", None) or (None, "", 0)
     if heard != turn["sid"] or heard != getattr(conn, "previous_sentence_id", None) or said != " ".join(turn["texts"]):
         return None
-    return " ".join(text if text.endswith((",", ".", "!", "?", "…", ":", ";")) else f"{text}." for text in turn["texts"])  # Captions lose their full stops.
+    return captions(conn)
 
 
 def on_abort(conn):

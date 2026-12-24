@@ -1,30 +1,42 @@
-"""ai-robot: Hungarian end-of-turn heuristic for the streaming ASR (installed as core/providers/asr/turn_end.py).
+"""ai-robot: how long a silence ends the turn in the streaming ASR.
 
-Pure Python, no server imports, so it is unit-testable on its own (server/tests/test_asr_turn_end.py).
+Pure Python, no server imports, so it is unit-testable on its own (tests/test_asr_turn_end.py).
 
-turn_end_wait(text) looks at what Azure has heard so far (partial or final text) and says how long a silence
-should end the turn:
-  quick      – a known command or short question/exclamation ("mondd újra")     → fastest wait
-  complete   – a likely finished sentence ("mesélj egy mesét")                  → adaptive short wait
-  incomplete – ends in an article / conjunction / filler / unfinished request
-               ("mesélj egy", "mondd, hogy", "szeretnék", "öö")                  → long wait
-  vocative   – a name, optionally with a greeting ("Robi,", "szia Mikrobi")     → long wait (they go on)
-  empty      – nothing heard yet (Azure lags ~0.7 s behind the audio)           → middle wait
+turn_end_wait() combines two things: what the words look like (classify) and the situation of the conversation
+(core/kids/patience.py): a child who thinks about a riddle needs more time than one who chats.
+  empty      - nothing heard yet (Azure lags ~0.7 s behind the audio)
+  thinking   - "várj", "gondolkodom", "ööö" at the end: they go on
+  command    - stop, volume, lamp
+  vocative   - a name, optionally with a greeting ("Robi,", "szia Mikrobi"): they go on
+  incomplete - ends in an article, a conjunction, an unfinished request ("mesélj egy", "mondd, hogy", "szeretnék")
+  complete   - anything else
 """
 import re
-from statistics import quantiles
-from typing import Iterable, Optional, Tuple
+from typing import Iterable, Tuple
 
-DEFAULTS = {
-    "quick_ms": 450,
-    "short_ms": 800,
-    "long_ms": 1800,
-    "vocative_ms": 2000,
-    "empty_ms": 1200,
+# Every wait in ms, for all situations. Tune them here: no configuration key overrides them.
+WAITS = {
+    # What the conversation is about (patience.situation)
+    "talk": 900,
+    "yes_no": 800,       # the robot has asked a yes/no question, or offered another round
+    "quiz": 1800,        # also a language round
+    "riddle": 2500,      # also word guessing
+    "lesson": 2500,      # a question of the learning mode, such as mental arithmetic
+    "game": 2500,        # a move in memory or tic-tac-toe
+    "tale": 2000,        # the robot asks something open inside a tale
+    # What was said, whatever the situation
+    "empty": 1200,
+    "thinking": 4500,
+    "command": 600,
+    "no": 1200,          # a bare "nem" to a yes/no question
+    "answer": 600,       # settled: the right answer, giving up, stop, asking for help (patience.settled)
+    "move": 900,         # settled: a complete move on the board
+    # Never less than these, and never less than the situation asks for
+    "incomplete": 1800,
+    "vocative": 2000,
 }
-MIN_SHORT_MS = 600
-ADAPTIVE_MAX_MS = 1300
 
+# Spoken commands and other short sentences that utils/humor.py does not take for a guess.
 QUICK_PHRASES = frozenset({
     "mondd újra", "ismételd meg", "igen", "nem", "jó", "oké", "köszönöm", "köszi",
     "hangosabban", "halkabban", "állj", "stop", "elég", "csend", "szia", "viszlát", "jó éjt",
@@ -69,32 +81,29 @@ def _words(text: str):
     return _WORD.findall(text.lower())
 
 
-def pause_p75(pauses_ms: Iterable[int]) -> int:
-    """Interpolate between observed pauses, including the endpoints."""
-    pauses = list(pauses_ms)
-    if len(pauses) < 2:
-        return pauses[0] if pauses else 0
-    return round(quantiles(pauses, method="inclusive")[2])
+_THINKING = re.compile(
+    r"(?:^|.* )(?<!\bne )(?:várj(?:ál|atok|unk)?|gondolko[dz](?:om|ok|unk|juk|jak|zak|junk|zunk|nom|ni)|pillanat(?:ot)?"
+    r"|mindjárt (?:tudom|megvan|mondom|megmondom|kitalálom|rájövök)|ö{2,}h*m*|öh*m+|ő{2,}|h+m+|m{2,}|[eé]{2,}|izé)"
+    r"(?: (?:csak|egy|kicsit|picit|még|már|na|hadd|robi|mikrobi|kérlek|légyszi))*"
+    r"|(?:(?:na|jaj|de|még|várj) )*mindjárt")
+_LAMP = r"(?:lámpá\w*|villany\w*|világítás\w*)"
+_COMMAND = re.compile(
+    r"állj(?: meg| le)?|álljál meg|stop|elég(?: lesz| volt)?|hagyd abba|fejezd be|cs[eö]nd(?: legyen)?"
+    r"|(?:(?:legyél|légy|beszélj|egy|kicsit|még|sokkal) )*(?:hangosabb|halkabb)(?:an|ra)?"
+    r"|(?:vedd|tekerd|állítsd) (?:le|fel|lejjebb|feljebb) (?:a )?hang(?:ot|erőt)|hang(?:ot|erőt) (?:le|fel|lejjebb|feljebb)"
+    rf"|(?:kapcsol(?:d|j|jad)|olts(?:d|ad)?|gyújts(?:d|ad)?) (?:le|fel|el|be|ki|meg) (?:\w+ ){{0,3}}{_LAMP}"
+    r"|(?:lámp(?:a|át)|villanyt?) (?:le|fel|el|be|ki)")
+_POLITE = {"kérlek", "légyszi", "légyszíves"}
 
 
-def adapt_short_ms(base_ms: int, pauses_ms: Iterable[int], bumps: int,
-                   max_ms: int = ADAPTIVE_MAX_MS, min_short_ms: int = MIN_SHORT_MS) -> int:
-    """Use the base wait until three pauses are observed, then adapt in either direction."""
-    pauses = list(pauses_ms)
-    wait = base_ms
-    if len(pauses) >= 3:
-        wait = min(max_ms, max(min_short_ms, pause_p75(pauses) + 150))
-    return min(max_ms, wait + 150 * bumps)
-
-
-def classify(text: str, names: Iterable[str] = DEFAULT_NAMES,
-             quick_phrases: Optional[Iterable[str]] = None) -> str:
-    """'empty' | 'vocative' | 'incomplete' | 'quick' | 'complete'."""
+def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
+    """'empty' | 'thinking' | 'vocative' | 'incomplete' | 'command' | 'complete'."""
     raw = (text or "").strip()
     words = _words(raw)
     if not words:
         return "empty"
-    phrase = " ".join(words)
+    if "?" not in raw and _THINKING.fullmatch(" ".join(words)):
+        return "thinking"
     names = {n.lower() for n in names}
     # partials cut names short ("rob" before "Robi."): a 3+ letter prefix of a name is that name
     words = [next((n for n in names if len(w) >= 3 and n.startswith(w)), w) for w in words]
@@ -105,16 +114,10 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES,
     # Azure finals end with a comma or an ellipsis when the speaker trailed off ("Robi, mesélj,")
     if raw.endswith((",", "...", "…", "-", "–", "—")):
         return "incomplete"
+    if _COMMAND.fullmatch(" ".join(w for w in words if w not in names and w not in _POLITE)):
+        return "command"
     if len(words) <= 6 and raw.endswith(("?", "!")):
-        return "quick"
-    if quick_phrases is None:
-        quick_phrases = QUICK_PHRASES
-    else:
-        if isinstance(quick_phrases, str):
-            quick_phrases = (quick_phrases,)
-        quick_phrases = {" ".join(_words(p)) for p in quick_phrases}
-    if phrase in quick_phrases:
-        return "quick"
+        return "complete"
     last = words[-1]
     if last in OPEN_WORDS or last in FILLERS or last in OPEN_VERBS or _HESITATION.fullmatch(last):
         return "incomplete"
@@ -125,15 +128,12 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES,
     return "complete"
 
 
-def turn_end_wait(text: str, params: Optional[dict] = None, names: Iterable[str] = DEFAULT_NAMES) -> Tuple[int, str]:
-    """(silence in ms that ends the turn, kind)."""
-    p = dict(DEFAULTS)
-    p.update({k: int(v) for k, v in (params or {}).items() if k in DEFAULTS and v is not None})
-    kind = classify(text, names, (params or {}).get("quick_phrases"))
-    return {
-        "quick": p["quick_ms"],
-        "complete": p["short_ms"],
-        "incomplete": p["long_ms"],
-        "vocative": p["vocative_ms"],
-        "empty": p["empty_ms"],
-    }[kind], kind
+def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES) -> Tuple[int, str]:
+    """(silence in ms that ends the turn, kind). settled: "answer", "move" or "", see patience.settled()."""
+    kind = classify(text, names)
+    if settled == "move" or settled == "answer" and kind == "complete":  # "B egy" is a cell although it ends in an article.
+        kind = settled
+    elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
+        kind = "no"
+    wait = WAITS[situation if kind == "complete" else kind]
+    return max(wait, WAITS[situation]) if kind in ("incomplete", "vocative") else wait, kind
