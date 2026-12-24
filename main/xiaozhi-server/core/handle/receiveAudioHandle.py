@@ -15,6 +15,7 @@ from core.handle.intentHandler import handle_user_intent
 from core.utils.output_counter import check_device_output_limit
 from core.handle.sendAudioHandle import send_stt_message, SentenceType
 from core.kids import board_offer, routines  # ai-robot
+from core.log_privacy import error_place  # ai-robot
 from core.utils import follow_up  # ai-robot
 from core.utils import barge_in  # ai-robot
 from core.portal import voice as portal_voice  # ai-robot
@@ -147,7 +148,14 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     conn.executor.submit(
         conn.chat, actual_text, depth=0, speaker=speaker,
         current_sentence_id=sentence_id,
-    )
+    ).add_done_callback(lambda turn: _log_lost(conn, turn))
+
+
+def _log_lost(conn, turn):
+    """Nobody waits for the worker's result, so an error that chat() did not handle would leave no trace. Only its type and place: the text may be private."""
+    if turn.cancelled() or not (exc := turn.exception()):
+        return
+    conn.logger.bind(tag=TAG).error(f"Turn lost ({error_place(exc)})")
 
 
 async def no_voice_close_connect(conn: "ConnectionHandler", have_voice):
