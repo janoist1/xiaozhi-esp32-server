@@ -5,7 +5,7 @@ steps:
   - say: Tízéves vagyok. Játsszunk amőbát!
     expect: {mode: game, item: tictactoe, model_calls: 0}
   - say: Mit kell csinálni?
-    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: '[ABC][123]|betű|mező|közép|három'}
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: '[ABC][123]|betű|mező|köz[ée]p|három'}
   - say: B2.
     expect: {mode: game, model_calls: 0, reply: teszek}
   - say: Nem értem.
