@@ -21,14 +21,15 @@ def wanted(text):
 
 GROWN = 2  # steps from the first band, which an unknown age gets, to 10-13
 _LITTLE = r"(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]k[ae]t)?(?: szintut?)?"
-_SMALL = re.compile(rf"\b(?:ne|nem|semmi)(?: (?:a|az|is|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
+_SMALL = re.compile(rf"\b(?:ne|nem|semmi)(?: (?:a|az|is|mar|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
                     rf"(?:{_LITTLE}|(?:ovis|ovodas|baba|kicsi|(?:kis)?gyerek)(?:[aeo]?k)?n[ae]k)\b"
                     rf"|\bnem vagyok (?:(?:mar|en|egy) )*(?:ovis|ovodas|(?:kis)?gyerek)\b|\btul {_LITTLE}\b|\b(?<!ne )(?<!nem )felnottes(?:et)?\b")
 
 
 def not_small(text):
     """The words that say it must not be for little ones: "Ne ovisat!", "Nem vagyok kisgyerek!". Not "Nem vagyok baba": a child of four says that, too."""
-    return " ".join(found[0] for clause in re.split(r"[.,!?;:…]+", text) for found in _SMALL.finditer(fold(clause)))
+    return " ".join(found[0] for clause in map(fold, re.split(r"[.,!?;:…]+", text)) for found in _SMALL.finditer(clause)
+                    if not (found[0].startswith("felnottes") and re.search(r"\b(?:ne|nem|se|sem)\b", clause[:found.start()])))  # "Ne legyen túl felnőttes!"
 
 
 def without_small(words):

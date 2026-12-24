@@ -614,8 +614,10 @@ _NAMED_THINGS = frozenset("alma bodza boglarka bors hajnalka ibolya jazmin marga
 
 _OTHER_GUESS = re.compile(  # Behind the answer: an animal the catalogue may not have as an answer, or a correction.
     r"\b(?:(?:farkas|sakal|oroszlan|tigris|medv|hien|roka|macsk|cic|nyul|nyusz|eger|horcsog|majom|majm|elefant|zsiraf|zebra|krokodil|kigyo|beka|"
-    r"madar|galamb|holl|sas|bagoly|bagly|tehen|boci|diszno|malac|birk|barany|kecsk|szamar|csacsi|lov|hal|cap|delfin|balna|pok|hangy|meh|bogar|leguan|teknos)\w*|"
-    r"lo|mondj|menj|gyere|hagyd|hol|masik\w*|gondolt\w*|ugy ertem|akart\w* mondani|feladom|rossz)\b")
+    r"madar|galamb|holl|sas|bagoly|bagly|tehen|boci|diszno|malac|birk|barany|kecsk|szamar|csacsi|lov|hal|cap|delfin|balna|pok|hangy|meh|bogar|leguan|teknos|"
+    r"papagaj|gyik|hattyu|dino|kacsa|kacsat|liba|kakas|tyuk|csirke|mokus|vakond|denever|pava|pulyka|strucc|pingvin|foka|panda|koala|vidra|borz|gorilla|patkany|"
+    r"szunyog|lepke|pillango|giliszta|csiga|polip|meduza|kenguru)\w*|"
+    r"lo|mondj|menj|gyere|hagyd|hol|masik\w*|gondolt\w*|ugy ertem|vagyis|azaz|pontosabban|marmint|szerint(?!em\b)\w*|akart\w* mondani|feladom|rossz)\b")
 
 
 def _changes_mind(item, first, words):
@@ -647,7 +649,7 @@ def _answer_first(item, text):
             or remarks._TROUBLE.search(words) or any(word not in known and word in riddle_answers() for word in words.split())):
         return False
     if re.fullmatch(r"[A-ZÁÉÍÓÖŐÚÜŰ][^\W\d_]+", rest):
-        if _is_noun(item) and any(_spoken(first)[-1] in _own_forms(_spoken(v)[-1]) for v in (item["answer"], *item["accept"])):
+        if item["category"] == "animals" and _is_noun(item) and any(_spoken(first)[-1] in _own_forms(_spoken(v)[-1]) for v in (item["answer"], *item["accept"])):
             return True  # "My dog" has a name.
         return ends != "," and first_names.is_name(rest) and words not in _NAMED_THINGS
     if ends == ",":
