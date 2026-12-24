@@ -2,8 +2,10 @@
 
 Uses the same credentials, language, output_dir and corrections as azure.py.
 Additional options: phrases, phrase_limit, segmentation_silence_ms,
-segmentation_strategy, final_wait_ms, max_turn_s and turn_end (see turn_end.py,
-plus names, fresh_tolerance_ms, stable_ms, max_wait_ms and cutoff_window_ms).
+segmentation_strategy, final_wait_ms, max_turn_s and turn_end: names, fresh_tolerance_ms,
+stable_ms, max_wait_ms, cutoff_window_ms, empty_retry_min_clip_ms and echo_guard_ms.
+The waits themselves are only in turn_end.WAITS. quick_ms, short_ms, long_ms, vocative_ms,
+empty_ms, min_short_ms, adaptive_max_ms and quick_phrases of older configurations are ignored.
 """
 import asyncio
 import json
@@ -11,7 +13,6 @@ import math
 from contextvars import copy_context
 import threading
 import time
-from collections import deque
 from dataclasses import dataclass, field
 from itertools import islice
 
@@ -30,9 +31,7 @@ from core.providers.asr.phrases import (
     extract_tool_phrases, extract_tool_results,
 )
 from core.utils.util import speech_lead_in, tail_bytes
-from core.providers.asr.turn_end import (
-    ADAPTIVE_MAX_MS, DEFAULT_NAMES, DEFAULTS, MIN_SHORT_MS, adapt_short_ms, pause_p75, turn_end_wait,
-)
+from core.providers.asr.turn_end import DEFAULT_NAMES, turn_end_wait
 
 logger = setup_logging().bind(tag=__name__)
 
@@ -48,6 +47,7 @@ except ImportError:
     phrase_learning = None
 
 LEARNED_PHRASE_LIMIT = 50
+STALE_MARGIN = 0.5  # s; text that is not fresh ends a turn this long after its wait at the earliest
 
 DEFAULT_PHRASES = (
     "mondd újra", "ismételd meg", "Mikrobi", "Robi", "Nándi", "Nándi táskája",
@@ -163,12 +163,13 @@ class _Turn:
     finishing: bool = False
     audio_bytes: int = 0
     reserved_bytes: int = 0
-    in_silence: bool = False
     last_voice: float = 0.0
     speech_end: float = 0.0
     decision: float = 0.0
     kind: str = ""
     wait_ms: int = 0
+    situation: str = ""
+    judged: tuple = ()  # (text, what else it was judged from, (wait in ms, kind)), see _judge
     peak: float = 0.0
     gain: float = 0.0
     rest_path: str = None
@@ -274,14 +275,7 @@ class ASRProvider(ASRProviderBase):
         self.segmentation_ms = config.get("segmentation_silence_ms", 600)
         self.strategy = config.get("segmentation_strategy")
         self.params = dict(config.get("turn_end") or {})
-        base = self.params.get("short_ms")
-        self.base_short_ms = DEFAULTS["short_ms"] if base is None else int(base)
-        self.min_short_ms = int(self.params.get("min_short_ms", MIN_SHORT_MS))
-        self.adaptive_max_ms = int(self.params.get("adaptive_max_ms", ADAPTIVE_MAX_MS))
-        self.params["short_ms"] = min(self.base_short_ms, self.adaptive_max_ms)
-        self.pauses_ms = deque(maxlen=8)
-        self.bumps = 0
-        self.clean_turns = 0   # turns with words and no cut-off since the last bump; 5 in a row give one back
+        self.cutoffs = 0  # turns that began right after another one: it was probably ended too early
         self.retry_min_clip = float(self.params.get("empty_retry_min_clip_ms", 1500)) / 1000
         self.echo_guard = float(self.params.get("echo_guard_ms", 2000)) / 1000
         self.cutoff_window = float(self.params.get("cutoff_window_ms", 1500)) / 1000
@@ -296,18 +290,6 @@ class ASRProvider(ASRProviderBase):
         self.final_wait = float(config.get("final_wait_ms", self.params.get("final_wait_ms", 400))) / 1000
         self._turn = None
         self._closed = False
-
-    def _adapt_short_wait(self):
-        old = self.params["short_ms"]
-        new = adapt_short_ms(
-            self.base_short_ms, self.pauses_ms, self.bumps,
-            max_ms=self.adaptive_max_ms, min_short_ms=self.min_short_ms,
-        )
-        if new != old:
-            self.params["short_ms"] = new
-            logger.info(
-                f"turn_end: short_ms {old} -> {new} (pauses p75 {pause_p75(self.pauses_ms)}, bumps {self.bumps})"
-            )
 
     def _phrases_for_turn(self, conn):
         def dialogue():
@@ -417,14 +399,10 @@ class ASRProvider(ASRProviderBase):
             turn.reserved_bytes = paid
         turn.audio_bytes += sum(map(len, frames))
         if audio_have_voice:
-            if turn.in_silence and now - turn.last_voice >= 0.250:
-                self.pauses_ms.append(round((now - turn.last_voice) * 1000))
-                self._adapt_short_wait()
             turn.last_voice = now
             turn.speech_end = turn.audio_bytes / 32000
             # Silero latches this flag, even if speech resumes during a long wait.
             conn.client_voice_stop = False
-        turn.in_silence = not audio_have_voice
         with turn.result.lock:
             failed = turn.result.failed
         if not failed:
@@ -464,16 +442,34 @@ class ASRProvider(ASRProviderBase):
                     await self._finish(turn, "vad", 0)
                     return
                 continue
-            wait_ms, kind = turn_end_wait(text, self.params, self.names)
+            wait_ms, kind = self._judge(turn, text)
             silence = time.monotonic() - turn.last_voice
             # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
             # after the speech ended – the VAD hears noisy robot-mic tails longer than the words)
             now = time.monotonic()
             fresh = covered >= turn.speech_end - self.tolerance or (
                 now - last_event >= self.stable and now - turn.last_voice >= self.stable)
-            if silence >= wait_ms / 1000 and (fresh or silence >= self.max_wait):
+            if silence >= wait_ms / 1000 and (fresh or silence >= max(self.max_wait, wait_ms / 1000 + STALE_MARGIN)):
                 await self._finish(turn, kind, wait_ms)
                 return
+
+    def _judge(self, turn, text):
+        """(wait in ms, kind) for the text heard so far. Judged again only when the text or the game changes, not on every tick."""
+        conn = turn.conn
+        around = [getattr(conn, name, None) for name in ("active_riddle", "lesson", "story_active", "sentence_id")]
+        if turn.judged and turn.judged[0] == text and all(a is b for a, b in zip(turn.judged[1], around)):
+            return turn.judged[2]
+        situation, settled = "talk", ""
+        try:
+            from core.kids import patience
+
+            situation = patience.situation(conn)
+            settled = patience.settled(conn, text)
+        except Exception as exc:  # It must never end or block a turn.
+            logger.warning(f"turn_end: not judged ({type(exc).__name__})")
+        turn.situation = situation
+        turn.judged = (text, around, turn_end_wait(text, situation, settled, self.names))
+        return turn.judged[2]
 
     async def _send_stop_request(self):
         if self._turn:
@@ -608,7 +604,7 @@ class ASRProvider(ASRProviderBase):
         logger.info(
             f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
             f"speech_from={offset or 0:.1f}s status={status if has_words else 'Empty'} "
-            f"eot={turn.kind}/{turn.wait_ms}ms short={self.params['short_ms']} "
+            f"eot={turn.kind}/{turn.wait_ms}ms situation={turn.situation or '-'} "
             f"silence={turn.decision - turn.last_voice:.2f}s: {text}"
         )
         if not has_words and not result.failed and clip >= self.retry_min_clip and since_previous > self.echo_guard:
@@ -632,15 +628,9 @@ class ASRProvider(ASRProviderBase):
 
         # Use the start time, even if the words arrived only when we closed the stream.
         if turn.started - self._last_word_end < self.cutoff_window:
-            self.bumps += 1
-            self.clean_turns = 0
-            self._adapt_short_wait()
-        elif self.bumps:
-            self.clean_turns += 1
-            if self.clean_turns >= 5:
-                self.bumps -= 1
-                self.clean_turns = 0
-                self._adapt_short_wait()
+            self.cutoffs += 1
+            logger.info(f"turn_end: likely cut-off, {turn.started - self._last_word_end:.2f}s after the previous turn "
+                        f"({self.cutoffs} on this connection)")
         self._last_word_end = now
         marks = getattr(conn, "turn_t", None)
         if isinstance(marks, dict):

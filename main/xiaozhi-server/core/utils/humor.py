@@ -113,7 +113,7 @@ _WAIT = frozenset(fold(word) for word in "várj várjál jó nem oké igen persz
 _WAIT_FILLERS = _WAIT | {"na", "hat", "hm", "meg", "egy", "kicsit", "csak", "pillanat", "mar", "most",
                          "koszonom", "koszi"}
 _BARE = frozenset({"igen", "nem", "jo", "oke", "ok", "persze", "aha"})
-_HESITATION = re.compile(r"\b(?:ö{2,}m?|öm+|h+m+|izé)\b[\s,.…?!-]*", re.I)
+_HESITATION = re.compile(r"\b(?:ö{2,}h*m*|öh*m+|h+m+|m{2,}|[eé]{2,}|izé)\b[\s,.…?!-]*", re.I)
 # These end a game at once. Anything else that it does not understand may go to the model while the game stays open.
 _STOPS = frozenset(fold(p) for p in (*DEFAULT_STOP_PHRASES, "csend", "csönd"))
 _LEAVES = re.compile(r"(?:(?:na|jo|akkor|en|hat|most|mar|inkabb) )*(?:hagyjuk(?: abba)?|abbahagyjuk|abbahagyom|fejezzuk be|kilepes|kilepek|kilepni|lepj(?:unk)? ki)"
@@ -492,7 +492,7 @@ def _waits(words):
 
 
 # "Várj!" may arrive clipped, as "Vár!", the answer of a riddle. With an article ("A vár!", "Egy vár!") it is a guess.
-_WAIT_SOUND = r"(?:var(?:j(?:a|al|unk|atok)?)?|gondolko\w+|(?:(?:egy|fel) )?(?:pillanat|perc)(?:ot|et)?)"
+_WAIT_SOUND = r"(?:var(?:j(?:a|al|unk|atok)?)?|gondolko\w+|mindjart|(?:(?:egy|fel) )?(?:pillanat|perc)(?:ot|et)?)"
 _BESIDE_WAIT = "na|hat|jaj|csak|meg|most"
 _MAY_WAIT = re.compile(rf"(?:(?:{_BESIDE_WAIT}) )*{_WAIT_SOUND}(?: (?:{_WAIT_SOUND}|{_BESIDE_WAIT}|egy|kicsit))*")
 
@@ -835,6 +835,8 @@ def current_move(conn, text, game=None):
     if any(words.replace(" ", "") == cmd.replace(" ", "") for cmd in configured):
         return RiddleMove("ordinary")
     if not kids.enabled(conn):
+        if turn_end.classify(_transcript(text)) == "thinking":  # "Ööö..." is no guess.
+            return RiddleMove("wait", "Rendben, gondolkodj csak!", game)
         return _route(game, text, configured, numbers=False)
     from core.kids import passed_on, remarks, state
 
