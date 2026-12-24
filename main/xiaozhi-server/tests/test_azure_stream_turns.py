@@ -263,12 +263,23 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         recognize = self.provider.rest._recognize
         recognize.reset_mock()
         recognize.return_value = ("Success", "Igen, és az ott a robot", "Igen, és az ott a robot", 0, 0, 0)
+        self.conn.client_is_speaking = True
         await self.frame(2.6, data=bytes(64000))     # echo / tail: starts 0.6 s after the turn → no retry
         await self.finish(4.6, "", "Success")
         await self.frame(10, data=bytes(32000))      # real gap, but only a 1 s clip → no retry
         await self.finish(11, "", "Success")
         recognize.assert_not_called()
         self.provider.handle_voice_stop.assert_not_awaited()
+
+    async def test_the_second_half_of_a_cut_turn_gets_a_rest_retry(self):
+        """It comes right behind words, and the robot was still silent when it began: no echo."""
+        await self.frame(1)
+        await self.finish(2, "Képzeld.")
+        self.provider.handle_voice_stop.reset_mock()
+        self.provider.rest._recognize.return_value = ("Success", "Elestem.", "Elestem.", 0, 0, 0)
+        await self.frame(2.6, data=bytes(64000))
+        await self.finish(4.6, "", "Success")
+        self.provider.handle_voice_stop.assert_awaited_once()
 
     async def test_rest_fallback_checks_words_and_reason_before_metering(self):
         self.stream.sdk = None

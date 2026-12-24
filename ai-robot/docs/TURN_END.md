@@ -65,7 +65,15 @@ The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`,
 
 ## Late text
 
-Azure is about 0.7 s behind the sound. So a silence alone does not end the turn: the text must also reach the end of the speech, or Azure must have been quiet for 0.45 s. If neither happens (noise in the room), the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s.
+Azure is about 0.7 s behind the sound. So a silence alone does not end the turn: the text must also reach the end of the speech, or Azure must have been quiet for 0.45 s and the text must not be late. It is late when the voice reaches clearly further than the words, which happens on a slow network:
+
+- a partial text ends more than 0.5 s before the voice does,
+- a final text ends more than 1 s before it (Azure closes a sentence only after 0.6 s of silence, so it has heard that much more),
+- there is no text at all, but 0.4 s of voice.
+
+Every new text is judged again. Otherwise (noise in the room, or text that never comes) the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s. The log line of a turn shows with `ahead=` how far the voice reached past the text at the decision.
+
+When the stream brings nothing at all for a recording of 1.5 s or more, REST reads it once more. Within 2 s after another turn this happens only if that turn had words and the robot was still silent: then it is the second half of a turn that was cut, and not the echo of the robot.
 
 ## Where it is in the code
 
