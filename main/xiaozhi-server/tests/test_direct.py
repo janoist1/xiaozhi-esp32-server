@@ -225,6 +225,22 @@ def test_the_model_tells_a_failure(house, failure):
     assert told(real) == "Ez most nem sikerült." and real.said == [] and real.dialogue.dialogue[-2].content == direct.FAILED
 
 
+def test_the_model_tells_a_failure_in_its_own_turn_too(house):
+    """The voice read "工具调用请求超时" aloud."""
+    real, say, calls, answers = house
+    answers[direct.VOLUME] = ActionResponse(Action.ERROR, response="工具调用请求超时")
+    call = NS(index=0, id="c1", type="function", function=NS(name=direct.VOLUME, arguments='{"volume": 30}'))
+    real.llm.response_with_functions.side_effect = [iter([(None, [call])]), iter([("Ez most nem sikerült.", None)])]
+
+    async def run():
+        real.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(real.chat, "Legyen a hangerő harminc!")
+    asyncio.run(run())
+    assert told(real) == "Ez most nem sikerült." and real.said == []
+    result = next(m.content for m in reversed(real.dialogue.dialogue) if m.role == "tool")
+    assert result.startswith(direct.FAILED) and "超时" in result
+
+
 def test_the_lamp_speaks_for_itself(house):
     real, say, calls, answers = house
     answers[direct.HOME] = ActionResponse(Action.RESPONSE, "A lámpa felkapcsolva.", "A lámpa felkapcsolva.")

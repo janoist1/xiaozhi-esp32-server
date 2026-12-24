@@ -2690,11 +2690,12 @@ class ConnectionHandler:
                     mode, told = self._prepare_mode(result.response, current_sentence_id, speaker)
                 need_llm_tools.append((ActionResponse(Action.REQLLM, told), tool_call_data))  # Only recorded if a mode speaks.
                 continue
-            if result.action in [
-                Action.RESPONSE,
-                Action.NOTFOUND,
-                Action.ERROR,
-            ]:
+            if result.action in (Action.NOTFOUND, Action.ERROR):  # ai-robot: an error text is for programmers, often Chinese. The model tells it.
+                told = " ".join(voiceid.output(self, str(result.response or result.result or "")).split())[:200]
+                need_llm_tools.append((ActionResponse(Action.REQLLM, f"{direct.FAILED} Error: {told}" if told else direct.FAILED),
+                                       dict(tool_call_data, arguments="{}") if tool_call_data["name"] in board.TOOLS else tool_call_data))  # No drawing in the history.
+                continue
+            if result.action == Action.RESPONSE:
                 text = voiceid.output(self, result.response or result.result)
                 # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
                 if streamed_text and tool_call_data["name"] != board.KEEP:  # Its question is said whole, or no yes counts.

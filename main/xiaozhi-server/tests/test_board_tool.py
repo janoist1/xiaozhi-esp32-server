@@ -188,15 +188,15 @@ def test_unadvertised_board_call_is_unknown_even_if_viewer_joins(robot, native):
 
     async def check():
         conn.loop = asyncio.get_running_loop()
-        conn.llm.response_with_functions.return_value = stream()
-        with patch.object(conn.func_handler.tool_manager, "execute_tool") as execute:
+        conn.llm.response_with_functions.side_effect = [stream(), iter([("Most nem megy.", None)])]
+        with patch.object(conn.func_handler.tool_manager, "execute_tool") as execute, patch.object(
+                module, "ActionResponse", lambda action, result=None, response=None: SimpleNamespace(action=action, result=result, response=response)):
             await asyncio.to_thread(conn.chat, "Show me")
             execute.assert_not_called()
-        conn.llm.response_with_functions.assert_called_once()
-        assert all(f["function"]["name"] != "board_show"
-                   for f in conn.llm.response_with_functions.call_args.kwargs["functions"])
+        first, second = conn.llm.response_with_functions.call_args_list  # The model hears of the failure; no error text is spoken.
+        assert all(f["function"]["name"] != "board_show" for f in first.kwargs["functions"])
         assert b.seq == 0
-        assert "board_show" in conn.tts.tts_one_sentence.call_args.kwargs["content_detail"]
+        conn.tts.tts_one_sentence.assert_not_called()
         for observer in (conn.logger, module.turn_record, module.enqueue_tool_report, conn.dialogue):
             assert "pizza4" not in str(observer.mock_calls)
 
