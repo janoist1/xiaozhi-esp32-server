@@ -53,9 +53,11 @@ ASR:
 
 The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
 
-## Early start (only a log so far)
+## Early start (off by default)
 
-`core/early_start.py` watches when the model could already start: on Azure's final piece, after 0.4 s of silence, when the sentence is whole. It calls no model. The log line says how many starts were possible, whether the last one was kept and how much earlier it was, for example `early start (not made): 1 possible, the last one kept, 1.16 s earlier`. "Not plain talk" names what would have stopped it, such as an open game.
+`core/early_start.py` watches when the model could already start: on Azure's final piece, after 0.4 s of silence, when the sentence is whole. The log line says how many starts were possible, whether the last one was kept and how much earlier it was, for example `early start (not made): 1 possible, the last one kept, 1.16 s earlier`. "Not plain talk" names what would have stopped it, such as an open game.
+
+Without the switch that log is all, and no model is called. With `early_start: true` a draft asks the model at that moment and keeps the answer to itself: no sound, tool, history or game. `chat()` runs as always. When its request is the same, letter by letter, it reads the draft; otherwise the draft is dropped and the model is asked as before. At most two drafts per turn, one at a time, none older than 6 s, and none with voice identity or a memory module that asks somebody. A dropped draft is still a model call: it counts in the daily limit and may keep a gateway process busy for a moment.
 
 ## Late text
 

@@ -14,7 +14,7 @@ ASKS_SOMEBODY = type("MemoryProvider", (), {"__module__": "core.providers.memory
 
 
 def talk(**known):
-    return connection(**{"intent_type": "function_call", "memory": None, "client_is_speaking": False, "need_bind": False, "close_after_chat": False, **known})
+    return connection(**{"voiceprint_provider": None, "intent_type": "function_call", "memory": None, "client_is_speaking": False, "need_bind": False, "close_after_chat": False, **known})
 
 
 def line(conn, *speech, **known):

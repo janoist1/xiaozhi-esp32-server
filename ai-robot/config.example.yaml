@@ -232,6 +232,7 @@ log:
 # Compared after removing punctuation and spaces ("Figyelj, Robi" -> "FigyeljRobi"). device_call / [proactive]
 # announcements use their own paths and are still spoken.
 enable_greeting: false
+early_start: false                # true: the model starts while the robot still waits for the child, see ai-robot/docs/TURN_END.md
 enable_wakeup_words_response_cache: false
 wakeup_words:
   - Mikrobi
