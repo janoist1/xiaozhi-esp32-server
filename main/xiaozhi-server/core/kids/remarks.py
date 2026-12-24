@@ -365,6 +365,27 @@ def _help(game, said):
     return ALONE
 
 
+_OBJECTS = re.compile(r"\b(?:mi az hogy|hogy ?hogy|miert (?:nem?|rossz|mas)|de|dehogy ?nem|igenis|pedig|jo (?:valasz|megfejtes|megoldas|volt)|(?:az?|ez) jo|helyes|stimmel|csal(?:sz|tal))\b")
+
+
+def missed(game):
+    """The last answer that was wrong, or ""."""
+    if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        return asked.options[asked.gone] if asked.gone is not None else ""
+    return getattr(getattr(game, "riddle", game), "missed", "")
+
+
+def is_missed(game, said):
+    """Whether these words are that answer again and nothing else."""
+    own, words = fold(missed(game)).split(), [word for word in fold(said).split() if word not in quiz._FILLERS]
+    return bool(words) and all(any(quiz._same(word, name) for name in own) for word in words)
+
+
+def objects(game, text):
+    """Whether they defend the answer that was wrong: "Mi az, hogy más? A burkol a jó válasz, nem?"."""
+    return bool(_OBJECTS.search(fold(text)) or re.search(r"\bnem\s*\?", text.lower())) and any(is_missed(game, word) for word in fold(text).split())
+
+
 def says_nothing(said):
     """Whether these words are only fillers, joy or manners."""
     return _rest(said, "", frozenset()) == ALONE

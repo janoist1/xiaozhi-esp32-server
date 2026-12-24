@@ -159,6 +159,7 @@ class Riddle:
     hesitated: bool = False
     talked: bool = field(default=False, compare=False)  # The model had the last word, so a bare "Igen" answers it.
     talked_at: float | None = field(default=None, compare=False)
+    missed: str = field(default="", compare=False, repr=False)  # the last wrong guess
     lines: Lines = field(default_factory=Lines, compare=False, repr=False)
 
     @property
@@ -734,7 +735,7 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
         if _RIDDLE_TALK.search(words):  # An answer may stand beside it: "Jég? Ez jobb, mint a babás találós kérdések."
             return RiddleMove("repeat", item["question"], game, talk=True)
         return _ask_again(game, unclear, words, lines)
-    missed = replace(game, misses=game.misses + 1)
+    missed = replace(game, misses=game.misses + 1, missed=" ".join(word for word in _spoken(text) if fold(word) not in _GUESS_FILLERS))
     if lines:
         remind = lines.teach("riddle.remind") or paused(game)
         return RiddleMove("wrong", " ".join([lines.say("riddle.wrong"), *([riddle_reminder(game)] if remind else [])]), missed)
@@ -780,7 +781,7 @@ def current_move(conn, text, game=None):
         verdict = remarks.verdict(game, whole) if state.open_game(conn) else None
         said = isinstance(riddle, Riddle) and verdict != remarks.OTHER and (_said_twice(said) or _answer_beside(riddle.item, said)) or said
         move = _route(replace(game, hesitated=False, talked=False), said, configured)
-        if move.action in remarks.JUDGED and verdict == remarks.OTHER:
+        if move.action in remarks.JUDGED and verdict == remarks.OTHER or move.action in ("wrong", "quiz_unclear") and remarks.objects(game, whole):
             move = replace(move, talk=True)
     else:
         move = _transcript(text).strip() and _still_thinking(open_) or RiddleMove("ordinary")

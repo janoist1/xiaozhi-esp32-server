@@ -1817,6 +1817,41 @@ def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811
     assert real.active_riddle.item["band"] == "10-13" and real.kids_level == ("7-9", 1)
 
 
+WALL = next(r for r in humor._catalog("riddles") if r["id"] == "r0148")  # "a fal"
+OBJECTIONS = ["Mi az, hogy más? A burkol a jó válasz, nem?", "De hát a burkol a jó!", "Miért nem jó a burkol?", "Pedig a burkol helyes!", "Dehogynem, burkol!"]
+
+
+@pytest.mark.parametrize("text", OBJECTIONS)
+def test_an_objection_is_no_second_wrong_guess(talk, text):  # noqa: F811
+    real, b, say = talk
+    real.active_riddle = humor.Riddle(WALL, time.monotonic())
+    say("Zabál? Nem... várj, burkol! Az a szó a burkol.", [("start_mode", dict(kind="move", topic="burkol"))])
+    play(real)
+    assert real.active_riddle.misses == 1
+    say(text, [("start_mode", dict(kind="move", topic="burkol"))], "Aki burkol, az csempét rak, itt viszont arra rakják.")
+    assert real.active_riddle.misses == 1 and "arra rakják" in str(real.queued)
+    block = state.block(real)
+    assert "\"burkol\"" in block and "why" in block and "fal" not in re.findall(r"\w+", block)
+
+
+def test_another_guess_beside_an_objection_is_judged():
+    game = humor.route_riddle(humor.Riddle(WALL, time.monotonic()), "burkol", sure=True).game
+    assert humor.judge_guess(player(game), "a fal").action == "correct"
+    assert remarks.objects(game, "Miért nem burkol? Akkor a fal!") and not remarks.is_missed(game, "a fal")
+    assert not remarks.objects(game, "Burkol!") and not remarks.objects(game, "De akkor a fal!") and not remarks.objects(humor.Riddle(WALL, 0), OBJECTIONS[0])
+
+
+@pytest.mark.parametrize("text", ["De hát a hat a jó!", "Mi az, hogy más? A hat a jó válasz, nem?", "Miért nem a hat?"])
+def test_an_objection_in_the_quiz_reaches_the_model(talk, text):  # noqa: F811
+    real, b, say = talk
+    real.active_riddle = question()
+    say("Hat!")
+    assert real.active_riddle.gone == 0
+    say(text, [("start_mode", dict(kind="move", topic="hat"))], "A rovaroknak van hat.")
+    assert "rovaroknak" in str(real.queued) and real.active_riddle.gone == 0
+    assert "\"hat\"" in state.block(real) and humor.current_move(player(question(gone=0)), "Miért nem a hat? Akkor nyolc!").action in ("quiz_right", "game_talk")
+
+
 HONEST = "Erről most nincs találós kérdésem, mondok egy másikat."
 
 

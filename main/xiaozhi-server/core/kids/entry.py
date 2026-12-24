@@ -172,6 +172,8 @@ def _begin(conn, wanted, text, speaker, counted=None):
         if not game:
             return _next_round(conn, services, text, speaker)
         said = wanted.topic or wanted.answer
+        if remarks.objects(game, text) and remarks.is_missed(game, said):
+            return None  # The model says why it does not fit (state.py).
         still = replace(game, talked=False) if getattr(game, "offered", None) else None  # The half place said before counts in this turn, too.
         step = humor.current_move(conn, said, still) if passed_on.supported(game, said, text) else None
         if step and not step.text:
