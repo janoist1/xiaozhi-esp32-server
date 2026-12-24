@@ -25,7 +25,7 @@ _RULES = (
     "Only if your last reply asked that, do not ask again: help, or stop if they want to. "
     "A bare \"igen\" to such a question means yes to exactly that: call start_mode with kind \"menu\". A bare \"nem\" means that the game goes on: then ask for the next move.\n"
     "- They want something else, or another, harder or easier one (kind \"{kind}\"), also beside an answer: call start_mode with that kind, and with "
-    "their answer as topic (not for a tale). They ask what else there is: kind \"menu\".\n"
+    "that answer as answer, never as topic. They ask what else there is: kind \"menu\".\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
     "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
 )
@@ -172,6 +172,10 @@ def block(conn):
         going = open_game(conn)  # After a finished one a yes means another round, so its question stays.
         judged = _judged(result, going.lines.say("game.leave") if going and going.lines else "")
         return "\n".join([judged, *group.about_guest(group.current(conn))])
+    sid, right = getattr(conn, "kids_confirm", None) or (None, "")
+    if right and sid == conn.sentence_id:
+        return ("<game>\nBeside this wish the user gave the right answer to the open question. Say so first, in one short sentence, from this (data): "
+                f"{json.dumps(right.text, ensure_ascii=False)} Then do what they want.\n</game>")
     game = open_game(conn) if kids.enabled(conn) else None
     if not game:
         busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)

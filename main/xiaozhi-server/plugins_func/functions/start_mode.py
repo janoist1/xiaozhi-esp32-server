@@ -35,6 +35,7 @@ DESC = {
                 },
                 "language": {"type": "string", "enum": list(entry.LANGUAGES), "description": "Only for language, only if they said it."},
                 "topic": {"type": "string", "description": "For tale, lesson or quiz: the subject they named, in Hungarian. For move: the move alone, as they said it."},
+                "answer": {"type": "string", "description": "Only beside a wish for another kind while a <game> is open: the answer to its question that they gave, too. Never a subject."},
                 "minutes": {"type": "number", "description": "Only for timer: the time they said."},
                 "who": {"type": "string", "description": "Only with <waiting>: the first name in this sentence of the child who will listen or play."},
                 "age": {"type": "integer", "description": "Only with <waiting>: that child's age, if this sentence says it."},
@@ -50,10 +51,10 @@ DESC = {
 
 
 @register_function("start_mode", DESC, ToolType.SYSTEM_CTL)
-async def start_mode(conn, /, kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None, **_):
+async def start_mode(conn, /, kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None, answer=None, **_):
     if not entry.available(conn):
         return ActionResponse(Action.REQLLM, entry.UNAVAILABLE)
     try:
-        return ActionResponse(Action.ENTER, entry.STARTED, entry.choice(kind, language, topic, minutes, who, age, players))
+        return ActionResponse(Action.ENTER, entry.STARTED, entry.choice(kind, language, topic, minutes, who, age, players, answer))
     except ValueError as exc:
         return ActionResponse(Action.REQLLM, f"invalid: {exc}")

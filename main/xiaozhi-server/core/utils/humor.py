@@ -530,8 +530,11 @@ def _own_words(item):
 def _only_answer(item, text):
     """The answer after its own beginning or the riddle's words: "Ma, ma, a mamát!"."""
     begins = tuple(fold(answer).split()[-1] for answer in (item["answer"], *item["accept"]))
-    others = [word for part in re.split(r"[.,!?…]+", text) if not _answers(item, part) for word in fold(part).split()]
-    return bool(_answer_beside(item, text)) and all(word in _own_words(item) or any(answer.startswith(word) for answer in begins) for word in others)
+    beside = [part for part in re.split(r"[.,!?…]+", text) if not _answers(item, part)]
+    others = [word for part in beside for word in fold(part).split()]
+    from core.kids import remarks
+
+    return not any(map(remarks.doubts, beside)) and bool(_answer_beside(item, text)) and all(word in _own_words(item) or any(answer.startswith(word) for answer in begins) for word in others)
 
 
 def _more_than_clue(item, text):
@@ -576,10 +579,13 @@ def riddle_reminder(game):
     return game.lines.say("riddle.remind") if game.hints_given < len(game.item["hints"]) else LAST_REMINDER
 
 
+_LOST_FILLERS = frozenset("ezt azt sajnos bocs bocsi se sem nehez tul nagyon nekem mert de".split())  # "Sajnos ezt nem tudom, túl nehéz."
+
+
 def _ask_again(game, unclear, words, lines=None):
     """Not understood. Without lines the wording of robots without the children's modes. "Nem tudom" with more beside it is for the model, too."""
     unsure = bool(_UNSURE.search(words))
-    talk = not unsure or not _GUESS_FILLERS.issuperset(_UNSURE.sub(" ", words).split())
+    talk = not unsure or not _GUESS_FILLERS | _WAIT_FILLERS | _LOST_FILLERS >= set(_UNSURE.sub(" ", words).split())
     game = replace(game, unclear=unclear + 1)
     if (unclear or unsure) and game.hints_given < len(game.item["hints"]):
         lead = "Semmi baj!" if unsure else lines.say("game.unclear") if lines else "Ezt sem értettem."

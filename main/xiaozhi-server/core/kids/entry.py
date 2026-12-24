@@ -4,6 +4,7 @@ exact sentence and the model never has to act a game out from its head."""
 import logging
 import re
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from core import kids
 from core.agent_policy import allowed
@@ -40,6 +41,7 @@ class Choice:
     who: str = field(default="", repr=False)
     age: int | None = None
     players: tuple = field(default=(), repr=False)  # (name, age) of several children
+    answer: str = ""  # to the open question, beside this wish
 
 
 def available(conn):
@@ -74,7 +76,7 @@ def only_to_play(conn):
                 or group.meant(message.content, who.known_names(conn, turn_record.bound(conn))))
 
 
-def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None):
+def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=None, players=None, answer=None):
     """The checked arguments of the tool; ValueError tells the model what is wrong."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
@@ -89,7 +91,7 @@ def choice(kind=None, language=None, topic=None, minutes=None, who=None, age=Non
     code = LANGUAGES.get(language) if isinstance(language, str) else None
     if kind == languages.KIND and not code and language not in (None, "", "none"):
         raise ValueError(f"language must be one of {', '.join(LANGUAGES)}")
-    return Choice(kind, code or "", " ".join(str(topic or "").split())[:80], seconds, str(who or ""), age, group.players(players))
+    return Choice(kind, code or "", " ".join(str(topic or "").split())[:80], seconds, str(who or ""), age, group.players(players), " ".join(str(answer or "").split())[:80])
 
 
 def plan(conn, wanted, text, speaker):
@@ -112,20 +114,36 @@ def _wish(wanted, text):
     return {QUIZ: ("quiz", ""), RIDDLE: ("riddle", ""), MENU: ("", "")}.get(wanted.kind)
 
 
-def _answered(conn, wanted, text):
-    """What the server says to a right answer beside a wish for another mode: "Nyolc, ez alap. Adsz most egy találós kérdést?", else ""."""
-    game = state.open_game(conn)
-    if wanted.kind not in (RIDDLE, QUIZ, languages.KIND, *_GAMES) or not wanted.topic or not isinstance(game, (humor.Riddle, quiz.Quiz)) \
-            or not passed_on.supported(game, wanted.topic, text):
-        return ""
-    step = humor.judge_guess(conn, wanted.topic) if isinstance(game, humor.Riddle) else humor.current_move(conn, wanted.topic)
-    return step.text.removesuffix(game.lines.last("quiz.next")).strip() if step.action in ("correct", "quiz_right") else ""
+def right_beside(conn, text):
+    """The judged move of a right answer beside a wish for something else: "Nyolc, ez alap. Adsz egy találós kérdést?", or None."""
+    game = state.open_game(conn) if kids.enabled(conn) else None
+    sid, before = getattr(conn, "kids_confirm", None) or (None, None)
+    if not game and before and sid == conn.sentence_id:  # A lesson has closed the game in this very turn.
+        return before
+    said = remarks.right_beside(game, text) if isinstance(game, (humor.Riddle, quiz.Quiz)) else ""
+    if not said or not passed_on.supported(game, said, text):
+        return None
+    step = humor.judge_guess(conn, said) if isinstance(game, humor.Riddle) else humor.current_move(conn, said)
+    return replace(step, text=step.text.removesuffix(game.lines.last("quiz.next")).strip()) if step.action in ("correct", "quiz_right") else None
+
+
+def with_answer(conn, text, begin):
+    """begin(group)'s plan, and before it the praise for a right answer beside the wish, which counts like any other. group: after that answer, or None."""
+    if not (step := right_beside(conn, text)):
+        return begin(None)
+    counted, lead = group.counted(conn, step, text) or (None, step.text)
+    plan = begin(counted)
+    return plan and replace(plan, lead=f"{lead} {plan.lead}".strip(), answered=step, group=plan.group or counted)
 
 
 def _plan(conn, wanted, text, speaker):
-    if lead := _answered(conn, wanted, text):
-        plan = _plan(conn, replace(wanted, topic=""), text, speaker)
-        return plan and replace(plan, lead=f"{lead} {plan.lead}".strip())
+    begin = partial(_begin, conn, wanted, text, speaker)
+    return with_answer(conn, text, begin) if wanted.answer and wanted.kind not in (MOVE, STOP, TIMER, MENU) else begin()
+
+
+def _begin(conn, wanted, text, speaker, counted=None):
+    """counted: the group after an answer beside the wish."""
+    enter = partial(modes.enter, counted=counted)
     services, move = turn_record.bound(conn), humor.RiddleMove
     if wanted.kind == STOP:
         game = state.open_game(conn)
@@ -136,9 +154,10 @@ def _plan(conn, wanted, text, speaker):
         game = state.open_game(conn)
         if not game:
             return _next_round(conn, services, text, speaker)
-        step = humor.current_move(conn, wanted.topic) if passed_on.supported(game, wanted.topic, text) else None
+        said = wanted.topic or wanted.answer
+        step = humor.current_move(conn, said) if passed_on.supported(game, said, text) else None
         if step and not step.text:
-            step = humor.judge_guess(conn, wanted.topic)
+            step = humor.judge_guess(conn, said)
         return modes.Plan(step) if step and step.text else None
     asked = getattr(conn, "kids_question", None)
     if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
@@ -158,17 +177,17 @@ def _plan(conn, wanted, text, speaker):
         return step and modes.Plan(move("routine", step.text), routine=step)
     if wanted.kind == TALE:
         request = f"Kérek egy mesét! {_tale_words(wanted.topic)}".strip()
-        return modes.enter(conn, services, move("ordinary"), "story", listener, request)
+        return enter(conn, services, move("ordinary"), "story", listener, request)
     if wanted.kind == RIDDLE:
-        return modes.enter(conn, services, move("get_riddle"), "riddle", listener, text)
+        return enter(conn, services, move("get_riddle"), "riddle", listener, text)
     if wanted.kind == QUIZ and _wants_topic(conn, wanted.topic, text):
         return None
     if wanted.kind == QUIZ:
-        return modes.enter(conn, services, move("quiz"), "quiz", listener, text) if library.active("quiz") else None
+        return enter(conn, services, move("quiz"), "quiz", listener, text) if library.active("quiz") else None
     kind = _GAMES.get(wanted.kind) or ":".join(filter(None, (languages.KIND, wanted.language)))
     before = state.left(conn)
     request = games.again(before) if before and getattr(before, "kind", "") == kind else games.Request(wanted=kind)
-    return modes.enter(conn, services, move("game", game=request), "game", listener, text)
+    return enter(conn, services, move("game", game=request), "game", listener, text)
 
 
 _TIRED = re.compile(r"\b(?:un(?:om|alm|tam)|elfarad|kesobb|holnap|maskor|kiszall)")

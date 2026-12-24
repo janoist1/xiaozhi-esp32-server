@@ -14,7 +14,7 @@ _COMMON = re.compile(r"(?:csinal|kell|tud|hall|mond|ert|un[ok]|unal|akar|szeret|
 _OWN = ("m", "am", "em", "om", "im", "aim", "eim", "nk", "unk", "ink")  # "kutyám is van" talks about the child's own dog.
 _GIVES_UP = re.compile(r"\b(?:felad(?:om|juk|nam|ni)|fel \w+ adni|ad(?:om|juk) fel|passz|mondd (?:mar |csak )?meg|aruld (?:mar )?el|mi (?:volt )?a (?:helyes )?(?:megoldas|megfejtes|valasz))\b")
 _HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem|sosem?|soha|dehogy(?:is)?|sincs) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
-_DENIED = re.compile(r"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"
+_DENIED = re.compile(r"\b(?:nem|ne|se|sem|mégsem?) (?:(?:lehet|hiszem|gondolom)\W+hogy )?(?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"
 _BARE_NO = re.compile(r"\b(?:nem|ne|soha|dehogy(?:is)?)\s*[.,!?;:…]")  # "Nem, feladom!" gives up, "Nem adom fel" does not.
 # "A kék bálna! Dehogy, vicceltem!": what was said before such a part no longer counts.
 _TAKES_BACK = re.compile(r"(?:nem|dehogy(?:is)?|viccel\w*|kizart|teved\w*|rossz|megsem?|hagyjuk|allj|eleg|stop)")

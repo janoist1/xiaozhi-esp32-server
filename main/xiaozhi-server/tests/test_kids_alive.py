@@ -1454,7 +1454,8 @@ def test_a_failed_or_silent_model_leaves_the_result_to_the_server(talk, answer, 
     assert said[0] not in [getattr(m, "content_detail", None) for m in real.queued]
 
 
-def test_a_question_beside_an_answer_in_a_language_round_is_answered_in_the_prepared_voice(talk):  # noqa: F811
+def test_a_question_beside_an_answer_in_a_language_round_is_answered_by_the_model(talk):  # noqa: F811
+    """Only the words of the lesson keep the foreign voice. Any other one, such as "tail", is still read by the Hungarian voice."""
     real, b, say = talk
     b.subscribe()
     start(real, say, "Kvízezzünk!")
@@ -1464,25 +1465,70 @@ def test_a_question_beside_an_answer_in_a_language_round_is_answered_in_the_prep
     assert real.foreign_speech == (real.sentence_id, *languages.speech(real.active_riddle)) and "cat" in real.foreign_speech[2]
 
 
-@pytest.mark.parametrize("open_, said, answer, kind", [
-    (lambda: question(), "Nyolc, ez alap. Adsz most egy találós kérdést?", "nyolc", "riddle"), (lambda: riddle(), "Csiga! Kérek egy kvízt!", "csiga", "quiz"),
-    (lambda: riddle(), "Ja, a csiga! Mondj még egy talányt!", "csiga", "riddle")])
-def test_an_answer_beside_another_wish_is_judged_before_it(talk, open_, said, answer, kind):  # noqa: F811
+def beside(talk, game, said, **args):  # noqa: F811
     real, b, say = talk
     start(real, say, "Kvízezzünk!")
-    real.active_riddle, right = open_(), "quiz.right" if kind == "riddle" and "Nyolc" in said else "riddle.right"
-    say(said, [("start_mode", dict(kind=kind, topic=answer))])
-    explains = (LEGS if right == "quiz.right" else SNAIL)["explanation"]
-    assert has(real.said[0], right) and explains in real.said[0] and not has(real.said[0], "quiz.next")
-    assert len(real.said[0]) > real.said[0].index(explains) + len(explains) + 10  # and then the new one
+    real.active_riddle = replace(game, last_move=time.monotonic())
+    say(said, [("start_mode", args)], "Rendben!")
+    return real
 
 
-def test_a_wrong_answer_beside_another_wish_only_starts_it(talk):  # noqa: F811
-    real, b, say = talk
-    start(real, say, "Kvízezzünk!")
-    real.active_riddle = question()
-    say("Négy! Adsz most egy találós kérdést?", [("start_mode", dict(kind="riddle", topic="négy"))])
-    assert real.said and LEGS["explanation"] not in real.said[0] and not has(real.said[0], "quiz.wrong")
+@pytest.mark.parametrize("game, said, answer, kind", [
+    (question(), "Nyolc, ez alap. Adsz most egy találós kérdést?", "nyolc", "riddle"), (question(), "Nyolc! Ez se volt nehéz. Jöhet egy húzósabb kvízkérdés?", "nyolc", "quiz"),
+    (question(), "A második! Na most valami találósat!", "a második", "riddle"), (riddle(), "Csiga! Kérek egy kvízt!", "csiga", "quiz"),
+    (riddle(), "Ja, a csiga! Mondj még egy talányt!", "csiga", "riddle")])
+def test_a_right_answer_beside_another_wish_is_confirmed_first(talk, game, said, answer, kind):  # noqa: F811
+    real = beside(talk, game, said, kind=kind, answer=answer)
+    key, item = ("quiz.right", LEGS) if isinstance(game, quiz.Quiz) else ("riddle.right", SNAIL)
+    assert has(real.said[0], key) and item["explanation"] in real.said[0] and not has(real.said[0], "quiz.next")
+    play(real)
+    assert real.active_riddle.item is not item and real.active_riddle.item["question"] in real.said[0]
+
+
+@pytest.mark.parametrize("game, said, kind, answer, topic", [
+    (question(), "Hat! Adj egy nehezebb kvízkérdést inkább!", "quiz", "hat", ""), (riddle(), "Béka! Csináljunk inkább kérdezőset!", "quiz", "béka", ""),
+    (language(), "A második! Na most kérdezgessünk mást!", "quiz", "a második", ""), (riddle(), "Ez uncsi, mondj egy másikat egy csigáról!", "riddle", "", "csiga"),
+    (riddle(), "Ez uncsi, mondj egy másikat egy csigáról!", "riddle", "csiga", ""), (riddle(), "Lehet hogy csiga vagy béka? Inkább kérek egy másikat!", "riddle", "csiga", ""),
+    (riddle(), "Csiga? Nem tudom. Kérek egy másikat!", "riddle", "csiga", ""), (riddle(), "Csiga! Béka! Kérek egy másikat!", "riddle", "csiga", ""),
+    (riddle(), "Az nem lehet, hogy a csiga! Kérek egy másikat!", "riddle", "csiga", ""), (riddle(), "Nem csiga! Kérek egy másikat!", "riddle", "csiga", "")])
+def test_what_is_no_certain_right_answer_only_starts_the_new_one(talk, game, said, kind, answer, topic):  # noqa: F811
+    real = beside(talk, game, said, kind=kind, answer=answer, topic=topic)
+    assert real.said and not has(real.said[0], "quiz.right") and not has(real.said[0], "riddle.right")
+    assert SNAIL["explanation"] not in real.said[0] and LEGS["explanation"] not in real.said[0] and real.kids_confirm is None
+
+
+@pytest.mark.parametrize("answer", ["", "csiga"])
+def test_a_quiz_about_snails_does_not_solve_the_snail_riddle(talk, answer):  # noqa: F811
+    real = beside(talk, riddle(), "Inkább csigás kvízt szeretnék, valami csigáról szólót!", kind="quiz", topic="csiga", answer=answer)
+    assert real.said == [] and "quizzes have no topics" in results(real) and SNAIL["explanation"] not in state.block(real)
+
+
+@pytest.mark.parametrize("said, kind, topic", [("Csiga! Inkább tanuljunk matekot!", "lesson", "matek"), ("Csiga! Most inkább a törteket gyakoroljuk!", "lesson", "törtek"),
+                                               ("Csiga! Na most valami mese kéne!", "tale", "")])
+def test_the_model_confirms_the_right_answer_when_it_carries_out_the_wish(talk, said, kind, topic):  # noqa: F811
+    real = beside(talk, riddle(), said, kind=kind, topic=topic, answer="csiga")
+    assert SNAIL["explanation"] in state.block(real) and "csiga" not in results(real).lower()
+    real.sentence_id = "later"
+    assert SNAIL["explanation"] not in state.block(real)
+
+
+def test_a_right_answer_beside_a_wish_counts(talk):  # noqa: F811
+    game = question(asked=3, right=1, streak=1)
+    real = beside(talk, game, "Nyolc! Adj egy nehezebbet, légyszi!", kind="quiz", answer="nyolc")
+    play(real)
+    assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (4, 2, 2)
+
+
+@pytest.mark.parametrize("said", ["Az nem lehet, hogy a csiga", "Csiga? Nem tudom.", "Csiga? Nem!", "Dehogy, a csiga", "Csiga vagy béka"])
+def test_a_denial_or_a_doubt_is_never_right(said):
+    assert not passed_on.supported(riddle(), "csiga", "Az nem lehet, hogy csiga, mert az lassú!")
+    assert humor.judge_guess(player(riddle()), said).action != "correct"
+
+
+@pytest.mark.parametrize("said", ["Ezt nem tudom", "Sajnos nem tudom.", "Sajnos ezt nem tudom.", "Fogalmam sincs!", "Hát, nem tudom..."])
+def test_plain_not_knowing_gets_the_offer_of_a_hint_at_once(said):
+    move = humor.current_move(player(riddle()), said)
+    assert move.action == "unclear" and move.text.endswith(humor.HINT_OFFER)
 
 
 def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811

@@ -936,6 +936,32 @@ def _without(text, game, before=(), after=()):
     return text
 
 
+def counted(conn, move, text):
+    """(group, what is said) after a right answer beside a wish for something else, or None without a group. The next turn belongs to the next player."""
+    group, game = _settled(_ready(conn), text), _held(conn) or move.game
+    if not group or not group.mode or alone(text, group):
+        return None
+    group = replace(group, asked="", turns=0)
+    if _spoken_by(group, text)[0] not in (None, group.turn) and not group.helped:  # Somebody else's answer: the turn stays.
+        return replace(group, shouts=group.shouts + 1), move.text
+    group, lead = _credited(conn, group, game, move, text)
+    return replace(group, done=True, shouts=0, finished=group.finished + 1), lead
+
+
+def _credited(conn, group, game, move, text):
+    """(group, praise with the explanation) after a right answer that counts for the player whose turn it is."""
+    say = lines.of(conn).say
+    body = _without(move.text, game, before=("quiz.right", "quiz.right.streak", "riddle.right", "word.right"), after=("quiz.next", "game.again"))
+    sure = _spoken_by(group, text)[0] == group.turn or not group.helped and not _KNOWS.search(fold(text))
+    sure = sure and not group.guest
+    lead = _join(say("group.right.name", name=group.player.name) if sure else say("group.right.team"), body)
+    group = replace(group, together=group.together + group.helped)
+    streak = group.player.streak + 1 if sure else 0
+    if streak > 1 and not group.player.known:
+        group, streak = _wished(group, group.turn, 1), 0
+    return group.updated(group.turn, streak=streak), lead
+
+
 def _solved(conn, services, group, plan, game, text):
     from core.kids import state
 
@@ -946,22 +972,15 @@ def _solved(conn, services, group, plan, game, text):
     if move.action in _REVEALED:
         group, lead = group.updated(group.turn, streak=0), body
     else:
-        body = _without(body, game, before=("quiz.right", "quiz.right.streak", "riddle.right", "word.right"))
         if speaker not in (None, group.turn) and not group.helped:
             group = replace(group, shouts=group.shouts + 1)
             if remark:
                 return replace(plan, group=group)
+            body = _without(body, game, before=("quiz.right", "quiz.right.streak", "riddle.right", "word.right"))
             right, _, another = re.sub(r"(?<=!) ", "\n", say("group.shout", name=group.player.name), count=1).partition("\n")
             another = say("group.wait", name=group.player.name) if group.shouts > 1 else another
             return _go(conn, services, group, _join(right, body, another), named=False)
-        sure = speaker == group.turn or not group.helped and not _KNOWS.search(fold(text))
-        sure = sure and not group.guest
-        lead = _join(say("group.right.name", name=group.player.name) if sure else say("group.right.team"), body)
-        group = replace(group, together=group.together + group.helped)
-        streak = group.player.streak + 1 if sure else 0
-        if streak > 1 and not group.player.known:
-            group, streak = _wished(group, group.turn, 1), 0
-        group = group.updated(group.turn, streak=streak)
+        group, lead = _credited(conn, group, game, move, text)
     group = replace(group, done=True, shouts=0, finished=group.finished + 1)
     if remark:
         return replace(plan, group=group)
@@ -1030,11 +1049,11 @@ def leveled(conn, listener):
     return replace(_harder(group, index, games.MEMORY, 1 if step > 0 else -1) if step else group, asked="", turns=0)
 
 
-def enter(conn, services, move, mode, text):
-    """The Plan of a game the group plays in turn, or None."""
+def enter(conn, services, move, mode, text, counted=None):
+    """The Plan of a game the group plays in turn, or None. counted: the group after an answer beside this wish."""
     from core.kids import level, modes, state
 
-    group, request = _settled(_ready(conn), text), move.game.wanted if mode == "game" else ""
+    group, request = counted or _settled(_ready(conn), text), move.game.wanted if mode == "game" else ""
     if not group or alone(text, group) or group.asked == PAIRS or mode == "story" or mode == "game" and (request not in OURS or request == games.MEMORY and not boards.connected(conn)):
         return None
     same = (mode, request) == (group.mode, group.request)

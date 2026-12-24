@@ -320,6 +320,7 @@ class ConnectionHandler:
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_board_level = 0  # the steps in tic-tac-toe and memory while the age is unknown
+        self.kids_confirm = None  # (turn, the judged move) for a right answer beside a wish that the model carries out
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
         self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
         self._judged_preamble = None  # what the model had said before the move was judged
@@ -1505,7 +1506,7 @@ class ConnectionHandler:
 
         elif move.action == "quiz":
             band = plan.listener.band if plan.listener else self.kids_quiz_band
-            started = next((game for game in (previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
+            started = next((game for game in (getattr(plan.answered, "game", None), previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
             changed = plan.group == kids_group.ALONE or plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
             text, commit = kids_quiz.start(self, band, None if changed else started)
             self.kids_quiz_band = band
@@ -1668,6 +1669,7 @@ class ConnectionHandler:
         text = humor._transcript(message.content) if message else ""
         try:
             if kids_entry.as_lesson(self, wanted, text, speaker):
+                right = kids_entry.right_beside(self, text) if wanted.answer else None
                 open_lesson = getattr(self, "lesson", None)
                 if open_lesson and open_lesson.teaching and not open_lesson.ending and not self.story_active \
                         and not kids_state.open_game(self):  # chat() has counted this turn already.
@@ -1686,6 +1688,7 @@ class ConnectionHandler:
                     if not lesson.commit(self, turn, sid, message):
                         return None, kids_entry.UNAVAILABLE
                     self.active_riddle = self.last_humor = None
+                    self.kids_confirm = (sid, right) if right else None
                     board_offer.unask(self)
                 lesson.save_notes(self, turn)
                 lesson.record(self, sid)
@@ -1698,6 +1701,7 @@ class ConnectionHandler:
                     if self._turn_cancelled(sid):
                         return None, kids_entry.UNAVAILABLE
                     kids_entry.begin_tale(self, plan, sid)
+                    self.kids_confirm = (sid, plan.answered) if plan.answered else None
                     self._pending_riddle = kids_modes.when_heard(self, plan)
                 try:
                     kids_modes.finish(self, plan)
@@ -1739,9 +1743,9 @@ class ConnectionHandler:
                     kids_group.asked_since(self)
                 if self._delete_drawing(query, speaker, current_sentence_id):
                     return True
-            move = humor.current_move(self, query)
+            move, right = humor.current_move(self, query), None
             if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query) and not kids_entry.model_decides(self, query):
-                move = humor.RiddleMove("ordinary")
+                move, right = humor.RiddleMove("ordinary"), kids_entry.right_beside(self, query)
             plan = kids_modes.route(self, query, speaker, move)
             move = plan.move
             if not plan.routine and kids_state.answers_remark(self, move, query):
@@ -1752,6 +1756,7 @@ class ConnectionHandler:
             with self._turn_lock:
                 if self._turn_cancelled(current_sentence_id):
                     return True
+                self.kids_confirm = (current_sentence_id, right) if right else None
                 if move.action == "ordinary":
                     kids_state.leave(self, getattr(self, "active_riddle", None), current_sentence_id)
                     self.active_riddle = self.last_humor = None

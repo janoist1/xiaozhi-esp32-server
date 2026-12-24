@@ -31,6 +31,7 @@ class Plan:
     waits: bool = False  # ordinary talk: what was asked for before our question can still begin
     note: str = ""  # said before the next item: that it is harder or easier now
     group: object = field(default=None, repr=False)  # the group.Group after this turn, None: as it was
+    answered: object = field(default=None, repr=False)  # the judged move of a right answer beside this wish
     unwish: bool = False  # nothing waits for the board any more
 
     @property
@@ -138,9 +139,12 @@ def _route(conn, query, speaker, move, asked):
             reply = said and who.answer(conn, services, said, asked) or who.reply(conn, listener, asked)
             return resume(conn, services, asked, reply)  # "Bence vagyok, mesélj!" answers our question.
         if mode != "story" or story:
-            plan = enter(conn, services, move, mode, listener, text)
+            from core.kids import entry
+
+            begin = lambda counted: enter(conn, services, move, mode, listener, text, counted)  # noqa: E731
+            plan = begin(None) if mode == "story" else entry.with_answer(conn, text, begin)
             if not plan.question and not plan.group and listener.name and who.changes(conn, listener):
-                plan = replace(plan, lead=lines.of(conn).say("who.hello", name=listener.name))
+                plan = replace(plan, lead=f'{plan.lead} {lines.of(conn).say("who.hello", name=listener.name)}'.strip())
             return plan
         return Plan(move, listener, tale=bool(getattr(conn, "story_told", False)))  # "Folytasd!"
     except Exception as exc:
@@ -181,9 +185,9 @@ def resume(conn, services, asked, reply):
     return Plan(start, listener, lead=reply.lead, note=note)
 
 
-def enter(conn, services, move, mode, listener, text):
+def enter(conn, services, move, mode, listener, text, counted=None):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
-    if found := group.enter(conn, services, move, mode, text):
+    if found := group.enter(conn, services, move, mode, text, counted):
         return found
     game = move.game.wanted if mode == "game" else ""
     listener = group.listener(conn, listener, text, game)
