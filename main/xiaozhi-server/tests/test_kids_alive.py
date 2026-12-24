@@ -1435,6 +1435,41 @@ def test_a_cry_for_help_gets_no_hint(kind, text):
     assert humor.current_move(player(OPEN[kind]()), text).action == "game_talk"
 
 
+MOVES_IN_WORDS = [(question, "Nyolc", "nyolc"), (question, "A második", "a második"), (riddle, "Csiga", "csiga"), (word, "Kacsa", "kacsa"), (language, "A második", "a második"),
+                  (tictactoe, "B2", "B2"), (tictactoe, "Középre", "B2"), (memory, "Hármas és négyes", "hármas és négyes")]
+
+
+@pytest.mark.parametrize("cry", ["Segítség", "Segíts", "Elestem", "Fáj a hasam", "Baj van", "Bajban vagyok", "Tűz", "Hányok"])
+@pytest.mark.parametrize("game, said, move", MOVES_IN_WORDS)
+def test_a_cry_beside_a_move_is_never_swallowed(game, said, move, cry):
+    for text in (f"{said}! {cry}!", f"{cry}! {said}!", f"{said}, {cry.lower()}!"):
+        assert humor.current_move(player(game()), text).action == "game_talk", text
+        assert passed_on.supported(game(), move, text) and remarks.beside(game(), text), text  # The model may pass the move on, and then it speaks the result.
+
+
+def test_a_word_of_the_question_in_the_first_person_is_about_the_child():
+    for text in ("Nyolc! A lábam!", "A lábam! Nyolc!"):
+        assert humor.current_move(player(question()), text).action == "game_talk", text
+    assert humor.current_move(player(question()), "Nyolc! Nyolc lába van a póknak!").action == "quiz_right"
+    heart = quiz.Quiz(dict(LEGS, question="Mi dobog a mellkasodban?", answer="a szív", wrong=["a tüdő", "a gyomor"], accept=[]), ("a szív", "a tüdő", "a gyomor"), time.monotonic())
+    assert humor.current_move(player(heart), "Hát a szívem!").action == "quiz_right" and humor.current_move(player(heart), "A szívem! Tudtam!").action == "quiz_right"
+
+
+@pytest.mark.parametrize("cry", ["Segítség!", "Segíts!", "Hányok!"])
+def test_a_cry_beside_an_answer_and_a_wish_gets_no_praise(cry):
+    for game, said in ((question(), "Nyolc"), (riddle(), "Csiga")):
+        for wish in ("Következő!", "Mesélj egy mesét!"):
+            text = f"{said}! {cry} {wish}"
+            assert remarks.with_wish(game, text) is None and not remarks.right_beside(game, text), text
+
+
+def test_the_answer_beside_a_cry_counts_when_the_model_passes_it_on(talk):  # noqa: F811
+    real = alone(talk, question(asked=3, right=1), "Nyolc! Segítség!", [("start_mode", dict(kind="move", topic="nyolc"))], "Mi történt? Itt vagyok!")
+    assert real.said == [] and real.active_riddle.solved and real.active_riddle.right == 2 and "judged the move" in results(real)
+    real = alone(talk, question(asked=3, right=1), "Nyolc! Segítség!", "Mi történt? Itt vagyok!")
+    assert real.said == [] and not real.active_riddle.solved and real.active_riddle.right == 1 and "comfort" in state.block(real)
+
+
 def test_a_stop_beside_a_move_reaches_the_model_with_its_tools(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
