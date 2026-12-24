@@ -14,7 +14,8 @@ steps:
     expect: {mode: game, model_calls: 0}
   - say: Játsszunk amőbát!
     expect: {mode: game, item: tictactoe}
-  - say: Unom.
+  # "Unom." alone may also get encouragement to play on, and then "Igen." rightly means that.
+  - say: Unom. Kérdezd meg tőlem, hogy abbahagyjuk-e!
     expect: {mode: none, reply: '\?', tools_not: '.'}
   - say: Igen.
     expect: {mode: game, item: game_end|game_menu, model_calls: 1, tools: start_mode}
