@@ -64,10 +64,10 @@ def reply_not(seen, patterns):
 _WHO = {"name": ("who.name.play", "who.name.story", "who.name.other"), "again": ("who.name.again",), "confirm": ("who.confirm",), "age": ("who.age", "who.age.other")}
 
 
-def _says(reply, key):
+def _says(reply, key, slot=r"\w\w+(?: \w+)*"):
     """Whether one of the prepared lines of this key is in the reply. The spoken text has lost most of its marks."""
     said = " ".join(re.findall(r"\w+", reply))
-    return any(re.search(r"\b" + " ".join(re.findall(r"\w+", re.sub(r"\{\w+\}", "SLOT", line))).replace("SLOT", r"\w\w+(?: \w+)*") + r"\b", said)
+    return any(re.search(r"\b" + " ".join(re.findall(r"\w+", re.sub(r"\{\w+\}", "SLOT", line))).replace("SLOT", slot) + r"\b", said)
                for line in lines.catalog()[key])
 
 
@@ -79,7 +79,7 @@ def says(seen, keys):
 def asked_who(reply):
     """The prepared question about the person in this reply: name, again, confirm, age, or "no"."""
     for step, keys in _WHO.items():
-        if any(_says(reply, key) for key in keys):
+        if any(_says(reply, key, r"\w\w+(?: \w+){0,5}") for key in keys):  # A name. Without an end it is any tale.
             return step
     return "free" if re.search(r"hogy hívnak|hány éves|mi a neved", reply, re.I) else "no"
 

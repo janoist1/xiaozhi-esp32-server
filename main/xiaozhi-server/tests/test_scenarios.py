@@ -89,3 +89,10 @@ def test_any_wording_of_a_prepared_line_will_do():
         for line in lines.catalog()[key]:
             spoken = "Nahát " + line.format(**values).replace("!", "").replace(".", "")
             assert checks.run({"says": key}, seen([spoken])) == [] and checks.run({"says": [key, "game.end"]}, seen([spoken])), line
+
+
+def test_a_long_tale_is_no_question_about_the_person():
+    line = checks.lines.catalog()["who.confirm"][0]
+    first, last = line.split("{name}")[0], line.split("{name}")[-1]
+    assert checks.asked_who(line.replace("{name}", "Kovács Anna Mária")) == "confirm"
+    assert checks.asked_who(f"{first} {'a király kertje ' * 5} {last}") == "no"
