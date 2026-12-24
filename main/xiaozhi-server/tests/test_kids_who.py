@@ -1115,7 +1115,7 @@ def test_an_easy_item_for_a_new_child_has_no_excuse(talk):  # noqa: F811
     assert not any(line in real.said[-1] for line in lines.catalog()["level.bottom"]) and real.kids_person.age == 5
 
 
-@pytest.mark.parametrize("text, kind, age", [("Öt éves vagyok.", "quiz", 5), ("Tizenöt éves vagyok.", "quiz", 15), ("Öt éves vagyok.", "riddle", 5), ("Öt éves vagyok.", "memory", 5)])
+@pytest.mark.parametrize("text, kind, age", [("Öt éves vagyok.", "quiz", 5), ("Tizenöt éves vagyok.", "riddle", 15), ("Öt éves vagyok.", "riddle", 5), ("Öt éves vagyok.", "memory", 5)])
 def test_the_limit_of_the_levels_is_only_told_after_playing(conn, text, kind, age):
     ask(conn, text)
     wish, plain = ("Kérek egy könnyebbet!", "Kérek valami könnyűt!") if age == 5 else ("Kérek egy nehezebbet!", "Kérek valami nehezet!")

@@ -844,7 +844,8 @@ def _own_wish(conn, group, text):
 def _wished(group, index, step):
     player = group.players[index]
     harder = replace(player, level=player.level + step)
-    return group.updated(index, level=harder.level) if harder.listener.band != player.listener.band else group
+    real = harder.listener.band != player.listener.band or group.mode == "quiz" and harder.listener.hard != player.listener.hard
+    return group.updated(index, level=harder.level) if real else group
 
 
 # --- Judged moves --------------------------------------------------------------------------------------------------------
@@ -1062,9 +1063,9 @@ def enter(conn, services, move, mode, text, counted=None):
         group = replace(group, mode=mode, request=request, finished=0)
     index = _youngest(group, request) if request == games.MEMORY else _next(group) if group.done else group.turn
     chosen, wish = group.plays(index, request), modes._wish(text)
-    wished, note = modes._wished(conn, chosen, wish, asks=request != games.MEMORY, played=same and group.started and level.compares(text))
+    wished, note = modes._wished(conn, chosen, wish, asks=request != games.MEMORY, played=same and group.started and level.compares(text), quizzed=mode == "quiz")
     if wished.level != chosen.level:
-        group = _harder(group, index, request, wish)
+        group = _harder(group, index, request, wished.level - chosen.level if chosen.hard else wish)
     return _go(conn, services, group, note=note, named=not running)
 
 

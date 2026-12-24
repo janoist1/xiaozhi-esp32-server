@@ -1132,6 +1132,680 @@
    "explanation": "Konstantinápoly ma Isztambul, 1453-ban foglalták el az oszmánok.",
    "origin": "tr",
    "source": "hu.wikipedia.org/wiki/Konstantinápoly"
+  },
+  {
+   "id": "q067",
+   "band": "10-13",
+   "question": "Melyik bolygó fordul meg lassabban a tengelye körül, mint ahogy megkerüli a Napot?",
+   "answer": "a Vénusz",
+   "wrong": [
+    "a Mars",
+    "a Szaturnusz"
+   ],
+   "accept": [
+    "Vénusz",
+    "Vénus"
+   ],
+   "explanation": "A Vénusz kétszáznegyvenhárom földi nap alatt fordul meg, a Napot viszont kétszázhuszonöt nap alatt megkerüli.",
+   "origin": "general",
+   "source": "en.wikipedia.org/wiki/Venus"
+  },
+  {
+   "id": "q068",
+   "band": "10-13",
+   "question": "Hány szíve van egy polipnak?",
+   "answer": "három",
+   "wrong": [
+    "öt",
+    "nyolc"
+   ],
+   "accept": [
+    "három szíve",
+    "három szíve van",
+    "3"
+   ],
+   "explanation": "Két szíve a kopoltyúin hajtja át a vért, a harmadik az egész testében. Ráadásul a vére kék.",
+   "origin": "general",
+   "source": "en.wikipedia.org/wiki/Octopus"
+  },
+  {
+   "id": "q069",
+   "band": "10-13",
+   "question": "Melyik állat ürüléke kocka alakú?",
+   "answer": "a vombaté",
+   "wrong": [
+    "a koaláé",
+    "a kengurué"
+   ],
+   "accept": [
+    "vombat",
+    "a vombat",
+    "vombaté",
+    "wombat",
+    "vombát"
+   ],
+   "explanation": "A vombat ezzel jelöli meg a területét. A kocka valószínűleg azért jó erre, mert nem gurul el olyan könnyen.",
+   "origin": "au",
+   "source": "en.wikipedia.org/wiki/Wombat"
+  },
+  {
+   "id": "q070",
+   "band": "10-13",
+   "question": "A növénytan szerint melyik gyümölcs bogyó?",
+   "answer": "a banán",
+   "wrong": [
+    "az eper",
+    "a málna"
+   ],
+   "accept": [
+    "banán"
+   ],
+   "explanation": "A banán bogyótermés, ahogy a szőlő és a paradicsom is. Az eper és a málna viszont sok apró termésből áll össze.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Banán"
+  },
+  {
+   "id": "q071",
+   "band": "10-13",
+   "question": "Melyik földrészen van a világ legnagyobb sivataga, ha a hidegeket is számoljuk?",
+   "answer": "az Antarktiszon",
+   "wrong": [
+    "Afrikában",
+    "Ázsiában"
+   ],
+   "accept": [
+    "Antarktisz",
+    "az Antarktisz",
+    "Antarktika",
+    "az Antarktikán",
+    "a Déli-sarkon",
+    "Déli-sark"
+   ],
+   "explanation": "A sivatagot nem a meleg, hanem a kevés csapadék teszi. Az Antarktisz belsejében alig esik valami, még hó is kevés.",
+   "origin": "world",
+   "source": "en.wikipedia.org/wiki/Desert"
+  },
+  {
+   "id": "q072",
+   "band": "10-13",
+   "question": "Milyen színű a jegesmedve bőre a bundája alatt?",
+   "answer": "fekete",
+   "wrong": [
+    "fehér",
+    "rózsaszín"
+   ],
+   "accept": [
+    "feketés",
+    "fekete színű",
+    "sötét"
+   ],
+   "explanation": "A bőre fekete, a szőrszálai pedig valójában átlátszóak. Csak azért látjuk fehérnek, mert szétszórják a fényt.",
+   "origin": "world",
+   "source": "en.wikipedia.org/wiki/Polar_bear"
+  },
+  {
+   "id": "q073",
+   "band": "10-13",
+   "question": "Melyik áll ugyanolyan atomokból, mint a gyémánt?",
+   "answer": "a ceruza grafitja",
+   "wrong": [
+    "az ablak üvege",
+    "a konyhasó"
+   ],
+   "accept": [
+    "grafit",
+    "a grafit",
+    "ceruza",
+    "a ceruza",
+    "ceruzabél",
+    "a ceruza hegye",
+    "ceruzahegy"
+   ],
+   "explanation": "A gyémánt és a grafit is szén. Csak az atomjaik rendeződnek másképp, ezért az egyik kemény, a másik nyomot hagy a papíron.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Gyémánt"
+  },
+  {
+   "id": "q074",
+   "band": "10-13",
+   "question": "Honnan kapta a nevét a kocsi?",
+   "answer": "egy magyar faluról",
+   "wrong": [
+    "a kerekek zörgéséről",
+    "a feltalálójáról"
+   ],
+   "accept": [
+    "faluról",
+    "egy faluról",
+    "falu",
+    "egy falu nevéről",
+    "Kocsról",
+    "Kocs",
+    "Kocs faluról",
+    "Kocs községről"
+   ],
+   "explanation": "Kocs községben híres szekereket készítettek. Az angol coach és a német Kutsche szó is a falu nevét őrzi.",
+   "origin": "dunantul",
+   "source": "hu.wikipedia.org/wiki/Kocs"
+  },
+  {
+   "id": "q075",
+   "band": "10-13",
+   "question": "Kiről nevezték el a Bluetooth vezeték nélküli kapcsolatot?",
+   "answer": "egy viking királyról",
+   "wrong": [
+    "egy görög istenről",
+    "egy amerikai mérnökről"
+   ],
+   "accept": [
+    "viking király",
+    "királyról",
+    "egy királyról",
+    "vikingről",
+    "dán királyról",
+    "egy dán királyról",
+    "Kékfogú Haraldról",
+    "Kékfogú Harald",
+    "Haraldról"
+   ],
+   "explanation": "Kékfogú Harald dán király népeket egyesített, a Bluetooth pedig készülékeket köt össze. Az angol szó azt jelenti: kék fog.",
+   "origin": "skandinav",
+   "source": "hu.wikipedia.org/wiki/Bluetooth"
+  },
+  {
+   "id": "q076",
+   "band": "10-13",
+   "question": "Melyik sportot próbálta ki egy űrhajós a Holdon?",
+   "answer": "a golfot",
+   "wrong": [
+    "a teniszt",
+    "a kosárlabdát"
+   ],
+   "accept": [
+    "golf",
+    "a golf",
+    "golfot",
+    "golfozást",
+    "golfozott",
+    "golfozás"
+   ],
+   "explanation": "Alan Shepard 1971-ben két golflabdát ütött el a Holdon. Fél kézzel lendített, mert a merev űrruhában kettővel nem ment.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Alan_Shepard"
+  },
+  {
+   "id": "q077",
+   "band": "10-13",
+   "question": "Melyik zeneszerző írta úgy a kilencedik szimfóniáját, hogy már szinte semmit sem hallott?",
+   "answer": "Beethoven",
+   "wrong": [
+    "Mozart",
+    "Bach"
+   ],
+   "accept": [
+    "Ludwig van Beethoven",
+    "Betoven",
+    "Bethoven",
+    "Béthoven"
+   ],
+   "explanation": "Beethoven a fejében hallotta a zenét. A bemutatón meg kellett fordítani, hogy lássa, mennyire tapsol neki a közönség.",
+   "origin": "de",
+   "source": "en.wikipedia.org/wiki/Symphony_No._9_(Beethoven)"
+  },
+  {
+   "id": "q078",
+   "band": "10-13",
+   "question": "Kinek a sírját őrzi több ezer agyagból készült katona?",
+   "answer": "az első kínai császárét",
+   "wrong": [
+    "egy egyiptomi fáraóét",
+    "Nagy Sándorét"
+   ],
+   "accept": [
+    "kínai császár",
+    "a kínai császárét",
+    "egy kínai császárét",
+    "egy kínai császár",
+    "a kínai császár",
+    "az első kínai császár",
+    "kínai császárét"
+   ],
+   "explanation": "Körülbelül nyolcezer agyagkatona állt a sír közelében. Kútásó parasztok találtak rájuk véletlenül, 1974-ben.",
+   "origin": "cn",
+   "source": "hu.wikipedia.org/wiki/Agyaghadsereg"
+  },
+  {
+   "id": "q079",
+   "band": "10-13",
+   "question": "Melyik hétköznapi tárgyat hívják az angolok a magyar feltalálója nevén?",
+   "answer": "a golyóstollat",
+   "wrong": [
+    "a gyufát",
+    "a hajszárítót"
+   ],
+   "accept": [
+    "golyóstoll",
+    "a golyóstoll",
+    "toll",
+    "a toll",
+    "a tollat",
+    "tollat"
+   ],
+   "explanation": "Bíró László József találta fel, ezért az angolok ma is gyakran a nevén hívják, csak bájrónak ejtik.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Bíró_László_József"
+  },
+  {
+   "id": "q080",
+   "band": "10-13",
+   "question": "Mennyi ideig él lárvaként a folyó medrében a tiszavirág, mielőtt kirepül?",
+   "answer": "három évig",
+   "wrong": [
+    "két hétig",
+    "egy hónapig"
+   ],
+   "accept": [
+    "három",
+    "három év",
+    "három évet",
+    "3 évig",
+    "3 év"
+   ],
+   "explanation": "Három év készülődés után a kirepült tiszavirág már csak néhány óráig él. Ilyenkor ezrével táncolnak a Tisza fölött.",
+   "origin": "alfold",
+   "source": "hu.wikipedia.org/wiki/Tiszavirág"
+  },
+  {
+   "id": "q081",
+   "band": "10-13",
+   "question": "Ha egy papírlapot egymás után ötször félbehajtasz, hány réteg lesz egymáson?",
+   "answer": "harminckettő",
+   "wrong": [
+    "tíz",
+    "huszonöt"
+   ],
+   "accept": [
+    "harminckét réteg",
+    "harminckét",
+    "harminckettő réteg",
+    "32"
+   ],
+   "explanation": "Minden hajtás megduplázza a rétegeket: kettő, négy, nyolc, tizenhat, harminckettő. Ezért olyan nehéz hétszer félbehajtani egy lapot.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Hatvány"
+  },
+  {
+   "id": "q082",
+   "band": "10-13",
+   "question": "Hol van az ember legkisebb csontja?",
+   "answer": "a fülében",
+   "wrong": [
+    "az orrában",
+    "a lábujjában"
+   ],
+   "accept": [
+    "fülben",
+    "a fülben",
+    "fül",
+    "a fülünkben",
+    "fülünkben",
+    "a fülemben",
+    "a füledben",
+    "középfülben",
+    "a középfülben"
+   ],
+   "explanation": "A kengyel nevű csontocska csak körülbelül három milliméteres. A középfülben adja tovább a hang rezgéseit.",
+   "origin": "general",
+   "source": "en.wikipedia.org/wiki/Stapes"
+  },
+  {
+   "id": "q083",
+   "band": "14-16",
+   "hard": true,
+   "question": "Időben melyik eseményhez élt a legközelebb Kleopátra?",
+   "answer": "a holdra szálláshoz",
+   "wrong": [
+    "a gízai nagy piramis építéséhez",
+    "az írás feltalálásához"
+   ],
+   "accept": [
+    "holdra szállás",
+    "a holdra szállás",
+    "holdraszállás",
+    "a holdraszálláshoz",
+    "holdraszálláshoz"
+   ],
+   "explanation": "Kleopátra körülbelül kétezer évvel a holdra szállás előtt élt. A nagy piramis viszont már az ő korában is kétezer-ötszáz éves volt.",
+   "origin": "eg",
+   "source": "hu.wikipedia.org/wiki/Gízai_nagy_piramis"
+  },
+  {
+   "id": "q084",
+   "band": "14-16",
+   "hard": true,
+   "question": "Hány embertől kezdve valószínűbb, hogy van köztük két azonos születésnapú, mint hogy nincs?",
+   "answer": "huszonháromtól",
+   "wrong": [
+    "hetventől",
+    "száznyolcvanháromtól"
+   ],
+   "accept": [
+    "huszonhárom",
+    "huszonhárom embertől",
+    "huszonhárom embernél",
+    "huszonhárom ember",
+    "23",
+    "23-tól"
+   ],
+   "explanation": "Huszonhárom ember már kétszázötvenhárom párt alkot, ezért ilyen nagy az esély. Egy átlagos osztályban érdemes kipróbálni.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Születésnap-paradoxon"
+  },
+  {
+   "id": "q085",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik európai nyelvnek nincs egyetlen ismert élő rokona sem?",
+   "answer": "a baszknak",
+   "wrong": [
+    "az albánnak",
+    "a finnek"
+   ],
+   "accept": [
+    "baszk",
+    "a baszk",
+    "baszknak",
+    "a baszk nyelvnek",
+    "baszk nyelv"
+   ],
+   "explanation": "A baszkot Spanyolország és Franciaország határvidékén beszélik. Az albán indoeurópai nyelv, a finn pedig a magyar távoli rokona.",
+   "origin": "world",
+   "source": "hu.wikipedia.org/wiki/Baszk_nyelv"
+  },
+  {
+   "id": "q086",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik országnak van a legtöbb időzónája, ha a tengerentúli területeit is számoljuk?",
+   "answer": "Franciaországnak",
+   "wrong": [
+    "Oroszországnak",
+    "Kínának"
+   ],
+   "accept": [
+    "Franciaország",
+    "a franciáknak",
+    "franciáknak",
+    "francia"
+   ],
+   "explanation": "Franciaországnak a világ sok részén vannak szigetei, így tizenkét időzónája van. A hatalmas Kínában viszont hivatalosan csak egy van.",
+   "origin": "fr",
+   "source": "en.wikipedia.org/wiki/List_of_time_zones_by_country"
+  },
+  {
+   "id": "q087",
+   "band": "14-16",
+   "hard": true,
+   "question": "Milyen színű az ég a lenyugvó Nap körül a Marson?",
+   "answer": "kék",
+   "wrong": [
+    "vörös",
+    "zöld"
+   ],
+   "accept": [
+    "kékes",
+    "kék színű",
+    "kékes színű",
+    "világoskék"
+   ],
+   "explanation": "A Mars finom pora a kék fényt engedi át jobban a Nap irányából. Nappal viszont sárgásbarna ott az ég, vagyis épp fordítva van, mint nálunk.",
+   "origin": "general",
+   "source": "science.nasa.gov/resource/sunset-at-mars-gale-crater-curiosity"
+  },
+  {
+   "id": "q088",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik város olimpiájáról származik a maratonfutás mai, hivatalos távja?",
+   "answer": "Londonéról",
+   "wrong": [
+    "Athénéról",
+    "Berlinéről"
+   ],
+   "accept": [
+    "London",
+    "Londoni",
+    "a londoniról",
+    "a londoni",
+    "Londonból",
+    "Londonról",
+    "a londoni olimpiáról"
+   ],
+   "explanation": "1908-ban a windsori kastélytól a stadion királyi páholyáig futottak. Így jött ki a furcsa táv: negyvenkét kilométer és százkilencvenöt méter.",
+   "origin": "world",
+   "source": "en.wikipedia.org/wiki/Marathon"
+  },
+  {
+   "id": "q089",
+   "band": "14-16",
+   "hard": true,
+   "question": "Kinek az elmélete miatt kell külön beállítani az órákat a helymeghatározó műholdakon?",
+   "answer": "Einsteiné",
+   "wrong": [
+    "Darwiné",
+    "Galileié"
+   ],
+   "accept": [
+    "Einstein",
+    "Einsteiné miatt",
+    "Albert Einstein",
+    "Einstein miatt",
+    "Ájnstájn",
+    "Anstein"
+   ],
+   "explanation": "A relativitáselmélet szerint a mozgás és a gravitáció is változtat az idő járásán. Enélkül a telefonod térképe naponta kilométereket tévedne.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Global_Positioning_System"
+  },
+  {
+   "id": "q090",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik szakma leghíresebb amerikai díját alapította a makói születésű Pulitzer József?",
+   "answer": "az újságírókét",
+   "wrong": [
+    "a színészekét",
+    "az építészekét"
+   ],
+   "accept": [
+    "újságíró",
+    "újságírók",
+    "az újságírók",
+    "újságírás",
+    "az újságírás",
+    "újságíróét",
+    "az újságíróét",
+    "újságírókét",
+    "újságírásét"
+   ],
+   "explanation": "Pulitzer szinte pénz nélkül érkezett Amerikába, és laptulajdonos lett. A díjat ma irodalomért és zenéért is odaítélik.",
+   "origin": "alfold",
+   "source": "hu.wikipedia.org/wiki/Pulitzer_József"
+  },
+  {
+   "id": "q091",
+   "band": "14-16",
+   "hard": true,
+   "question": "Hol született Harry Houdini, a világhírű szabadulóművész?",
+   "answer": "Budapesten",
+   "wrong": [
+    "New Yorkban",
+    "Londonban"
+   ],
+   "accept": [
+    "Budapest",
+    "Pesten",
+    "Pest",
+    "Magyarországon"
+   ],
+   "explanation": "Houdini eredeti neve Weisz Erik volt, és négyévesen került Amerikába. Később azt mesélte, hogy ott is született.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Harry_Houdini"
+  },
+  {
+   "id": "q092",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik hangszer nevét találták ki a magyar nyelvújítók?",
+   "answer": "a zongoráét",
+   "wrong": [
+    "a gitárét",
+    "a trombitáét"
+   ],
+   "accept": [
+    "zongora",
+    "a zongora",
+    "zongoráét",
+    "a zongorát",
+    "zongorát"
+   ],
+   "explanation": "A szót Barczafalvi Szabó Dávid alkotta a zeng és talán az orgona szóból. A nyelvújítók sok ötletét elfelejtettük, ez viszont megmaradt.",
+   "origin": "hu",
+   "source": "hu.wikipedia.org/wiki/Zongora"
+  },
+  {
+   "id": "q093",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik gerinces állat él a legtovább?",
+   "answer": "a grönlandi cápa",
+   "wrong": [
+    "az óriásteknős",
+    "az afrikai elefánt"
+   ],
+   "accept": [
+    "grönlandi cápa",
+    "cápa",
+    "a cápa",
+    "grönlandi"
+   ],
+   "explanation": "A grönlandi cápa legalább kétszázhetven évig élhet. A kutatók a szemlencséjéből becsülték meg a korát.",
+   "origin": "world",
+   "source": "en.wikipedia.org/wiki/Greenland_shark"
+  },
+  {
+   "id": "q094",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik élőlényekkel állnak a legközelebbi rokonságban a gombák?",
+   "answer": "az állatokkal",
+   "wrong": [
+    "a növényekkel",
+    "a baktériumokkal"
+   ],
+   "accept": [
+    "állatok",
+    "az állatok",
+    "állatokkal",
+    "állat",
+    "az állattal"
+   ],
+   "explanation": "A gombák nem fotoszintetizálnak, és sok faj sejtfalában kitin van, mint a rovarok páncéljában. Régen mégis a növényekhez sorolták őket.",
+   "origin": "general",
+   "source": "en.wikipedia.org/wiki/Fungus"
+  },
+  {
+   "id": "q095",
+   "band": "14-16",
+   "hard": true,
+   "question": "Hol termelődik a Föld oxigénjének körülbelül a fele?",
+   "answer": "az óceánokban",
+   "wrong": [
+    "az esőerdőkben",
+    "a sarkvidéki jégben"
+   ],
+   "accept": [
+    "óceán",
+    "az óceán",
+    "óceánban",
+    "az óceánban",
+    "óceánokban",
+    "tengerben",
+    "a tengerben",
+    "tengerekben",
+    "a tengerekben"
+   ],
+   "explanation": "Főleg apró, lebegő planktonok termelik. A tengeri élőlények viszont nagyjából ugyanennyit el is használnak belőle.",
+   "origin": "world",
+   "source": "oceanservice.noaa.gov/facts/ocean-oxygen.html"
+  },
+  {
+   "id": "q096",
+   "band": "14-16",
+   "hard": true,
+   "question": "Az ókori világ melyik csodájáról nem tudjuk, hogy valóban létezett-e?",
+   "answer": "a babiloni függőkertről",
+   "wrong": [
+    "a rodoszi kolosszusról",
+    "a gízai nagy piramisról"
+   ],
+   "accept": [
+    "függőkert",
+    "a függőkert",
+    "függőkertről",
+    "a függőkertről",
+    "babiloni függőkert",
+    "Szemirámisz függőkertje",
+    "Szemirámisz függőkertjéről",
+    "függőkertek"
+   ],
+   "explanation": "A függőkertről csak évszázadokkal későbbi szerzők írtak, biztos nyomát Babilonban sem találták. A hét csoda közül ma már csak a nagy piramis áll.",
+   "origin": "mezopotamia",
+   "source": "hu.wikipedia.org/wiki/Szemiramisz_függőkertje"
+  },
+  {
+   "id": "q097",
+   "band": "14-16",
+   "hard": true,
+   "question": "Melyik konyhai gépet köszönhetjük a radarkutatásnak?",
+   "answer": "a mikrohullámú sütőt",
+   "wrong": [
+    "a hűtőszekrényt",
+    "a mosogatógépet"
+   ],
+   "accept": [
+    "mikrohullámú sütő",
+    "a mikrohullámú sütő",
+    "mikró",
+    "a mikró",
+    "a mikrót",
+    "mikrót",
+    "mikrosütő",
+    "mikrohullámú"
+   ],
+   "explanation": "Percy Spencer radaralkatrészeken dolgozott, és a történet szerint megolvadt a zsebében egy édesség. Az első mikrók akkorák voltak, mint egy szekrény.",
+   "origin": "general",
+   "source": "hu.wikipedia.org/wiki/Mikrohullámú_sütő"
+  },
+  {
+   "id": "q098",
+   "band": "14-16",
+   "hard": true,
+   "question": "Egy ütő és egy labda együtt ezerszáz forint. Az ütő ezer forinttal drágább a labdánál. Mennyibe kerül a labda?",
+   "answer": "ötven forintba",
+   "wrong": [
+    "száz forintba",
+    "tíz forintba"
+   ],
+   "accept": [
+    "ötven forint",
+    "ötven",
+    "50 forint",
+    "50"
+   ],
+   "explanation": "Az ütő ezerötven forint, a labda ötven. A legtöbben elsőre százat mondanak, mert az agyunk szereti a gyors választ.",
+   "origin": "general",
+   "source": "en.wikipedia.org/wiki/Cognitive_reflection_test"
   }
  ]
 }
