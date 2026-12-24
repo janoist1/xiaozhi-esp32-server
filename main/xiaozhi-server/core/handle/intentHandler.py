@@ -1,4 +1,5 @@
 import json
+import re
 from core.agent_policy import isolated
 import uuid
 import asyncio
@@ -79,8 +80,9 @@ def _has_user_turn(conn: "ConnectionHandler") -> bool:
     messages = getattr(conn.dialogue, "dialogue", None)
     if not isinstance(messages, list):
         return False
-    # ai-robot: the examples for the model are temporary, nobody said them.
-    return any(getattr(m, "role", None) == "user" and not getattr(m, "is_temporary", False) for m in messages)
+    # ai-robot: the examples for the model are temporary, nobody said them. A shy child answers our hello with a second "Szia": still no goodbye.
+    said = [m for m in messages if getattr(m, "role", None) == "user" and not getattr(m, "is_temporary", False)]
+    return len(said) > 1 or any(not is_greeting_only(re.sub(r"^\[hang: [^\]]*\] ", "", str(getattr(m, "content", "")))) for m in said)
 
 
 async def check_direct_exit(conn: "ConnectionHandler", text, speaker=None):
