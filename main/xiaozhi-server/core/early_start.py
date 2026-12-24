@@ -20,7 +20,7 @@ def plain(conn, text):
     game = getattr(conn, "active_riddle", None)
     checks = (
         ("mode", lambda: isolated(conn) or conn.client_listen_mode == "manual" or getattr(conn, "intent_type", None) != "function_call"),
-        ("voice", lambda: voiceid.enabled(conn)),
+        ("voice", lambda: voiceid.may_tag(conn)),
         ("memory", lambda: memory is not None and type(memory).__module__.rsplit(".", 1)[-1] not in _NO_QUESTION),
         ("speaking", lambda: getattr(conn, "client_is_speaking", False)),
         ("closing", lambda: getattr(conn, "need_bind", False) or getattr(conn, "close_after_chat", False) or is_exit_phrase(text)),
