@@ -160,7 +160,7 @@ def test_only_two_cards_are_settled(text, settled):
 def test_a_game_that_ends_or_changes_during_the_hold():
     conn = connection(dog())
     turn = listen(conn, (0.2, 1, "a macska"), at={2.4: lambda: setattr(conn, "active_riddle", None)})
-    assert 1.6 <= turn.silence < 1.7 and "situation=talk" in turn.line
+    assert 1.8 <= turn.silence < 1.9 and "situation=talk" in turn.line
     conn = connection(question())
     turn = listen(conn, (0.2, 1, "van négy lába"), at={1.8: lambda: setattr(conn, "active_riddle", dog())})
     assert 2.5 <= turn.silence < 2.6 and "situation=riddle" in turn.line
@@ -177,7 +177,7 @@ def test_a_failed_check_falls_back_to_the_situation():
         turn = waits(connection(dog()), "a kutya", 2500)
     assert [c.args[0] for c in turn.stream.logger.warning.call_args_list if "judged" in c.args[0]] == ["turn_end: not judged (RuntimeError)"] * 2
     with patch.object(patience, "situation", side_effect=RuntimeError):
-        waits(connection(dog()), "a kutya", 1600)
+        waits(connection(dog()), "a kutya", 1800)
 
 
 def test_text_that_is_not_fresh_never_undercuts_the_hold():
@@ -304,3 +304,9 @@ def test_waits_from_the_configuration():
     turn = waits(connection(), "Mesélj!", 900, config={**LIVE, "waits": {"talk": "soon"}})
     assert "talk is not a number" in turn.stream.logger.warning.call_args_list[0].args[0]
     waits(connection(), "várj", 6000, config={**LIVE, "waits": {"thinking": 6000}})  # Longer than max_wait_ms.
+
+
+def test_a_bare_answer_to_when_where_or_who_is_whole():
+    for question, expected in (("Mikor voltál ott?", "asked"), ("Kivel mentél?", "asked"), ("Tényleg? És hol?", "asked"), ("Mi történt?", ""), ("Ezt te találtad ki?", ""), ("Szép nap volt.", "")):
+        with patch.object(patience.spoken_history, "captions", return_value=question):
+            assert patience.settled(connection(), "Tegnap.") == expected, question

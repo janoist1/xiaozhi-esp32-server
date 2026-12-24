@@ -43,7 +43,7 @@ class HungarianTurnEndTests(unittest.TestCase):
         self.assert_both_forms("complete", ["várj megszámolom három", "várj megszámolom öt", "várj megnézem hat", "megszámolom", "ne várj számolok", "várj a kutya"])
 
     def test_ordinary_talk_that_tells_something_may_go_on(self):
-        telling = ["tegnap este", "apa vett nekem", "a barátom azt mondta", "éhes vagyok", "robi tegnap elestem", "mi elmentünk a parkba", "anya azt mondta gyere", "a tej kifolyt",
+        telling = ["tegnap este esett", "apa vett nekem", "a barátom azt mondta", "éhes vagyok", "robi tegnap elestem", "mi elmentünk a parkba", "anya azt mondta gyere", "a tej kifolyt",
                    "tudod tegnap elestem", "nem szeretem a spenótot", "hat éves vagyok", "a papagáj beszél", "egy nagy zöld béka"]
         over = ["hány óra van", "a busz mikor jön", "mi ez", "hogy hívnak", "robi hogy vagy", "mesélj egy mesét", "akkor játsszunk valamit", "kérek egy viccet", "szeretnék játszani",
                 "rajzolj egy lovat", "legyél kedves", "gyere ide", "szia", "köszönöm szépen", "igen", "nem tudom", "jó éjszakát robi", "még egyszer"]
@@ -56,8 +56,8 @@ class HungarianTurnEndTests(unittest.TestCase):
             self.assertEqual(turn_end_wait(text), (900, "complete"), text)
         self.assertEqual(turn_end_wait("Szia! Tegnap elestem."), (1600, "telling"))
         for situation in ("yes_no", "quiz", "riddle", "tale"):  # Only ordinary talk is split.
-            self.assertEqual(turn_end_wait("tegnap este", situation), (WAITS[situation], "complete"))
-        self.assertEqual(turn_end_wait("tegnap este", waits={**WAITS, "telling": 700}), (900, "telling"))  # Never less than ordinary talk.
+            self.assertEqual(turn_end_wait("tegnap elestem", situation), (WAITS[situation], "complete"))
+        self.assertEqual(turn_end_wait("tegnap elestem", waits={**WAITS, "telling": 700}), (900, "telling"))  # Never less than ordinary talk.
 
     def test_the_last_clause_and_a_short_reaction_decide(self):
         over = ["Holnap dolgozatot írok, segíts tanulni.", "Megijedtem, mondj valami jót.", "Elfelejtettem, mennyi az idő.", "Fáradt vagyok, kérek egy mesét.", "Mesélj arról, ami tegnap történt.",
@@ -69,6 +69,25 @@ class HungarianTurnEndTests(unittest.TestCase):
                 for form in (text, text.lower().rstrip(".!")):
                     with self.subTest(form):
                         self.assertEqual(turn_end_wait(form), expected)
+
+    def test_a_beginning_without_a_comma(self):
+        """Azure often writes no comma in short speech: every sentence counts the same with and without them."""
+        only_when_or_who = ["Képzeld, tegnap.", "Képzeld el, tegnap.", "Képzeld el, hogy tegnap.", "Képzeld, a kutyám.", "Képzeld, anya.", "Nézd, ma az oviban.", "Hallgass ide, tegnap.",
+                            "Tegnap.", "Ma az oviban.", "Tegnap este.", "A nagymamám.", "Figyelj, tegnap az oviban.", "Múlt héten.", "Egy nap az erdőben."]
+        telling = ["Képzeld, tegnap elestem a biciklivel.", "Figyelj, tegnap láttam egy sünit.", "Tudod, tegnap elestem.", "Hallod, a kutyám beteg.", "Várj, a tesómnak vérzik az orra!", "Anya jön.", "Tegnap volt ebéd.",
+                   "Este volt a hold.", "Hiába kérem, anya mindig nemet mond.", "Hogy őszinte legyek, nem szeretem.", "Mikor hazaértem, ott volt a nagyi."]
+        over = ["Figyelj, mesélj valamit.", "Nézd meg az időt.", "Nézd a kutyát.", "Képzeld el, hogy sárkány vagy.", "Na figyelj, játsszunk valamit.", "Hallod, mennyi az idő.",
+                "Holnap dolgozatot írok, segíts tanulni.", "Megijedtem, mondj valami jót.", "Fáradt vagyok, kérek egy mesét."]
+        for texts, expected in ((only_when_or_who, (1800, "incomplete")), (telling, (1600, "telling")), (over, (900, "complete"))):
+            for text in texts:
+                for form in (text, text.replace(",", ""), text.replace(",", "").lower().rstrip(".!")):
+                    with self.subTest(form):
+                        self.assertEqual(turn_end_wait(form), expected)
+        self.assertEqual([turn_end_wait(text)[0] for text in ("A békát!", "A huszadik.", "Várj egy kicsit!", "Várj meg!")], [1600, 1600, 4500, 900])
+        self.assertEqual(turn_end_wait("Tegnap.", settled="asked"), (900, "complete"))
+        self.assertEqual(turn_end_wait("Tegnap elestem.", settled="asked"), (1600, "telling"))
+        for situation in ("quiz", "riddle", "lesson", "tale", "yes_no"):  # There "A kutya." is an answer.
+            self.assertEqual(turn_end_wait("A kutya.", situation), (WAITS[situation], "complete"))
 
     def test_the_start_of_a_number_or_a_correction_is_unfinished(self):
         self.assert_both_forms("incomplete", ["tizen", "huszon", "négy vagyis", "a kutya azaz", "négy illetve", "kapcsold be"])
