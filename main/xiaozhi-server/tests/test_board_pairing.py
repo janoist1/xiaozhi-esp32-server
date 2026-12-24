@@ -218,21 +218,19 @@ async def test_failed_send_leaves_no_code(home):
 @run
 async def test_pairing_and_what_is_stored(home):
     conn = robot(home)
-    with patch.object(pairing, "joined") as joined:
-        async with server(home) as client:
-            assert await state(client) == {"paired": False}
-            text = await code(home, conn)
-            response = await post(client, text)
-            assert response.status == 200 and await response.json() == {"ok": True}
-            cookie = response.cookies[tabla.COOKIE]
-            assert cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Strict" and cookie["path"] == "/"
-            assert int(cookie["max-age"]) == 90 * 86400 and not cookie["domain"] and len(cookie.value) == 43
-            joined.assert_called_once_with(conn, "Táblagép, Chrome")
-            assert conn.sent[-1] == {"type": "board_qr", "state": "hide"} and len(conn.sent) == 2
-            assert await state(client, cookie.value) == {"paired": True, "robot": "Menta"}
+    async with server(home) as client:
+        assert await state(client) == {"paired": False}
+        text = await code(home, conn)
+        response = await post(client, text)
+        assert response.status == 200 and await response.json() == {"ok": True}
+        cookie = response.cookies[tabla.COOKIE]
+        assert cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Strict" and cookie["path"] == "/"
+        assert int(cookie["max-age"]) == 90 * 86400 and not cookie["domain"] and len(cookie.value) == 43
+        assert conn.sent[-1] == {"type": "board_qr", "state": "hide"} and len(conn.sent) == 2
+        assert await state(client, cookie.value) == {"paired": True, "robot": "Menta"}
     row, = stored(home).values()
     today = date.today().isoformat()
-    assert row == dict(device="unit1", binding=["legacy", "first", "default"], name="Táblagép, Chrome", paired=today, used=today, id=row["id"],
+    assert row == dict(device="unit1", binding=["legacy", "first", "default"], name="Táblagép, Chrome", paired=today, used=today, id=row["id"], told=False,
                        generation=json.loads(home.pairings._generation_path.read_text())["unit1"])
     files = home.pairings.path.read_text() + home.pairings._generation_path.read_text()
     assert cookie.value not in files and text not in files and AGENT not in files
@@ -315,11 +313,10 @@ async def test_what_ends_a_pairing_during_its_write(home, change):
                 if change == "brief":
                     back(home, old)
 
-        with pausing(home, meanwhile), patch.object(pairing, "joined") as joined:
+        with pausing(home, meanwhile):
             response = await post(client, text)
         assert response.status == 401 and await response.json() == GONE and not response.cookies
-        joined.assert_not_called()
-        assert not home.pairings.rows and not stored(home) and (await post(client, text)).status == 401
+        assert not home.pairings.notices(conn.scope) and not home.pairings.rows and not stored(home) and (await post(client, text)).status == 401
 
 
 @run
@@ -625,14 +622,15 @@ async def test_change_seen_while_looking_reaches_a_new_code(home):
 
 # --- The file --------------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("damage", ["syntax", "duplicate", "field", "key", "day", "binding", "row", "directory", "counters", "no counters"])
+@pytest.mark.parametrize("damage", ["syntax", "duplicate", "field", "key", "day", "binding", "told", "untold", "row", "directory", "counters", "no counters"])
 @run
 async def test_unreadable_file_means_nobody(home, damage):
     async with server(home) as client:
         key = await paired(home, client)
     path, counters = home.pairings.path, home.pairings._generation_path
     original, (hashed, row) = path.read_bytes(), next(iter(stored(home).items()))
-    broken = {"field": {hashed: dict(row, extra=1)}, "key": {"x": row}, "day": {hashed: dict(row, used="20261224")}, "binding": {hashed: dict(row, binding=["a", "b"])}, "row": {hashed: 5}}
+    broken = {"field": {hashed: dict(row, extra=1)}, "key": {"x": row}, "day": {hashed: dict(row, used="20261224")}, "binding": {hashed: dict(row, binding=["a", "b"])},
+              "told": {hashed: dict(row, told=1)}, "untold": {hashed: {k: v for k, v in row.items() if k != "told"}}, "row": {hashed: 5}}
     if damage in broken:
         path.write_text(json.dumps(broken[damage]))
     elif damage == "counters":

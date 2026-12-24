@@ -1,6 +1,6 @@
 """Pairing a tablet with the robot's board by a QR code on the robot: the codes and the paired browsers. Off by default.
 
-Nothing calls show() yet: the voice commands, the spoken announcement (joined) and the kids' modes come later.
+What is said about it is in voice.py.
 
 Everything in memory belongs to the event loop and changes without an await in between; workers only read the scopes and touch the files."""
 import asyncio
@@ -30,7 +30,7 @@ MOST = 5              # paired browsers of one robot
 IDLE_DAYS = 30        # When there are five, one unused for this long gives way.
 KEPT_DAYS = 90
 _CODE = re.compile(rf"[{ALPHABET}]{{10}}")
-_FIELDS = {"device", "binding", "generation", "id", "name", "paired", "used"}
+_FIELDS = {"device", "binding", "generation", "id", "name", "paired", "used", "told"}
 log = logging.getLogger(__name__)
 
 
@@ -108,7 +108,8 @@ class Pairings:
             _require(_hex(key, 64), isinstance(row, dict), set(row) == _FIELDS)
             _check_device(row["device"])
             _check_owner(row)
-            _require(type(row["generation"]) is int, all(isinstance(row[k], str) and 0 < len(row[k]) <= 64 for k in ("id", "name", "paired", "used")),
+            _require(type(row["generation"]) is int, type(row["told"]) is bool,
+                     all(isinstance(row[k], str) and 0 < len(row[k]) <= 64 for k in ("id", "name", "paired", "used")),
                      all(date.fromisoformat(row[k]).isoformat() == row[k] for k in ("paired", "used")))
         # A row of an older file has another generation, or the counter is lost: nobody comes back.
         return {k: r for k, r in rows.items() if r["generation"] == generations.get(r["device"])}, generations
@@ -226,12 +227,9 @@ class Pairings:
 
     async def issue(self, conn):
         """(the text of a new code, None) or (None, why not)."""
-        scope = getattr(conn, "scope", None)
-        # The device id is no secret, so only the robot's own key counts. The demo has neither a key nor a household.
-        if getattr(conn, "device_key_verified", False) is not True or not scope or scope._setup is None:
-            return None, "unverified"
-        if (getattr(conn, "features", None) or {}).get(FEATURE) is not True:
-            return None, "unsupported"
+        if refused := unable(conn):
+            return None, refused
+        scope = conn.scope
         if not self._may_make(scope.device_id):
             return None, "wait"
         self._void(lambda code: code.device == scope.device_id and code in self.codes.values())
@@ -246,6 +244,9 @@ class Pairings:
 
     def cancel(self, conn):
         self._void(lambda code: code.conn is conn)
+
+    def showing(self, conn):
+        return any(code.conn is conn and code.ends > time.monotonic() for code in self.codes.values())
 
     def take(self, text):
         """The Code, used up here and only once, or None. In memory only: this is all that a wrong try costs."""
@@ -277,7 +278,8 @@ class Pairings:
             token, today = secrets.token_urlsafe(32), date.today().isoformat()
             key = digest(token)
             self.rows[key] = dict(device=code.device, binding=list(code.binding), generation=self.generations[code.device],
-                                  id=secrets.token_urlsafe(8), name=name, paired=today, used=today)
+                                  id=secrets.token_urlsafe(8), name=name, paired=today, used=today,
+                                  told=False)  # In the same write, so that nobody can join without the robot ever saying so.
             self.dirty = True
             try:
                 await self.save()
@@ -293,7 +295,6 @@ class Pairings:
                 return None
             if old in self.rows:  # The same browser again: its earlier key is gone from it and must not fill a place.
                 self._drop([old])  # The watcher writes it.
-            joined(code.conn, name)
             return token
         finally:
             self.joining.discard(code)
@@ -313,24 +314,49 @@ class Pairings:
         await self.reconcile()
         return [{k: r[k] for k in ("id", "name", "paired", "used")} for r in self.rows.values() if r["device"] == device]
 
+    def notices(self, scope):
+        """The ids of this robot's browsers that it has not announced yet."""
+        if any(code.device == scope.device_id for code in self.joining):  # This one may still fail.
+            return ()
+        binding = list(assignment(scope))
+        return tuple(r["id"] for r in (self.rows or {}).values() if not r["told"] and r["device"] == scope.device_id and r["binding"] == binding)
+
+    async def told(self, ids):
+        for row in self.rows.values():
+            if row["id"] in ids:
+                row["told"] = self.dirty = True
+        await self.save()
+
     async def remove(self, device, public_id=None):
-        """One browser, or all of this robot. They are out before the write, and stay out when it fails."""
+        """One browser, or all of this robot. Whether there was any. They are out before the write, and stay out when it fails."""
         if self.rows is None:
             async with self._looking:
                 await self._load()
         keys = [k for k, r in self.rows.items() if r["device"] == device and public_id in (None, r["id"])]
         if public_id is not None and not keys:
             raise KeyError()
+        found = bool(keys) or any(code.device == device for code in self.joining)
         if public_id is None:
             self._void(lambda code: code.device == device)
         self._drop(keys)
         await self.save()
+        return found
 
 
 # --- The robot ---------------------------------------------------------------------------------------------------------
 
-def _pairings(conn):
+def store(conn):
     return getattr(getattr(getattr(conn, "scope", None), "_registry", None), "pairings", None)
+
+
+def unable(conn):
+    """Why this robot can show no code at all, or None: off, unverified, unsupported."""
+    if not store(conn):
+        return "off"
+    # The device id is no secret, so only the robot's own key counts. The demo has neither a key nor a household.
+    if getattr(conn, "device_key_verified", False) is not True or conn.scope._setup is None:
+        return "unverified"
+    return None if (getattr(conn, "features", None) or {}).get(FEATURE) is True else "unsupported"
 
 
 async def _send(conn, **message):
@@ -340,7 +366,7 @@ async def _send(conn, **message):
 
 async def show(conn):
     """Show a new code on this robot. None, or why not: off, unverified, unsupported, wait, unavailable."""
-    pairings = _pairings(conn)
+    pairings = store(conn)
     if not pairings:
         return "off"
     text, refused = await pairings.issue(conn)
@@ -361,11 +387,18 @@ async def hide(conn):
         log.warning("The robot still shows a used code (%s)", type(exc).__name__)
 
 
-def joined(conn, name):
-    """Called when a browser has joined, for the announcement that comes later."""
+async def remove_all(conn):
+    """Every browser of this robot, and a code that it shows. Whether there was a browser."""
+    pairings, device = store(conn), conn.scope.device_id
+    showing = [code.conn for code in pairings.codes.values() if code.device == device]
+    try:
+        return await pairings.remove(device)
+    finally:
+        for robot in showing:
+            await hide(robot)
 
 
 def closed(conn):
     """The robot could no longer announce who joins, so its code ends with the connection."""
-    if pairings := _pairings(conn):
+    if pairings := store(conn):
         pairings.cancel(conn)
