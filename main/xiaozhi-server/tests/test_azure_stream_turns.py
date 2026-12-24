@@ -90,7 +90,7 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_continuation_after_complete_turn_starts_with_preroll_and_is_logged_as_a_cutoff(self):
         turn = await self.frame(1)
-        self.final("A téma egész este igen.")
+        self.final("Mesélj a téma szerint.")
         ticks = iter([1.45, 1.89, 1.91])
 
         async def tick(_):

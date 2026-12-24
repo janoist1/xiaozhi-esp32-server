@@ -17,7 +17,8 @@ from typing import Iterable, Tuple
 # Every wait in ms, for all situations: the defaults. turn_end.waits in the configuration may override single ones, see tuned().
 WAITS = {
     # What the conversation is about (patience.situation)
-    "talk": 900,
+    "talk": 900,         # a question, a request, a greeting or a set phrase
+    "telling": 1600,     # ordinary talk that is anything else, see tells(): it may go on
     "yes_no": 800,       # the robot has asked a yes/no question, or offered another round
     "quiz": 1800,        # also a language round
     "riddle": 2500,      # also word guessing
@@ -71,6 +72,7 @@ OPEN_WORDS = {
     "és", "s", "vagy", "hogy", "mert", "de", "ha", "mint", "hanem", "illetve", "sőt", "pedig", "majd", "ezért",
     "amikor", "ami", "amit", "amiről", "aki", "akit", "akinek", "ahol", "ahova", "ahonnan", "amelyik", "amíg",
     "nagyon", "olyan", "ilyen", "minden", "néhány", "pár", "sok", "kevés", "több", "legalább",
+    "vagyis", "azaz", "tizen", "huszon",  # "tizen…" is the start of a number
     "valamint", "továbbá", "mégis", "bár",
 }
 # hesitation / thinking aloud
@@ -95,7 +97,7 @@ MEG_IMPERATIVES = {
 # "vagy" at the end is "you are", not "or", behind one of these: "hogy vagy", "hány éves vagy", "jól vagy"
 _YOU_ARE = re.compile(rf"(?:^|.* )(?:(?:{'|'.join(sorted(QUESTION_WORDS))}|hogy)(?: \w+)?|jól|rosszul|ott|itt|éves|okos|ügyes|aranyos|kedves|vicces|fáradt|szomorú) vagy")
 # Whole phrases that begin something. "van", "le" or "mit tudsz" alone are none, and "tudsz" and "talán" only with nothing before them.
-_BEGINS = re.compile(r"(?:^|.* )(?:nekem van|és utána|és akkor|képzeld(?: el)?|(?:tudod|képzeld) mi történt|az úgy volt|mesélj nekem|kapcsold (?:le|fel))"
+_BEGINS = re.compile(r"(?:^|.* )(?:nekem van|és utána|és akkor|képzeld(?: el)?|(?:tudod|képzeld) mi történt|az úgy volt|mesélj nekem|kapcsold (?:le|fel|be))"
                      r"|(?:(?:na|hát|és|de|te|szia) )*(?:tudsz|talán)")
 GREETINGS = {"szia", "szió", "helló", "hello", "hali", "halló", "hé", "hej", "figyelj", "figyi", "jó", "napot",
              "reggelt", "estét", "kedves", "te"}
@@ -126,6 +128,41 @@ _COMMAND = re.compile(
     r"|(?:lámp(?:a|át)|villanyt?) (?:le|fel|el|be|ki)"
     r"|mond(?:d|jad) (?:(?:el|meg) )?(?:újra|még egyszer)|ismétel(?:d|jed) (?:meg|el)(?: (?:újra|még egyszer))?")
 _POLITE = {"kérlek", "légyszi", "légyszíves"}
+
+
+# In ordinary talk a question, a request and a set phrase are over when they are over. Everything else tells something and may go on.
+_SET_PHRASE = re.compile(
+    r"(?:(?:igen|nem|jó|oké|ok|persze|aha|rendben|köszönöm|köszi|köszike|kösz|szépen|szia|sziasztok|szió|helló|hello|hali|viszlát|pápá|jó|reggelt|napot|estét|éjt|éjszakát"
+    r"|kérek|kérem|kérlek|légyszi|jól vagyok|jól|mindegy|semmi|semmit|nem tudom|jöhet|mehet|még egyszer|még egyet)(?: |$))+")
+_SKIPPED = GREETINGS | FILLERS | {"és", "de", "akkor", "most", "inkább", "kérlek", "légyszi", "légyszíves", "oké", "igen", "nem", "egy", "kicsit", "még", "a", "az", "ezt", "azt"}
+_NO_ORDER = {"tej", "haj", "baj", "vaj", "olaj", "fáj", "zaj", "száj", "díj", "karaj", "papagáj", "föld", "zöld", "kezd", "küld", "kard", "térd", "friss", "kiss", "éj", "ej", "jaj", "juj", "héj", "táj", "máj", "éhes"}
+_ORDER = re.compile(r"\w+(?:j|j[áé]l|gy[áé]l|junk|jünk|zunk|zünk|ssunk|ssünk|zz|ss|ts|jatok|jetek|[bdglnrszy]d)|gyere|gyertek")
+_ASKS_FOR = {"kérek", "kérnék", "kérhetek", "kérem", "szeretnék", "szeretném", "szeretnénk", "akarok", "lehet"}
+_WE = re.compile(r"\w+(?:unk|ünk|tuk|tük|juk|jük)")
+# "apa azt mondta, gyere": behind a verb in the past or of saying it is no question or request to us any more
+_TOLD = re.compile(r"\w+(?:t[ae]m?|t[aáeé]l|tunk|tünk|t[ae]k|tuk|tük|dom|dja|dják)|volt\w*|hogy|mert|ha|amikor")
+
+
+def tells(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
+    """Whether a whole sentence tells something: no question, request, greeting, thanks or set answer. In doubt it does."""
+    parts = [part for part in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if _words(part)]
+    if not parts or parts[-1].endswith("?"):
+        return False
+    names = {name.lower() for name in names}
+    words = [word for word in _words(parts[-1]) if word not in names]
+    said = " ".join(words)
+    if not words or _SET_PHRASE.fullmatch(said) or _YOU_ARE.fullmatch(said):
+        return False
+    while len(words) > 1 and words[0] in _SKIPPED:
+        words.pop(0)
+    we = words[0] == "mi" and any(map(_WE.fullmatch, words))  # "Mi elmentünk", not "Mi ez".
+    for word in words[:3]:
+        if (word in QUESTION_WORDS and not we or word == "hogy" and word is words[0] or word in _ASKS_FOR or word in OPEN_VERBS and word != "tudod"
+                or word not in _NO_ORDER and _ORDER.fullmatch(word)):
+            return False
+        if _TOLD.fullmatch(word):
+            break
+    return True
 
 
 def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
@@ -173,7 +210,9 @@ def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: 
         kind = settled
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
+    elif situation == "talk" and kind == "complete" and tells(text, names):
+        kind = "telling"
     wait = waits[situation if kind == "complete" else kind]
     if kind == "guess":
         return min(wait, waits[situation]), kind
-    return max(wait, waits[situation]) if kind in ("empty", "incomplete", "vocative") else wait, kind
+    return max(wait, waits[situation]) if kind in ("empty", "incomplete", "telling", "vocative") else wait, kind
