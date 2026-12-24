@@ -1,0 +1,81 @@
+# How the robot knows that you have finished speaking
+
+The robot must not interrupt, and it must not feel slow. This page describes how the server decides. It holds from `feat/patient-listening` on; the version before it knew only the words, not the situation.
+
+## In short
+
+1. The robot streams the sound. A voice detector (Silero) marks when somebody speaks.
+2. Azure turns the sound into text while the child is still speaking.
+3. Every 40 ms the server asks two questions: **how long has it been quiet**, and **how long should we wait here**.
+4. When the silence is as long as the wait, the turn is over and the answer starts. If the child goes on before that, the text continues in the same turn.
+
+The wait depends on two things: what the conversation is about, and what the words look like. The sound of the voice (intonation) plays no part.
+
+## The waits
+
+| Situation | Wait |
+|---|---|
+| Ordinary talk | 0.9 s |
+| After a yes/no question of the robot | 0.8 s; a bare "nem" 1.2 s |
+| Quiz, language round | 1.8 s |
+| An open question inside a tale | 2 s |
+| Riddle, word guessing, a question of the learning mode, a move in a game | 2.5 s |
+
+Some words matter more than the situation:
+
+| What was said | Wait |
+|---|---|
+| Command ("halkabban", "állj", "mondd újra", the lamp), the right answer, "nem tudom", "feladom", asking for help | 0.6 s |
+| A complete move on the board ("B3", "kettő és öt") | 0.9 s |
+| No words yet, also a bare "ööö" that the recogniser leaves out | at least 1.2 s |
+| An unfinished sentence ("mesélj egy", "mert", "szeretnék") or a usual beginning ("képzeld", "és utána", "nekem van") | at least 1.8 s |
+| Only a name ("Robi,") | at least 2 s |
+| Thinking aloud ("várj", "gondolkodom", "ööö", "várj, megszámolom") | 4.5 s, and it never counts as a wrong answer |
+
+"At least" means that a situation with a longer wait wins. A doubtful answer ("talán a kutya", "a kutya, nem...") is not taken for the right answer, so it gets the full time.
+
+A "vagy" at the end counts as "or" and is unfinished, but not in "hogy vagy", "hány éves vagy" or "jól vagy", where it means "you are".
+
+**Example.** In a riddle the child says "szerintem ez egy", thinks for two seconds, then says "kutya". The riddle asks for 2.5 s, so it stays one turn. "Kutya" is the right answer, so the robot replies after 0.6 s.
+
+## Tuning without a new build
+
+Single waits can be changed in the server configuration, under the entry of the streaming recogniser. They are read at start, so a restart is enough:
+
+```yaml
+ASR:
+  AzureStreamASR:
+    turn_end:
+      waits: {talk: 1100, riddle: 3000}
+```
+
+The names are the keys of `WAITS` in `turn_end.py`: `talk`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+
+## Late text
+
+Azure is about 0.7 s behind the sound. So a silence alone does not end the turn: the text must also reach the end of the speech, or Azure must have been quiet for 0.45 s. If neither happens (noise in the room), the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s.
+
+## Where it is in the code
+
+All under `main/xiaozhi-server/core/`.
+
+| File | Role |
+|---|---|
+| `providers/asr/turn_end.py` | the table `WAITS`, and `classify()`: what the words look like. Pure Python |
+| `kids/patience.py` | `situation()`: which game, tale or question is open; `settled()`: is this already the whole answer. Only reads, changes nothing |
+| `providers/asr/azure_stream.py` | `_watch()` compares silence and wait, `_judge()` puts the two together, only when the text or the game changes |
+
+If judging the situation fails, the turn falls back to the wait of ordinary talk. The log has one line for every turn with the kind, the wait, the situation and the silence (`eot=complete/900ms situation=talk silence=...`).
+
+## Limits
+
+- Words cannot tell everything. "Igen" may be the whole answer or the start of "igen, mert...". The old server then cuts in; the new stack will be able to take back an answer that has not been heard yet.
+- After a turn that ended too early, a short next word can get lost: Azure returned an empty final for it, and the second try over REST is skipped within 2 s of the last turn (`echo_guard_ms`), as such sound is often the robot's own voice. Seen in 3 of 14 synthetic turns, open.
+- The waits are starting values. Real children on the real robot decide them.
+- The web demo has its own copy of the rules (`core/demo/turns.py`), see [WEB_DEMO.md](WEB_DEMO.md).
+
+## Testing
+
+- `tests/test_asr_turn_end.py` checks the word rules, `tests/test_patient_listening.py` plays speech and pauses through the real decision with a fake clock. Neither needs Azure or a robot.
+- `ai-robot/tools/asr_stream_bench.py` plays sound files through Azure and prints the end of speech, the decision and the text. It costs a little money.
+- For tuning, compare two numbers: how often a pause cuts the child off, and how long the robot waits after the real end. Lowering one usually raises the other.

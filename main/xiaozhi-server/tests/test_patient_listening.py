@@ -89,7 +89,8 @@ SITUATIONS = {
     "tale": (lambda: connection(story_active=True, said="Mit talált a róka az erdőben?"), "egy kalapot", 2000),
     "tale, go on": (lambda: connection(story_active=True, said="Folytassam?"), "igen", 800),
     "tale told": (lambda: connection(story_active=True, said="Itt a vége."), "szép volt", 900),
-    "nothing heard": (lambda: connection(dog()), "", 1200),
+    "nothing heard": (lambda: connection(), "", 1200),
+    "nothing heard in a riddle": (lambda: connection(dog()), "", 2500),
     "command": (lambda: connection(), "Halkabban!", 600),
     "command in a game": (lambda: connection(dog()), "Kapcsold le a lámpát!", 600),
     "stop in a game": (lambda: connection(memory()), "Állj!", 600),
@@ -115,7 +116,7 @@ def test_the_wait_of_a_situation(name):
         waits(make(), text, ms)
     else:
         turn = listen(make(), (0.2, 1, ""))
-        assert "eot=empty/1200ms situation=riddle silence=1.2" in turn.line
+        assert f"eot=empty/{ms}ms situation={'riddle' if ms > 1200 else 'talk'} silence={ms / 1000:.1f}" in turn.line
 
 
 def test_thinking_aloud_in_a_riddle_stays_one_turn():
@@ -228,7 +229,8 @@ def test_a_yes_no_question(said, asks):
 
 
 THINKING = ["várj", "Várj!", "Várjál csak!", "Várj egy kicsit!", "gondolkodom", "Még gondolkodom.", "Hadd gondolkodjak!", "ööö", "Ööö...", "Öhm...", "ööhm", "hmm", "mmm", "eee", "izé",
-            "Egy pillanat!", "Mindjárt!", "Mindjárt megvan!", "Nem... várj,"]
+            "Egy pillanat!", "Mindjárt!", "Mindjárt megvan!", "Nem... várj,",
+            "várj megszámolom", "Várj, megszámolom.", "Várj, számolok.", "Várj, megkérdezem anyát.", "Várjál, megnézem a könyvet!"]
 
 
 @pytest.mark.parametrize("kind", OPEN)

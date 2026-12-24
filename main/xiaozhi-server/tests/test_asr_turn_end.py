@@ -15,6 +15,36 @@ class HungarianTurnEndTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(classify(text), kind)
 
+    def assert_both_forms(self, kind, examples):
+        """As a raw partial, and with the capital and the full stop of a final piece."""
+        self.assert_kind(kind, [form for text in examples for form in (text, text[0].upper() + text[1:] + ".")])
+
+    def test_vagy_as_you_are(self):
+        self.assert_both_forms("complete", ["robi hány éves vagy", "hogy vagy", "szia robi hogy vagy", "jól vagy", "ott vagy", "ki vagy", "te nagyon okos vagy", "hol vagy"])
+        self.assert_both_forms("incomplete", ["a kutya vagy", "kéket kérek vagy", "vagy", "mit kérsz almát körtét vagy", "robi vagy"])
+
+    def test_usual_beginnings(self):
+        self.assert_both_forms("incomplete", ["nekem van", "és utána", "és akkor", "elmentünk a boltba és akkor", "képzeld", "képzeld el", "robi képzeld", "tudod mi történt",
+                                              "az úgy volt", "mesélj nekem", "tudsz", "robi tudsz", "talán", "hát talán", "kapcsold le", "kapcsold fel"])
+        self.assert_both_forms("complete", ["mit tudsz", "angolul tudsz", "ott van", "itt van", "ülj le", "utána", "mi történt", "a kutya talán", "nekem van kutyám", "mesélj nekem mesét"])
+        self.assert_kind("complete", ["Tudod, mi történt?", "Tudsz?"])
+        self.assert_kind("command", ["Kapcsold le a lámpát!"])
+
+    def test_say_it_again_is_a_command(self):
+        texts = ["mondd újra", "mondd el még egyszer", "ismételd meg", "robi mondd még egyszer kérlek", "mondd el újra"]
+        self.assert_both_forms("command", texts)
+        for situation in ("quiz", "riddle", "game"):
+            self.assertEqual({turn_end_wait(text, situation)[0] for text in texts}, {600})
+        self.assert_both_forms("complete", ["mondd újra a mesét a rókáról", "még egyszer"])
+
+    def test_waiting_and_doing_something(self):
+        self.assert_both_forms("thinking", ["várj megszámolom", "várj számolok", "várj megkérdezem anyát", "várjál csak megnézem a könyvet", "nem várj még számolom"])
+        self.assert_kind("thinking", ["Várj, megszámolom!", "Robi, várj, megkérdezem anyát."])
+        self.assert_both_forms("complete", ["várj megszámolom három", "várj megszámolom öt", "várj megnézem hat", "megszámolom", "ne várj számolok", "várj a kutya"])
+
+    def test_no_words_yet_waits_as_long_as_the_situation(self):
+        self.assertEqual([turn_end_wait("", s)[0] for s in ("talk", "yes_no", "quiz", "riddle", "game")], [1200, 1200, 1800, 2500, 2500])
+
     def test_configured_waits(self):
         before = dict(WAITS)
         waits, wrong = tuned({"riddle": 3200, "no": 1000.4})
@@ -51,7 +81,7 @@ class HungarianTurnEndTests(unittest.TestCase):
         self.assert_kind("complete", ["Nem... várj, a kutya!", "Várj meg.", "Min gondolkodsz?", "Ne várj!", "Mire várjunk?", "jövök mindjárt", "ööö, a kutya"])
 
     def test_short_question_or_exclamation_is_complete(self):
-        self.assert_kind("complete", ["Mi?", "Mikor jön a busz?", "Hogy vagy?", "Robi, mit látsz?", "Robi, mondd meg!", "  JÓ,   ÉJT. ", "Mondd újra!"])
+        self.assert_kind("complete", ["Mi?", "Mikor jön a busz?", "Hogy vagy?", "Robi, mit látsz?", "Robi, mondd meg!", "  JÓ,   ÉJT. "])
 
     def test_lone_question_word_is_unfinished(self):
         # a partial "mit" / "mi" is the start of a question ("Mit látsz…"), not a finished one
@@ -122,7 +152,7 @@ class HungarianTurnEndTests(unittest.TestCase):
             ("várj", "talk", "", (4500, "thinking")),
             ("várj", "riddle", "", (4500, "thinking")),
             ("", "talk", "", (1200, "empty")),
-            ("", "riddle", "", (1200, "empty")),
+            ("", "riddle", "", (2500, "empty")),
         ]:
             with self.subTest(text=text, situation=situation):
                 self.assertEqual(turn_end_wait(text, situation, settled), wait)

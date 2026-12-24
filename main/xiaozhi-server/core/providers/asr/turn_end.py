@@ -5,10 +5,10 @@ Pure Python, no server imports, so it is unit-testable on its own (tests/test_as
 turn_end_wait() combines two things: what the words look like (classify) and the situation of the conversation
 (core/kids/patience.py): a child who thinks about a riddle needs more time than one who chats.
   empty      - nothing heard yet (Azure lags ~0.7 s behind the audio)
-  thinking   - "várj", "gondolkodom", "ööö" at the end: they go on
-  command    - stop, volume, lamp
+  thinking   - "várj", "gondolkodom", "ööö", "várj, megszámolom" at the end: they go on
+  command    - stop, volume, lamp, "mondd újra"
   vocative   - a name, optionally with a greeting ("Robi,", "szia Mikrobi"): they go on
-  incomplete - ends in an article, a conjunction, an unfinished request ("mesélj egy", "mondd, hogy", "szeretnék")
+  incomplete - ends in an article, a conjunction, an unfinished request or a usual beginning ("mesélj egy", "mondd, hogy", "szeretnék", "képzeld")
   complete   - anything else
 """
 import re
@@ -25,13 +25,13 @@ WAITS = {
     "game": 2500,        # a move in memory or tic-tac-toe
     "tale": 2000,        # the robot asks something open inside a tale
     # What was said, whatever the situation
-    "empty": 1200,
     "thinking": 4500,
     "command": 600,
     "no": 1200,          # a bare "nem" to a yes/no question
     "answer": 600,       # settled: the right answer, giving up, stop, asking for help (patience.settled)
     "move": 900,         # settled: a complete move on the board
     # Never less than these, and never less than the situation asks for
+    "empty": 1200,       # also a voice without words, "ööö"
     "incomplete": 1800,
     "vocative": 2000,
 }
@@ -91,6 +91,11 @@ MEG_IMPERATIVES = {
     "várd", "várj", "állj", "állítsd", "próbáld", "jegyezd", "értsd", "számold", "old", "add",
     "írd", "rajzold", "nyisd", "fogd", "tanuld", "tanítsd", "mentsd", "vedd", "tedd", "magyarázd",
 }
+# "vagy" at the end is "you are", not "or", behind one of these: "hogy vagy", "hány éves vagy", "jól vagy"
+_YOU_ARE = re.compile(rf"(?:^|.* )(?:(?:{'|'.join(sorted(QUESTION_WORDS))}|hogy)(?: \w+)?|jól|rosszul|ott|itt|éves|okos|ügyes|aranyos|kedves|vicces|fáradt|szomorú) vagy")
+# Whole phrases that begin something. "van", "le" or "mit tudsz" alone are none, and "tudsz" and "talán" only with nothing before them.
+_BEGINS = re.compile(r"(?:^|.* )(?:nekem van|és utána|és akkor|képzeld(?: el)?|(?:tudod|képzeld) mi történt|az úgy volt|mesélj nekem|kapcsold (?:le|fel))"
+                     r"|(?:(?:na|hát|és|de|te|szia) )*(?:tudsz|talán)")
 GREETINGS = {"szia", "szió", "helló", "hello", "hali", "halló", "hé", "hej", "figyelj", "figyi", "jó", "napot",
              "reggelt", "estét", "kedves", "te"}
 DEFAULT_NAMES = ("robi", "mikrobi", "robika", "robot")
@@ -102,8 +107,12 @@ def _words(text: str):
     return _WORD.findall(text.lower())
 
 
+# "várj, megszámolom", "várj, megkérdezem anyát": what they do meanwhile. A number behind it would be the answer.
+DOING = (r"(?:(?:meg)?számol(?:om|ok|juk|unk)|(?:ki|át)(?:találom|gondolom|számolom)"
+         r"|(?:meg)?(?:kérdezem|nézem|keresem|hozom|mutatom)(?: (?:a|az|egy))?(?: (?!(?:öt|hat|hét|két)$)\w+t)?)")
 _THINKING = re.compile(
-    r"(?:^|.* )(?<!\bne )(?:várj(?:ál|atok|unk)?|gondolko[dz](?:om|ok|unk|juk|jak|zak|junk|zunk|nom|ni)|pillanat(?:ot)?"
+    rf"(?:^|.* )(?<!\bne )várj(?:ál|atok|unk)? (?:(?:csak|egy|kicsit|picit|még|már|mindjárt|most|előbb) )*{DOING}"
+    r"|(?:^|.* )(?<!\bne )(?:várj(?:ál|atok|unk)?|gondolko[dz](?:om|ok|unk|juk|jak|zak|junk|zunk|nom|ni)|pillanat(?:ot)?"
     r"|mindjárt (?:tudom|megvan|mondom|megmondom|kitalálom|rájövök)|ö{2,}h*m*|öh*m+|ő{2,}|h+m+|m{2,}|[eé]{2,}|izé)"
     r"(?: (?:csak|egy|kicsit|picit|még|már|na|hadd|robi|mikrobi|kérlek|légyszi))*"
     r"|(?:(?:na|jaj|de|még|várj) )*mindjárt")
@@ -113,7 +122,8 @@ _COMMAND = re.compile(
     r"|(?:(?:legyél|légy|beszélj|egy|kicsit|még|sokkal) )*(?:hangosabb|halkabb)(?:an|ra)?"
     r"|(?:vedd|tekerd|állítsd) (?:le|fel|lejjebb|feljebb) (?:a )?hang(?:ot|erőt)|hang(?:ot|erőt) (?:le|fel|lejjebb|feljebb)"
     rf"|(?:kapcsol(?:d|j|jad)|olts(?:d|ad)?|gyújts(?:d|ad)?) (?:le|fel|el|be|ki|meg) (?:\w+ ){{0,3}}{_LAMP}"
-    r"|(?:lámp(?:a|át)|villanyt?) (?:le|fel|el|be|ki)")
+    r"|(?:lámp(?:a|át)|villanyt?) (?:le|fel|el|be|ki)"
+    r"|mond(?:d|jad) (?:(?:el|meg) )?(?:újra|még egyszer)|ismétel(?:d|jed) (?:meg|el)(?: (?:újra|még egyszer))?")
 _POLITE = {"kérlek", "légyszi", "légyszíves"}
 
 
@@ -137,9 +147,14 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
         return "incomplete"
     if _COMMAND.fullmatch(" ".join(w for w in words if w not in names and w not in _POLITE)):
         return "command"
+    asked = " ".join(w for w in words if w not in names)
+    if "?" not in raw and _BEGINS.fullmatch(asked):
+        return "incomplete"
     if len(words) <= 6 and raw.endswith(("?", "!")):
         return "complete"
     last = words[-1]
+    if last == "vagy" and _YOU_ARE.fullmatch(asked):
+        return "complete"
     if last in OPEN_WORDS or last in FILLERS or last in OPEN_VERBS or _HESITATION.fullmatch(last):
         return "incomplete"
     if last in QUESTION_WORDS and (len(words) == 1 or words[-2] in names):
@@ -158,4 +173,4 @@ def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: 
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
     wait = waits[situation if kind == "complete" else kind]
-    return max(wait, waits[situation]) if kind in ("incomplete", "vocative") else wait, kind
+    return max(wait, waits[situation]) if kind in ("empty", "incomplete", "vocative") else wait, kind
