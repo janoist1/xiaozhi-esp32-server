@@ -1,9 +1,9 @@
-"""Thinking filler: if a reply has said nothing 4 s after the user's words, Robi says one short phrase.
+"""Thinking filler: if a reply has said nothing 4.5 s after the user's last word, Robi says one short phrase.
 
 docs/display-eyes/STATUS_UX_SPEC.md 2.2 (decision D3: on by default). After the "end of listening" earcon the
 child otherwise hears nothing for the 3-7 s the LLM (and tools) need, and repeats the question or walks away.
 
-How: chat() calls arm(conn, sentence_id, query) right after the turn's FIRST message. A timer fires after DELAY_S; if no
+How: chat() calls arm(conn, sentence_id, query) right after the turn's FIRST message. A timer fires after _delay(); if no
 text of that turn has reached the TTS queue by then (and the turn was not aborted or replaced), it queues one
 filler sentence. The queue's put() is wrapped once per TTS object, under a lock shared with the timer, so the
 filler can never land after the real answer's first sentence. It fits the moment (_moment), claims and promises nothing,
@@ -15,6 +15,7 @@ Off per household / device with features.thinking_filler = false.
 from contextvars import copy_context
 import re
 import threading
+import time
 
 from core.kids import lines, modes, state
 from core.utils import humor, spoken_history, turn_record  # ai-robot: local turn observation
@@ -25,7 +26,9 @@ from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
 TAG = __name__
 logger = setup_logging()
 
-DELAY_S = 4.0
+DELAY_S = 4.0  # When nobody knows the end of the speech.
+SINCE_SPEECH_S = 4.5  # The child has heard nothing since then. The end of the turn alone takes 0.6-4.5 s of it (turn_end.WAITS).
+LEAST_S = 2.5  # But most replies begin within two seconds of the end of the turn, and the phrase should stay rare.
 
 
 # On folded text. Only a clear request gets a playful set: "Mesélek valamit: meghalt a kutyám" or "Rajzoltam egyet, de elszakadt" may be sad.
@@ -93,6 +96,15 @@ def cancel(conn):
             st["timer"].cancel()
 
 
+def _delay(conn):
+    """From now on, so that the silence since the last word is what counts."""
+    end = (getattr(conn, "turn_t", None) or {}).get("speech_end")
+    since = time.monotonic() - end if isinstance(end, (int, float)) else None
+    if since is None or not 0 <= since < 10:  # The mark of an older turn: this one was not spoken.
+        return DELAY_S
+    return max(LEAST_S, SINCE_SPEECH_S - since)
+
+
 def arm(conn, sentence_id, query="", tale_goes_on=False):
     """Start the filler timer for a new turn. Safe to call for every depth-0 chat()."""
     try:
@@ -104,7 +116,7 @@ def arm(conn, sentence_id, query="", tale_goes_on=False):
         cancel(conn)
         st = {"sid": sentence_id, "done": False, "timer": None, "query": query or "", "tale_goes_on": tale_goes_on}
         conn._robot_filler = st
-        timer = threading.Timer(DELAY_S, copy_context().run, args=(_fire, conn, st))
+        timer = threading.Timer(_delay(conn), copy_context().run, args=(_fire, conn, st))
         timer.daemon = True
         st["timer"] = timer
         timer.start()
