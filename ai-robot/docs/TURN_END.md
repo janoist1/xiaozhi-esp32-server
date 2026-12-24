@@ -15,7 +15,8 @@ The wait depends on two things: what the conversation is about, and what the wor
 
 | Situation | Wait |
 |---|---|
-| Ordinary talk | 0.9 s |
+| Ordinary talk: a question, a request, a greeting, thanks, "igen" or "nem tudom" | 0.9 s |
+| Ordinary talk: everything else, such as "tegnap este" or "éhes vagyok". It may be the start of a story | 1.6 s |
 | After a yes/no question of the robot | 0.8 s; a bare "nem" 1.2 s |
 | Quiz, language round | 1.8 s |
 | An open question inside a tale | 2 s |
@@ -47,10 +48,14 @@ Single waits can be changed in the server configuration, under the entry of the 
 ASR:
   AzureStreamASR:
     turn_end:
-      waits: {talk: 1100, riddle: 3000}
+      waits: {telling: 2000, riddle: 3000}
 ```
 
-The names are the keys of `WAITS` in `turn_end.py`: `talk`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+
+## Early start (only a log so far)
+
+`core/early_start.py` watches when the model could already start: on Azure's final piece, after 0.4 s of silence, when the sentence is whole. It calls no model. The log line says how many starts were possible, whether the last one was kept and how much earlier it was, for example `early start (not made): 1 possible, the last one kept, 1.16 s earlier`. "Not plain talk" names what would have stopped it, such as an open game.
 
 ## Late text
 
@@ -66,12 +71,13 @@ All under `main/xiaozhi-server/core/`.
 | `kids/patience.py` | `situation()`: which game, tale or question is open; `settled()`: is this already the whole answer. Only reads, changes nothing |
 | `providers/asr/azure_stream.py` | `_watch()` compares silence and wait, `_judge()` puts the two together, only when the text or the game changes |
 
-If judging the situation fails, the turn falls back to the wait of ordinary talk. The log has one line for every turn with the kind, the wait, the situation and the silence (`eot=complete/900ms situation=talk silence=...`).
+If judging the situation fails, the turn falls back to the waits of ordinary talk. The log has one line for every turn with the kind, the wait, the situation and the silence (`eot=complete/900ms situation=talk silence=...`).
 
 ## Limits
 
+- What tells something is decided by the kind of sentence, not by phrases: `tells()` looks for a question word, a "?", an imperative or a set phrase, and in doubt says "telling". So "Éhes vagyok." is answered 0.7 s later than a question.
 - Words cannot tell everything. "Igen" may be the whole answer or the start of "igen, mert...". The old server then cuts in; the new stack will be able to take back an answer that has not been heard yet.
-- After a turn that ended too early, a short next word can get lost: Azure returned an empty final for it, and the second try over REST is skipped within 2 s of the last turn (`echo_guard_ms`), as such sound is often the robot's own voice. Seen in 3 of 14 synthetic turns, open.
+- The voice detector notices a voice up to 0.4 s late. If a turn ends in that gap, its sound after the last voice becomes the lead-in of the next turn, so that the start of the word is not lost.
 - The waits are starting values. Real children on the real robot decide them.
 - The web demo has its own copy of the rules (`core/demo/turns.py`), see [WEB_DEMO.md](WEB_DEMO.md).
 

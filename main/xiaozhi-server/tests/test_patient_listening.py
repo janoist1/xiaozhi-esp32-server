@@ -70,9 +70,10 @@ def waits(conn, text, ms, **known):
 LESSON = NS(teaching=True, ending=False)
 ASKED = "Kérsz egy mesét?"
 SITUATIONS = {
-    "talk": (lambda: connection(), "Láttam egy macskát", 900),
-    "talk without kids": (lambda: connection(config=dict(kids=False)), "Láttam egy macskát", 900),
-    "open question": (lambda: connection(said="Szia! Mit csináltál ma?"), "játszottam", 900),
+    "talk": (lambda: connection(), "Láttam egy macskát", 1600),
+    "talk without kids": (lambda: connection(config=dict(kids=False)), "Láttam egy macskát", 1600),
+    "open question": (lambda: connection(said="Szia! Mit csináltál ma?"), "játszottam", 1600),
+    "a request": (lambda: connection(), "Mesélj egy mesét!", 900),
     "a choice": (lambda: connection(said="Mesét kérsz, vagy játsszunk?"), "igen", 900),
     "yes": (lambda: connection(said=ASKED), "igen", 800),
     "bare no": (lambda: connection(said=ASKED), "Nem.", 1200),
@@ -92,7 +93,7 @@ SITUATIONS = {
     "lesson without a question": (lambda: connection(lesson=LESSON, said="Szuper!"), "köszi", 900),
     "tale": (lambda: connection(story_active=True, said="Mit talált a róka az erdőben?"), "egy kalapot", 2000),
     "tale, go on": (lambda: connection(story_active=True, said="Folytassam?"), "igen", 800),
-    "tale told": (lambda: connection(story_active=True, said="Itt a vége."), "szép volt", 900),
+    "tale told": (lambda: connection(story_active=True, said="Itt a vége."), "szép volt", 1600),
     "nothing heard": (lambda: connection(), "", 1200),
     "nothing heard in a riddle": (lambda: connection(dog()), "", 2500),
     "command": (lambda: connection(), "Halkabban!", 600),
@@ -159,7 +160,7 @@ def test_only_two_cards_are_settled(text, settled):
 def test_a_game_that_ends_or_changes_during_the_hold():
     conn = connection(dog())
     turn = listen(conn, (0.2, 1, "a macska"), at={2.4: lambda: setattr(conn, "active_riddle", None)})
-    assert 1.4 <= turn.silence < 1.5 and "situation=talk" in turn.line
+    assert 1.6 <= turn.silence < 1.7 and "situation=talk" in turn.line
     conn = connection(question())
     turn = listen(conn, (0.2, 1, "van négy lába"), at={1.8: lambda: setattr(conn, "active_riddle", dog())})
     assert 2.5 <= turn.silence < 2.6 and "situation=riddle" in turn.line
@@ -176,7 +177,7 @@ def test_a_failed_check_falls_back_to_the_situation():
         turn = waits(connection(dog()), "a kutya", 2500)
     assert [c.args[0] for c in turn.stream.logger.warning.call_args_list if "judged" in c.args[0]] == ["turn_end: not judged (RuntimeError)"] * 2
     with patch.object(patience, "situation", side_effect=RuntimeError):
-        waits(connection(dog()), "a kutya", 900)
+        waits(connection(dog()), "a kutya", 1600)
 
 
 def test_text_that_is_not_fresh_never_undercuts_the_hold():
@@ -227,9 +228,9 @@ def test_a_whole_answer_that_is_not_the_right_one():
 
 def test_what_is_no_whole_answer():
     dogs = ["talán a ló", "macska nem", "nem macska", "macska vagy ló", "van négy lába", "az állatkertben lakik", "az erdőben", "láttam", "piros", "macska és", "macska vagy a",
-            "macska izé", "hát", "igen", "mi ez", "milyen állat"]
-    for conn, texts in ((connection(dog()), dogs), (connection(memory()), ["kettő"]), (connection(tictactoe()), ["középre", "b"]), (connection(question()), ["négy vagy hat", "talán négy", "négy nem"]),
-                        (connection(lesson=LESSON, said="Mennyi három meg négy?"), ["hat vagy nyolc", "talán hat", "hat nem", "hát", "három meg négy", "sok"])):
+            "macska izé", "macska vagyis", "hú", "jé", "aha", "ez nehéz", "hát", "igen", "mi ez", "milyen állat"]
+    for conn, texts in ((connection(dog()), dogs), (connection(memory()), ["kettő"]), (connection(tictactoe()), ["középre", "b"]), (connection(question()), ["négy vagy hat", "talán négy", "négy nem", "négy vagyis"]),
+                        (connection(lesson=LESSON, said="Mennyi három meg négy?"), ["hat vagy nyolc", "talán hat", "hat nem", "tizen", "huszon", "hat vagyis", "hát", "három meg négy", "sok"])):
         assert "guess" not in kinds(conn, texts).values() and "answer" not in kinds(conn, texts).values(), kinds(conn, texts)
     for text in ("macska,", "macska...", "macska?", "Macska, nem"):
         assert patience.settled(connection(dog()), text) != "guess", text
@@ -299,7 +300,7 @@ def test_what_comes_after_a_wait_is_the_answer():
 
 
 def test_waits_from_the_configuration():
-    waits(connection(), "Láttam egy macskát", 1500, config={**LIVE, "waits": {"talk": 1500, "nothing": 5, "quiz": 99999}})
-    turn = waits(connection(), "Láttam egy macskát", 900, config={**LIVE, "waits": {"talk": "soon"}})
+    waits(connection(), "Láttam egy macskát", 2000, config={**LIVE, "waits": {"telling": 2000, "nothing": 5, "quiz": 99999}})
+    turn = waits(connection(), "Mesélj!", 900, config={**LIVE, "waits": {"talk": "soon"}})
     assert "talk is not a number" in turn.stream.logger.warning.call_args_list[0].args[0]
     waits(connection(), "várj", 6000, config={**LIVE, "waits": {"thinking": 6000}})  # Longer than max_wait_ms.

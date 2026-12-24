@@ -1,0 +1,71 @@
+"""What chat() asks the model: the tools and the messages of one request. The early start (core/early_start.py) needs the same request before the turn has
+ended, so everything is read from the connection and the given history, and nothing of the turn is changed here."""
+from core import board
+from core.agent_policy import isolated
+from core.kids import board_offer, boards, entry, modes, state
+from core.learning import lesson
+from core.utils import variety
+
+DIRECT_ANSWER_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "direct_answer",
+        "description": "当用户的请求不匹配其他任何工具时，可用此选项直接回复。将回复内容写在response参数里。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "response": {
+                    "type": "string",
+                    "description": "你回复用户的完整内容",
+                },
+            },
+            "required": ["response"],
+        },
+    },
+}
+
+
+def tools(conn, sid, depth=0):
+    """The ordinary tools, or None when this connection calls none. Board tools come with messages()."""
+    if conn.intent_type != "function_call" or not hasattr(conn, "func_handler"):
+        return None
+    functions = list(conn.func_handler.get_functions())
+    if getattr(conn, "_refused_move", None) == sid:  # Once per turn: now it has to answer the child.
+        functions = [f for f in functions if f["function"]["name"] != "start_mode"]
+    if getattr(getattr(conn, "kids_story", None), "request", ""):  # The tale has waited for our question: now it is told, nothing else.
+        functions = [f for f in functions if f["function"]["name"] not in ("family_memory", "start_mode")]
+    if depth == 0 and not isolated(conn):
+        functions.append(DIRECT_ANSWER_TOOL)
+    return functions
+
+
+def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
+    """(messages, names of the advertised tools) for this history. An open board adds its tools to functions."""
+    request = dialogue.get_llm_dialogue_with_memory(
+        memory, conn.config.get("voiceprint", {}), speaker
+    )
+    if functions is not None and board.hub.connected(
+        getattr(conn, "device_id", None), getattr(conn, "scope", None)
+    ):
+        functions += conn.func_handler.get_board_functions()
+    advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
+    if "board_show" in advertised_tools:
+        telling = boards.telling(conn)
+        board.with_instruction(request, boards.STORY_INSTRUCTION if telling else
+                               board.INSTRUCTION + board.drawing_note(conn.device_id, getattr(conn, "scope", None)))
+    else:
+        request = board.without_board_calls(request)
+    if playing := state.block(conn):
+        board.with_instruction(request, playing)
+    else:
+        lesson.with_lesson(conn, request, "board_show" in advertised_tools)
+        modes.with_story(conn, request)
+        if offered := board_offer.instruction(conn, sid):
+            board.with_instruction(request, offered)
+    if offered := board_offer.just_offered(conn):
+        board.with_instruction(request, offered)
+    if "start_mode" in advertised_tools and (waiting := entry.waiting(conn)):
+        board.with_instruction(request, waiting)
+    if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False))):
+        board.with_instruction(request, varied)
+    return request, advertised_tools

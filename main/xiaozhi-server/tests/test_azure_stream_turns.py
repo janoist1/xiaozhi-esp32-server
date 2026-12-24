@@ -90,7 +90,7 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_continuation_after_complete_turn_starts_with_preroll_and_is_logged_as_a_cutoff(self):
         turn = await self.frame(1)
-        self.final("A téma egész este igen.")
+        self.final("Mesélj a téma szerint.")
         ticks = iter([1.45, 1.89, 1.91])
 
         async def tick(_):
@@ -114,6 +114,28 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         await self.finish(4, "És még valami fontos.")
         self.assertEqual(self.provider.cutoffs, 1)
         self.stream.logger.info.assert_any_call("turn_end: likely cut-off, 0.30s after the previous turn (1 on this connection)")
+
+    async def test_a_word_begun_before_the_turn_ended_starts_the_next_turn(self):
+        """The VAD notices a voice late, so the first sounds of the next word are already in the audio of the old turn."""
+        frame = lambda n: bytes([n]) * 1920
+        await self.frame(1, data=frame(1))
+        for n in range(2, 5):
+            await self.frame(1 + n * 0.06, False, frame(n))
+        await self.finish(1.3, "Mesélj egy.")
+        self.assertEqual(b"".join(self.provider.handle_voice_stop.call_args.args[1]), b"".join(map(frame, range(1, 5))))
+        self.assertIsNone(self.provider._turn)
+        turn = await self.frame(1.36, data=frame(5))
+        self.assertEqual(b"".join(c.args[0] for c in turn.stream.write.call_args_list), b"".join(map(frame, range(2, 6))))  # Not the old word.
+
+    async def test_nothing_is_left_over_after_a_voice_or_with_push_to_talk(self):
+        await self.frame(1)
+        await self.finish(1.1, "Szia.")
+        self.assertEqual(self.conn.asr_audio, [])
+        self.conn.client_listen_mode = "manual"
+        await self.frame(2)
+        await self.frame(2.06, False)
+        await self.finish(2.1, "Szia.")
+        self.assertEqual(self.conn.asr_audio, [])
 
     async def test_a_turn_starts_with_the_sound_the_lead_in_keeps(self):
         self.stream.speech_lead_in = Mock(side_effect=lambda frames, preroll_ms: frames[-2:])

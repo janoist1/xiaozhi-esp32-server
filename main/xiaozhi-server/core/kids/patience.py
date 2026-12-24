@@ -80,10 +80,13 @@ def _one_number(text):
     return len(said) == 1 and listener.numeral(said[0]) is not None
 
 
+_NO_THING = frozenset(fold(word) for word in "hú hű jé jéé aha húha hűha azta ejha juj jaj haha hihi nahát nehéz könnyű jó rossz szuper vicces unalmas uncsi".split())
+
+
 def _lone_guess(text):
     """One word that may be the thing itself: "szerintem a macska". Not "piros", "láttam" or "az erdőben", which tell something about it."""
     said = _content(text)
-    return len(said) == 1 and said[0] not in humor._NON_GUESS_WORDS and not humor._ADJECTIVE.fullmatch(said[0]) and not humor._STATEMENT.search(said[0])
+    return len(said) == 1 and said[0] not in humor._NON_GUESS_WORDS | _NO_THING and not humor._ADJECTIVE.fullmatch(said[0]) and not humor._STATEMENT.search(said[0])
 
 
 def _agrees(game, words):
