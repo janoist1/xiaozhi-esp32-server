@@ -22,6 +22,7 @@ import numpy as np
 
 from core.agent_policy import allowed, isolated
 from core.device_scope import private_logs, services_for
+from core.log_privacy import error_place
 from core.utils.llm_guard import harden_llm_client, selected_llm_config
 from core.utils.self_talk import FALLBACK, SelfTalk
 from core.utils.log_redact import redact, safe_headers
@@ -1495,7 +1496,7 @@ class ConnectionHandler:
             turn_record.flag(self, sid, "riddle")
         if not inside:
             turn_timing.begin_reply(self, sid)
-        text, commit = move.text, None
+        text, commit, failed = move.text, None, False
         try:
             if move.action in humor.HUMOR_TOOLS:
                 if not allowed(self, "server_plugin", move.action):
@@ -1519,8 +1520,8 @@ class ConnectionHandler:
             if inside:
                 raise  # chat() ends the turn of the model.
             # Unsaid, this would end with the worker, and the child would hear nothing.
-            self.logger.bind(tag=TAG).warning(f"Mode not started ({type(exc).__name__})")
-            text, commit, move = kids_entry.FAILED, None, humor.RiddleMove(move.action)
+            self.logger.bind(tag=TAG).warning(f"Mode not started ({error_place(exc)})")
+            text, commit, move, failed = kids_entry.FAILED, None, humor.RiddleMove(move.action), True
 
         viewer = not joke and kids_boards.connected(self)
         text, made = (text, None) if joke else board_offer.reply(self, sid, move, commit, text, viewer, before=previous)
@@ -1538,7 +1539,7 @@ class ConnectionHandler:
             self.told_own_name = getattr(self, "told_own_name", False) or variety.introduces(text)
             kids_modes.settle(self, plan)
             board_offer.arm(self, made, shown=bool(ops))
-            if not plan.routine:
+            if not plan.routine and not failed:
                 self.kids_left = None
             # "Rendben, két perc." is a segment of its own and confirms the timer. Other modes begin with a question, and
             # their short first sentence ("Jó, játsszunk!") may be the model's own preamble.
@@ -1568,6 +1569,8 @@ class ConnectionHandler:
                 if plan.routine.apply:
                     self._pending_riddle = plan.routine.apply
                     self._pending_board = (sid, plan.routine.scene) if plan.routine.scene and kids_boards.connected(self) else None
+            elif failed:  # Nothing began: an open game stays as it was, on the board, too.
+                self._pending_riddle = None
             elif not commit:
                 offer = replace(move.game, last_move=time.monotonic()) if move.game else None
                 goes_on = not inside or type(offer) is type(kids_state.open_game(self))  # A move the model passed on.
@@ -1589,7 +1592,8 @@ class ConnectionHandler:
             if commit:
                 commit.remember()
             if not joke:
-                kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
+                if not failed:
+                    kids_modes.note_riddle(self, sid, plan, move, item or (previous.item if previous else None))
                 kids_modes.finish(self, plan)
         except Exception as exc:  # The reply is on its way already.
             self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")

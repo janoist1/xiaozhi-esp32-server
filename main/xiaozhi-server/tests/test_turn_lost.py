@@ -21,7 +21,7 @@ def test_a_lost_turn_is_logged_without_its_text():
         turn.set_exception(exc)
     receive._log_lost(conn, turn)
     line, = (call.args[0] for call in conn.logger.bind.return_value.error.call_args_list)
-    assert "ValueError in chat" in line and "Panni" not in line
+    assert "ValueError in chat, test_turn_lost.py:" in line and "Panni" not in line
     done, cancelled = Future(), Future()
     done.set_result(True)
     cancelled.cancel()

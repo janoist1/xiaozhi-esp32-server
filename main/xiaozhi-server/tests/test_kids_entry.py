@@ -163,7 +163,14 @@ def test_a_mode_that_cannot_start_says_so(talk, monkeypatch, request_, where):
     assert real.said == [entry.FAILED] and borders(real) == ["FIRST", "LAST"] and real.active_riddle is None
     say("Kérek egy kvízt!")  # The next turn is as usual.
     play(real)
-    assert isinstance(real.active_riddle, quiz.Quiz)
+    game = real.active_riddle
+    assert isinstance(game, quiz.Quiz)
+    with monkeypatch.context() as broken, patch.object(modes, "note_riddle") as noted:
+        fails = Mock(side_effect=OSError("disk"))
+        broken.setattr(where, fails) if "." in where else broken.setitem(type(real)._reply_humor.__globals__, where, fails)
+        say(request_)
+    play(real)
+    assert real.said == [entry.FAILED] and real.active_riddle == game and not noted.called  # The open quiz goes on.
 
 
 def test_the_model_leaves_a_waiting_question_for_a_board_game(talk):
