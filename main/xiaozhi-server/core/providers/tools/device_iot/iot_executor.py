@@ -6,6 +6,7 @@ from core.agent_policy import allowed
 from typing import Dict, Any
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from plugins_func.register import Action, ActionResponse
+from core.providers.tools import tool_failure
 
 
 class DeviceIoTExecutor(ToolExecutor):
@@ -23,7 +24,7 @@ class DeviceIoTExecutor(ToolExecutor):
             return ActionResponse(action=Action.NOTFOUND)
         if not self.has_tool(tool_name):
             return ActionResponse(
-                action=Action.NOTFOUND, response=f"IoT工具 {tool_name} 不存在"
+                action=Action.NOTFOUND, response=tool_failure.FAILED
             )
 
         try:
@@ -96,10 +97,10 @@ class DeviceIoTExecutor(ToolExecutor):
                         result=response_success,
                     )
 
-            return ActionResponse(action=Action.ERROR, response="无法解析IoT工具名称")
+            return ActionResponse(action=Action.ERROR, response=tool_failure.FAILED)
 
         except Exception as e:
-            response_failure = arguments.get("response_failure", "操作失败")
+            response_failure = arguments.get("response_failure", tool_failure.FAILED)
             return ActionResponse(action=Action.ERROR, response=response_failure)
 
     async def _get_iot_status(self, device_name: str, property_name: str):

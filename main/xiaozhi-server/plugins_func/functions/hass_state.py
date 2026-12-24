@@ -4,6 +4,8 @@ from plugins_func.functions.hass_init import initialize_hass_handler
 from plugins_func.register import register_function, ToolType, ActionResponse, Action
 from typing import TYPE_CHECKING
 
+from core.providers.tools import tool_failure
+
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 
@@ -77,11 +79,11 @@ async def hass_get_state(conn: "ConnectionHandler", entity_id=""):
         return ActionResponse(Action.REQLLM, ha_response, None)
     except httpx.TimeoutException:
         logger.bind(tag=TAG).error("获取Home Assistant状态超时")
-        return ActionResponse(Action.ERROR, "请求超时", None)
+        return ActionResponse(Action.ERROR, tool_failure.FAILED, None)
     except Exception as e:
         error_msg = f"执行Home Assistant操作失败"
         logger.bind(tag=TAG).error(error_msg)
-        return ActionResponse(Action.ERROR, error_msg, None)
+        return ActionResponse(Action.ERROR, tool_failure.FAILED, None)
 
 
 @register_function("hass_set_state", hass_set_state_function_desc, ToolType.SYSTEM_CTL)
@@ -93,11 +95,11 @@ async def hass_set_state(conn: "ConnectionHandler", entity_id="", state=None):
         return ActionResponse(Action.REQLLM, ha_response, None)
     except httpx.TimeoutException:
         logger.bind(tag=TAG).error("设置Home Assistant状态超时")
-        return ActionResponse(Action.ERROR, "请求超时", None)
+        return ActionResponse(Action.ERROR, tool_failure.FAILED, None)
     except Exception as e:
         error_msg = f"执行Home Assistant操作失败"
         logger.bind(tag=TAG).error(error_msg)
-        return ActionResponse(Action.ERROR, error_msg, None)
+        return ActionResponse(Action.ERROR, tool_failure.FAILED, None)
 
 
 async def handle_hass_get_state(conn: "ConnectionHandler", entity_id):

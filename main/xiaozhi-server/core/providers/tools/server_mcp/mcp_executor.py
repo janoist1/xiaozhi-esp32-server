@@ -3,6 +3,7 @@
 from typing import Dict, Any, Optional
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from plugins_func.register import Action, ActionResponse
+from core.providers.tools import tool_failure
 from .mcp_manager import ServerMCPManager
 
 
@@ -28,7 +29,7 @@ class ServerMCPExecutor(ToolExecutor):
         if not self._initialized or not self.mcp_manager:
             return ActionResponse(
                 action=Action.ERROR,
-                response="MCP管理器未初始化",
+                response=tool_failure.FAILED,
             )
 
         try:
@@ -36,16 +37,10 @@ class ServerMCPExecutor(ToolExecutor):
 
             return ActionResponse(action=Action.REQLLM, result=str(result))
 
-        except ValueError as e:
-            return ActionResponse(
-                action=Action.NOTFOUND,
-                response=str(e),
-            )
-        except Exception as e:
-            return ActionResponse(
-                action=Action.ERROR,
-                response=str(e),
-            )
+        except Exception as e:  # ai-robot: only its type in the log, the text may be private.
+            conn.logger.bind(tag=__name__).warning(f"Tool {tool_name} failed: {type(e).__name__}")
+            action = Action.NOTFOUND if isinstance(e, ValueError) else Action.ERROR
+            return ActionResponse(action=action, response=tool_failure.FAILED)
 
     def get_tools(self) -> Dict[str, ToolDefinition]:
         """获取所有服务端MCP工具"""
