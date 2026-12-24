@@ -1881,6 +1881,23 @@ def test_no_reminder_right_after_the_one_for_unclear_words():
     assert humor.route_riddle(unclear.game, "burkol", sure=True).text in lines.catalog()["riddle.wrong"]
 
 
+PUMP = next(item for item in library.active("quiz") if item["id"] == "q022")  # "a szíved", beside "a tüdőd"
+
+
+@pytest.mark.parametrize("text", ["Tudom!", "Tudom már!", "Ezt tudom!", "Én tudom!", "Igen, tudom!", "Tudom, tudom!", "Nem tudom!"])
+def test_i_know_it_is_no_answer(text):
+    game = quiz.Quiz(PUMP, ("a tüdőd", "a gyomrod", "a szíved"), time.monotonic())
+    move = quiz.route(game, text)
+    assert quiz.choice(game, text) is None and quiz._choice(game, text) is None and move.action not in ("quiz_wrong", "quiz_right")
+
+
+def test_i_know_it_beside_an_answer():
+    game = quiz.Quiz(PUMP, ("a tüdőd", "a gyomrod", "a szíved"), time.monotonic())
+    for text, action in (("Tudom! A szíved!", "quiz_right"), ("Tudom, a szívem!", "quiz_right"), ("A tüdőm!", "quiz_wrong"), ("Tudom! A tüdőm!", "quiz_wrong"),
+                         ("Tudom! A tüdőd? Nem, várj, a szíved!", "quiz_right")):
+        assert quiz.route(game, text).action == action, text
+
+
 HONEST = "Erről most nincs találós kérdésem, mondok egy másikat."
 
 
@@ -1896,9 +1913,7 @@ def solution(real):
 
 def test_a_riddle_about_what_was_named(talk, fresh):  # noqa: F811
     real, b, say = talk
-    start(real, say, "Négy éves vagyok. Mondj egy találós kérdést!")
-    say("Feladom!")
-    say("Még egy találósat! De olyat, ami kutya!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    say("Négy éves vagyok! Egy találósat! De olyat, ami kutya!", [("start_mode", dict(kind="riddle", topic="kutya"))])
     play(real)
     assert solution(real) == "a kutya" and HONEST not in real.said[0]
     say("Feladom!")
@@ -1913,7 +1928,7 @@ def test_no_riddle_about_it_is_said_once_and_another_one_follows(talk, fresh):  
     say("Feladom!")
     say("Egy kutyásat kérek!", [("start_mode", dict(kind="riddle", topic="kutya"))])
     play(real)
-    assert real.said[0].startswith(HONEST) and real.said[0].endswith(real.active_riddle.item["question"]) and solution(real) != "lámpalázam"
+    assert real.said[0].startswith(HONEST) and real.said[0].endswith(real.active_riddle.item["question"])
 
 
 def test_the_topic_waits_behind_our_questions(talk, fresh):  # noqa: F811

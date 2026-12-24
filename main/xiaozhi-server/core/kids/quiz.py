@@ -61,6 +61,7 @@ _PRAISED = frozenset("okos ugyes szuper klassz kiraly meno vicces jo".split())
 # "B2! Mégse!", "Bocsi, tévedtem": what was said before it no longer counts. "Mégse B2" denies what comes after.
 TAKES_BACK = re.compile(r"(?:\b(?:bocs\w*|jaj|ja|hoppá)[\s,.!]+)*\b(?:mégsem?(?=\s*(?:[.,!?;:…]|$))|vissza(?:vonom)?(?=\s*(?:[.,!?;:…]|$))|(?:el)?tévedtem|elrontottam|elszóltam magam|meggondoltam magam|rosszul mondtam)")
 _NUMBERS = ("nulla", "egy", "két", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz")
+_I_KNOW = re.compile(r"(?<!nem )(?<!sem )\btudom\b", re.I)  # Folded it is "a tüdőm", too.
 MODE = "quiz"
 
 
@@ -187,7 +188,7 @@ def together(game, text):
 
 def choice(game, text):
     """The index of the chosen option, None when it is not clear."""
-    text = re.sub(r",\s*nem\s*\?\s*$", "?", left_of(text))  # "A gepárd, nem?"
+    text = re.sub(r",\s*nem\s*\?\s*$", "?", left_of(_I_KNOW.sub(" ", text)))  # "A gepárd, nem?"
     if (last := decided(game, text)) is not None:
         return last
     if _UNFINISHED.search(fold(text)):
@@ -239,6 +240,7 @@ def decided(game, text, *, loose=False):
     beside it; loose: any words may, but another option was named, too."""
     if len({frozenset(fold(option).split()) for option in game.options}) < len(game.options):
         return None  # The colours of the flag: only their order differs, and here words are compared without it.
+    text = _I_KNOW.sub(" ", text)
     words_of, asked = telling(game), fold(game.item["question"]).split()
     order = [i for i in range(len(game.options)) if i != game.gone]
     places = {word: order[n] if n < len(order) else n for word, n in _LETTERS.items() if len(word) > 2 and word not in asked}
@@ -299,6 +301,7 @@ def asks_else(words):
 
 def _choice(game, text):
     """The index of the chosen option, None when it is not clear. Only an answer counts, not a sentence that mentions an option."""
+    text = _I_KNOW.sub(" ", text)
     words = fold(text)
     if re.search(r"\b(?:nem|se|sem)\b", words):
         return None
