@@ -165,6 +165,9 @@ def _cell_said(cell, words, letter_a):
     """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
     if any(games._COLUMN[m[1]] + 3 * games._ROW[m[2]] == cell for m in games._CELL.finditer(" ".join(words))):
         return True
+    words = games.by_the_middle(" ".join(words)).split()
+    if {"fole", "folott", "ala", "alatt", "melle", "mellett"}.intersection(words):
+        return False  # "B2 fölé", "az X alá": the model has to ask which one is meant.
     columns, rows = set(), set()
     for word in words:
         if word in games._COLUMN and (word != "a" or letter_a):  # else the article
@@ -173,9 +176,9 @@ def _cell_said(cell, words, letter_a):
         rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
         if side := games._SIDE.get(word) or games._SIDE.get(stem):
             (columns if side[0] == "col" else rows).add(side[1])
-        if games._MIDDLE.fullmatch(word):
-            columns.add(1)
-            rows.add(1)
+    if any(map(games._MIDDLE.fullmatch, words)):  # "Fent középen": the middle is what the other word leaves open.
+        both = bool(columns) == bool(rows)
+        columns, rows = columns | {1} if both or not columns else columns, rows | {1} if both or not rows else rows
     return cell % 3 in columns and cell // 3 in rows
 
 

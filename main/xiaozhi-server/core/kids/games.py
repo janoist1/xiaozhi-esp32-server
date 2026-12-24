@@ -96,7 +96,7 @@ def _examples(game):
     if isinstance(game, TicTacToe):
         free = [i for i, cell in enumerate(game.cells) if not cell] or [4]
         one, two = random.sample(free, 2) if len(free) > 1 else free * 2
-        return dict(cell=cell_name(one), other=cell_name(two), on=_on(one), place=_SPOTS[one])
+        return dict(cell=cell_name(one), other=cell_name(two), place=_SPOTS[one])
     if isinstance(game, Memory):
         left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
         one, two = random.sample(left, 2) if len(left) > 1 else (*left, *left) if left else (1, 2)
@@ -125,14 +125,15 @@ _COLUMN = {"a": 0, "b": 1, "be": 1, "p": 1, "pe": 1, "c": 2, "ce": 2, "sz": 2, "
 _CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|pe?|ce?|sze?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
-         "font": ("row", 0), "folul": ("row", 0), "legfelul": ("row", 0), "legfelso": ("row", 0), "fole": ("row", 0), "folott": ("row", 0),
+         "font": ("row", 0), "folul": ("row", 0), "legfelul": ("row", 0), "legfelso": ("row", 0), "fonn": ("row", 0), "fenn": ("row", 0),
          "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2),
-         "legalul": ("row", 2), "legalso": ("row", 2), "ala": ("row", 2), "alatt": ("row", 2)}  # "fole", "ala": of the middle
+         "legalul": ("row", 2), "legalso": ("row", 2), "lenn": ("row", 2)}
+_BY_THE_MIDDLE = re.compile(r"\b(kozep\w*) (?:(fole|folott)|(?:ala|alatt))\b")  # Above or below anything else is for the model.
 _MIDDLE = re.compile(r"kozep\w*")
 _PLACE_FILLERS = frozenset(
     "a az en akkor most na jo hat legyen mezo mezore mezobe mezot sarok sarokba sarokra szelen szelere oldalon oldalra reszre szerintem teszek "
     "teszem tennek tennem tedd rakok rakom raknek raknam rakd kerem kerek iksz ikszet ikszem x ot oda ide megyek lepek johet jojjon es inkabb robi mikrobi "
-    "kerlek ott szele szelso valasztom valasztok ra re be ba talan ugye".split())
+    "kerlek ott szele szelso sor sorba sorban valasztom valasztok ra re be ba talan ugye".split())
 
 
 @dataclass(frozen=True)
@@ -159,9 +160,14 @@ def winner(cells):
     return next((cells[a] for a, b, c in _LINES if cells[a] and cells[a] == cells[b] == cells[c]), None)
 
 
+def by_the_middle(words):
+    """ "a közepe fölé" as "a közepe fent"."""
+    return _BY_THE_MIDDLE.sub(lambda m: f"{m[1]} {'fent' if m[2] else 'lent'}", words)
+
+
 def place(text):
     """The one cell named in the sentence, or None."""
-    words = re.sub(r"\b(te(?:dd|gyed|szem|szek)|rak(?:d|om|ok)) be egy\b", r"\1", fold(text))  # "Tedd be egy sarokba" names no B1.
+    words = re.sub(r"\b(te(?:dd|gyed|szem|szek)|rak(?:d|om|ok)) be egy\b", r"\1", by_the_middle(fold(text)))  # "Tedd be egy sarokba" names no B1.
     found = {_COLUMN[m[1]] + 3 * _ROW[m[2]] for m in _CELL.finditer(words)}
     rest = _CELL.sub(" ", words).split()
     if not found:
@@ -173,7 +179,7 @@ def place(text):
             elif not _MIDDLE.fullmatch(word):
                 rest.append(word)
         middle = bool(_MIDDLE.search(words))
-        if len(dict(sides)) != len(set(sides)) or not (len(sides) == 2 or (middle and len(sides) < 2)):
+        if len(dict(sides)) != len(set(sides)) or not (len(set(sides)) == 2 or middle):
             return None
         spot = dict(sides)
         found = {spot.get("col", 1) + 3 * spot.get("row", 1)}
