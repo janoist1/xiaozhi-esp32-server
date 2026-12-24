@@ -2435,3 +2435,32 @@ def test_the_model_joins_no_half_from_two_turns_ago_or_before_a_move(talk):  # n
         before = real.active_riddle.cells
         say("Jobbra, ahol az ablak!", [("start_mode", dict(kind="move", topic="C1"))], "Hová tegyem?")
         assert real.active_riddle.cells == before, between
+
+
+def _riddle(rid):
+    return humor.Riddle(next(r for r in library.everything("riddle") if r["id"] == rid), time.monotonic())
+
+
+def test_the_own_one_of_the_child_is_the_answer():
+    """r0016: "A kutyám! Bodri!" was judged wrong."""
+    for said in ("A kutyám!", "Az én kutyám!", "A kutyánk!", "A kutyád!", "kutyam", "A kutyusom!", "A kutyám! Bodri!", "A kutyám, Bodri!"):
+        assert humor.judge_guess(player(_riddle("r0016")), said).action == "correct", said
+    for rid, said in (("r0041", "A villám!"), ("r0041", "villam"), ("r0197", "akasztom"), ("r0154", "halom"), ("r0151", "várunk"), ("r0241", "hallgatom"),
+                      ("r0016", "Nem a kutyám!"), ("r0016", "A kutyám vagy a macskám!"), ("r0016", "A kutyám! A macskám!"), ("r0016", "A kutyám, macska"),
+                      ("r0016", "A kutyám! Nem, a macskám!"), ("r0016", "A kutyám! Beteg!"), ("r0016", "A kutyám! Mégse!"), ("r0016", "A kutyám! Nem!"),
+                      ("r0011", "A békám! A Rubik-kockám!"), ("r0086", "Hóvirág! Ibolya!")):
+        assert humor.judge_guess(player(_riddle(rid)), said).action != "correct", (rid, said)
+
+
+def test_an_explanation_after_the_answer_does_not_spoil_it():
+    """r0267: "Hárman. Nagyapa, apa, fiú." was judged wrong."""
+    for rid, said in (("r0267", "Hárman. Nagyapa, apa, fiú."), ("r0016", "Kutya! Nálunk is van."), ("r0016", "Kutya, mert mindig ugat."), ("r0016", "A kutya! Zsófi!"),
+                      ("r0016", "Kutya. Az őrzi a házat.")):
+        assert humor.judge_guess(player(_riddle(rid)), said).action == "correct", said
+    for said in ("Kutya! Macska!", "Kutya! Farkas!", "Kutya. A farkas.", "Kutya. Farkas, sakál.", "Kutya. Szerintem egy nagy farkas.", "Kutya, macska", "Kutya vagy macska.", "Kutya. Vagy farkas?",
+                 "Kutya! Nem, macska!", "Kutya. Inkább egy nagy farkas lesz.", "Kutya. Tévedtem, valami más állat.", "Kutya! Elestem a biciklivel!", "Kutya! Mesélj egy szép mesét!",
+                 "Farkas. Nagyobb, mint egy kutya."):
+        assert humor.judge_guess(player(_riddle("r0016")), said).action != "correct", said
+    # The answer beside something unclear is asked again, never called wrong.
+    for said in ("Kutya! Macska!", "Kutya. A farkas.", "Kutya vagy macska."):
+        assert humor.judge_guess(player(_riddle("r0016")), said).action == "unclear", said

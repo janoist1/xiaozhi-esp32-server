@@ -377,6 +377,24 @@ def _is_answer(word, answer):
     return word in forms or (word.isascii() and word in map(fold, forms))
 
 
+@lru_cache(maxsize=1024)
+def _own_forms(noun):
+    """"kutyám", "kutyád", "kutyánk" of "kutya". Not "villám", the answer of another riddle. "akasztom" is a verb, so "akasztóm" needs its accents."""
+    if len(noun) < 4:
+        return frozenset()  # "várunk" waits, "állunk" stands.
+    if noun[-1] in "aáeéiíoóöőuúüű":
+        stem = noun[:-1] + {"a": "á", "e": "é"}.get(noun[-1], noun[-1])
+        forms = {stem + ending for ending in ("m", "d", "nk")}
+    else:
+        forms = {noun + ending for ending in ("am", "om", "em", "öm", "ad", "od", "ed", "öd", "unk", "ünk")}
+    forms = {form for form in forms if fold(form) not in riddle_answers()}
+    return frozenset(forms if noun[-1] in "óő" else forms | set(map(fold, forms)))
+
+
+def _is_noun(item):
+    return item["answer"].lower().startswith(("a ", "az "))  # "hallgatom" is no form of a noun.
+
+
 def names_answer(item, text):
     """Find an answer inside a natural reply such as "Könnyű, katica!" or "Te egy katica vagy!"."""
     said = _spoken(text)
@@ -388,7 +406,7 @@ def names_answer(item, text):
         for start in range(len(said) - len(answer) + 1):
             end = start + len(answer)
             if (all(word == part or word == fold(part) for word, part in zip(said[start:end - 1], answer))
-                    and _is_answer(said[end - 1], answer[-1])):
+                    and (_is_answer(said[end - 1], answer[-1]) or _is_noun(item) and said[end - 1] in _own_forms(answer[-1]))):
                 return [*map(fold, said[:start])], [*map(fold, said[end:])]
     return None
 
@@ -592,6 +610,39 @@ def _only_answer(item, text):
     return not any(map(remarks.doubts, beside)) and bool(_answer_beside(item, text)) and all(word in _own_words(item) or any(answer.startswith(word) for answer in begins) for word in others)
 
 
+_NAMED_THINGS = frozenset("alma bodza boglarka bors hajnalka ibolya jazmin margareta rozsa viola virag".split())  # First names, but also a guess.
+
+
+def _answer_first(item, text):
+    """The answer, and after it only a reason, an explanation or a name: "Hárman. Nagyapa, apa, fiú.", "A kutyám! Bodri!". Words that may be another guess,
+    a doubt or a wish do not count as one."""
+    from core.kids import first_names, quiz, remarks
+
+    for ends in (r"[.!…]+|,?\s+(?=mert\b)", r","):
+        first, *rest = re.split(ends, text.strip(), maxsplit=1)
+        rest = rest[0].strip(" .!…") if rest else ""
+        if rest and _answers(item, first):
+            break
+    else:
+        return False
+    words = fold(rest)
+    known = _own_words(item) | set(fold(" ".join((item["explanation"], *item["accept"]))).split())
+    if ("?" in rest or _GUESS_CUE.search(words) or remarks.replaces(rest) or quiz.asks_else(words)
+            or remarks._TROUBLE.search(words) or any(word not in known and word in riddle_answers() for word in words.split())):
+        return False
+    if re.fullmatch(r"[A-ZÁÉÍÓÖŐÚÜŰ][^\W\d_]+", rest):
+        if _is_noun(item) and any(_spoken(first)[-1] in _own_forms(_spoken(v)[-1]) for v in (item["answer"], *item["accept"])):
+            return True  # "My dog" has a name.
+        return ends != "," and first_names.is_name(rest) and words not in _NAMED_THINGS
+    if ends == ",":
+        return False
+    if words.startswith("mert "):
+        return True
+    # "A farkas" or "Farkas, sakál" may be another guess.
+    return all(known.issuperset(part) or len([word for word in part if word not in _GUESS_FILLERS and not _ADJECTIVE.fullmatch(word)]) > 1
+               for part in (fold(part).split() for part in re.split(r"[.,!;:…]+", rest.replace("-", ""))))
+
+
 def _more_than_clue(item, text):
     """Whether something of its own stands beside the repeated clue: "Erdőn vágták... A mosófa? Vagy a mosódeszka?"."""
     parts = [part for part in re.split(r"(?<=[.!?…])\s+", text) if not _repeats_clue(item["question"], part)]
@@ -720,7 +771,7 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
         return RiddleMove("hint", hints[game.hints_given], replace(game, hints_given=game.hints_given + 1))
 
     number = _number_guess(item, words) if numbers else None
-    if sure and _only_answer(item, text):
+    if sure and (_only_answer(item, text) or _answer_first(item, text)):
         text = item["answer"]
     if number or _answers(item, text) or numbers and any(sounds_like(v, text) for v in (item["answer"], *item["accept"])):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
@@ -728,7 +779,7 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
     if not sure and may_wait(text):
         return RiddleMove("wait", lines.say("game.wait") if lines else "Rendben, gondolkodj csak!", replace(game, no_reveal_turns=no_reveal))
     if sure and _sure_guess(words):
-        if _near_answer(item, text, 0.8):  # Most likely the answer, misheard.
+        if _near_answer(item, text, 0.8) or names_answer(item, text):  # Most likely the answer, misheard or beside something unclear.
             return _ask_again(game, unclear, "", lines)
     elif number is None and (not _short_guess(text) or _near_answer(item, text)):
         if _leaves_game(item, text):
