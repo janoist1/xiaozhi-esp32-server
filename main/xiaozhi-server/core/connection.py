@@ -71,7 +71,7 @@ from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import spoken_history  # ai-robot: abort cuts the history back to what was said
 from core.utils import story_mode  # ai-robot
 from core.utils import barge_in  # ai-robot
-from core.utils import textUtils, turn_timing, variety
+from core.utils import llm_request, textUtils, turn_timing, variety
 
 
 TAG = __name__
@@ -142,25 +142,6 @@ class TTSException(RuntimeError):
 
 # direct_answer 虚拟工具定义
 # 不是真实工具，是路由机制：将"调不调工具"的二选一变为"调哪个"的多选，防止小模型误触发真实工具
-DIRECT_ANSWER_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "direct_answer",
-        "description": "当用户的请求不匹配其他任何工具时，可用此选项直接回复。将回复内容写在response参数里。",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "response": {
-                    "type": "string",
-                    "description": "你回复用户的完整内容",
-                },
-            },
-            "required": ["response"],
-        },
-    },
-}
-
-
 class ConnectionHandler:
     _humor_closed = False
     device_key_verified = False  # The robot proved its own key, whether or not updates are on.
@@ -1848,19 +1829,7 @@ class ConnectionHandler:
             )
 
         # Snapshot ordinary tools before the memory wait, including direct_answer.
-        functions = None
-        if (
-                self.intent_type == "function_call"
-                and hasattr(self, "func_handler")
-                and not force_final_answer
-        ):
-            functions = list(self.func_handler.get_functions())
-            if getattr(self, "_refused_move", None) == current_sentence_id:  # Once per turn: now it has to answer the child.
-                functions = [f for f in functions if f["function"]["name"] != "start_mode"]
-            if getattr(getattr(self, "kids_story", None), "request", ""):  # The tale has waited for our question: now it is told, nothing else.
-                functions = [f for f in functions if f["function"]["name"] not in ("family_memory", "start_mode")]
-            if depth == 0 and not isolated(self):
-                functions.append(DIRECT_ANSWER_TOOL)
+        functions = None if force_final_answer else llm_request.tools(self, current_sentence_id, depth)
 
         response_message = []
 
@@ -1920,33 +1889,7 @@ class ConnectionHandler:
                 self.system_introduced_speakers.add(cs)
                 speaker_for_system = cs
 
-            messages = self.dialogue.get_llm_dialogue_with_memory(
-                memory_str, self.config.get("voiceprint", {}), speaker_for_system
-            )
-            if functions is not None and board.hub.connected(
-                getattr(self, "device_id", None), getattr(self, "scope", None)
-            ):
-                functions += self.func_handler.get_board_functions()
-            advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
-            if "board_show" in advertised_tools:
-                telling = kids_boards.telling(self)
-                board.with_instruction(messages, kids_boards.STORY_INSTRUCTION if telling else
-                                       board.INSTRUCTION + board.drawing_note(self.device_id, getattr(self, "scope", None)))
-            else:
-                messages = board.without_board_calls(messages)
-            if playing := kids_state.block(self):
-                board.with_instruction(messages, playing)
-            else:
-                lesson.with_lesson(self, messages, "board_show" in advertised_tools)
-                kids_modes.with_story(self, messages)
-                if offered := board_offer.instruction(self, current_sentence_id):
-                    board.with_instruction(messages, offered)
-            if offered := board_offer.just_offered(self):
-                board.with_instruction(messages, offered)
-            if "start_mode" in advertised_tools and (waiting := kids_entry.waiting(self)):
-                board.with_instruction(messages, waiting)
-            if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, getattr(self, "told_own_name", False))):
-                board.with_instruction(messages, varied)
+            messages, advertised_tools = llm_request.messages(self, self.dialogue, current_sentence_id, functions, memory_str, speaker_for_system)
             if functions is not None:
                 llm_responses = self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,

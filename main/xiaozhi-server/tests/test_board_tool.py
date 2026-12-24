@@ -117,7 +117,7 @@ def test_memory_wait_freezes_ordinary_tools_but_not_viewers(tool, robot, joins):
 
     mcp.get_tools.return_value = catalog("second", "first")
     handler.tool_manager.register_executor(ToolType.SERVER_MCP, mcp)
-    expected = ordinary + [t.description for t in mcp.get_tools.return_value.values()] + [module.DIRECT_ANSWER_TOOL]
+    expected = ordinary + [t.description for t in mcp.get_tools.return_value.values()] + [module.llm_request.DIRECT_ANSWER_TOOL]
     viewer = None if joins else b.subscribe()
 
     async def query_memory(query):

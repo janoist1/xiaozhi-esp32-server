@@ -169,6 +169,7 @@ class _Turn:
     kind: str = ""
     wait_ms: int = 0
     situation: str = ""
+    early: object = None  # early_start.Watch
     judged: tuple = ()  # (text, what else it was judged from, (wait in ms, kind)), see _judge
     peak: float = 0.0
     gain: float = 0.0
@@ -442,12 +443,14 @@ class ASRProvider(ASRProviderBase):
             result = turn.result
             with result.lock:
                 failed, text, covered, last_event = result.failed, result.text(), result.covered, result.last_event
+                final = bool(result.finals) and not result.partial
             if failed:
                 if conn.client_voice_stop:
                     await self._finish(turn, "vad", 0)
                     return
                 continue
             wait_ms, kind = self._judge(turn, text)
+            self._watch_early(turn, text, final, kind)
             silence = time.monotonic() - turn.last_voice
             # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
             # after the speech ended – the VAD hears noisy robot-mic tails longer than the words)
@@ -457,6 +460,16 @@ class ASRProvider(ASRProviderBase):
             if silence >= wait_ms / 1000 and (fresh or silence >= max(self.max_wait, wait_ms / 1000 + STALE_MARGIN)):
                 await self._finish(turn, kind, wait_ms)
                 return
+
+    def _watch_early(self, turn, text, final, kind):
+        try:
+            if turn.early is None:
+                from core import early_start
+
+                turn.early = early_start.Watch()
+            turn.early.tick(turn.conn, _correct(text, self.corrections), final, kind, turn.last_voice, time.monotonic())
+        except Exception as exc:  # It must never end or block a turn.
+            logger.warning(f"early start: not watched ({type(exc).__name__})")
 
     def _judge(self, turn, text):
         """(wait in ms, kind) for the text heard so far. Judged again only when the text or the game changes, not on every tick."""
@@ -612,6 +625,8 @@ class ASRProvider(ASRProviderBase):
         since_previous = turn.started - self._last_end
         self._last_end = now
         has_words = any(ch.isalnum() for ch in fixed or "")
+        if has_words and turn.early is not None and (line := turn.early.line(fixed, now)):
+            logger.info(line)
         logger.info(
             f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
             f"speech_from={offset or 0:.1f}s status={status if has_words else 'Empty'} "
