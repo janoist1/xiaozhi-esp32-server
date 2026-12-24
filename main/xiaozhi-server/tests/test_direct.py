@@ -1,6 +1,4 @@
-"""Clear requests without the model, and what the wait sounds like around a tool.
-
-The name keeps this file behind test_portal_voice: the helpers of test_thinking_filler load real handlers, which must not come first."""
+"""Clear requests without the model, and what the wait sounds like around a tool."""
 import asyncio
 import importlib
 import json
@@ -19,20 +17,15 @@ from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_entry import borders, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
-from tests.test_thinking_filler import player, thinking_filler
+from tests.test_thinking_filler import forget, player, thinking_filler
 
-_BEFORE = set(sys.modules)
-with patch.object(importlib.import_module("config.logger"), "setup_logging"):  # The log needs a configuration file.
+with patch.dict(sys.modules), patch.object(importlib.import_module("config.logger"), "setup_logging"):  # The log needs a configuration file.
     from core import direct
     from plugins_func.functions import home_control
     from plugins_func.functions.home_control_core import Device
-# What was loaded with the false log leaves again, also from its package: other tests load it themselves, and must not meet a second copy.
-_PLUGINS = {name: sys.modules[name] for name in set(sys.modules) - _BEFORE if name.partition(".")[0] in ("core", "plugins_func")}
-for _name in _PLUGINS:
-    del sys.modules[_name]
-    _package, _, _last = _name.rpartition(".")
-    if hasattr(sys.modules.get(_package), _last):
-        delattr(sys.modules[_package], _last)
+    _PLUGINS = {name: module for name, module in sys.modules.items() if name.startswith("plugins_func")}
+    _added = dict(sys.modules)
+forget(_added)
 Action, ActionResponse = thinking_filler.Action, thinking_filler.ActionResponse
 
 ALL = frozenset({direct.STATUS, direct.VOLUME, direct.CAMERA, direct.MAGIC, direct.HOME})
@@ -271,7 +264,7 @@ def test_in_a_game_or_beside_a_lesson_nothing_changes(house):
 
 def test_an_error_here_never_costs_the_turn(house):
     real, say, *_ = house
-    with patch.object(direct, "find", side_effect=RuntimeError("private")):
+    with patch.object(type(real).chat.__globals__["direct"], "find", side_effect=RuntimeError("private")):
         say("Mennyi az idő?", "Kettő.")
     assert told(real) == "Kettő."
 
@@ -334,3 +327,31 @@ def test_a_direct_answer_is_decided_before_an_early_draft(house):
     with patch.object(type(real).chat.__globals__["early_start"], "adopt") as adopt:
         say("Mennyi az idő?")
         assert told(real).endswith(" van.") and not adopt.called
+
+
+def test_no_confirmation_while_another_tool_may_still_fail():
+    here = player()
+    thinking_filler.arm(here, "s", "Hangosabban, és mit látsz?")
+    st = here._robot_filler
+    st["timer"].cancel()
+    st.update(acted=True, sure=True, running=[(time.monotonic(), False)])
+    thinking_filler._fire(here, st)
+    assert st["phrase"] in lines.catalog()["filler.look"]
+
+
+def test_the_sign_in_number_is_not_said_again():
+    from core.utils import private_speech
+
+    said = NS(role="assistant", content="Mondom a belépő számot! Három percig jó.", is_temporary=False)
+    for sid, again in ((private_speech.new_sid(), False), ("s", True)):
+        here = NS(dialogue=NS(dialogue=[said]), headers={}, config={}, common_config={}, _spoken_turn=dict(sid=sid, texts=[said.content]))
+        with patch.object(direct.spoken_history, "last_reply", return_value=said.content):
+            assert (direct._last_answer(here) != "") is again
+
+
+def test_six_is_not_a_filler_word_and_learning_a_voice_is_for_the_model(house):
+    assert steps("Varázsolj hat halat!") is None and steps("Hát varázsolj egy halat!")
+    here = house[0]
+    assert direct._free(here)
+    here.voice_enrollment = object()
+    assert not direct._free(here)

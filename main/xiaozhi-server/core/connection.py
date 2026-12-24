@@ -2235,7 +2235,7 @@ class ConnectionHandler:
                         speaker=speaker, current_sentence_id=current_sentence_id,
                     )
 
-        return self._finish_response(response_message, depth, current_sentence_id)
+        return self._finish_response(response_message, depth, current_sentence_id, tool_call_flag)
 
     def _board_response(self, llm_responses, advertised_tools, response_message, queue_llm_error,
                         depth, speaker, current_sentence_id):
@@ -2597,7 +2597,7 @@ class ConnectionHandler:
                         speaker=speaker, current_sentence_id=current_sentence_id,
                     )
 
-        return self._finish_response(response_message, depth, current_sentence_id)
+        return self._finish_response(response_message, depth, current_sentence_id, tool_call_flag)
 
     def _after_self_talk(self, talk, tool_call_flag, speak, sentence_id):
         """One line instead of silence when the model only talked to itself. The dropped text is never logged."""
@@ -2647,12 +2647,23 @@ class ConnectionHandler:
         self.tts.store_tts_text(sentence_id, text)
         self.dialogue.put(Message(role="assistant", content=text))
 
-    def _finish_response(self, response_message, depth, current_sentence_id):
+    def _finish_response(self, response_message, depth, current_sentence_id, acted=False):
         # 存储对话内容
         if self._turn_cancelled(current_sentence_id):
             return True
-        if not "".join(response_message).strip():
-            self._say_judged(current_sentence_id)
+        if not any(c.isalnum() for c in "".join(response_message)):
+            if not self._say_judged(current_sentence_id) and depth == 0 and not acted and not self.tts.get_tts_text(current_sentence_id):
+                # A rare answer without a word and without an error. Silence would leave the child waiting.
+                self.logger.bind(tag=TAG).warning("The model answered without a word")
+                response_message.append(FALLBACK)
+                self.tts.tts_text_queue.put(
+                    TTSMessageDTO(
+                        sentence_id=current_sentence_id,
+                        sentence_type=SentenceType.MIDDLE,
+                        content_type=ContentType.TEXT,
+                        content_detail=FALLBACK,
+                    )
+                )
         if len(response_message) > 0:
             text_buff = "".join(response_message)
             self.tts.store_tts_text(current_sentence_id, text_buff)

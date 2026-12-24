@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 from collections import defaultdict
 from pathlib import Path
 
@@ -18,6 +19,18 @@ GATEWAY = Path(os.environ.get("MIKROBI_GATEWAY_DIR") or Path.home() / ".config/m
 
 # What the live gateway (0.2.5) ran on 2026-12-24. A difference is only a warning: the replies may differ from the robot's.
 LIVE_SOURCE, LIVE_CLI = "b7b829426b36", "2.1.352"
+
+
+class _Recorded(web.StreamResponse):
+    """Keeps what the model sent in model_calls.json, so that a silent robot can be explained."""
+
+    async def prepare(self, request):
+        self.call = request.get("call", {})
+        return await super().prepare(request)
+
+    async def write(self, data):
+        self.call["sent"] = self.call.get("sent", "") + bytes(data).decode("utf-8", "replace")
+        await super().write(data)
 
 
 class Gateway:
@@ -33,6 +46,8 @@ class Gateway:
             raise SystemExit(f"The gateway's source is missing: {GATEWAY}\nCopy the add-on's folder there or set MIKROBI_GATEWAY_DIR.")
         sys.path.append(str(GATEWAY))
         provider = importlib.import_module("gateway.providers.claude")
+
+        provider.web = types.SimpleNamespace(**{**vars(web), "StreamResponse": _Recorded})
 
         class LoggedInClaude(provider.Claude):
             """This Mac's signed-in `claude` command instead of the add-on's token. No credential passes through here."""
@@ -62,6 +77,7 @@ class Gateway:
         name = request.headers.get("Authorization", "").removeprefix("Bearer ")
         call = dict(messages=body.get("messages"), tools=[t["function"]["name"] for t in body.get("tools") or []])
         self.calls[name].append(call)
+        request["call"] = call
         waited = time.monotonic()
         async with self.slots:
             call["queued_s"] = round(time.monotonic() - waited, 2)
