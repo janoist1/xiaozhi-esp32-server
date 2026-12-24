@@ -147,6 +147,8 @@ def with_answer(conn, text, begin, action="", answer=""):
     if plan and plan.listener and isinstance(step.game, quiz.Quiz) and who.changes(conn, plan.listener):  # The score of somebody new begins with this answer.
         right = int(step.action == "quiz_right")
         step = replace(step, game=replace(step.game, asked=1, right=right, streak=right))
+    if plan and plan.question and plan.question.mode == "quiz" and isinstance(step.game, quiz.Quiz):
+        plan = replace(plan, question=replace(plan.question, score=step.game))  # It goes on after our question.
     return plan and replace(plan, lead=f"{lead} {plan.lead}".strip(), answered=step, group=plan.group or counted)
 
 

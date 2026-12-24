@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core import kids
-from core.kids import boards, games, languages, level, library, lines, passed_on, quiz, remarks, state
+from core.kids import boards, games, languages, level, library, lines, listener, passed_on, quiz, remarks, state
 from core.utils import humor, spoken_history, variety
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_entry import play, shown, talk  # noqa: F401 (fixture)
@@ -1671,6 +1671,45 @@ def test_the_answer_of_somebody_new_beside_a_wish_begins_their_score(talk):  # n
     real = alone(talk, question(asked=5, right=3, streak=3), "Panni vagyok, nyolc! Következő!")
     play(real)
     assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (2, 1, 1)
+
+
+def after_the_age(talk, *turns, game=None, person=None):  # noqa: F811
+    """The score of the quiz that begins after our question about who is there. turns: what is said, or (what is said, the call of the model)."""
+    real, b, say = talk
+    real.active_riddle = replace(game or question(asked=3, right=1), last_move=time.monotonic())
+    real.kids_person = person
+    for turn in turns:
+        said, answers = turn if isinstance(turn, tuple) else (turn, [])
+        say(said, *answers)
+        play(real)
+    now = real.active_riddle
+    return (now.asked, now.right, now.streak) if isinstance(now, quiz.Quiz) else None
+
+
+PANNI = listener.Person("Panni", introduced=True, sure=True)
+
+
+@pytest.mark.parametrize("person, turns, score", [
+    (None, ["Nyolc! Következő!", "Hét éves vagyok."], (4, 2, 1)), (None, ["Nyolc! Következő!", "Panni vagyok, hét éves."], (4, 2, 1)),
+    (None, ["Nyolc! Következő!", "Panni vagyok.", "Hét."], (4, 2, 1)), (None, ["Nyolc! Következő!", "Nem mondom meg."], (4, 2, 1)),
+    (None, ["Hat! Következő!", "Hét éves vagyok."], (4, 1, 0)), (PANNI, ["Nyolc! Következő!", "Hét."], (4, 2, 1)),
+    (PANNI, ["Nyolc! Következő!", "Panni vagyok, hét éves."], (4, 2, 1)), (None, ["Kérek egy kvízt!", "Hét éves vagyok."], (3, 1, 0)),
+    (None, ["Nyolc! Következő!", ("Anya, hol a cipőm?", ["Nem tudom!"]), ("Hét éves vagyok, kezdjük!", [[("start_mode", dict(kind="quiz", age=7))]])], (4, 2, 1)),
+    (None, ["Nyolc! Következő!", ("Anya, hol a cipőm?", ["Nem tudom!"]), "Kérek egy kvízt!"], (4, 2, 1)),
+    # Somebody new
+    (PANNI, ["Nyolc! Következő!", "Zsombi vagyok, hat éves."], (1, 0, 0)), (PANNI, ["Zsombi vagyok, nyolc! Következő!", "Hat."], (2, 1, 1)),
+    (PANNI, ["Zsombi vagyok, kérek egy kvízt!", "Hat."], (1, 0, 0)), (PANNI, ["Kérek egy kvízt a húgomnak!", "Lili, öt éves."], (1, 0, 0))])
+def test_the_question_about_the_age_keeps_the_score_of_the_same_child(talk, person, turns, score):  # noqa: F811
+    assert after_the_age(talk, *turns, person=person) == score
+
+
+def test_a_long_pause_ends_the_score_also_across_the_question(talk):  # noqa: F811
+    real, b, say = talk
+    after_the_age(talk, "Nyolc! Következő!")
+    real.kids_question = replace(real.kids_question, asked=time.monotonic() - listener.ASK_SECONDS - 1)
+    say("Kérek egy kvízt!")
+    play(real)
+    assert (real.active_riddle.asked, real.active_riddle.right) == (1, 0)
 
 
 def test_a_right_answer_beside_a_plain_wish_for_a_tale_is_said_first(talk):  # noqa: F811

@@ -1506,8 +1506,8 @@ class ConnectionHandler:
 
         elif move.action == "quiz":
             band, hard = (plan.listener.band, plan.listener.hard) if plan.listener else (self.kids_quiz_band, self.kids_quiz_hard)
-            started = next((game for game in (getattr(plan.answered, "game", None), previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
-            changed = plan.group == kids_group.ALONE or not plan.answered and plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
+            started = next((game for game in (getattr(plan.answered, "game", None), plan.score, previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
+            changed = plan.group == kids_group.ALONE or not (plan.answered or plan.score) and plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
             text, commit = kids_quiz.start(self, band, None if changed else started, hard=hard)
             self.kids_quiz_band, self.kids_quiz_hard = band, hard
 

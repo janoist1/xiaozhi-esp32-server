@@ -159,6 +159,8 @@ class Question:
     turns: int = 0  # of ordinary talk since
     wish: int = 0  # 1 or -1: harder or easier, said in the request
     again: bool = False  # the same step for the second time: there is no third
+    about: str = field(default="", repr=False)  # the person it is about, as far as known
+    score: object = field(default=None, repr=False)  # the quiz.Quiz whose score goes on with the answer
 
     @property
     def expired(self):
@@ -559,6 +561,13 @@ def changes(conn, listener):
     return listener.person.introduced and (listener.person.key != before.key or not before.introduced)
 
 
+def answers_for(conn, listener, asked):
+    """Whether the listener is the one our question was about. A name that we asked for tells who has been playing all along."""
+    if listener.person.other:
+        return False
+    return not changes(conn, listener) or asked.step != AGE or listener.person.key == Person(asked.about).key
+
+
 def remember(conn, listener):
     """Keep the person for the rest of the connection. A guessed voice never gives a name, and a voice alone is recognised again each time."""
     if listener.source == SAID or listener.person.introduced:
@@ -593,7 +602,7 @@ def ask(conn, step, listener, mode, request):
     text = said.say(key, name=name)
     if key == "who.age.other" and text.split()[0] == said.last("who.name.other").partition(" ")[0]:
         text = said.say(key, name=name)  # Not "Rendben! Csak ..." twice.
-    return text, Question(mode, request, step, listener.maybe)
+    return text, Question(mode, request, step, listener.maybe, about=listener.name)
 
 
 def answer(conn, services, text, asked):
