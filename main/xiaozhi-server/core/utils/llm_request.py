@@ -70,7 +70,8 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
         board.with_instruction(request, offered)
     if "start_mode" in advertised_tools and (waiting := entry.waiting(conn)):
         board.with_instruction(request, waiting)
-    if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False))):
+    if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False),
+                                                                                  first=getattr(conn, "turn_count", 0) == 1)):
         board.with_instruction(request, varied)
     if short := unfinished.note(conn, dialogue.dialogue):
         board.with_instruction(request, short)
