@@ -57,7 +57,7 @@ ASR:
       waits: {telling: 2000, riddle: 3000}
 ```
 
-The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `order`, `half_order`, `failed`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `order`, `half_order`, `failed`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 8000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
 
 ## Early start (only a log so far)
 
