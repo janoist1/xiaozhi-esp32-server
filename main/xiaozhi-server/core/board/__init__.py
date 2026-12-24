@@ -212,9 +212,9 @@ class Board:
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
 
-    def hurried(self):
+    def hurried(self, now=None):
         """Whether this second has had its four frames."""
-        now = time.monotonic()
+        now = time.monotonic() if now is None else now
         while self.times and self.times[0] <= now - 1:
             self.times.popleft()
         return len(self.times) >= 4
@@ -229,7 +229,8 @@ class Board:
         require(type(turn) is int and max(self.turn, 1) <= turn <= UINT32, "turn: expected nondecreasing uint32")
         if call_id and (turn, call_id) in self.calls:
             return "queued"
-        if self.seq >= 120 or self.hurried():
+        now = time.monotonic()
+        if self.seq >= 120 or self.hurried(now):
             return "busy"
 
         data = wire(self.frame(self.seq + 1, turn, ops))
@@ -241,7 +242,7 @@ class Board:
         self.turn = turn
         if call_id:
             self.calls.add((turn, call_id))
-        self.times.append(time.monotonic())
+        self.times.append(now)
         message = data.decode()
         self.log.append((self.seq, ops[0]["op"] == "clear", message, len(data)))
         self.log_bytes += len(data)
