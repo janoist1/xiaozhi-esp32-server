@@ -98,17 +98,9 @@ ASR:
     phrases:                       # added to the built-in list + prompt/tool/context/learned phrases
       - Mikrobi
       - Nándi táskája
-    turn_end:                      # silence (ms) that ends the turn, by what was heard so far
-      quick_ms: 450                # known commands and short questions/exclamations
-      # quick_phrases: ["mondd újra", "igen", "nem"]  # replaces the built-in command set
-      short_ms: 800                # finished sentence, used until three pauses are observed
-      min_short_ms: 600            # minimum when adapting to observed pauses
-      adaptive_max_ms: 1300        # cap including cut-off adjustments
-      long_ms: 1800                # ends in an article/conjunction/filler ("mesélj egy", "mondd, hogy")
-      vocative_ms: 2000            # only a name/greeting ("Robi,")
-      empty_ms: 1200               # nothing recognized yet
-      max_wait_ms: 2500            # end even if Azure's text never catches up
-      cutoff_window_ms: 1500       # a fast follow-up with words increases the short wait
+    turn_end:                      # the waits themselves are in core/providers/asr/turn_end.py (WAITS), by situation and words
+      max_wait_ms: 2500            # end even if Azure's text never catches up; at least the wait + 500 ms
+      cutoff_window_ms: 1500       # a follow-up with words this soon is logged as a likely cut-off
       fresh_tolerance_ms: 150
       stable_ms: 450
   NanoGPTASR:
