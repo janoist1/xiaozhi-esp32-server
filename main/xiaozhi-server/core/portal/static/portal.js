@@ -83,12 +83,16 @@ function greet(title, message, ...nodes) {
   el("welcome").hidden = false;
 }
 
+let unsaid = "";  // Kept until a page has shown it, also when a second change interrupts the first restart.
 async function enter(message) {
+  unsaid = message || unsaid;
   clear();
   greet("Szervusz!", "Egy pillanat…");
   const request = version + 1;
   await show("overview", true);
-  if (message && request === version && current) notify(message);
+  if (!unsaid || request !== version || !current) return;
+  notify(unsaid);
+  unsaid = "";
 }
 const replaced = "Közben újra beléptek ebben a böngészőben. Nézd át, melyik Mikrobi oldala ez!";
 
@@ -244,6 +248,7 @@ const warning = () => make("p", "Telefonon senkinek ne olvasd fel a számot! Akk
 
 async function signIn(message) {
   clear();
+  unsaid = "";
   const request = version;
   greet("Belépés", message);
   try {
@@ -521,6 +526,7 @@ function board({url}) {
     const hint = make("p", "Olvasd be a QR-kódot, vagy küldd át a linket a másik eszközre.");
     // Not an <img>: that cannot name the session, and would show another family's code after a sign-in in another tab.
     api("board/qr").then(text => {
+      if (typeof text !== "string") throw new Error("");  // The link has gone since.
       const svg = document.importNode(new DOMParser().parseFromString(text, "image/svg+xml").documentElement, true);
       svg.setAttribute("viewBox", `0 0 ${parseInt(svg.getAttribute("width"))} ${parseInt(svg.getAttribute("height"))}`);
       svg.setAttribute("role", "img");
