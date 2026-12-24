@@ -23,13 +23,27 @@ GROWN = 2  # steps from the first band, which an unknown age gets, to 10-13
 _LITTLE = r"(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]k[ae]t)?(?: szintut?)?"
 _SMALL = re.compile(rf"\b(?:ne|nem|semmi)(?: (?:a|az|is|mar|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
                     rf"(?:{_LITTLE}|(?:ovis|ovodas|baba|kicsi|(?:kis)?gyerek)(?:[aeo]?k)?n[ae]k)\b"
-                    rf"|\bnem vagyok (?:(?:mar|en|egy) )*(?:ovis|ovodas|(?:kis)?gyerek)\b|\btul {_LITTLE}\b|\b(?<!ne )(?<!nem )felnottes(?:et)?\b")
+                    rf"|\bnem vagy(?:ok|unk) (?:(?:mar|en|mi|egy) )*(?:ovis|ovodas|(?:kis)?gyerek)(?:[oe]k)?\b|\btul {_LITTLE}\b|\b(?<!ne )(?<!nem )felnottes(?:et)?\b")
+_STATES = re.compile(r"(?:nem|tul) .*(?:s|[oae]k)|felnottes")  # what somebody is, not what is wanted: "ovisat"
+_OWN_WORDS = re.compile(r"\b(?:nem vagy(?:ok|unk)|legyen|kell)\b")
+
+
+def _of_another(before, found):
+    """Whether such words tell about somebody else, by what stands before them: "A tesóm nem ovis!", "Marci nem ovis!", "A tesómnak ne ovisat!"."""
+    from core.kids import first_names, listener
+
+    said = re.split(r"\b(?:de|mert|hogy|es)\b", before)[-1]
+    others = [word for word in said.split() if word == "o" or listener._OTHER.fullmatch(word) or word not in listener._NO_NAMES and first_names.is_name(word)]
+    if _STATES.fullmatch(found) and not _OWN_WORDS.search(found):
+        return bool(others) and not re.search(r"\b(?:szerint|vagyok|en)\b", said)
+    return any(re.search(r"n[ae]k$", word) for word in others)
 
 
 def not_small(text):
     """The words that say it must not be for little ones: "Ne ovisat!", "Nem vagyok kisgyerek!". Not "Nem vagyok baba": a child of four says that, too."""
     return " ".join(found[0] for clause in map(fold, re.split(r"[.,!?;:…]+", text)) for found in _SMALL.finditer(clause)
-                    if not (found[0].startswith("felnottes") and re.search(r"\b(?:ne|nem|se|sem)\b", clause[:found.start()])))  # "Ne legyen túl felnőttes!"
+                    if not _of_another(clause[:found.start()], found[0])
+                    and not (found[0].startswith("felnottes") and re.search(r"\b(?:ne|nem|se|sem)\b", clause[:found.start()])))  # "Ne legyen túl felnőttes!"
 
 
 def without_small(words):
