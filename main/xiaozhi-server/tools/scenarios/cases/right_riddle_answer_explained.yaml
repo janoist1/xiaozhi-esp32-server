@@ -1,0 +1,9 @@
+about: The right answer counts with an explanation behind it
+owner: kids-modes
+seed:
+  next: {riddles: r0267}
+steps:
+  - say: Tizenöt éves vagyok. Kérek egy találós kérdést!
+    expect: {mode: riddle, model_calls: 0, solution_hidden: true}
+  - say: Hárman. Nagyapa, apa, fiú.
+    expect: {mode: riddle, reply: nagyapa, reply_not: 'nem az|más lesz|nem talált|mellément'}

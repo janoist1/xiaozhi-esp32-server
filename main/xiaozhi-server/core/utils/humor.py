@@ -612,6 +612,22 @@ def _only_answer(item, text):
 
 _NAMED_THINGS = frozenset("alma bodza boglarka bors hajnalka ibolya jazmin margareta rozsa viola virag".split())  # First names, but also a guess.
 
+_OTHER_GUESS = re.compile(  # Behind the answer: an animal the catalogue may not have as an answer, or a correction.
+    r"\b(?:(?:farkas|sakal|oroszlan|tigris|medv|hien|roka|macsk|cic|nyul|nyusz|eger|horcsog|majom|majm|elefant|zsiraf|zebra|krokodil|kigyo|beka|"
+    r"madar|galamb|holl|sas|bagoly|bagly|tehen|boci|diszno|malac|birk|barany|kecsk|szamar|csacsi|lov|hal|cap|delfin|balna|pok|hangy|meh|bogar|leguan|teknos)\w*|"
+    r"lo|mondj|menj|gyere|hagyd|hol|masik\w*|gondolt\w*|ugy ertem|akart\w* mondani|feladom|rossz)\b")
+
+
+def _changes_mind(item, first, words):
+    """Whether the words behind the answer may be another guess, a correction or a request: "Kutya. Farkasra gondoltam.", "Hárman. Négyen voltak."."""
+    from core.kids.listener import numeral
+
+    named = {n for word in fold(first).split() if (n := numeral(word))}
+    known = fold(" ".join((item["answer"], *item["accept"], item["explanation"])))
+    return (any(one[0] not in known for one in _OTHER_GUESS.finditer(words)) or words in _NON_GUESS_WORDS
+            or words.split()[:1] and words.split()[0] in _COMMAND_WORDS - _WEAK_COMMAND_WORDS - _GUESS_FILLERS - {"az", "ez"}
+            or bool(_requested_tool(words)) or bool(named and {n for word in words.split() if (n := numeral(word))} - named))
+
 
 def _answer_first(item, text):
     """The answer, and after it only a reason, an explanation or a name: "Hárman. Nagyapa, apa, fiú.", "A kutyám! Bodri!". Words that may be another guess,
@@ -627,7 +643,7 @@ def _answer_first(item, text):
         return False
     words = fold(rest)
     known = _own_words(item) | set(fold(" ".join((item["explanation"], *item["accept"]))).split())
-    if ("?" in rest or _GUESS_CUE.search(words) or remarks.replaces(rest) or quiz.asks_else(words)
+    if ("?" in rest or _changes_mind(item, first, words) or _GUESS_CUE.search(words) or remarks.replaces(rest) or quiz.asks_else(words)
             or remarks._TROUBLE.search(words) or any(word not in known and word in riddle_answers() for word in words.split())):
         return False
     if re.fullmatch(r"[A-ZÁÉÍÓÖŐÚÜŰ][^\W\d_]+", rest):

@@ -28,6 +28,7 @@ _PLACES = {"elso": "első", "1": "első", "masodik": "második", "2": "második"
 
 
 def supported(game, move, sentence):
+    spoken = sentence
     move, sentence = (re.sub(r"\bhát\b", " ", said.lower()) for said in (move, sentence))  # Folded, "hát" (well) and "hat" (six) are the same.
     if _GIVES_UP.fullmatch(fold(move)):
         said = fold(_BARE_NO.sub(" ", sentence))
@@ -77,6 +78,8 @@ def supported(game, move, sentence):
     content = [word for word in wanted if word not in _IGNORED and word not in common]
     if content and secret and (wanted in (forms := _forms(secret)) or content in forms) and _said_one(forms, words):
         return True
+    if secret and humor._is_noun(secret) and humor._answers(secret, move) and (humor._answers(secret, spoken) or humor._answer_first(secret, spoken)):
+        return True  # "A kutyám! Bodri!", passed on as "kutya".
     if not content and secret and fold(move) in humor._QUESTION:  # The note "mi" is also the question "what".
         return bool(re.search(rf"(?:^|[.!?,]\s*|\ba |\bmondtam(?: már)?,? hogy ){fold(move)}\s*(?:[.!,]|$)", sentence)) and not re.search(
             r"\bnem tudom|\bfogalmam|\bmondd", whole)

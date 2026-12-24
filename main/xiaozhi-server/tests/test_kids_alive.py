@@ -2445,6 +2445,8 @@ def test_the_own_one_of_the_child_is_the_answer():
     """r0016: "A kutyám! Bodri!" was judged wrong."""
     for said in ("A kutyám!", "Az én kutyám!", "A kutyánk!", "A kutyád!", "kutyam", "A kutyusom!", "A kutyám! Bodri!", "A kutyám, Bodri!"):
         assert humor.judge_guess(player(_riddle("r0016")), said).action == "correct", said
+        assert passed_on.supported(_riddle("r0016"), "kutya", said), said
+    assert not any(passed_on.supported(_riddle("r0016"), "kutya", said) for said in ("A kutyám! Feladom!", "Nem a kutyám!", "Képzeld, a kutyám beteg."))
     for rid, said in (("r0041", "A villám!"), ("r0041", "villam"), ("r0197", "akasztom"), ("r0154", "halom"), ("r0151", "várunk"), ("r0241", "hallgatom"),
                       ("r0016", "Nem a kutyám!"), ("r0016", "A kutyám vagy a macskám!"), ("r0016", "A kutyám! A macskám!"), ("r0016", "A kutyám, macska"),
                       ("r0016", "A kutyám! Nem, a macskám!"), ("r0016", "A kutyám! Beteg!"), ("r0016", "A kutyám! Mégse!"), ("r0016", "A kutyám! Nem!"),
@@ -2461,6 +2463,11 @@ def test_an_explanation_after_the_answer_does_not_spoil_it():
                  "Kutya! Nem, macska!", "Kutya. Inkább egy nagy farkas lesz.", "Kutya. Tévedtem, valami más állat.", "Kutya! Elestem a biciklivel!", "Kutya! Mesélj egy szép mesét!",
                  "Farkas. Nagyobb, mint egy kutya."):
         assert humor.judge_guess(player(_riddle("r0016")), said).action != "correct", said
+    for rid, said in (("r0016", "A kutyám! Farkas!"), ("r0016", "A kutyám, Farkas"), ("r0016", "A kutyám! Oroszlán!"), ("r0016", "A kutyám! Feladom!"),
+                      ("r0016", "Kutya. Ez egy farkas volt."), ("r0016", "Kutya. Farkasra gondoltam."), ("r0016", "Kutya. Úgy értem farkas."), ("r0016", "Kutya. Valami nagy sakál."),
+                      ("r0016", "A kutyám, mert ő farkas"), ("r0016", "Kutya. Mondj egy másikat."), ("r0016", "Kutya! Hagyd abba!"),
+                      ("r0267", "Hárman. Négyen voltak összesen."), ("r0267", "Hárman. Öten mentek horgászni.")):
+        assert humor.judge_guess(player(_riddle(rid)), said).action not in ("correct", "wrong"), said
     # The answer beside something unclear is asked again, never called wrong.
     for said in ("Kutya! Macska!", "Kutya. A farkas.", "Kutya vagy macska."):
         assert humor.judge_guess(player(_riddle("r0016")), said).action == "unclear", said
