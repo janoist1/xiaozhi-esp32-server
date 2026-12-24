@@ -35,6 +35,7 @@ class Plan:
     group: object = field(default=None, repr=False)  # the group.Group after this turn, None: as it was
     answered: object = field(default=None, repr=False)  # the judged move of a right answer beside this wish
     score: object = field(default=None, repr=False)  # the quiz.Quiz whose score goes on
+    topic: str = field(default="", repr=False)  # what the riddle shall be about
     unwish: bool = False  # nothing waits for the board any more
 
     @property
@@ -201,7 +202,7 @@ def resume(conn, services, asked, reply, text=""):
         listener = _grown(listener, f"{asked.request}. {text}")
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
-        question = replace(question, wish=asked.wish, again=asked.again or question.step == asked.step, score=_score(conn, asked.mode, listener, asked))
+        question = replace(question, wish=asked.wish, topic=asked.topic, again=asked.again or question.step == asked.step, score=_score(conn, asked.mode, listener, asked))
         return Plan(move("ask_age", text), listener, question, lead=reply.lead)
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)
@@ -209,7 +210,7 @@ def resume(conn, services, asked, reply, text=""):
     listener, note = _wished(conn, listener, asked.wish, asks=asked.mode != "game" or languages.is_request(asked.request), played=False,
                              quizzed=asked.mode == "quiz")
     start = _start(conn, services, asked.request, listener) if asked.mode == "game" else move("get_riddle" if asked.mode == "riddle" else "quiz")
-    return Plan(start, listener, lead=reply.lead, note=note, score=_score(conn, asked.mode, listener, asked))
+    return Plan(start, listener, lead=reply.lead, note=note, score=_score(conn, asked.mode, listener, asked), topic=asked.topic)
 
 
 def _score(conn, mode, listener, asked):
@@ -222,17 +223,19 @@ def _score(conn, mode, listener, asked):
     return game if isinstance(game, quiz.Quiz) and not game.expired and not listener.person.other and not who.changes(conn, listener) else None
 
 
-def enter(conn, services, move, mode, listener, text, counted=None):
-    """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
+def enter(conn, services, move, mode, listener, text, counted=None, topic=""):
+    """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py). topic: of a riddle."""
+    if mode == "riddle":
+        topic = topic or humor.topic_of(who.request_only(text) or text)
     if found := group.enter(conn, services, move, mode, text, counted):
-        return found
+        return replace(found, topic=topic)
     game = move.game.wanted if mode == "game" else ""
     listener = group.listener(conn, listener, text, game)
     wish, shared = _wish(text), game == games.MEMORY and listener.board  # the cards of a group
     waiting = getattr(conn, "kids_question", None)
     score = _score(conn, mode, listener, waiting if waiting and (not waiting.expired or getattr(conn, "kids_waits", False)) else None)
     if asked := who.question(conn, listener, mode, game or text):
-        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish, score=score))
+        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish, score=score, topic=topic))
     if mode != "story":
         listener = _leveled(conn, listener, game)
         if mode != "game":
@@ -241,7 +244,7 @@ def enter(conn, services, move, mode, listener, text, counted=None):
                                   played=level.compares(text) and _played(conn, mode, move, listener), quizzed=mode == "quiz")
         if mode == "game":
             move = _start(conn, services, game, listener, move.game.robot_first)
-        return Plan(move, listener, note=note, score=score, group=group.leveled(conn, listener) if note and shared else None)
+        return Plan(move, listener, note=note, score=score, group=group.leveled(conn, listener) if note and shared else None, topic=topic)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
 

@@ -158,6 +158,7 @@ class Question:
     asked: float = field(default_factory=time.monotonic)
     turns: int = 0  # of ordinary talk since
     wish: int = 0  # 1 or -1: harder or easier, said in the request
+    topic: str = field(default="", repr=False)  # of the riddle
     again: bool = False  # the same step for the second time: there is no third
     about: str = field(default="", repr=False)  # the person it is about, as far as known
     score: object = field(default=None, repr=False)  # the quiz.Quiz whose score goes on with the answer

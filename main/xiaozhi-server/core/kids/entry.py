@@ -181,6 +181,8 @@ def _begin(conn, wanted, text, speaker, counted=None):
     if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
         if wanted.kind == TALE and _names_topic(wanted.topic) and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
             asked = replace(asked, request=f"Kérek egy mesét! {_tale_words(wanted.topic)}")
+        if wanted.kind == RIDDLE and (topic := _riddle_topic(conn, wanted.topic, text)):
+            asked = replace(asked, topic=topic)
         reply = _reply(conn, services, asked, wanted, text)
         if asked.score and reply.listener.person.name and who.tells_of_another(conn, services, text):
             asked = replace(asked, score=None)
@@ -200,7 +202,7 @@ def _begin(conn, wanted, text, speaker, counted=None):
         request = f"Kérek egy mesét! {_tale_words(wanted.topic)}".strip()
         return enter(conn, services, move("ordinary"), "story", listener, request)
     if wanted.kind == RIDDLE:
-        return enter(conn, services, move("get_riddle"), "riddle", listener, text)
+        return enter(conn, services, move("get_riddle"), "riddle", listener, text, topic=_riddle_topic(conn, wanted.topic, text))
     if wanted.kind == QUIZ and _wants_topic(conn, wanted.topic, text):
         return None
     if wanted.kind == QUIZ:
@@ -250,6 +252,27 @@ def _wants_topic(conn, topic, text):
     if game := state.left(conn):
         conn.kids_left = (game, None)  # It still goes on after a yes, but this turn is about the topic.
     return True
+
+
+_NO_RIDDLE_TOPICS = (*_NO_TOPICS, "tala", "rejt", "fejt", "valo")
+
+
+def _riddle_topic(conn, topic, text):
+    """What the riddle shall be about, or "". A topic the child has not named counts only when there is such a riddle, "ne matekosat" never does, and
+    neither does the answer to the open riddle."""
+    game = state.open_game(conn)
+    if isinstance(game, humor.Riddle) and humor._answers(game.item, topic):
+        return ""
+    said, found = [fold(clause) for clause in re.split(r"[.,!?;:…]+", text)], []
+    for word in fold(topic).split():
+        if word in humor._GUESS_FILLERS | {"es"} or word[:4] in _NO_RIDDLE_TOPICS and not _RATHER.match(word):
+            continue
+        stem = re.escape(word[:4])
+        if any(re.search(rf"\b(?:ne|nem|se|sem|semmi)\b(?: \w+){{0,2}} {stem}", clause) for clause in said):
+            return ""
+        if any(re.search(rf"\b{stem}", clause) for clause in said) or humor.known_topic(word):
+            found.append(word)
+    return " ".join(found)
 
 
 def _reply(conn, services, asked, wanted, text):

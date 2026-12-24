@@ -326,7 +326,7 @@ class HumorTests(unittest.TestCase):
         self.assertEqual(self.pick(kind="riddles", difficulty=2, topic="EG"), ("r0002", False))
         self.assertEqual(self.pick(kind="riddles", difficulty=2, age=4), (None, False))
         self.assertEqual(self.pick(kind="riddles", difficulty=1, topic="égbolt"), ("r0001", True))
-        self.assertEqual(self.pick(kind="riddles", topic="zöld"), ("r0001", False))
+        self.assertTrue(self.pick(kind="riddles", topic="zöld")[1])  # Only in the question.
         self.assertTrue(self.pick(kind="riddles", topic="derült")[1])  # Explanation only.
 
     @all_ages

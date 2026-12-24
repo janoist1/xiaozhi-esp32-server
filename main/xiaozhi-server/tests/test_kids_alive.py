@@ -1817,6 +1817,86 @@ def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811
     assert real.active_riddle.item["band"] == "10-13" and real.kids_level == ("7-9", 1)
 
 
+HONEST = "Erről most nincs találós kérdésem, mondok egy másikat."
+
+
+@pytest.fixture
+def fresh(monkeypatch, tmp_path):
+    """No riddle was told on this robot yet."""
+    monkeypatch.setattr(humor, "_identity", lambda conn, name="humor.json": ("robot", tmp_path / name))
+
+
+def solution(real):
+    return real.active_riddle.item["answer"]
+
+
+def test_a_riddle_about_what_was_named(talk, fresh):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Négy éves vagyok. Mondj egy találós kérdést!")
+    say("Feladom!")
+    say("Még egy találósat! De olyat, ami kutya!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    play(real)
+    assert solution(real) == "a kutya" and HONEST not in real.said[0]
+    say("Feladom!")
+    say("Még egy kutyásat!", [("start_mode", dict(kind="riddle", topic="kutyás"))])  # There is only one, and it was just told.
+    play(real)
+    assert solution(real) != "a kutya" and real.said[0].startswith(HONEST)
+
+
+def test_no_riddle_about_it_is_said_once_and_another_one_follows(talk, fresh):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Tíz éves vagyok. Mondj egy találós kérdést!")
+    say("Feladom!")
+    say("Egy kutyásat kérek!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    play(real)
+    assert real.said[0].startswith(HONEST) and real.said[0].endswith(real.active_riddle.item["question"]) and solution(real) != "lámpalázam"
+
+
+def test_the_topic_waits_behind_our_questions(talk, fresh):  # noqa: F811
+    real, b, say = talk
+    say("Olyan találósat, ami kutya!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    play(real)
+    say("Zente vagyok.")
+    play(real)
+    assert real.kids_question.step == listener.AGE
+    say("Négy.")
+    play(real)
+    assert solution(real) == "a kutya"
+
+
+@pytest.mark.parametrize("text", ["Mondj egy találós kérdést a macskáról!", "Szia Robi! Mondj egy találós kérdést a macskáról!"])
+def test_the_topic_of_a_plain_request(talk, fresh, text):  # noqa: F811
+    real, b, say = talk
+    real.kids_asked = True
+    say(text)
+    play(real)
+    assert solution(real) == "a macska" and not real.llm.response_with_functions.called
+
+
+@pytest.mark.parametrize("text, topic, wanted", [
+    ("Kutyásat!", "kutyás", "kutyas"), ("Olyat, ami ugat!", "kutya", "kutya"), ("Még egyet!", "általános tudás", ""), ("Egy nehezebbet!", "nehezebb", ""), ("Mondj egy jót!", "vicces", ""),
+    ("Mondj még egy találóst, de ne matekosat!", "ne matekos", ""), ("Csak ne kutyásat!", "kutya", ""), ("Ne kutyásat, macskásat!", "macska", "macska"),
+    ("A csiga! Mondj másikat!", "csiga", ""), ("Unikornisosat!", "unikornis", "unikornis"), ("Legyen valami a hóról!", "hó", "ho")])
+def test_which_topic_counts_for_a_riddle(text, topic, wanted):
+    from core.kids import entry
+
+    assert entry._riddle_topic(player(riddle()), topic, text) == wanted
+
+
+@pytest.mark.parametrize("text, topic", [("Mondj egy találós kérdést!", ""), ("Mondj egy vicces találós kérdést!", ""), ("Mondj egy állatos találós kérdést!", "allatos"),
+                                         ("Mondj egy találós kérdést valamiről!", ""), ("Mondj egy találós kérdést a sárkányokról!", "sarkanyok")])
+def test_the_topic_in_a_plain_request(text, topic):
+    assert humor.topic_of(text) == topic
+
+
+@pytest.mark.parametrize("topic, answers", [("kutya", {"a kutya"}), ("kutyás", {"a kutya"}), ("hal", None), ("tej", None)])
+def test_a_topic_is_no_mere_beginning_of_a_word(topic, answers):
+    found = [r for r in humor._catalog("riddles") if humor._is_about(r, topic)]
+    assert {r["answer"] for r in found} == answers if answers else all(
+        any(word in (topic, f"{topic}ak", f"{topic}as", f"{topic}es", f"{topic}et") for word in humor.fold(" ".join((r["answer"], *r["accept"], *r["topics"]))).split()) for r in found)
+    assert len([r for r in humor._catalog("riddles") if humor._is_about(r, "állatos")]) > 30
+
+
 NOT_SMALL = ["Szia. Kvízezz velem, de ne ilyen ovisat.", "Kvízezzünk, de ne babásat!", "Kvízt kérek, nem vagyok kisgyerek!", "Kvízezz velem, ne ilyen gyerekeset!", "kvízezz velem de ne legyen túl ovis"]
 
 

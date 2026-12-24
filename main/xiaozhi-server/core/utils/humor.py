@@ -38,6 +38,7 @@ _MAX_DEVICES = 128
 _MAX_HISTORY_BYTES = 8_000_000
 _MAX_LISTS = 20
 _MAX_KEY = 128
+_JUST_TOLD = 20  # So many riddles later one about the same topic may come again.
 _LAST_FIRST_RIDDLE = 250  # The public demo and robots without the children's modes keep the first catalogue.
 _RIDDLE_IDLE_SECONDS = 180  # Children think slowly, and playback counts too.
 _TALK_SECONDS = 600  # Talk between two moves keeps a game open, but not longer than this after the last move.
@@ -48,10 +49,10 @@ _POSTPOSED = rf"(?:kerek|szeretnek|mondanal|meselnel|mondj|meselj|(?:tudsz|tudna
 _REQUEST = re.compile(
     r"(?:(?:mondj|meselj(?: el)?|kerek|szeretnek|adj fel|tegyel fel|felteszel|jatsszunk|mondanal|meselnel|"
     rf"(?P<modal>tudsz|tudnal)(?: {_INFINITIVE})?) )?"
-    r"(?:meg )?(?:egy )?(?:(?:jo|rovid|konnyu|nehez|\w+os|\w+es) )?"
+    r"(?:meg )?(?:egy )?(?:(?:jo|rovid|konnyu|nehez|(?P<kind>\w+os|\w+es)) )?"
     r"(?:(?P<joke>viccet|vicceket|poent|valami vicceset)|talalost|talalos ?kerdest|rejtvenyt|fejtorot)"
     rf"(?(modal)(?: {_INFINITIVE})?|(?: {_POSTPOSED})?)"
-    r"(?: (?:az? (?:\w+ )?)?\w+rol)?"  # A trailing topic ends in -ról/-ről.
+    r"(?: (?:az? (?:\w+ )?)?(?P<about>\w+)rol)?"  # A trailing topic ends in -ról/-ről.
 )
 _THANKS = re.compile(r"\b(?:koszonom|koszi)\b")
 _POLITE = re.compile(r"\b(?:kerlek(?: szepen)?|(?<=kerek )szepen|legyszi(?:ves)?|legy ?szives|mikrobi|robi|nekem)\b")
@@ -241,6 +242,24 @@ def requested_tool(text, previous=None):
     return _requested_tool(request_words(_transcript(text)), previous)
 
 
+_ANYTHING = frozenset("valami barmi akarmi minden mindenfele ilyesmi ez az mas".split())
+
+
+def topic_of(text):
+    """What a plain request wants the riddle to be about, or "". An adjective counts only when there is such a riddle: "vicces" names no topic."""
+    for part in (text, *re.split(r"[.,!?;:…]+", text)):
+        match = _REQUEST.fullmatch(wish.short(request_words(part)))
+        if match and match["about"] and match["about"] not in _ANYTHING:
+            return match["about"]
+        if match and match["kind"] and known_topic(match["kind"]):
+            return match["kind"]
+    return ""
+
+
+def known_topic(topic):
+    return any(_is_about(item, topic) for item in _catalog("riddles"))
+
+
 def listener_age(conn, speaker):
     # Profiles can be passively enrolled by name. There is no admin-verified
     # profile-to-member link, even for a sure match and an admin-verified age.
@@ -293,6 +312,23 @@ def _catalog(kind):
         return []
 
 
+# "kutyák", "kutyás", "kutyásat", "kutyákról" beside "kutya"
+_TOPIC_END = re.compile(r"(?:[aeo]?k)?(?:[aeo]?s)?(?:[aeo]?k)?(?:[aeo]?t)?(?:rol)?")
+
+
+def _is_about(riddle, topic):
+    """Whether the answer or a topic of the riddle names it. Its question does not count: "kutya bajom" is about no dog."""
+    words = set(fold(" ".join((riddle["answer"], *riddle["accept"], *riddle["topics"]))).split()) - _GUESS_FILLERS
+    return any(_same_topic(asked, word) for asked in fold(topic).split() if asked not in _GUESS_FILLERS
+               for word in (*words, *(("allat",) if riddle["category"] == "animals" else ())))
+
+
+def _same_topic(asked, word):
+    """The same but for the ending, or a longer word that begins with a long one: "karácsony" and "karácsonyfa", not "hal" and "háló"."""
+    short, long = sorted((asked, word), key=len)
+    return short == long or long.startswith(short) and (len(short) > 2 and bool(_TOPIC_END.fullmatch(long[len(short):])) or len(asked) > 4 and short == asked)
+
+
 def _pool(items, category, age, topic, difficulty):
     age = 4 if age is None else age
     if type(age) is not int or (difficulty is not None and type(difficulty) is not int):
@@ -303,7 +339,7 @@ def _pool(items, category, age, topic, difficulty):
     term = fold(topic) if isinstance(topic, str) else ""
     if term:
         prefix = re.compile(r"\b" + re.escape(term))
-        hits = [i for i in matching if prefix.search(i["_search"])]
+        hits = [i for i in matching if (_is_about(i, topic) if "answer" in i else prefix.search(i["_search"]))]
         if hits:
             return hits, False
     if matching:
@@ -979,6 +1015,8 @@ def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, sp
     with _lock:
         recent = _history(path).get(device, {}).get(kind, [])
         lap = _round(path, device, kind)
+        if kind == "riddles" and topic and not relaxed and {i["id"] for i in pool} <= set(recent[-_JUST_TOLD:]):
+            pool, relaxed = _pool(items, category, age, None, difficulty)[0], True
         item = lap.draw(pool, recent, rng)
         commit = PickCommit(activate, remember, item)
         lap.pending[item["id"]] = commit
