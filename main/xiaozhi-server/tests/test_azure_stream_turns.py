@@ -88,9 +88,26 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.final(text, reason, detail)
         await self.provider._send_stop_request()
 
+    async def test_a_failed_stream_keeps_a_careful_wait(self):
+        """Without words there is nothing to judge, and REST reads the whole recording afterwards."""
+        turn = await self.frame(1)
+        self.provider.rest._recognize.return_value = ("Success", "Rajzolj egy kutyát!", "Rajzolj egy kutyát!", 0, 0, 0)
+        turn.result.fail("4429")
+        ticks = iter([1.8, 2.4, 2.49, 2.51])
+
+        async def tick(_):
+            self.now.return_value = next(ticks)
+            self.conn.client_voice_stop = True
+
+        with patch.object(self.stream, "asyncio", wraps=asyncio) as loop:
+            loop.sleep = tick
+            await turn.watchdog
+        self.assertEqual(self.conn.turn_t["eot"], 2.51)
+        self.assertIn("eot=failed/1500ms", self.stream.logger.info.call_args.args[0])
+
     async def test_continuation_after_complete_turn_starts_with_preroll_and_is_logged_as_a_cutoff(self):
         turn = await self.frame(1)
-        self.final("Mesélj a téma szerint.")
+        self.final("Mi a téma?")
         ticks = iter([1.45, 1.89, 1.91])
 
         async def tick(_):

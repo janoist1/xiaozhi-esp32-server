@@ -421,8 +421,16 @@ class ASRProvider(ASRProviderBase):
         if conn.client_listen_mode != "manual":
             if turn.audio_bytes >= self.max_turn * 32000:
                 await self._finish(turn, "max_turn", 0)
-            elif failed and conn.client_voice_stop:
-                await self._finish(turn, "vad", 0)
+            elif failed:
+                await self._finish_blind(turn)
+
+    async def _finish_blind(self, turn):
+        """The stream has failed, so there are no words to judge: a careful wait, then REST reads the whole recording. True: the turn has ended."""
+        wait_ms = max(self.waits["failed"], self._judge(turn, "")[0])
+        if not turn.conn.client_voice_stop or time.monotonic() - turn.last_voice < wait_ms / 1000:
+            return False
+        await self._finish(turn, "failed", wait_ms)
+        return True
 
     async def _watch(self, turn):
         if turn.ota_reply:
@@ -445,8 +453,7 @@ class ASRProvider(ASRProviderBase):
                 failed, text, covered, last_event = result.failed, result.text(), result.covered, result.last_event
                 final = bool(result.finals) and not result.partial
             if failed:
-                if conn.client_voice_stop:
-                    await self._finish(turn, "vad", 0)
+                if await self._finish_blind(turn):
                     return
                 continue
             wait_ms, kind = self._judge(turn, text)
@@ -483,6 +490,10 @@ class ASRProvider(ASRProviderBase):
 
             situation = patience.situation(conn)
             settled = patience.settled(conn, text)
+            if not settled and text:
+                from core import direct
+
+                settled = "whole" if direct.whole(text) else ""
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"turn_end: not judged ({type(exc).__name__})")
         turn.situation = situation
