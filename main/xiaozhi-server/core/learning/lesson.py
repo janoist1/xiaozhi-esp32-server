@@ -25,7 +25,7 @@ from plugins_func.functions import family_core
 from . import base
 from .catalog import SUBJECTS, bare_grade, find_grade, find_subject, grade_for_age, topics
 from . import settings
-from .phrases import aside, asks_quiz, leaves, starts, stops
+from .phrases import aside, asks_quiz, leaves, names_subject, starts, stops
 from .store import HOMEWORK, MAX_TOPIC, STATUS, clean_topic
 
 log = logging.getLogger(__name__)
@@ -213,7 +213,7 @@ def _next(conn, services, old, text, speaker, sid, story):
             current.ending = True
         else:
             _update(current, text)
-    elif starts(text) and not stops(text):
+    elif _opens(conn, text) and not stops(text):
         current = _begin(conn, services, text, speaker)
     else:
         current = None
@@ -241,6 +241,12 @@ class Turn:
     leave_story: bool = False
 
 
+def _opens(conn, text):
+    from core.kids import languages  # It builds on this module.
+
+    return starts(text) or names_subject(text) and languages.fits(conn)
+
+
 def on_user_turn(conn, text, speaker=None, sid=None):
     """Called once per ordinary user turn, after story_mode and before its message enters the dialogue.
     None: no lesson is involved. Otherwise files may have been read, so commit() checks who owns the turn now."""
@@ -249,7 +255,7 @@ def on_user_turn(conn, text, speaker=None, sid=None):
         if getattr(services, "learning", None) is None or _options(conn).get("enabled", True) is False:
             return None
         old, text = getattr(conn, "lesson", None), _text(text)
-        if old is None and not starts(text):
+        if old is None and not _opens(conn, text):
             return None
         try:
             story = getattr(conn, "story_active", False)

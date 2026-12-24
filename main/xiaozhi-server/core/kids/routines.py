@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, replace
 
 from core.households import normalize
-from core.kids import boards, games, library, lines, listener as who
+from core.kids import boards, games, library, lines, listener as who, wish
 from core.utils import follow_up, humor
 from core.utils.stop_phrases import fold
 
@@ -21,14 +21,15 @@ KEEP_AWAKE = 45_000    # ms; well inside the 120 s after which both sides hang u
 
 _ASK = frozenset("segits segitesz kezdjuk kezdjunk kezdodjon induljon inditsd johet jojjon csinaljuk kerem kerek kerunk legyen szeretnem szeretnenk keszuljunk vezess".split())
 _FILLERS = _ASK | frozenset("a az egy most akkor na jo hat gyere velem veled egyutt meg is robi mikrobi el fel ma reggel este megyek megyunk ideje itt van".split())
+_ROOM, _TOYS = r"(?: az? szoba\w*b[ae]n)?", r"(?: az? jatek\w*t)?"
 # kind -> (its name, which needs a request next to it; a wording that is a request by itself)
 _KINDS = {
-    "morning": (r"reggeli (?:rutin\w*|keszulodes\w*|teendo\w*)", r"keszuljunk (?:el )?(?:az )?(?:oviba|iskolaba|suliba|ovodaba)"),
-    "teeth": (r"fogmosas\w*", r"(?:mossunk|mosunk|mosok|mosni) (?:meg )?fogat|fogat (?:mossunk|mosunk|mosok|mosni)"),
-    "evening": (r"esti (?:rutin\w*|keszulodes\w*|teendo\w*)", r"keszuljunk (?:el )?(?:a )?(?:lefekveshez|alvashoz|lefekvesre|alvasra)"),
-    "tidy": (r"(?:rendrakas\w*|rendet rakni|ossze ?pakolni)", r"(?:rakjunk|tegyunk) rendet|pakoljunk ossze"),
+    "morning": (r"reggeli (?:rutin\w*|keszulodes\w*|teendo\w*)", r"keszul(?:od)?junk (?:el )?(?:az )?(?:oviba|iskolaba|suliba|ovodaba)"),
+    "teeth": (r"fogmosas\w*", r"(?:mossunk|mosunk|mosok|mosni) (?:meg )?fogat|mossuk meg (?:az? )?fog(?:amat|unkat|ainkat)|fogat (?:mossunk|mosunk|mosok|mosni)"),
+    "evening": (r"esti (?:rutin\w*|keszulodes\w*|teendo\w*)", r"keszul(?:od)?junk (?:el )?(?:a )?(?:lefekveshez|alvashoz|lefekvesre|alvasra|lefekudni|aludni)"),
+    "tidy": (rf"(?:rendrakas\w*|rendet rakni{_ROOM}|(?:ossze|el) ?pakolni{_TOYS})", rf"(?:rakjunk|tegyunk|pakoljunk) rendet{_ROOM}|(?:rakjuk|tegyuk) rendbe az? szoba\w*|pakoljunk (?:ossze|el){_TOYS}|pakoljuk (?:ossze|el) az? jatek\w*t"),
     "bag": (r"(?:taskapakolas\w*|(?:be ?pakolni (?:az? )?(?:iskola)?taskat|(?:iskola)?taskat (?:be ?)?pakolni))",
-            r"pakoljuk be (?:az? )?(?:iskola)?taska\w*|pakoljunk be (?:az? )?iskolataska\w*"),
+            r"pakoljuk (?:be )?(?:az? )?(?:sulis |iskolai |iskola)?taska\w*(?: holnapra)?|pakoljunk be (?:az? )?iskolataska\w*"),
 }
 _KINDS = {kind: tuple(re.compile(rf"\b(?:{p})\b") for p in patterns) for kind, patterns in _KINDS.items()}
 
@@ -42,7 +43,7 @@ _LEFT = re.compile(r"mennyi(?: ido)?(?: van)?(?: meg)?(?: van)?(?: (?:hatra|viss
 _CANCEL = re.compile(r"(?:allitsd (?:le|meg)|torold|kapcsold ki|nem kell) (?:az |a )?(?:idozitot?|visszaszamlalast?)|(?:az |a )?(?:idozitot|visszaszamlalast) (?:allitsd (?:le|meg)|torold|kapcsold ki)")
 
 _TIME = re.compile(rf"\b(?:(\d{{1,3}}|masfel|fel|{who._NUMBER})(?: (es fel))? ?(perc|masodperc)\w*|(haromnegyed|fel|negyed|egy) ?ora\w*)")
-_TIMER = re.compile(r"\b(?:idozit\w*|visszaszaml\w*|szamolj vissza)")
+_TIMER = re.compile(r"\b(?:idoz[io]\w*|visszaszaml\w*|szamol[jd] vissza)")
 _BREAK = re.compile(r"\b(?:szunet\w*|pihenj?unk|pihenes\w*)")
 _NEW_TIMER = re.compile(r"\b(?:allits|indits|kerek|tegyel|mer[jd]\b|mostantol|uj(?:ra|at|abb\w*)?\b|elolrol|megint|masik|hosszabb|meg egy\b|meg \w+ perc\w*(?! (?:van|maradt|kell)))")
 _MENTIONS = re.compile(r"\bha (?:letelt|lejart)\b")
@@ -50,7 +51,7 @@ JUST_SET = 15          # The same wish again this soon is an echo or a repeated 
 _TELL = re.compile(r"\b(?:szolj|jelezz)\b")
 _TIMER_FILLERS = frozenset(
     "a az egy most akkor na jo hat be el ra allits allitsd allitsunk indits inditsd inditsunk inditanal allitanal kerek kerem kerunk legyen szeretnek johet "
-    "tartsunk tartok tartunk kell meg mulva ha letelt lejart utan mulvara vissza merj merjel merd merjunk szamolj idot is robi mikrobi "
+    "tartsunk tartok tartunk kell meg mulva ha letelt lejart utan mulvara vissza merj merjel merd merjunk szamolj tartani kapcsolj idot is robi mikrobi "
     "nekem nekunk legy szives legyszives legyszi kerlek "
     "kis kicsi tudsz tudnal beallitani inditani allitani".split())
 
@@ -140,7 +141,7 @@ def duration(words):
 
 def timer_requested(text):
     """Timer(seconds), seconds 0 when no time was said; None when it is about something else."""
-    words = humor.request_words(text)
+    words = re.sub(r"\bstoppolj le\b", "merj", wish.short(humor.request_words(text)))
     if "?" in text and not re.search(r"\btud(?:sz|nal)\b", words) or re.search(r"\b(?:ne|nem|se|sem)\b", words):
         return None
     seconds, rest = duration(words)
@@ -161,7 +162,7 @@ def timer_requested(text):
 
 def requested(text):
     """The kind of routine asked for: "mossunk fogat", "kezdjük a reggeli rutint"."""
-    words = humor.request_words(text)
+    words = wish.short(humor.request_words(text))
     if "?" in text or re.search(r"\b(?:ne|nem|se|sem)\b", words):
         return None
     for kind, (name, verb) in _KINDS.items():

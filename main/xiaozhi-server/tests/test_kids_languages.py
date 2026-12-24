@@ -78,7 +78,7 @@ def test_a_bare_language_may_answer_something_else(speaking):
             assert modes.route(speaking, "Angolul!", None, humor.RiddleMove("ordinary")).move.action == "ordinary", open_
     speaking.active_riddle = SimpleNamespace(expired=True)
     assert languages.bare(speaking, "Angolul!") == "language:en"
-    speaking.active_riddle = SimpleNamespace(expired=False)
+    speaking.active_riddle = SimpleNamespace(expired=False, kind="word", over=False)
     assert languages.bare(speaking, "Angolul!") is None
 
 

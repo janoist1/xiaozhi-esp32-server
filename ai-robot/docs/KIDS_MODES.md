@@ -143,8 +143,11 @@ Scenarios: `group_*`.
 
 Two ways lead to the same mode:
 
-1. **Plain requests** ("Játsszunk amőbát!") are recognised by the server, without the model (`modes.route`). Do not grow its word lists for new wordings.
-2. **Everything else** reaches the model ("Egy amőbát.", "amővel", "Az angol"), which has one tool, `start_mode`: kind, and language, topic or minutes if
+1. **Plain requests** ("Játsszunk amőbát!", "kérek egy amövert", "szia robi mondjál egy viccet") are recognised by the server, without the model
+   (`modes.route`). One rule for all games, the quiz, riddles, jokes and tales (`core/kids/wish.py`): the stem of the mode's name, a wish, and only small
+   words beside them; any other word leaves the sentence to the model. A bare name ("Memóriát!", "Matekot!") and a yes to the robot's own offer
+   ("Kvízezni szeretnél?" - "Igen, azt!") count only when nothing is open and the last question allows it. Do not grow the lists for single wordings.
+2. **Everything else** reaches the model ("Az angol", "Gondolj egy szóra!"), which has one tool, `start_mode`: kind, and language, topic or minutes if
    the child said them. `connection._handle_function_result` starts the mode in the same turn through `modes.enter`,
    the code of the first way, so questions, board and rules are the same. Costs one model call at the start and none after that.
 

@@ -211,7 +211,7 @@ def test_in_real_turns(talk, monkeypatch):  # noqa: F811
     say("Miért kék az ég?", "A fény miatt.")
     assert emotions(real) == ["thinking", "happy"]
     real.websocket.send.reset_mock()
-    say("Egy amővelt.", [("start_mode", dict(kind="tic_tac_toe"))])
+    say("Három egy sorbant!", [("start_mode", dict(kind="tic_tac_toe"))])
     assert emotions(real) == ["thinking"] and real.thinking_look
     asyncio.run(sendAudioHandle.send_tts_message(real, "sentence_start", real.said[0]))
     assert emotions(real) == ["thinking", "neutral"]
@@ -219,7 +219,7 @@ def test_in_real_turns(talk, monkeypatch):  # noqa: F811
     real.websocket.send.reset_mock()
     say("B2")  # Answered by the server.
     assert emotions(real) == []
-    say("Egy messét.", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
+    say("Valami királyfisat!", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
     for text, looks in (("Folytasd!", []), ("Folytasd a mesét!", []), ("Mondj egy másik mesét!", ["thinking"]), ("És aztán?", []),
                         ("Mesélek neked valamit.", ["thinking"]), ("Mesélek még valamit.", ["thinking"])):
         real.websocket.send.reset_mock()

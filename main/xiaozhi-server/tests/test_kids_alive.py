@@ -441,7 +441,7 @@ def test_every_offer_of_another_round_understands_its_natural_answers(key, kinds
             assert humor.current_move(player(game), "Nem!").action in ("quiz_end", "game_end")
 
 
-OTHER = ("Jöhet, jöhet! Jaj, várj, tudtad, hogy a dinoszauruszok...", "Igen, de inkább amőbázzunk!", "Igen, dinós kvíz! Jee, a T-rex a kedvencem!", "Igen, és mesélj egy mesét!",
+OTHER = ("Jöhet, jöhet! Jaj, várj, tudtad, hogy a dinoszauruszok...", "Igen, dinós kvíz! Jee, a T-rex a kedvencem!", "Igen, és mesélj egy mesét!",
          "Igen! Kapcsold fel a lámpát!", "Igen, de előbb inni kérek!", "Képzeld, van egy kutyám!", "Jó volt! Van egy kutyám!", "Igen! Hány éves vagy?", "Igen! Szia!",
          "Igen... vagy nem, elég volt!", "Jöhet a mese!", "Igen, majd később!", "Igen, elfáradtam.", "Igen, megyek vacsorázni.", "Igen, valami mást!", "Mondj valamit!", "Kérek valamit!",
          "Igen, abbahagyhatjuk!", "Igen, kiszállok.", "Igen, ennyi mára!", "Igen, még egyet! Jaj, ezertizennégy méter, az nagyon magas! Jöhet!",
@@ -455,6 +455,7 @@ def test_a_yes_with_a_remark_goes_on():
             assert humor.current_move(player(game), text).action in ("quiz", "game"), text
         for text in OTHER:
             assert humor.current_move(player(game), text).action == "ordinary", text
+    assert all(humor.current_move(player(game), "Igen, de inkább amőbázzunk!").game.wanted == "tictactoe" for game in over[1:])
     for text in ("Igen igen, kérdezz még! Jöhet a következő!", "Kérdezz még valamit!"):
         assert humor.current_move(player(question(solved=True)), text).action == "quiz", text
     assert humor.current_move(player(tictactoe(over=True)), GO_ON[0]).game.robot_first

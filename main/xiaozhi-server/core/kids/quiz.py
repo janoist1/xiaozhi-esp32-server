@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import level, library, played
+from core.kids import level, library, played, wish
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -97,7 +97,8 @@ def for_another(game):
 
 def requested(text):
     """A plain request for a quiz. With a subject or topic ("kvízezzünk matekból") it is a lesson."""
-    return bool(_REQUEST.fullmatch(humor.request_words(humor._transcript(text))))
+    words = humor.request_words(humor._transcript(text))
+    return bool(_REQUEST.fullmatch(words)) or wish.asks(words, wish.NAMES[wish.QUIZ])
 
 
 def pool(band):
