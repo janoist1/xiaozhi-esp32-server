@@ -45,6 +45,13 @@ move is compared with the stored game. `--child` and `--robot` are levels, `--ta
 CHESS_URL=http://127.0.0.1:8391 tools/scenarios/chess_game.sh --child 4 --robot 1 --talk
 ```
 
+`--taps 5` lets the child tap the first five moves on the board, through the real board socket; the board has to show the stored game and the robot has to say
+its own move by itself. To see and tap the board in a browser, without a robot or a model (the game is in a temporary folder):
+
+```bash
+uv run --no-project --python 3.10 --with aiohttp --with requests --with pyyaml python tools/board_demo.py --port 8394 --chess http://127.0.0.1:8391   # prints the address
+```
+
 Without `CHESS_URL` a run of all scenarios leaves them out and says so. All other scenarios run without chess, as the live robot does.
 
 ## Staying like the live robot

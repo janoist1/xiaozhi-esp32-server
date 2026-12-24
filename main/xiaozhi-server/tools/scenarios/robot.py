@@ -159,10 +159,10 @@ class BoardViewer:
     def __init__(self, url, robot):
         self.url, self.robot = url, robot
         self.scene = Scene()
-        self.task = None
+        self.task = self.ws = None
 
     async def open(self):
-        ws = await websockets.connect(self.url.replace("http:", "ws:") + "/live")
+        ws = self.ws = await websockets.connect(self.url.replace("http:", "ws:") + "/live")
         await ws.send('{"v":1,"resume":0}')
         self.task = asyncio.create_task(self._watch(ws))
 
@@ -173,6 +173,10 @@ class BoardViewer:
                 self.scene = self.scene.apply(frame["ops"])
                 self.robot.turn.frames.append((round(self.robot.turn.speech_s, 1), self.items()))
                 await ws.send(json.dumps({"v": 1, "ack": frame["seq"]}))
+
+    async def tap(self, uci, n):
+        """A move in the game of chess on the board, as the page sends it."""
+        await self.ws.send(json.dumps({"v": 1, "tap": uci, "n": n}, separators=(",", ":")))
 
     def items(self):
         return [dict(item) for item in self.scene.items.values()]

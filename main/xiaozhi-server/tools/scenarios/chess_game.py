@@ -3,7 +3,8 @@
   CHESS_URL=http://127.0.0.1:8391 tools/scenarios/chess_game.sh --child 4 --robot 1 --moves 60 --talk
 
 The child's moves come from the chess service, at the level of --child, and are said in Hungarian in changing forms. After every reply the spoken move of
-the robot is compared with the stored game: what a child hears must be what happened. The rules are the service's; nothing here decides about them."""
+the robot is compared with the stored game: what a child hears must be what happened. The rules are the service's; nothing here decides about them.
+With --taps N the first N moves are tapped on the board, through its real socket: the board and the unasked words of the robot must tell the stored game."""
 import argparse
 import asyncio
 import json
@@ -18,6 +19,7 @@ import requests
 
 from . import HERE
 from .fakes import MODEL, Gateway, Services
+from .robot import Turn
 from .scenario import Player
 
 NAMES = {"p": "gyalog", "n": "huszár", "b": "futó", "r": "bástya", "q": "vezér", "k": "király"}
@@ -56,7 +58,7 @@ def whole(move):
 
 class Game(Player):
     def __init__(self, args, folder, services):
-        super().__init__(dict(name="chess_game", seed={"chess": True}, steps=[{"say": ""}]), folder, services, speed=20)
+        super().__init__(dict(name="chess_game", seed={"chess": True}, board=bool(args.taps), steps=[{"say": ""}]), folder, services, speed=20)
         self.args, self.url, self.problems, self.asked, self.end = args, os.environ["CHESS_URL"], [], 0, ""
 
     def stored(self):
@@ -68,6 +70,24 @@ class Game(Player):
         self.result.turns.append((turn, [], []))
         await asyncio.sleep(0.2)  # The file is written after the speech.
         return turn, self.stored()
+
+    async def tap(self, move, before):
+        """The child taps; the robot, awake, has to say its own move by itself."""
+        self.robot.turn = Turn(f"(tapped {move['uci']})")
+        await self.viewer.tap(move["uci"], len(before))
+        turn = await self.robot.wait(12)
+        self.result.turns.append((turn, self.viewer.items(), []))
+        for _ in range(20):  # The board shows the robot's move a moment after the child's.
+            state, shown = self.stored(), next((op for op in self.viewer.items() if op["op"] == "chess"), None)
+            if shown and shown["n"] == len(state["moves"].split()) > len(before):
+                break
+            await asyncio.sleep(0.2)
+        after = state["moves"].split()
+        if not shown or (shown["n"], shown["last"]) != (len(after), after[-1] if after else None):
+            self.problems.append(f"{turn.said}: the board shows {shown and shown['last']}, stored {after[-1:]}")
+        if not turn.reply:
+            self.problems.append(f"{turn.said}: the robot said nothing")
+        return turn, state
 
     def compare(self, turn, before, after, move):
         """The robot's spoken move against the stored one."""
@@ -101,7 +121,7 @@ class Game(Player):
             known = ask(self.url, "position", moves=before)
             uci = ask(self.url, "move", moves=before, level=self.args.child)["uci"]
             move = next(m for m in known["legal"] if m["uci"] == uci)
-            turn, state = await self.child(said(move, number))
+            turn, state = await (self.tap(move, before) if number <= self.args.taps else self.child(said(move, number)))
             for answer in (whole(move), f"{OBJECT[move['promotion'] or 'q'].capitalize()} kérek!"):
                 if state["moves"].split() == before:
                     self.asked += 1
@@ -124,6 +144,7 @@ async def main():
     parser.add_argument("--black", action="store_true", help="the child has the black pieces")
     parser.add_argument("--moves", type=int, default=60)
     parser.add_argument("--talk", action="store_true")
+    parser.add_argument("--taps", type=int, default=0, help="so many moves at first are tapped on the board")
     args = parser.parse_args()
     folder = HERE.parents[1] / "tmp" / "scenarios" / datetime.now().strftime(f"%Y%m%d-%H%M%S-chess-{args.child}-{args.robot}")
     folder.mkdir(parents=True)
