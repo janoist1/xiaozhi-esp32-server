@@ -9,10 +9,10 @@ from core.utils import humor
 
 TELLS_FROM = 4  # words: "Rajzolni szeretek." is an answer, and a shy child needs the next question
 
-CUT = ("The user's last sentence is probably cut off: they were still talking. Say two to five words that let them go on, for example \"Igen? Mondd csak!\" or "
-       "\"És mi történt?\". Do not guess the rest, no new topic, no advice. If it is clearly a request, do it as usual.")
-TELLING = ("The user is telling something and may not have finished. If more seems to come, only show in a few words that you listen, at most with a tiny "
-           "\"És aztán?\". If the story or thought is complete, give it your real reaction. No new topic, no advice.")
+CUT = ("The user's last sentence is probably cut off: they were still talking. Say two to five words that let them go on, none of them theirs, for example "
+       "\"Igen? Mondd csak!\" or \"És mi történt?\". Do not guess the rest, no new topic, no advice. If it is clearly a request, do it as usual.")
+TELLING = ("The user is telling something and may not have finished. If more seems to come, only a word or two of surprise, joy or pity, at most with a tiny "
+           "\"És aztán?\", and nothing of what they said. If the story or thought is complete, say what YOU think or feel about it. No new topic, no advice.")
 GOES_ON = "Their sentence before was cut off, and this may be the rest of it: take the two as one."
 FEW = 2  # words
 QUIET = ("The user says only a word or two: shy, or waiting for you. Carry the talk: end with ONE easy question that can be answered in a word, about something near to them "
