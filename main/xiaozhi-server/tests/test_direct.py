@@ -64,7 +64,8 @@ def steps(text, *results, tools=ALL, here=None, lights=("nappali lámpa",)):
 @pytest.mark.parametrize("text, level", [
     ("Hangosabban!", 90), ("Halkabban!", 50), ("Robi, beszélj egy kicsit halkabban, légyszi!", 60), ("Beszélj sokkal hangosabban!", 100),
     ("Legyél hangosabb!", 90), ("Tudnál halkabban beszélni?", 50), ("Vedd fel a hangerőt!", 90), ("A hangerőt vedd lejjebb!", 50),
-    ("Halkítsd le magad!", 50), ("Túl hangos vagy!", 50), ("Nem hallom, hangosabban!", 90)])
+    ("Halkítsd le magad!", 50), ("Túl hangos vagy!", 50), ("Nem hallom, hangosabban!", 90),
+    ("Beszélj hangosabban kicsit!", 80), ("Beszélj halkabban egy kicsit!", 60), ("Hangosabban sokkal!", 100), ("Még hangosabban!", 90), ("Beszélj még egy kicsit hangosabban!", 80)])
 def test_the_volume(text, level):
     done = steps(text, STATUS, "true")
     assert done[:2] == [(direct.STATUS, {}), (direct.VOLUME, dict(volume=level))]
@@ -403,3 +404,114 @@ def test_six_is_not_a_filler_word_and_learning_a_voice_is_for_the_model(house):
     assert direct._free(here)
     here.voice_enrollment = object()
     assert not direct._free(here)
+
+
+# --- A held turn in the real chat() ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def held(house):
+    real, say, calls, answers = house
+    repair = type(real).chat.__globals__["turn_repair"]
+    real.logger, real.client_listen_mode, real.client_is_speaking, real.intent_type = Mock(), "auto", False, "function_call"
+
+    def hold(text, sid, *results):
+        """One turn that was heard, up to the first sound."""
+        real._held_turn = repair.Held(text, None, firsts=getattr(real, "_joined_turn", ()))
+        repair.own(real, sid)
+        real.sentence_id = sid
+        real.llm.response_with_functions.side_effect = [iter([(result, None)]) if isinstance(result, str) else result for result in results]
+
+        async def run():
+            real.loop, real.stop_event, real.asr = asyncio.get_running_loop(), asyncio.Event(), NS(_turn=None)
+            await asyncio.to_thread(real.chat, text, current_sentence_id=sid)
+        with patch.dict(sys.modules, {"core.handle.sendAudioHandle": NS(send_tts_message=AsyncMock())}):
+            asyncio.run(run())
+    return real, repair, hold, calls, answers
+
+
+def said(real):
+    return [(m.role, m.content) for m in real.dialogue.dialogue if not getattr(m, "is_temporary", False) and m.role in ("user", "assistant") and m.content]
+
+
+def test_a_joined_turn_replaces_the_first_half_in_the_history(held):
+    real, repair, hold, _, _ = held
+    hold("Szeretem a macskákat.", "s1", "Én is!")
+    before = said(real)
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    first = real._held_turn
+    assert said(real)[len(before):] == [("user", "Képzeld tegnap."), ("assistant", "Mi volt tegnap?")]
+    first.cancelled, first.expects, real._replaced_sids = True, "Elestem.", ["s2"]
+    text = repair.take(real, "Elestem.")
+    assert text == "Képzeld tegnap. Elestem."
+    hold(text, "s3", "Jaj, fáj még?")
+    assert said(real) == before + [("user", text), ("assistant", "Jaj, fáj még?")]
+
+
+def go_on(real, repair, text):
+    """The child goes on with text while the reply is held."""
+    async def run():
+        await repair.heard(real, text)
+        real._held_turn.guard.cancel() if real._held_turn.guard else None
+    with patch.object(type(real).chat.__globals__["board"].hub, "interrupt", create=True), patch.object(repair.voiceid, "invalidate"), patch.object(repair.thinking_look, "end", AsyncMock()):
+        asyncio.run(run())
+    repair.expect(real, text)
+    return repair.take(real, text)
+
+
+def test_a_joined_request_that_the_server_answers_touches_no_other_turn(held):
+    real, repair, hold, _, _ = held
+    hold("Mondj egy", "s2", "Mit mondjak?")
+    text = go_on(real, repair, "jó viccet most!")
+    assert text == "Mondj egy jó viccet most!"
+    hold(text, "s3", "x")
+    joke = said(real)
+    assert ("user", "Mondj egy") not in joke and not real._joined_turn
+    hold("Ezt nem értem.", "s4", "Elmagyarázom.")
+    assert said(real) == joke + [("user", "Ezt nem értem."), ("assistant", "Elmagyarázom.")]
+
+
+def test_two_joins_while_the_worker_between_them_is_late(held):
+    real, repair, hold, _, _ = held
+    before = said(real)
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    second = go_on(real, repair, "Elestem.")
+    real._held_turn = repair.Held(second, None, firsts=real._joined_turn)
+    repair.own(real, "s3")
+    real.sentence_id = "s3"  # Its worker has not begun.
+    third = go_on(real, repair, "És sírtam.")
+    hold(third, "s4", "Jaj!")
+    assert said(real) == before + [("user", "Képzeld tegnap. Elestem. És sírtam."), ("assistant", "Jaj!")]
+
+
+def test_a_tale_and_what_it_is_about_are_one_request(held):
+    real, repair, hold, _, _ = held
+    real.story_active = False
+    hold("Mesélj egy mesét!", "s2", "Hol volt, hol nem volt.")
+    real.story_active = True  # As the request for a tale leaves it.
+    assert go_on(real, repair, "A kis sárkányról!") == "Mesélj egy mesét! A kis sárkányról!"
+
+
+def test_an_answer_that_nobody_heard_is_not_in_the_history_as_said(held):
+    real, repair, hold, _, _ = held
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    for message in real.dialogue.dialogue:
+        message.tool_calls = getattr(message, "tool_calls", None)  # The harness's messages have none.
+    assert go_on(real, repair, "Viszlát!") == "Viszlát!"  # It stands by itself.
+    assert said(real)[-2:] == [("user", "Képzeld tegnap."), ("assistant", "[félbeszakítva]")]
+
+
+def test_a_cancelled_turn_that_comes_late_leaves_nothing(held):
+    real, repair, hold, _, _ = held
+    before = said(real)
+    real._replaced_sids = ["s2"]
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    assert said(real) == before and not real.llm.response_with_functions.called
+
+
+def test_a_tool_that_acts_closes_the_microphone_first(held):
+    real, repair, hold, calls, answers = held
+    answers[direct.VOLUME], answers[direct.STATUS] = "true", STATUS
+    hold("Hangosabban!", "s2")
+    assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.opened
+    hold("Mennyi az akkud?", "s3")
+    assert not real._held_turn.opened

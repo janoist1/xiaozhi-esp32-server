@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+import core
 from core.kids import games, languages, patience
 from core.utils import humor
 from tests.test_azure_stream_turns import load_stream
+from tests.test_direct import direct
 from tests.test_kids_alive import OPEN, SNAIL, language, memory, player, question, riddle, tictactoe, word
 
 LIVE = dict(quick_ms=450, short_ms=800, long_ms=1800, vocative_ms=2000, empty_ms=1200, max_wait_ms=2500)  # The old keys are still in the configuration.
@@ -28,9 +30,10 @@ def connection(game=None, said="", **known):
     return conn
 
 
-def listen(conn, *speech, at=None, config=LIVE, until=30, covers=True):
+def listen(conn, *speech, at=None, config=LIVE, until=30, covers=True, texts=None):
     """Play (start, end, text) and report the first turn: its text, the silence that ended it, the recogniser and the log line.
-    at: {second: what happens then}. covers=False: the text never reaches the end of the speech."""
+    at: {second: what happens then}. covers=False: the text never reaches the end of the speech.
+    texts: what the recogniser writes instead, as (when, text, how far it reaches in s, final)."""
     async def run():
         stream = load_stream()
         clock, todo = stream.time.monotonic, sorted((at or {}).items())
@@ -45,12 +48,16 @@ def listen(conn, *speech, at=None, config=LIVE, until=30, covers=True):
             while todo and now >= todo[0][0]:
                 todo.pop(0)[1]()
             await provider.receive_audio(conn, FRAME, any(start <= now <= end for start, end, _ in speech))
-            while left and now >= left[0][1]:
+            while texts and provider._turn and now >= texts[0][0]:
+                _, words, reach, final = texts.pop(0)
+                provider._turn.result.update(NS(result=NS(text=words, reason="Success", offset=0, duration=reach * 1e7, no_match_details=None)), final)
+            while texts is None and left and now >= left[0][1]:
                 heard = NS(text=left.pop(0)[2], reason="Success", offset=0, duration=1e10 if covers else 0, no_match_details=None)
                 provider._turn.result.update(NS(result=heard), True)
 
-        with patch.object(stream, "asyncio", wraps=asyncio) as loop:
+        with patch.object(stream, "asyncio", wraps=asyncio) as loop, patch.object(core, "direct", direct, create=True):  # Its import needs a log.
             loop.sleep = tick
+            loop.TimeoutError = asyncio.TimeoutError
             while provider._turn is None:
                 await tick()
             await provider._turn.watchdog
@@ -73,7 +80,12 @@ SITUATIONS = {
     "talk": (lambda: connection(), "Láttam egy macskát", 1600),
     "talk without kids": (lambda: connection(config=dict(kids=False)), "Láttam egy macskát", 1600),
     "open question": (lambda: connection(said="Szia! Mit csináltál ma?"), "játszottam", 1600),
-    "a request": (lambda: connection(), "Mesélj egy mesét!", 900),
+    "a request": (lambda: connection(), "Mesélj egy mesét!", 1200),
+    "a request of one word": (lambda: connection(), "Mesélj!", 900),
+    "a picture and its bag": (lambda: connection(), "Varázsolj egy pillangót Panni táskájára!", 900),
+    "a picture without its bag": (lambda: connection(), "Varázsolj egy pillangót!", 1200),
+    "an order without its object": (lambda: connection(), "Tedd fel.", 1800),
+    "an order without its object after a question": (lambda: connection(said=ASKED), "Tedd fel.", 1500),
     "a choice": (lambda: connection(said="Mesét kérsz, vagy játsszunk?"), "igen", 900),
     "yes": (lambda: connection(said=ASKED), "igen", 800),
     "bare no": (lambda: connection(said=ASKED), "Nem.", 1200),
@@ -310,3 +322,39 @@ def test_a_bare_answer_to_when_where_or_who_is_whole():
     for question, expected in (("Mikor voltál ott?", "asked"), ("Kivel mentél?", "asked"), ("Tényleg? És hol?", "asked"), ("Mi történt?", ""), ("Ezt te találtad ki?", ""), ("Szép nap volt.", "")):
         with patch.object(patience.spoken_history, "captions", return_value=question):
             assert patience.settled(connection(), "Tegnap.") == expected, question
+
+
+# --- Azure's text comes late ---------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("late", [0.5, 1, 2])
+@pytest.mark.parametrize("first", [None, "képzeld"])
+def test_late_text_does_not_end_a_turn(late, first):
+    """"Képzeld, tegnap ...": at the end of the voice (1.6 s) there is only the first word, or nothing. The rest comes late, and then its own wait counts."""
+    texts = [(1.2, first, 0.7, False)] if first else []
+    turn = listen(connection(), (0.2, 1.6, ""), texts=[*texts, (1.6 + late, "képzeld, tegnap elestem", 1.4, False)])
+    assert turn.text == "képzeld, tegnap elestem"
+    assert max(1.6, late) <= turn.silence <= max(1.6, late + 0.45) + 3 * TICK
+
+
+def test_a_child_who_goes_on_while_the_text_is_late_stays_in_one_turn():
+    texts = [(1.2, "képzeld", 0.7, False), (4.5, "képzeld, tegnap elestem a biciklivel", 4.1, False)]
+    assert listen(connection(), (0.2, 1.6, ""), (3.2, 4.3, ""), texts=texts).text == "képzeld, tegnap elestem a biciklivel"
+
+
+def test_text_that_never_comes_holds_the_turn_only_so_long():
+    for texts in ([], [(1.2, "képzeld", 0.7, False)]):
+        assert 2.5 <= listen(connection(), (0.2, 1.6, ""), texts=texts).silence < 2.6
+    assert 1.2 <= listen(connection(), (0.2, 0.4, ""), texts=[]).silence < 1.3  # A knock is no word that is on its way.
+
+
+def test_a_noisy_tail_does_not_slow_a_turn_down():
+    """The VAD hears a tail longer than the words. A partial that reaches almost there, or the final text, is enough."""
+    for text, ms in (("Hány óra van?", 900), ("Halkabban!", 600), ("Mesélj egy mesét!", 1200)):
+        for tail, final in ((0.4, False), (0.4, True), (0.9, True)):
+            turn = listen(connection(), (0.2, 1.4 + tail, ""), texts=[(1.5, text, 1.4, final)])
+            assert abs(turn.silence - ms / 1000) <= 2 * TICK, (text, tail, final, turn.line)
+
+
+def test_a_partial_behind_a_tail_waits_only_for_the_final():
+    turn = listen(connection(), (0.2, 2.1, ""), texts=[(1.5, "Hány óra van?", 1.4, False), (3.2, "Hány óra van?", 1.4, True)])
+    assert turn.silence <= 1.1 + 0.45 + 2 * TICK

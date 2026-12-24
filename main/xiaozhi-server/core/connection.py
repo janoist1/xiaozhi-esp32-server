@@ -57,7 +57,7 @@ from core.kids import board_offer, boards as kids_boards, entry as kids_entry, g
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
-from core import direct, early_start, thinking_filler
+from core import direct, early_start, thinking_filler, turn_repair
 from core.utils import llm_select, thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
@@ -1709,6 +1709,10 @@ class ConnectionHandler:
         # Finish routing before the ordinary chat entry check. Once story
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
+            if turn_repair.concerns(self, current_sentence_id):
+                with self._turn_lock:
+                    if not turn_repair.starts(self, current_sentence_id):
+                        return True
             if self.drawing_to_delete and query:
                 if self.drawing_to_delete[0] == self.turn_count:
                     kids_group.asked_since(self)
@@ -1757,11 +1761,13 @@ class ConnectionHandler:
             message = Message(role="user", content=voiceid.user_message(self, query, speaker))
             # The lesson hook read files: a newer turn, an abort, a wake or a close in the meantime owns the reply.
             # The lesson changes together with the first output, or not at all.
-            # Turns without a lesson publish as before, without the lock.
-            with self._turn_lock if lesson_turn else nullcontext():
+            # Turns without a lesson or a held reply publish as before, without the lock.
+            with self._turn_lock if lesson_turn or turn_repair.concerns(self, current_sentence_id) else nullcontext():
                 if lesson_turn and not lesson.commit(self, lesson_turn, current_sentence_id, message):
                     return True
-                self.dialogue.put(message)
+                if turn_repair.replaced(self, current_sentence_id):  # Meanwhile, in the lesson hook.
+                    return True
+                turn_repair.publish(self, current_sentence_id, message)
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
@@ -2136,6 +2142,8 @@ class ConnectionHandler:
                     # The turn may have changed while waiting for the event loop.
                     if self._turn_cancelled(current_sentence_id):
                         return None
+                    if not await turn_repair.may_run(self, current_sentence_id, data.get("name")):
+                        return None
                     return await thinking_filler.during(self, current_sentence_id, data, self.func_handler.handle_llm_function_call(
                         self, data, speaker=speaker
                     ))
@@ -2483,6 +2491,8 @@ class ConnectionHandler:
                 async def invoke_tool(data):
                     # The turn may have changed while waiting for the event loop.
                     if self._turn_cancelled(current_sentence_id):
+                        return None
+                    if not await turn_repair.may_run(self, current_sentence_id, data.get("name")):
                         return None
                     return await thinking_filler.during(self, current_sentence_id, data, self.func_handler.handle_llm_function_call(
                         self, data, speaker=speaker, advertised_tools=advertised_tools

@@ -26,7 +26,7 @@ def line(conn, *speech, **known):
 
 def test_a_kept_start_says_how_much_earlier_it_was():
     assert line(talk(), (0.2, 1, "Tegnap elestem.")) == "early start (not made): 1 possible, the last one kept, 1.16 s earlier"
-    assert line(talk(), (0.2, 1, "Mesélj valamit!")) == "early start (not made): 1 possible, the last one kept, 0.48 s earlier"
+    assert line(talk(), (0.2, 1, "Mesélj valamit!")) == "early start (not made): 1 possible, the last one kept, 0.76 s earlier"
 
 
 def test_a_child_who_goes_on_drops_it():

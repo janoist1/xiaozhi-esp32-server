@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 ASR = Path(__file__).resolve().parents[1] / "core" / "providers" / "asr"
+from core import turn_repair, turn_settings, turn_stats, voiceid  # noqa: F401 (load_stream() hides core.utils, which they need)
 from tests.ai_robot_paths import load_module
 
 phrases = load_module("asr_phrases", "phrases")
@@ -54,6 +55,8 @@ def load_stream():
     stream.sdk = SimpleNamespace(ResultReason=SimpleNamespace(NoMatch="NoMatch"),
                                  NoMatchReason=SimpleNamespace(InitialSilenceTimeout="InitialSilenceTimeout"))
     stream.time = Mock()
+    stream.turn_stats = Mock()  # Its file.
+    stream.turn_settings = SimpleNamespace(defaults=turn_settings.defaults, effective=lambda params: turn_settings.defaults(params)[0])  # Its file, too.
     stream._Turn.normalize = lambda self, frame: frame
     return stream
 
@@ -88,9 +91,26 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.final(text, reason, detail)
         await self.provider._send_stop_request()
 
+    async def test_a_failed_stream_keeps_a_careful_wait(self):
+        """Without words there is nothing to judge, and REST reads the whole recording afterwards."""
+        turn = await self.frame(1)
+        self.provider.rest._recognize.return_value = ("Success", "Rajzolj egy kutyát!", "Rajzolj egy kutyát!", 0, 0, 0)
+        turn.result.fail("4429")
+        ticks = iter([1.8, 2.4, 2.49, 2.51])
+
+        async def tick(_):
+            self.now.return_value = next(ticks)
+            self.conn.client_voice_stop = True
+
+        with patch.object(self.stream, "asyncio", wraps=asyncio) as loop:
+            loop.sleep = tick
+            await turn.watchdog
+        self.assertEqual(self.conn.turn_t["eot"], 2.51)
+        self.assertIn("eot=failed/1500ms", self.stream.logger.info.call_args.args[0])
+
     async def test_continuation_after_complete_turn_starts_with_preroll_and_is_logged_as_a_cutoff(self):
         turn = await self.frame(1)
-        self.final("Mesélj a téma szerint.")
+        self.final("Mi a téma?")
         ticks = iter([1.45, 1.89, 1.91])
 
         async def tick(_):
@@ -246,12 +266,32 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         recognize = self.provider.rest._recognize
         recognize.reset_mock()
         recognize.return_value = ("Success", "Igen, és az ott a robot", "Igen, és az ott a robot", 0, 0, 0)
+        self.conn.client_is_speaking = True
         await self.frame(2.6, data=bytes(64000))     # echo / tail: starts 0.6 s after the turn → no retry
         await self.finish(4.6, "", "Success")
         await self.frame(10, data=bytes(32000))      # real gap, but only a 1 s clip → no retry
         await self.finish(11, "", "Success")
         recognize.assert_not_called()
         self.provider.handle_voice_stop.assert_not_awaited()
+
+    async def test_without_the_repair_a_name_is_a_first_half_like_any_other(self):
+        await self.frame(1)
+        await self.finish(4, "Robi!")
+        self.provider.handle_voice_stop.reset_mock()
+        self.provider.rest._recognize.return_value = ("Success", "Elestem.", "Elestem.", 0, 0, 0)
+        await self.frame(4.6, data=bytes(64000))
+        await self.finish(6.6, "", "Success")
+        self.provider.handle_voice_stop.assert_awaited_once()
+
+    async def test_the_second_half_of_a_cut_turn_gets_a_rest_retry(self):
+        """It comes right behind words, and the robot was still silent when it began: no echo."""
+        await self.frame(1)
+        await self.finish(2, "Képzeld.")
+        self.provider.handle_voice_stop.reset_mock()
+        self.provider.rest._recognize.return_value = ("Success", "Elestem.", "Elestem.", 0, 0, 0)
+        await self.frame(2.6, data=bytes(64000))
+        await self.finish(4.6, "", "Success")
+        self.provider.handle_voice_stop.assert_awaited_once()
 
     async def test_rest_fallback_checks_words_and_reason_before_metering(self):
         self.stream.sdk = None

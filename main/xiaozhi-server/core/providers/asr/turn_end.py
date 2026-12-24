@@ -17,7 +17,7 @@ from typing import Iterable, Tuple
 # Every wait in ms, for all situations: the defaults. turn_end.waits in the configuration may override single ones, see tuned().
 WAITS = {
     # What the conversation is about (patience.situation)
-    "talk": 900,         # a question, a request, a greeting or a set phrase
+    "talk": 900,         # a question, a greeting, a set phrase or an order of one word
     "telling": 1600,     # ordinary talk that is anything else, see tells(): it may go on
     "yes_no": 800,       # the robot has asked a yes/no question, or offered another round
     "quiz": 1800,        # also a language round
@@ -31,6 +31,9 @@ WAITS = {
     "no": 1200,          # a bare "nem" to a yes/no question
     "answer": 600,       # settled: the right answer, giving up, stop, asking for help (patience.settled)
     "guess": 1500,       # settled: a whole answer, only not the right one; never longer than the situation asks for
+    "order": 1200,       # an order of several words in ordinary talk or after a yes/no question: more often follows than behind a question
+    "half_order": 1500,  # an order without its object after a yes/no question; elsewhere it is incomplete
+    "failed": 1500,      # the recogniser broke down: there are no words to judge; never less than the situation asks for
     "move": 900,         # settled: a complete move on the board
     # Never less than these, and never less than the situation asks for
     "empty": 1200,       # also a voice without words, "ööö"
@@ -38,7 +41,7 @@ WAITS = {
     "vocative": 2000,
 }
 
-LIMITS = (300, 6000)  # ms, for a configured wait
+LIMITS = (300, 8000)  # ms, for a configured wait. The admin page has its own (core/turn_settings.py).
 
 
 def tuned(wanted) -> Tuple[dict, list]:
@@ -97,6 +100,7 @@ MEG_IMPERATIVES = {
 # "vagy" at the end is "you are", not "or", behind one of these: "hogy vagy", "hány éves vagy", "jól vagy"
 _YOU_ARE = re.compile(rf"(?:^|.* )(?:(?:{'|'.join(sorted(QUESTION_WORDS))}|hogy)(?: \w+)?|jól|rosszul|ott|itt|éves|okos|ügyes|aranyos|kedves|vicces|fáradt|szomorú) vagy")
 # Whole phrases that begin something. "van", "le" or "mit tudsz" alone are none, and "tudsz" and "talán" only with nothing before them.
+_TELLS_NEXT = re.compile(r"(?:(?:na|hát|és|de|te|szia) )*(?:tudod|képzeld) mit")  # "Tudod mit?": also with a question mark.
 _BEGINS = re.compile(r"(?:^|.* )(?:nekem van|és utána|és akkor|képzeld(?: el)?|(?:tudod|képzeld) mi történt|az úgy volt|mesélj nekem|kapcsold (?:le|fel|be))"
                      r"|(?:(?:na|hát|és|de|te|szia) )*(?:tudsz|talán)")
 GREETINGS = {"szia", "szió", "helló", "hello", "hali", "halló", "hé", "hej", "figyelj", "figyi", "jó", "napot",
@@ -122,7 +126,7 @@ _THINKING = re.compile(
 _LAMP = r"(?:lámpá\w*|villany\w*|világítás\w*)"
 _COMMAND = re.compile(
     r"állj(?: meg| le)?|álljál meg|stop|elég(?: lesz| volt)?|hagyd abba|fejezd be|cs[eö]nd(?: legyen)?"
-    r"|(?:(?:legyél|légy|beszélj|egy|kicsit|még|sokkal) )*(?:hangosabb|halkabb)(?:an|ra)?"
+    r"|(?:(?:legyél|légy|beszélj|egy|kicsit|még|sokkal) )*(?:hangosabb|halkabb)(?:an|ra)?(?: (?:egy )?(?:kicsit|picit)| sokkal)?"
     r"|(?:vedd|tekerd|állítsd) (?:le|fel|lejjebb|feljebb) (?:a )?hang(?:ot|erőt)|hang(?:ot|erőt) (?:le|fel|lejjebb|feljebb)"
     rf"|(?:kapcsol(?:d|j|jad)|olts(?:d|ad)?|gyújts(?:d|ad)?) (?:le|fel|el|be|ki|meg) (?:\w+ ){{0,3}}{_LAMP}"
     r"|(?:lámp(?:a|át)|villanyt?) (?:le|fel|el|be|ki)"
@@ -164,6 +168,7 @@ _TRY_IT = re.compile(r"(?:.* )?(?:nézd (?:meg|az? (?:\w+ )?\w+t)\b.*|képzeld (
 _FIRST_PERSON = re.compile(r"\w+(?:j|gy|s|z)(?:ak|ek|am|em|unk|ünk)")  # "hogy őszinte legyek" is no question
 _I_DID = re.compile(r"\w+(?:t[ae]m|tunk|tünk)|voltam|voltunk")
 # No order counts behind these: it is somebody else's, or part of what is told.
+_LEADS = FILLERS | {"és", "de", "akkor", "most", "inkább", "oké", "jó", "igen", "nem", "még", "szia", "kicsit"}
 _NOT_TO_US = re.compile(r"mond(?:t[aeá]\w*|ja|ják|tam|tuk)|szólt\w*|kiabál\w*|kiált\w*|kért\w*|kérte\w*|üzen\w*|válaszol\w*|hogy|ha|mert|mintha|hiába|amikor|ami\w*|aki\w*")
 
 # A time, a place or a person alone: nothing has been told yet, and in ordinary talk it is a beginning.
@@ -201,6 +206,43 @@ def _deciding(sentence):
     return next((clause for clause in clauses if _ORDER.fullmatch(clause[0]) and clause[0] not in _NO_ORDER | _LISTEN), clauses[-1])
 
 
+# Azure drops a lone article at the end: "Tedd fel a ..." comes as "Tedd fel." These need an object, and only a preverb, a place or a person is there.
+_NEEDS = (r"(?:tedd|tegyél|rakd|rakj|vedd|vegyél|varázsol[jd]|rajzol[jd]|mutasd|mutass|játszd|keresd|keress|indítsd|indíts|állítsd|állíts|írd|írj|jegyezd|jegyezz"
+          r"|kérdezd|küldd|küldj|olvasd|olvass|nyisd|csinálj|hozd|hozz|adj|add|mond(?:d|jad)|nézd(?= meg)|mentsd|töröld|kérek|kérnék|szeretnék|szeretném|akarok|akarom|legyen)")
+_WHERE = r"(?:nekem|nekünk|neki|(?:az? )?(?:\w+ )?\w+(?:r[ae]|b[ae]n?|h[oeö]z|n[ae]k|r[óő]l|b[óő]l)|az? (?:\w+ )?\w+[oeö]n)"
+_WISH = r"(?:(?:azt )?(?:szeretném|szeretnék|akarom|kérem|kérlek|kérném) hogy )?"  # "Szeretném, hogy rajzolj egy ..."
+_NO_OBJECT = re.compile(rf"{_WISH}(?:{_WHERE} )?{_NEEDS}(?: (?:fel|le|rá|be|ki|el|meg|át|ide|oda|vissza|hozzá))?(?: {_WHERE})?")
+_HABIT = {"mindig", "általában", "néha", "sokszor", "mindennap", "gyakran"}  # "mindig két gombócot kérek" tells something
+
+
+def _request(text, names):
+    """The words of the last clause without the names and what only leads in, "" for a question."""
+    parts = [part for part in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if _words(part)]
+    if not parts or parts[-1].endswith("?"):
+        return []
+    words = _behind_attention(" ".join(word for word in _deciding(parts[-1]) if word not in names and word not in _POLITE)).split()
+    while len(words) > 1 and words[0] in _LEADS:
+        words.pop(0)
+    return words
+
+
+def without_object(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
+    """"Tedd fel.", "Varázsolj a táskára.": an order that still lacks what it is about."""
+    names = {name.lower() for name in names}
+    words, said = _request(text, names), [word for word in _words(text) if word not in names and word not in _POLITE]
+    if "igen" in said or "nem" in said or said[len(said) - len(words):] != words:  # "Igen, töröld!"; "Kérdezd meg, mennyi háromszor négy": its object follows.
+        return False
+    return bool(_NO_OBJECT.fullmatch(" ".join(words)))
+
+
+def long_order(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
+    """An order of several words. "Mesélj!", "Játsszunk!", "Folytasd!" are over at once."""
+    words = _request(text, {name.lower() for name in names})
+    if len(words) < 2 or _SET_PHRASE.fullmatch(" ".join(words)) or words[0] in QUESTION_WORDS:
+        return False
+    return any(word in _ASKS_FOR - {"lehet"} or word not in _NO_ORDER | _LISTEN and _ORDER.fullmatch(word) or word == "nézd" and "meg" in words for word in words)
+
+
 def tells(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
     """Whether a whole sentence tells something: no question, request, greeting, thanks or set answer. In doubt it does."""
     parts = [part for part in re.split(r"(?<=[.!?])\s+", (text or "").strip()) if _words(part)]
@@ -226,6 +268,8 @@ def tells(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
             return False
         if _TOLD.fullmatch(word) or word == "hiába":
             break
+    if not _HABIT.isdisjoint(words):
+        return True
     # Without a comma: "holnap dolgozatot írok segíts tanulni", "fáradt vagyok kérek egy mesét".
     for word in words:
         if _NOT_TO_US.fullmatch(word):
@@ -256,7 +300,7 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
     if _COMMAND.fullmatch(" ".join(w for w in words if w not in names and w not in _POLITE)):
         return "command"
     asked = " ".join(w for w in words if w not in names)
-    if "?" not in raw and _BEGINS.fullmatch(asked):
+    if "?" not in raw and _BEGINS.fullmatch(asked) or _TELLS_NEXT.fullmatch(asked):
         return "incomplete"
     if len(words) <= 6 and raw.endswith(("?", "!")):
         return "complete"
@@ -274,17 +318,21 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
 
 def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES,
                   waits: dict = WAITS) -> Tuple[int, str]:
-    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move", "asked" or "", see patience.settled()."""
+    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move", "asked" or "", see patience.settled(); "whole": see direct.whole()."""
     kind = classify(text, names)
     if settled == "move" or settled in ("answer", "guess") and kind == "complete":  # "B egy" is a cell although it ends in an article.
         kind = settled
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
+    elif kind == "complete" and without_object(text, names):
+        kind = "half_order" if situation == "yes_no" else "incomplete"
     elif situation == "talk" and kind == "complete" and only_setting(text, names):
         kind = "complete" if settled == "asked" else "incomplete"
     elif situation == "talk" and kind == "complete" and tells(text, names):
         kind = "telling"
+    elif situation in ("talk", "yes_no") and kind == "complete" and settled != "whole" and long_order(text, names):
+        kind = "order"
     wait = waits[situation if kind == "complete" else kind]
     if kind == "guess":
         return min(wait, waits[situation]), kind
-    return max(wait, waits[situation]) if kind in ("empty", "incomplete", "telling", "vocative") else wait, kind
+    return max(wait, waits[situation]) if kind in ("empty", "incomplete", "telling", "vocative", "order", "half_order", "failed") else wait, kind

@@ -33,7 +33,8 @@ FAILED = "error: the tool failed. Say so in one short sentence."
 
 _POLITE = re.compile(r"\b(?:robi|mikrobi|kerlek|legyszi(?:ves)?|legy ?szives|szepen|na|hat|akkor|most|figyelj|hallod|szia|jo)\b")
 _SMALL, _LARGE = r"(?:egy )?(?:kicsit|picit|kicsivel)", r"(?:sokkal|joval)"
-_DEGREE = rf"(?:(?P<small>{_SMALL}) |(?P<large>{_LARGE}) )?"
+_DEGREE = rf"(?:meg )?(?:(?P<small>{_SMALL}) |(?P<large>{_LARGE}) )?"
+_AFTER = re.compile(rf"(?P<rest>.+?) (?:(?P<small>{_SMALL})|(?P<large>{_LARGE}))")  # "Beszélj hangosabban kicsit!"
 _CAN = r"(?:tudnal|tudsz|lehetnel|lehetne|legyel|legy|legyen)"
 _VOLUME = tuple(re.compile(p) for p in (
     rf"(?:nem hallom |nem hallak )?(?:beszelj |{_CAN} )?{_DEGREE}(?:(?P<up>hangosabban)|(?P<down>halkabban))(?: beszelj| beszelni| lenni)?",
@@ -213,10 +214,23 @@ def _wanted_magic(text):
 _TRAILS = re.compile(r"(?:[,…–—-]|\.\.)\s*$")  # The recogniser ends so where the voice broke off.
 
 
+def _other_volume(words):
+    """What these words say about the volume, up or down and how much, or None when they say anything else."""
+    after = _AFTER.fullmatch(words)
+    found = next((m for p in _VOLUME if (m := p.fullmatch(after["rest"] if after else words))), None)
+    return {**found.groupdict(), **(after.groupdict() if after else {})} if found else None
+
+
 def louder_or_softer(text):
     """Whether these words only ask for another volume."""
     text = humor.without_hesitation(humor._transcript(text)) or ""
-    return not _TRAILS.search(text) and any(p.fullmatch(_words(text)) for p in _VOLUME)
+    return not _TRAILS.search(text) and _other_volume(_words(text)) is not None
+
+
+def whole(text):
+    """An order that needs nothing more: the volume, or a picture together with its bag. For the end of the turn (turn_end.py)."""
+    words = _words(text or "")
+    return _other_volume(words) is not None or " taska" in words and bool((_wanted_magic(text) or ("",))[0])
 
 
 def find(conn, query, tools):
@@ -229,9 +243,9 @@ def find(conn, query, tools):
         return lamp
     if turn_end.classify(text) == "incomplete":  # "Varázsolj egy": the rest may still come.
         return None
-    if {STATUS, VOLUME} <= tools and (found := next((m for p in _VOLUME if (m := p.fullmatch(words))), None)):
-        size = SMALL if found.groupdict().get("small") else LARGE if found.groupdict().get("large") else STEP
-        return _volume(conn, size if found["up"] else -size)
+    if {STATUS, VOLUME} <= tools and (wish := _other_volume(words)):
+        size = SMALL if wish.get("small") else LARGE if wish.get("large") else STEP
+        return _volume(conn, size if wish["up"] else -size)
     if STATUS in tools and _BATTERY.fullmatch(words):
         return _battery()
     for pattern, reply in ((_CLOCK, _clock), (_WEEKDAY, _weekday), (_DATE, _date)):

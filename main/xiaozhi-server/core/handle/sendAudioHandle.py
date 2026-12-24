@@ -13,6 +13,7 @@ from core.utils import barge_in  # ai-robot
 from core.utils import spoken_history  # ai-robot
 from core.utils import story_mode  # ai-robot
 from core.kids import board_offer, boards as kids_boards  # ai-robot
+from core import turn_repair  # ai-robot
 from core.utils import textUtils
 from core.utils.private_speech import clean, private  # ai-robot
 from core.utils.util import audio_to_conn_data
@@ -60,6 +61,8 @@ async def sendAudioMessage(conn: "ConnectionHandler", sentenceType, audios, text
     if sentence_id is not None and sentence_id != conn.sentence_id:
         return
     sid = conn.sentence_id  # A newer turn may own the connection after any await below.
+    if not await turn_repair.first_sound(conn, sid):
+        return
 
     if consent.enabled(conn) and audios is not None and len(audios):
         _begin_playback(conn)
@@ -407,8 +410,8 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None, sid=None
         stop_playback(conn)
 
 
-async def send_stt_message(conn: "ConnectionHandler", text):
-    """发送 STT 状态消息"""
+async def send_stt_message(conn: "ConnectionHandler", text, start=True):
+    """发送 STT 状态消息. start=False: "tts start" comes with the first sound (core/turn_repair.py)."""
     end_prompt_str = conn.config.get("end_prompt", {}).get("prompt")
     if end_prompt_str and end_prompt_str == text:
         await send_tts_message(conn, "start")
@@ -434,7 +437,8 @@ async def send_stt_message(conn: "ConnectionHandler", text):
         json.dumps({"type": "stt", "text": stt_text, "session_id": conn.session_id})
     )
     story_mode.on_user_turn(conn, display_text)  # ai-robot: a story turn is told slower
-    await send_tts_message(conn, "start")
+    if start:
+        await send_tts_message(conn, "start")
     # 发送start消息后客户端状态会处于说话中状态，同步服务端状态
     conn.client_is_speaking = True
 

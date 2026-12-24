@@ -11,7 +11,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from core import voiceid
+from core import turn_repair, voiceid
 from core.agent_policy import isolated
 from core.utils import humor, llm_request
 from core.utils.exit_phrases import is_exit_phrase
@@ -20,7 +20,7 @@ SILENCE = 0.4  # s without a voice before a start
 MAX_STARTS = 2  # per turn
 SPARE = 20  # calls that must be left under the household's limit
 KEPT = 6  # s a draft may wait for its turn
-_WHOLE = ("complete", "telling")  # turn_end.classify() and tells()
+_WHOLE = ("complete", "telling", "order")  # turn_end.classify(), tells() and long_order()
 _NO_QUESTION = ("nomem", "mem_report_only")  # memory modules that ask nobody
 
 
@@ -33,7 +33,7 @@ def plain(conn, text):
         ("mode", lambda: isolated(conn) or conn.client_listen_mode == "manual" or getattr(conn, "intent_type", None) != "function_call"),
         ("voice", lambda: voiceid.may_tag(conn) or getattr(conn, "voiceprint_provider", None)),
         ("memory", lambda: memory is not None and type(memory).__module__.rsplit(".", 1)[-1] not in _NO_QUESTION),
-        ("speaking", lambda: getattr(conn, "client_is_speaking", False)),
+        ("speaking", lambda: getattr(conn, "client_is_speaking", False) and not turn_repair.waiting(conn)),
         ("closing", lambda: getattr(conn, "need_bind", False) or getattr(conn, "close_after_chat", False) or is_exit_phrase(text)),
         ("game", lambda: game is not None and not getattr(game, "expired", False)),
         ("lesson", lambda: getattr(conn, "lesson", None)),

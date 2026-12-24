@@ -15,7 +15,8 @@ The wait depends on two things: what the conversation is about, and what the wor
 
 | Situation | Wait |
 |---|---|
-| Ordinary talk: a question, a request, a greeting, thanks, "igen" or "nem tudom" | 0.9 s |
+| Ordinary talk: a question, an order of one word ("mesélj"), a greeting, thanks, "igen" or "nem tudom" | 0.9 s |
+| Ordinary talk, or after a yes/no question: an order of several words ("rajzolj egy kutyát"). An order that `core/direct.py` serves by itself (the volume, a picture together with its bag) keeps the shorter wait | 1.2 s |
 | Ordinary talk: everything else, such as "tegnap este" or "éhes vagyok". It may be the start of a story | 1.6 s |
 | After a yes/no question of the robot | 0.8 s; a bare "nem" 1.2 s |
 | Quiz, language round | 1.8 s |
@@ -32,10 +33,14 @@ Some words matter more than the situation:
 | No words yet, also a bare "ööö" that the recogniser leaves out | at least 1.2 s |
 | An unfinished sentence ("mesélj egy", "mert", "szeretnék") or a usual beginning ("képzeld", "és utána", "nekem van") | at least 1.8 s |
 | Only a time, a place or a person in ordinary talk ("tegnap", "képzeld a kutyám"); after a question of the robot with when, where or who it is a whole answer | at least 1.8 s |
+| An order without its object ("tedd fel", "varázsolj a táskára"), "tudod mit?" | at least 1.8 s; after a yes/no question 1.5 s |
+| The stream has failed, so there are no words to judge; REST reads the recording afterwards | at least 1.5 s |
 | Only a name ("Robi,") | at least 2 s |
 | Thinking aloud ("várj", "gondolkodom", "ööö", "várj, megszámolom") | 4.5 s, and it never counts as a wrong answer |
 
 "At least" means that a situation with a longer wait wins. A doubtful answer ("talán a kutya", "a kutya, nem...") is not taken for the right answer, so it gets the full time. So does half a move (one memory card, one axis in tic-tac-toe) and a description ("van négy lába"). In a lesson the server does not know the right number, so every number waits 1.5 s.
+
+Azure drops a lone article at the end: "Tedd fel a ..." comes as "Tedd fel." That is why an order that needs an object and has none counts as unfinished, also with only a place or a person ("rajzolj nekem"). "Igen, tedd fel!" answers a question and is whole.
 
 A "vagy" at the end counts as "or" and is unfinished, but not in "hogy vagy", "hány éves vagy" or "jól vagy", where it means "you are".
 
@@ -52,7 +57,7 @@ ASR:
       waits: {telling: 2000, riddle: 3000}
 ```
 
-The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `order`, `half_order`, `failed`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 8000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
 
 ## Early start (off by default)
 
@@ -60,9 +65,54 @@ The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`,
 
 Without the switch that log is all, and no model is called. With `early_start: true` a draft asks the model at that moment and keeps the answer to itself: no sound, tool, history or game. `chat()` runs as always. When its request is the same, letter by letter, it reads the draft; otherwise the draft is dropped and the model is asked as before. At most two drafts per turn, one at a time, none older than 6 s, none with fewer than 20 calls left under the household's limit, and none while a voice could be recognised or is being learned, or with a memory module that asks somebody. A dropped draft is still a model call: it counts in the daily limit and may keep a gateway process busy for a moment.
 
+## The settings page
+
+Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the start of the waiting phrase, and the switches `repair` and `adapt`. Parents and demo users have no such page or route. Code: `core/turn_settings.py` (what counts), `core/admin/turn_end.py` (labels, messages), `/api/turn-end` and `/api/turn-stats`.
+
+- **What counts, first to last:** the page (`data/admin/turn_end.json`), `turn_end` of the recogniser in the configuration, the code. The page keeps only what was changed there, so everything else still follows the configuration. "Default" on the page is the value without the page.
+- **When:** from the next turn, without a restart. A turn that has begun ends by the old values.
+- **Limits:** 0.4-8 s for a wait, 2.5-15 s for the waiting phrase. A value outside is refused with a message, and nothing of that change is kept. A damaged file counts as empty.
+- **The waiting phrase** counts from the last word, but it never comes sooner than 2.5 s after the end of the turn. After a question that was not spoken it comes after 4 s, whatever is set.
+- **How the end is decided** has one way today, these rules. A second one would be one more field beside the switches.
+- **The numbers** (below) are those of the household chosen on the page, and can be set to zero there.
+
+## Repair: the child goes on while the robot thinks (off by default)
+
+`repair: true` under `ASR.AzureStreamASR.turn_end`, or the switch on the settings page. Code: `core/turn_repair.py`.
+
+The robot closes its microphone on the message "tts start", not on the first sound. Without the repair the server sends it right after the recognition, so a child who goes on is not heard while the model works. With it the message waits for the first sound (the reply, a waiting phrase or the end of the turn), and until then the robot listens.
+
+- **Words come before the first sound:** the first turn is cancelled, its message leaves the history, and both halves are asked as one text. This can happen twice in a row.
+- **Only plain talk is held.** A game, a lesson, a tale, an open question and a command are answered as ever.
+- **A tool that may act** (everything except a short list of tools that only read) waits while a voice is heard. Then the microphone closes and the turn goes on as without the repair. So nothing runs twice, and nothing that was done is cut off or forgotten.
+- **At most two times in a row.** After that the turn is answered as without the repair: a television never stops talking.
+- **Without a voice nothing waits:** the first sound goes out as soon as it is ready, as without the repair.
+- **Noise** holds a finished reply until it has been quiet for 0.5 s, and for 1.2 s at most. If the recogniser is still working on a voice that has ended, for 3 s at most.
+- **No words after all:** a first half that was cancelled is always answered. If the second one brings no words, is dropped or fails on its way, the first one is asked again after 0.3 s without a voice.
+- **"Hahó, ott vagy?"** and the robot's name alone are no second half. The reply goes on.
+- **A second half that stands by itself** ("Viszlát!", "Játsszunk kvízt!") is not joined. Neither is anything after a first half that has opened a game, a lesson or a question.
+
+Prices: the status line says "listening" while the robot thinks, and a press of the button in that time closes the conversation instead of stopping the reply (firmware 2.6.41).
+
+## More time for somebody who was cut off (off by default)
+
+`adapt: true`, or the switch on the settings page. After a cut-off the waits of ordinary, telling and unfinished sentences grow by x1.3 for this connection, up to x1.8 and 6 s. After three clean turns they go back one step. They are never shorter than the rules say; commands, right answers, moves and thinking time do not change.
+
+## The numbers
+
+`data/admin/turn_stats.json` counts per household, situation and kind: turns, cut-offs, joined ones, how long the child had been silent before it went on, and "hahó" while waiting. No text, no sound, no names; demo users are not counted. Without the repair most cut-offs are not heard and so not counted. Code: `core/turn_stats.py`.
+
 ## Late text
 
-Azure is about 0.7 s behind the sound. So a silence alone does not end the turn: the text must also reach the end of the speech, or Azure must have been quiet for 0.45 s. If neither happens (noise in the room), the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s.
+Azure is about 0.7 s behind the sound. So a silence alone does not end the turn: the text must also reach the end of the speech, or Azure must have been quiet for 0.45 s and the text must not be late. It is late when the voice reaches clearly further than the words, which happens on a slow network:
+
+- a partial text ends more than 0.5 s before the voice does,
+- a final text ends more than 1 s before it (Azure closes a sentence only after 0.6 s of silence, so it has heard that much more),
+- there is no text at all, but 0.4 s of voice.
+
+Every new text is judged again. Otherwise (noise in the room, or text that never comes) the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s. The log line of a turn shows with `ahead=` how far the voice reached past the text at the decision.
+
+When the stream brings nothing at all for a recording of 1.5 s or more, REST reads it once more. Within 2 s after another turn this happens only if that turn had words and the robot was still silent: then it is the second half of a turn that was cut, and not the echo of the robot.
 
 ## Where it is in the code
 
