@@ -149,6 +149,13 @@ def test_a_robot_without_the_tool(text):
     assert steps(text, tools=frozenset()) is None
 
 
+@pytest.mark.parametrize("text", [
+    "Varázsolj egy...", "Varázsolj egy", "Varázsolj,", "Varázsolj…", "Hangosabban,", "Kapcsold fel a...", "Kapcsold fel a lámpát,", "Mennyi az", "Mondd újra, hogy",
+    "Varázsolj egy pillangót,", "Varázsolj egy pillangót a", "Varázsolj egy piros", "Mit látsz a", "Hány óra van,"])
+def test_an_unfinished_sentence_starts_nothing(text):
+    assert steps(text, STATUS, "true", here=spoke("Jó", kept="Jó.")) is None
+
+
 # --- The last answer -----------------------------------------------------------------------------------------------------
 
 def spoke(*texts, kept=None, whole=True, **known):
@@ -231,7 +238,9 @@ def test_in_a_game_or_beside_a_lesson_nothing_changes(house):
     assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
     real.active_riddle = None
     assert direct.responses(real, "Mennyi az idő?", 0, "s", [])
+    assert direct.wanted(real, "Mennyi az idő?", frozenset()) and not direct.wanted(real, "Miért?", ALL) and not direct.wanted(real, None, ALL)
     real.lesson = NS()
+    assert not direct.wanted(real, "Mennyi az idő?", ALL)
     assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
 
 

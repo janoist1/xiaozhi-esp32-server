@@ -18,6 +18,7 @@ from core import kids
 from core.agent_policy import isolated
 from core.kids import state
 from core.log_privacy import error_place
+from core.providers.asr import turn_end
 from core.utils import humor, spoken_history, turn_record
 from core.utils.hu_normalize import _MONTHS, day_words, number_words
 from core.utils.stop_phrases import fold
@@ -204,11 +205,18 @@ def _wanted_magic(text):
     return " ".join(["egy", *(word.lower() for word in said[:-1]), _PICTURES[words[-1]]]), bag
 
 
+_TRAILS = re.compile(r"(?:[,…–—-]|\.\.)\s*$")  # The recogniser ends so where the voice broke off.
+
+
 def find(conn, query, tools):
     """The request in these words, or None. tools: the names that the model could call in this turn."""
     text = humor.without_hesitation(humor._transcript(query)) or ""
     words = _words(text)
-    if not words or len(words.split()) > 9:
+    if not words or len(words.split()) > 9 or _TRAILS.search(text):
+        return None
+    if HOME in tools and (lamp := _lamp(conn, words)):
+        return lamp
+    if turn_end.classify(text) == "incomplete":  # "Varázsolj egy": the rest may still come.
         return None
     if {STATUS, VOLUME} <= tools and (found := next((m for p in _VOLUME if (m := p.fullmatch(words))), None)):
         size = SMALL if found.groupdict().get("small") else LARGE if found.groupdict().get("large") else STEP
@@ -223,8 +231,6 @@ def find(conn, query, tools):
         return _say(said) if said else None
     if CAMERA in tools and _SEES.fullmatch(words):
         return _look(text.strip())
-    if HOME in tools and (lamp := _lamp(conn, words)):
-        return lamp
     if MAGIC in tools:
         if _MAGIC_WHAT.fullmatch(words):
             return _say("Varázsoljunk! Mit rajzoljak, és melyik táskára?")
@@ -239,6 +245,14 @@ def _free(conn):
     """Whether the sentence can only be a request: nobody waits for an answer, a move or a yes."""
     return (kids.enabled(conn) and not isolated(conn) and state.open_game(conn) is None and not getattr(conn, "lesson", None)
             and not getattr(conn, "kids_question", None) and not getattr(conn, "drawing_to_delete", None))
+
+
+def wanted(conn, query, tools):
+    """Whether the server answers this by itself. Only reads: for a guess at the turn before it has begun."""
+    try:
+        return isinstance(query, str) and _free(conn) and find(conn, query, tools) is not None
+    except Exception:
+        return False
 
 
 def running(conn, sid):
