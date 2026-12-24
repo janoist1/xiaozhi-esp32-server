@@ -1021,6 +1021,9 @@ class ConnectionHandler:
 
         # Examples in the robot's language. Nobody said them (is_temporary), but the model remembers what is in them: a hedgehog in an example turned up
         # in the talk with a sad child. So they hold nothing to talk about, and no goodbye, or a newcomer hears "de jó, hogy újra itt vagy".
+        # Asked for the first question of the talk, the robot named the one of the example: so each says itself that it is none.
+        NOT_SAID = "Only an example of a tool call: nobody asked or said this. The talk begins after the examples."
+
         def example(number, said, name, arguments, result):
             call_id = f"fewshot_{number}"
             call = dict(id=call_id, type="function", index=0, function=dict(name=name, arguments=json.dumps(arguments, ensure_ascii=False)))
@@ -1030,9 +1033,9 @@ class ConnectionHandler:
                 self.dialogue.put(message)
 
         eyes = "🙂 " if (self.features or {}).get("emoji", True) else ""
-        example(1, "Mennyi kettő meg három?", "direct_answer", {"response": f"{eyes}Öt."}, "Elmondtad.")
+        example(1, "Mennyi kettő meg három?", "direct_answer", {"response": f"{eyes}Öt."}, NOT_SAID)
         if "handle_exit_intent" in tool_names:
-            example(2, "Most ne figyelj!", "handle_exit_intent", {"say_goodbye": "Rendben, pihenek."}, "Pihensz.")
+            example(2, "Most ne figyelj!", "handle_exit_intent", {"say_goodbye": "Rendben, pihenek."}, NOT_SAID)
 
         self.logger.bind(tag=TAG).debug("已注入工具调用 few-shot 示例")
 

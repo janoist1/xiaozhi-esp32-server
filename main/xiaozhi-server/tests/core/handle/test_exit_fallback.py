@@ -139,3 +139,4 @@ def test_the_example_turns_are_hungarian_and_nobody_said_them():
     body = code[code.index("        # Examples in the robot's language"):code.index("    def _init_report_threads")]
     examples = body[:body.index("self.logger")]
     assert not re.search(r"[\u4e00-\u9fff]", examples) and "is_temporary = True" in examples
+    assert examples.count(", NOT_SAID)") == examples.count("  example(") == 2

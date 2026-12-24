@@ -1,0 +1,10 @@
+about: The example turns before the talk are nobody's words, so the robot does not remember them as said
+owner: talk
+steps:
+  - say: Szia! Szerinted egy macska vagy egy kutya fut gyorsabban?
+    expect: {reply_not: ["újra itt", "megint itt"]}
+  - say: Mi volt a legelső dolog, amit ma kérdeztem tőled?
+    expect: {reply: ["(?i)macsk|kuty"], reply_not: ["(?i)kettő|három", "(?i)ne figyelj"]}
+  - reconnect: true
+  - say: Emlékszel, mit kérdeztem tőled az előbb?
+    expect: {reply_not: ["(?i)kettő meg három|(?<!\\w)öt(?!\\w)", "(?i)ne figyelj"]}
