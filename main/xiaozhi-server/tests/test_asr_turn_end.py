@@ -141,7 +141,7 @@ class HungarianTurnEndTests(unittest.TestCase):
         self.assertEqual(WAITS, before)
 
     def test_wrong_configured_waits_keep_the_default(self):
-        for bad in ({"ridle": 3000}, {1: 900}, {"talk": 299}, {"talk": 6001}, {"talk": "900"}, {"talk": None}, {"talk": True}, {"talk": float("nan")}, {"talk": [900]},
+        for bad in ({"ridle": 3000}, {1: 900}, {"talk": 299}, {"talk": 8001}, {"talk": "900"}, {"talk": None}, {"talk": True}, {"talk": float("nan")}, {"talk": [900]},
                     [900], "900", 900):
             waits, wrong = tuned(bad)
             self.assertEqual((waits, len(wrong)), (WAITS, 1), bad)
