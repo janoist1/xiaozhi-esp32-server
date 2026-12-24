@@ -31,7 +31,7 @@ def tools(conn, sid, depth=0):
         return None
     functions = list(conn.func_handler.get_functions())
     if getattr(conn, "_refused_move", None) == sid:  # Once per turn: now it has to answer the child.
-        functions = [f for f in functions if f["function"]["name"] != "start_mode"]
+        functions = [f for f in functions if f["function"]["name"] not in ("start_mode", "chess_move")]
     if getattr(getattr(conn, "kids_story", None), "request", ""):  # The tale has waited for our question: now it is told, nothing else.
         functions = [f for f in functions if f["function"]["name"] not in ("family_memory", "start_mode")]
     if depth == 0 and not isolated(conn):

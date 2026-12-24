@@ -5,7 +5,7 @@ from core.agent_policy import allowed, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
 from core import board
-from core.kids import boards as kids_boards
+from core.kids import boards as kids_boards, chess
 from plugins_func.loadplugins import auto_import_modules
 
 from .base import ToolType
@@ -124,7 +124,8 @@ class UnifiedToolHandler:
     def get_functions(self) -> List[Dict[str, Any]]:
         """Snapshot ordinary tools independently of viewer presence."""
         functions = self.tool_manager.get_function_descriptions()
-        return [f for f in functions if f.get("function", {}).get("name") not in board.TOOLS]
+        hidden = board.TOOLS if chess.is_open(self.conn) else (*board.TOOLS, *chess.TOOLS)
+        return [f for f in functions if f.get("function", {}).get("name") not in hidden]
 
     def get_board_functions(self) -> List[Dict[str, Any]]:
         tools = self.tool_manager.get_all_tools()

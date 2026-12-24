@@ -199,6 +199,10 @@ def block(conn):
         busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)
         over = left(conn) if kids.enabled(conn) and not busy else None
         return _offer(over, just_asked=over is left(conn, now=True)) if over else ""
+    if getattr(game, "kind", "") == "chess":
+        from core.kids import chess
+
+        return chess.block(conn, game)
     name, move, state = _describe(game)
     hints = isinstance(game, (humor.Riddle, games.WordGame))
     band = getattr(game, "band", None) or {}

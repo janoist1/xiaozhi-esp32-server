@@ -53,7 +53,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import board_offer, boards as kids_boards, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
+from core.kids import board_offer, boards as kids_boards, chess, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -957,8 +957,10 @@ class ConnectionHandler:
                 if notes:
                     self.change_system_prompt(self.config["prompt"] + "\n" + notes)
                 self.loop.call_soon_threadsafe(self.bind_completed_event.set)
+                chess.restore(self)
                 return
             self._init_prompt_enhancement()
+            chess.restore(self)  # ai-robot
             """注入工具调用few-shot示例（仅function_call模式）"""
             self._inject_tool_call_fewshot()
 
@@ -1559,6 +1561,86 @@ class ConnectionHandler:
             self.logger.bind(tag=TAG).warning(f"Game not recorded ({type(exc).__name__})")
         return True
 
+    def _reply_chess(self, step, sid, query="", *, inside=False):
+        """The server's reply in a game of chess. The change of the game and its speech are published together, or neither.
+        inside: a tool of the model asked for it, so the turn is open already and its owner closes it."""
+        turn_record.flag(self, sid, "riddle")  # Not for the memory digest.
+        if not inside:
+            turn_timing.begin_reply(self, sid)
+        viewer = kids_boards.connected(self)
+        with self._turn_lock:
+            if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
+                return True
+            if not chess.commit(self, step):
+                step = chess.changed(self)
+            text = voiceid.output(self, step.text)
+            if step.begins:
+                if getattr(self, "lesson", None):
+                    lesson.leave(self)
+                self.story_active, self.last_humor = False, None
+                self.kids_question = self.kids_left = self.kids_group = None
+                self._pending_board = (sid, kids_games.ops(self.active_riddle)) if viewer else None
+            self.kids_confirm = self.foreign_speech = None
+            self._mode_opening = (sid, text) if inside else None
+            self._pending_riddle = chess.when_heard(self, step)
+            self.tts.store_tts_text(sid, text)
+            if not inside:
+                self._playback_only_sid = sid
+                self.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.FIRST, content_type=ContentType.ACTION))
+            self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sid)
+        more = ""
+        try:  # The robot is speaking already.
+            if step.after is not None:
+                chess.save(self)
+            if step.begins or step.after is not None and step.after.state == chess.OVER and step.before is not step.after:
+                turn_record.kids(self, sid, dict(mode="game", item=chess.KIND, move=chess.recorded(step)))
+            if step.reviews:
+                more = chess.ending(self, step)
+            elif step.remark:
+                kind = chess.judged(self, step)
+                more = self._chess_remark(step, kind, query, sid) if chess.remarkable(step, kind) else ""
+        except Exception as exc:
+            self.logger.bind(tag=TAG).warning(f"Chess: nothing added to the move ({type(exc).__name__})")
+        with self._turn_lock:
+            if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
+                return True
+            if more := voiceid.output(self, more):
+                self.tts.store_tts_text(sid, f"{text} {more}")
+                self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=more, sentence_id=sid)
+            if not inside:
+                self.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+        return True
+
+    def _chess_remark(self, step, kind, query, sid):
+        """One sentence of the model beside the robot's move, or "" when it is late, fails, calls a tool or says too much."""
+        self.chess_note = (sid, chess.note(step, kind))
+        history = copy.copy(self.dialogue)
+        history.dialogue = [*self.dialogue.dialogue, Message(role="user", content=humor._transcript(query) or "(lépés)")]
+        functions = llm_request.tools(self, sid)
+        messages, _ = llm_request.messages(self, history, sid, functions, "" if self.memory is not None else None)
+        over = threading.Event()
+
+        def ask():
+            answers = self.llm.response_with_functions(self.session_id, messages, functions=functions) if functions is not None else self.llm.response(self.session_id, messages)
+            said = ""
+            try:
+                for part in answers:
+                    content, calls = (part, None) if functions is None else (part["content"], None) if "content" in part else part
+                    if calls or over.is_set() or self._turn_cancelled(sid):
+                        return ""
+                    said += content or ""
+            finally:
+                if close := getattr(answers, "close", None):
+                    close()
+            return said
+
+        try:
+            return chess.fitting(self.executor.submit(ask).result(chess.REMARK_SECONDS))
+        except FutureTimeoutError:
+            return ""
+        finally:
+            over.set()
+
     def _take_move(self, move, sid, plan):
         """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
         previous, viewer = self.active_riddle, kids_boards.connected(self)
@@ -1639,6 +1721,8 @@ class ConnectionHandler:
         message = next((m for m in reversed(self.dialogue.dialogue) if m.role == "user"), None)
         text = humor._transcript(message.content) if message else ""
         try:
+            if isinstance(wanted := chess.instead(self, wanted), chess.Wish):
+                return chess.asked(self, wanted, text, sid)
             if kids_entry.as_lesson(self, wanted, text, speaker):
                 right = kids_entry.right_beside(self, text) if wanted.answer else None
                 open_lesson = getattr(self, "lesson", None)
@@ -1718,6 +1802,9 @@ class ConnectionHandler:
                     kids_group.asked_since(self)
                 if self._delete_drawing(query, speaker, current_sentence_id):
                     return True
+            if step := chess.turn(self, query, current_sentence_id):
+                self.turn_count = getattr(self, "turn_count", 0) + 1
+                return self._reply_chess(step, current_sentence_id, query)
             move, right = humor.current_move(self, query), None
             if move.action in ("wrong", "quiz_unclear", "game_unclear", "game_talk") and lesson.claims(self, query) and not kids_entry.model_decides(self, query):
                 move, right = humor.RiddleMove("ordinary"), kids_entry.right_beside(self, query)
@@ -2801,7 +2888,10 @@ class ConnectionHandler:
                 self.dialogue.put(Message(role="assistant", content="，".join(response_parts)))
         if mode:
             try:
-                self._reply_humor(mode.move, current_sentence_id, "", speaker, mode, inside=True)
+                if isinstance(mode, chess.Step):
+                    self._reply_chess(mode, current_sentence_id, inside=True)
+                else:
+                    self._reply_humor(mode.move, current_sentence_id, "", speaker, mode, inside=True)
             except Exception as exc:  # Nothing was said yet, and the turn still needs its end.
                 self.logger.bind(tag=TAG).warning(f"Mode not started ({type(exc).__name__})")
                 self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=kids_entry.FAILED, sentence_id=current_sentence_id)

@@ -281,6 +281,10 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 #   enabled: true               # false: no age rules, quiz, prepared tales or their pictures
 #   ask_age: true               # ask an unknown child once per connection
 
+# Chess by voice. Needs the separate chess service on the same machine; without a url there is no chess anywhere.
+# chess:
+#   url: http://127.0.0.1:8391
+
 # Robi admin panel and local history (see ADMIN_PANEL.md).
 # admin:
 #   port: 8099

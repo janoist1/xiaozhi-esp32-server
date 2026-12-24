@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from core import turn_repair, voiceid
 from core.agent_policy import isolated
+from core.kids import chess
 from core.utils import humor, llm_request
 from core.utils.exit_phrases import is_exit_phrase
 
@@ -40,7 +41,7 @@ def plain(conn, text):
         ("tale", lambda: getattr(conn, "story_active", False)),
         ("question", lambda: getattr(conn, "kids_question", None) or getattr(conn, "kids_group", None) or getattr(conn, "drawing_to_delete", None)
             or getattr(kids_board, "wish", None) or getattr(kids_board, "offered", None)),
-        ("routed", lambda: humor.current_move(conn, text).action != "ordinary"),
+        ("routed", lambda: humor.current_move(conn, text).action != "ordinary" or chess.wants(conn, text)),
     )
     return next((name for name, met in checks if met()), "")
 

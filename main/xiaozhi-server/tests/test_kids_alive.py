@@ -27,6 +27,8 @@ SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}
          "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
 SLOTS |= {"ttt.put.small": {"cell"}, "ttt.half.corner": {"one", "other"}, "group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
+SLOTS |= {f"chess.{key}": slots for key, slots in {
+    "last": {"move"}, "move": {"piece", "to"}, "takes": {"piece", "to", "victim"}, "passing": {"piece", "to"}, "promotes": {"into", "piece", "to"}, "promotes.takes": {"into", "piece", "to", "victim"}, "where": {"piece"}, "which": {"choices"}, "which.from": {"choices", "piece"}, "which.to": {"choices", "piece"}, "bad": {"piece", "to"}, "bad.any": {"to"}, "bad.own": {"piece"}, "bad.none": {"piece"}, "review.good": {"move"}, "review.turn": {"move"}, "review.better": {"move"}, "review.mine": {"move"}}.items()}
 EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
 
@@ -82,8 +84,8 @@ def test_the_file_is_sound():
 
 def test_every_key_in_the_code_exists():
     source = "".join((kids.ASSETS.parents[2] / "core" / name).read_text(encoding="utf-8") for name in (
-        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py"))
-    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level)\.[a-z.]+)[\"']", source))
+        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py", "kids/chess.py"))
+    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level|chess)\.[a-z.]+)[\"']", source))
     assert used and used <= lines.catalog().keys()
 
 

@@ -842,6 +842,8 @@ def current_move(conn, text, game=None):
                   if isinstance(cmd, str) and not _waits(fold(cmd))]
     if any(words.replace(" ", "") == cmd.replace(" ", "") for cmd in configured):
         return RiddleMove("ordinary")
+    if getattr(game, "kind", "") == "chess":  # Its moves were understood before (core/kids/chess.py): this is talk, and the game stays open.
+        return RiddleMove("ordinary") if game.over else RiddleMove("game_talk", "", replace(game, talked_at=time.monotonic()))
     if not kids.enabled(conn):
         if turn_end.classify(_transcript(text)) == "thinking":  # "Ööö..." is no guess.
             return RiddleMove("wait", "Rendben, gondolkodj csak!", game)
@@ -945,6 +947,10 @@ def retire(conn):
             drop()
         conn._pending_riddle = conn._pending_board = None
         conn.active_riddle = conn.last_humor = conn.kids_left = None
+        if getattr(conn, "chess_key", None):  # A wake word does not end a game of chess.
+            from core.kids import chess
+
+            conn.active_riddle = chess.kept(conn)
         conn.kids_question = conn.kids_board = None
         if getattr(conn, "kids_group", None):
             from core.kids import group

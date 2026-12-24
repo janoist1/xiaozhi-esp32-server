@@ -711,6 +711,8 @@ def reminder(game):
         return None
     if isinstance(game, languages.Round):
         return languages.reminder(game)
+    if game.kind == "chess":
+        return lambda: game.lines.say("chess.turn")
     if isinstance(game, WordGame):
         return lambda: _word_reminder(game)
     key = _line(game, "ttt.remind") if game.kind == TICTACTOE else "memory.first.teach" if len(game.shown) == 1 else "memory.remind"
@@ -781,6 +783,10 @@ def phrase_hints(game, routine=False):
     asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) and not game.backwards else None
     if asked and not asked.solved:
         own = (*asked.options, *CHOICES)
+    elif getattr(game, "kind", "") == "chess":
+        from core.kids import chess
+
+        own = chess.hints(game)
     elif isinstance(game, TicTacToe) and not game.over:
         own = tuple(cell_name(i) for i, c in enumerate(game.cells) if not c)
     else:
@@ -794,6 +800,8 @@ def ops(game):
 
     if isinstance(game, languages.Round):
         return languages.ops(game)
+    if game.kind == "chess":
+        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Sakk"}]
     head = [{"op": "clear"}, {"op": "text", "id": "title", "text": NAMES[game.kind].capitalize()}]
     if isinstance(game, TicTacToe):
         return head + [{"op": "grid", "id": "cells", "columns": 3, "cells": [c or cell_name(i) for i, c in enumerate(game.cells)],

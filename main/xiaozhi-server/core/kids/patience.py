@@ -4,7 +4,7 @@ The streaming recogniser asks on the event loop whenever its text changes (azure
 picked, no state changes, no file is read. The waits are in core/providers/asr/turn_end.py."""
 import re
 
-from core.kids import games, languages, listener, quiz, remarks, state
+from core.kids import chess, games, languages, listener, quiz, remarks, state
 from core.utils import humor, spoken_history
 from core.utils.stop_phrases import fold
 
@@ -44,11 +44,14 @@ def situation(conn):
 
 def settled(conn, text):
     """"answer": the right answer without any doubt, giving up, stop, a wish for help or a yes to our offer. "move": a complete move on the board.
-    "guess": a whole answer by its form that is not the right one, or in a lesson not known to be. "asked": in ordinary talk the robot has asked when, where or who, so "Tegnap." is a whole answer. Else ""."""
+    "guess": a whole answer by its form that is not the right one, or in a lesson not known to be. "begun": a chess move that is
+    not finished: the child looks for the square. "asked": in ordinary talk the robot has asked when, where or who, so "Tegnap." is a whole answer. Else ""."""
     game = state.open_game(conn)
     if not game and not _lesson(conn):
         last = re.findall(r"[^.!?…]+[.!?…]*", spoken_history.captions(conn))[-1:]
         return "asked" if last and last[0].rstrip().endswith("?") and _ASKS_SETTING.search(fold(last[0])) else ""
+    if isinstance(game, chess.Chess):
+        return chess.settled(game, text)
     text = humor.without_hesitation(text)
     if not text or _UNFINISHED.search(text) or len(text.split()) > _LONG:
         return ""

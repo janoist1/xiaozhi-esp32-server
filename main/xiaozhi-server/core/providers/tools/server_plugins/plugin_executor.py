@@ -5,7 +5,8 @@ import functools
 from copy import deepcopy
 from contextvars import copy_context
 from core import board, kids
-from core.agent_policy import allowed
+from core.kids import chess
+from core.agent_policy import CHESS_TOOLS, allowed
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Any, TYPE_CHECKING
 
@@ -133,6 +134,8 @@ class ServerPluginExecutor(ToolExecutor):
             all_required_functions += board.TOOLS
             if kids.enabled(self.conn):
                 all_required_functions.append("start_mode")  # ai-robot: the model's way into the prepared modes
+            if chess.available(self.conn):
+                all_required_functions += CHESS_TOOLS  # ai-robot: get_functions() offers those of an open game only while it is open
             if portal_ready(self.conn):
                 all_required_functions.append("parent_sign_in")  # ai-robot: the family portal
 

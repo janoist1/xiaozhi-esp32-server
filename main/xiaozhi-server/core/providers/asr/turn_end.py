@@ -318,10 +318,12 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
 
 def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES,
                   waits: dict = WAITS) -> Tuple[int, str]:
-    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move", "asked" or "", see patience.settled(); "whole": see direct.whole()."""
+    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move", "begun", "asked" or "", see patience.settled(); "whole": see direct.whole()."""
     kind = classify(text, names)
     if settled == "move" or settled in ("answer", "guess") and kind == "complete":  # "B egy" is a cell although it ends in an article.
         kind = settled
+    elif settled == "begun":
+        kind = "thinking"
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
     elif kind == "complete" and without_object(text, names):
