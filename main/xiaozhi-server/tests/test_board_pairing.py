@@ -708,7 +708,8 @@ async def test_orderly_stop_writes_a_removal_that_had_failed(home, caplog):
         with patch(STORE, side_effect=OSError), pytest.raises(OSError):
             await home.pairings.remove("unit1")
         assert digest(key) in stored(home)
-    assert not stored(home)
+        await client.server.app.shutdown()  # Before the wait for open connections, which app.py cuts off after three seconds.
+        assert not stored(home)
     with patch(STORE, side_effect=OSError("private-path")):
         async with server(home):
             home.pairings.dirty = True
@@ -935,10 +936,11 @@ async def test_public_listener_registers_the_page_and_logs_none_of_it(home):
 
     async def app():
         with patch.object(web, "AppRunner") as runner, patch.object(web, "TCPSite") as site:
-            runner.return_value.setup = AsyncMock()
+            runner.return_value.setup, runner.return_value.cleanup = AsyncMock(), AsyncMock()
             site.return_value.start = AsyncMock(side_effect=asyncio.CancelledError)
             with pytest.raises(asyncio.CancelledError):
                 await http.SimpleHttpServer(home.config, scopes=home.registry).start()
+        assert runner.return_value.cleanup.await_count == bool(home.registry.pairings)  # The last chance to write a removal.
         return runner.call_args.args[0], runner.call_args.kwargs["access_log_class"](Mock(), "%r")
 
     def tabla_routes(app):

@@ -175,9 +175,9 @@ class SimpleHttpServer:
                     while True:
                         await asyncio.sleep(3600)  # 每隔 1 小时检查一次
                 finally:
-                    if self.ota is not None:
+                    if self.ota is not None or getattr(self.scopes, "pairings", None):
                         await runner.cleanup()
-                        if self._owns_ota:
+                        if self.ota is not None and self._owns_ota:
                             self.ota.workers.close()
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"HTTP服务器启动失败: {e}")

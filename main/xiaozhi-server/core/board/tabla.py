@@ -33,21 +33,30 @@ def register(app, scopes):
         return False
     limiter = Limiter()
     pending, lookups, looking = set(), set(), Counter()
+    watcher = None
 
     async def watch(app):
+        nonlocal watcher
         await pairings.reconcile()
-        task = asyncio.create_task(pairings.watch())
+        watcher = asyncio.create_task(pairings.watch())
         try:
             yield
         finally:
-            task.cancel()
-            await asyncio.gather(task, *pending, *lookups, return_exceptions=True)
-            try:
-                await pairings.save()  # A removal whose write has failed must not end with an orderly stop.
-            except Exception as exc:
-                log.warning("Paired boards not written at the end (%s)", type(exc).__name__)
+            watcher.cancel()
+            await asyncio.gather(watcher, *pending, *lookups, return_exceptions=True)
+
+    async def stop(app):
+        """A removal whose write has failed must not end with an orderly stop. Open boards can delay the cleanup for too long, so this comes before it."""
+        if watcher:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+        try:
+            await pairings.save()
+        except Exception as exc:
+            log.warning("Paired boards not written at the end (%s)", type(exc).__name__)
 
     app.cleanup_ctx.append(watch)
+    app.on_shutdown.append(stop)
 
     page, script = (STATIC / "tabla.html").read_bytes(), (STATIC / "tabla.js").read_bytes()
 
