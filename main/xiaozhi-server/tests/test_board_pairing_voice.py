@@ -314,6 +314,32 @@ async def test_cut_off_comes_again_and_survives_a_restart(home):  # noqa: F811
         c.stop_event.set()
 
 
+@pytest.mark.parametrize("restart", [False, True])
+@run
+async def test_robot_without_power_announces_it_when_it_is_back(home, restart):  # noqa: F811
+    """Nobody pings the robot, so its connection counts as open for minutes, and a browser can join."""
+    dead = await connect(home)
+    await ask(home, dead, SHOW[0])
+    text = sent(dead)[0]["text"].split("#")[1]
+
+    async def never(_):
+        await asyncio.Event().wait()
+    dead.websocket.send = never
+    async with server(home) as client:
+        assert (await post(client, text)).status == 200
+    pairing.closed(dead)
+    if restart:
+        home.pairings = home.registry.pairings = restarted(home)
+    back = await connect(home)
+    async with server(home):
+        await silence(back)
+        await back.played()
+        await written(back)
+    assert "Csatlakozott egy új tábla" in back.shown and not home.pairings.notices(back.scope)
+    for c in (dead, back):
+        c.stop_event.set()
+
+
 @run
 async def test_nothing_to_say_about_what_failed_or_is_gone(home):  # noqa: F811
     conn = await connect(home)

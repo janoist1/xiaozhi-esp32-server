@@ -55,7 +55,8 @@ async def test_admin_lists_and_removes(home):  # noqa: F811
         after, = await change("unpair", {"device": "unit1", "id": row["paired"][0]["id"]})
         assert after["paired"] == row["paired"][1:] and after["url"] == link and await state(client, keys[0]) == {"paired": False}
         with patch(STORE, side_effect=OSError):
-            await change("unpair-all", {"device": "unit1"}, 500)
+            response = await private.post(f"/api/boards/unpair-all?scope={one.key}", json={"device": "unit1"}, headers=GUARD)
+            assert response.status == 500 and "visszatérhet" in json.loads(response.body)["error"]
             assert await state(client, keys[1]) == {"paired": False}
         assert (await private.json("/api/boards"))[0]["paired"] == [] and (await state(client, foreign))["paired"]
         assert (await change("unpair-all", {"device": "unit2"}, scope=two))[0]["paired"] == []

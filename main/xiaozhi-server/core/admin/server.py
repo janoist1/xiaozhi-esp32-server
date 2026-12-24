@@ -219,10 +219,16 @@ def create_app(services, scopes=None, *, ota=None):
             chosen = request[BODY].get("device")
             if chosen not in devices:
                 raise web.HTTPNotFound()
-            if request.path == "/api/boards/unpair":
-                await pairings.remove(chosen, str(request[BODY]["id"]))
-            elif request.path == "/api/boards/unpair-all":
-                await pairings.remove(chosen)
+            if request.path in ("/api/boards/unpair", "/api/boards/unpair-all"):
+                one = str(request[BODY]["id"]) if request.path == "/api/boards/unpair" else None
+                try:
+                    await pairings.remove(chosen, one)
+                except KeyError:
+                    raise
+                except Exception as exc:
+                    log.warning("Removed boards not written (%s)", type(exc).__name__)
+                    return web.json_response({"error": "Most leválasztottam, de nem sikerült elmenteni. A szerver újra próbálja. Ha előbb újraindul, a leválasztott tábla visszatérhet."},
+                                             status=500)
             else:
                 rotate = chosen
         rows = []

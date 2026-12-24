@@ -1,6 +1,8 @@
 """The public page of the paired browsers: /tabla. It is the same for everybody and asks for its state itself."""
 import asyncio
+import logging
 import math
+from collections import Counter
 from pathlib import Path
 
 from aiohttp import web
@@ -9,7 +11,7 @@ from core.device_auth import _client_ip
 from core.log_privacy import private_logs
 from core.portal import matches
 from core.portal.limits import Limiter
-from core.portal.routes import browser_name, error, read_json
+from core.portal.routes import browser_name, error, own_cookie, read_json
 from .pairing import KEPT_DAYS, Full, hide
 from .routes import DEADLINE, headers, live
 
@@ -19,8 +21,10 @@ ASKING = "X-Mikrobi-Board"
 BODY_LIMIT = 256
 BODY_WAIT = 5  # seconds
 WORKERS = 16
+LOOKUPS = 4  # at once for one browser
 GONE = "Ez a kód már nem él. Kérj újat Mikrobitól!"
-FULL = "Ehhez a Mikrobihoz már öt tábla csatlakozik. Előbb válasszatok le egyet, aztán kérj új kódot!"
+FULL = "Ehhez a Mikrobihoz már öt tábla csatlakozik. Mondd Mikrobinak: Válaszd le a táblákat! Utána kérj új kódot!"
+log = logging.getLogger(__name__)
 
 
 def register(app, scopes):
@@ -28,7 +32,7 @@ def register(app, scopes):
     if not pairings:
         return False
     limiter = Limiter()
-    pending = set()
+    pending, lookups, looking = set(), set(), Counter()
 
     async def watch(app):
         await pairings.reconcile()
@@ -37,7 +41,11 @@ def register(app, scopes):
             yield
         finally:
             task.cancel()
-            await asyncio.gather(task, *pending, return_exceptions=True)
+            await asyncio.gather(task, *pending, *lookups, return_exceptions=True)
+            try:
+                await pairings.save()  # A removal whose write has failed must not end with an orderly stop.
+            except Exception as exc:
+                log.warning("Paired boards not written at the end (%s)", type(exc).__name__)
 
     app.cleanup_ctx.append(watch)
 
@@ -53,14 +61,39 @@ def register(app, scopes):
         response.set_cookie(COOKIE, token, max_age=KEPT_DAYS * 86400, path="/", httponly=True, secure=True, samesite="Strict")
         return response
 
+    async def look_up(token, work):
+        """The result of work(), or None for an invented key, which takes neither a worker nor a place."""
+        if not (key := pairings.known(token)):
+            return None
+        if looking[key] >= LOOKUPS:
+            raise web.HTTPServiceUnavailable()
+        looking[key] += 1
+
+        def done(task):
+            lookups.discard(task)
+            looking[key] -= 1
+            if not looking[key]:
+                del looking[key]
+            finished(task)
+
+        # Counted until the work itself ends: a cancelled request does not stop its worker.
+        task = asyncio.create_task(work())
+        lookups.add(task)
+        task.add_done_callback(done)
+        return await asyncio.wait_for(asyncio.shield(task), DEADLINE)
+
     async def state(request):
         # A browser sends no Origin with its own GET. Another page cannot add this header without our consent.
         if request.headers.getall(ASKING, []) != ["1"] or request.headers.getall("Origin", [pairings.base]) != [pairings.base]:
             raise web.HTTPForbidden()
-        token = request.cookies.get(COOKIE)
-        row = await asyncio.wait_for(pairings.resolve(token), DEADLINE)
-        scope = row and await asyncio.to_thread(scopes.resolve_robot, row["device"])
-        if not row or not matches(row["device"], row["binding"], scope):
+        token = own_cookie(request, COOKIE)
+
+        async def robot():
+            row = await pairings.resolve(token)
+            scope = row and await asyncio.to_thread(scopes.resolve_robot, row["device"])
+            return scope if row and matches(row["device"], row["binding"], scope) else None
+
+        if not (scope := await look_up(token, robot)):
             return web.json_response({"paired": False})
         name = scope._setup["devices"][scope.device_id].get("name")
         # Again with every visit: the browser forgets it 90 days after the last one, like the server.
@@ -84,7 +117,7 @@ def register(app, scopes):
 
         async def join():
             name = browser_name(request.headers.get("User-Agent", ""))
-            token, _ = await asyncio.gather(pairings.pair(code, name, request.cookies.get(COOKIE)), hide(code.conn))
+            token, _ = await asyncio.gather(pairings.pair(code, name, own_cookie(request, COOKIE)), hide(code.conn))
             return token
 
         # Keep counting a cancelled request until its worker actually finishes.
@@ -105,7 +138,7 @@ def register(app, scopes):
     async def socket(request):
         if request.headers.getall("Origin", []) != [pairings.base]:
             raise web.HTTPForbidden()
-        token = request.cookies.get(COOKIE)
+        token = own_cookie(request, COOKIE)
 
         async def check():
             try:
@@ -114,7 +147,7 @@ def register(app, scopes):
                 row = None
             return row and (row["device"], tuple(row["binding"]))
 
-        row = await asyncio.wait_for(pairings.resolve(token), DEADLINE)
+        row = await look_up(token, lambda: pairings.resolve(token))
         if not row:
             return error(401, "Ez a tábla nincs csatlakoztatva.")
         return await live(request, row["device"], tuple(row["binding"]), check=check, pairing=row["id"])

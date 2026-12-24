@@ -31,7 +31,7 @@ board:
 It also needs a household list. If anything is missing there are no routes and no files. Forward `/tabla`, `/tabla/*` and `/board/static/*` to the public listener, preserving the Origin header.
 
 - Public: page `/tabla`, state `/tabla/api/state`, `POST /tabla/pair`, WebSocket `/tabla/live`. The code is 10 characters after `#`, works once within 3 minutes, and ends with the robot's connection. Only its hash is kept, in memory.
-- Private: with the feature on, each row of `/api/boards` has a `paired` list. POST `/api/boards/unpair` takes `{"device":…,"id":…}`, `/api/boards/unpair-all` takes `{"device":…}`. Both close the open boards at once, also when the file cannot be written; then the answer is an error and the server tries again every second.
+- Private: with the feature on, each row of `/api/boards` has a `paired` list. POST `/api/boards/unpair` takes `{"device":…,"id":…}`, `/api/boards/unpair-all` takes `{"device":…}`. Both close the open boards at once, also when the file cannot be written; then the answer is an error and the server tries again every second and once more when it stops. If it is killed before that, a removed browser may come back; if neither file could be written, the browsers' file is deleted and everybody has to pair again.
 - `data/admin/board_pairings.json` keeps per browser the hash of its key, the assignment, a coarse name, two days, and whether the robot has announced it. Keep `board_pairings.generations.json` alongside it: an older file, or one without its counter, brings nobody back. Five browsers per robot; one unused for 30 days gives way to a new one, and 90 days without use end a pairing.
 
 At the robot (`core/board/voice.py`) the server understands these whole sentences itself, without the model, and leaves an open game, tale or lesson as it is:
@@ -39,6 +39,8 @@ At the robot (`core/board/voice.py`) the server understands these whole sentence
 - **A code:** "Mutasd a táblán!", "Kérek kódot a táblához!", "Csatlakoztasd a táblát!", "Mutasd a QR-kódot!". With an open board "Mutasd a táblán!" is about a drawing and goes to the model. The server keeps the conversation open while the code lives. On firmware without the feature these sentences work as before.
 - **The news:** "Csatlakozott egy új tábla. Ha nem ti voltatok, mondd: Válaszd le a táblákat!" comes in a quiet moment. It is stored together with the new browser and comes again, at the latest in the next conversation, until it was heard to its end.
 - **Removing:** "Válaszd le a táblákat!" removes all paired browsers at once and cancels a shown code. It asks nothing back, needs no special firmware, and leaves the private link alone.
+
+Replace the household file atomically (write a new file beside it, then rename). One that is read half-written looks like a changed assignment and unpairs every browser for good, as it also ends the private links.
 
 The text of a code goes to the robot only in its `board_qr` message, never to the model, the voice, the history or a log.
 

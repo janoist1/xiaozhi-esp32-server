@@ -124,10 +124,19 @@ class Pairings:
             log.warning("Paired boards unreadable, nobody is paired (%s)", type(exc).__name__)
 
     def _persist(self, rows, generations):
+        failed = None
         try:
             durable_json(self._generation_path, generations)  # First: from here on every older file of the browsers is worthless.
-        finally:
+        except Exception as exc:
+            failed = exc
+        try:
             atomic_json(self.path, rows)
+        except Exception:
+            if failed:  # Both old files still agree and would bring a removed browser back. So a restart before the retry unpairs everybody.
+                self.path.unlink(missing_ok=True)
+            raise
+        if failed:
+            raise failed
 
     async def _save(self):
         async with self._writing:
@@ -142,7 +151,9 @@ class Pairings:
 
     async def save(self):
         # A cancelled request must not release the lock while its writer is running.
-        await asyncio.shield(asyncio.create_task(self._save()))
+        task = asyncio.create_task(self._save())
+        task.add_done_callback(lambda task: task.cancelled() or task.exception())  # Else asyncio logs the text of an error nobody waits for.
+        await asyncio.shield(task)
 
     # --- Changes in memory, without an await ---------------------------------------------------------------------------
 
@@ -299,10 +310,14 @@ class Pairings:
         finally:
             self.joining.discard(code)
 
+    def known(self, token):
+        """The hash of this key if it may be one of ours, or None. In memory only."""
+        key = digest(token)
+        return key if key and (self.rows is None or key in self.rows) else None
+
     async def resolve(self, token):
         """The row of this browser, or None. An invented key takes no worker."""
-        key = digest(token)
-        if not key or self.rows is not None and key not in self.rows:
+        if not (key := self.known(token)):
             return None
         await self.reconcile()
         row = self.rows.get(key)

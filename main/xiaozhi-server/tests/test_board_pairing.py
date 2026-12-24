@@ -20,6 +20,7 @@ from core.admin.server import create_app
 from core.board import hub, pairing, routes, tabla
 from core.board.links import links
 from core.device_scope import ScopeRegistry
+from core.log_privacy import private_logs
 from core.portal import ALPHABET, digest
 from tests.ai_robot_paths import load_module
 from tests.test_admin_api import Client
@@ -44,6 +45,8 @@ def home(tmp_path, monkeypatch, isolated):  # noqa: F811
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("AI_ROBOT_ADMIN_ALLOW_ANY", raising=False)
     monkeypatch.setattr(routes, "slots", routes.Counter())
+    # With the shortened sleep of conftest.py the watcher runs all the time and hides a check that a request misses.
+    monkeypatch.setattr(asyncio, "sleep", getattr(asyncio.sleep, "_real_sleep", asyncio.sleep))
     cfg = config()
     registry = ScopeRegistry(cfg)
     cfg["_households"]["devices"]["unit2"] = dict(name="Bodza", household="second")
@@ -213,6 +216,17 @@ async def test_failed_send_leaves_no_code(home):
     assert await pairing.show(conn) == "unavailable" and not home.pairings.codes
 
 
+@run
+async def test_a_dead_connection_holds_nobody_up(home):
+    async def never(_):
+        await asyncio.Event().wait()
+    conn = robot(home, websocket=SimpleNamespace(send=never))
+    started = time.monotonic()
+    assert await asyncio.wait_for(pairing.show(conn), 3) == "unavailable" and not home.pairings.codes
+    await asyncio.wait_for(pairing.hide(conn), 3)
+    assert time.monotonic() - started < 3
+
+
 # --- A code is good for one browser ----------------------------------------------------------------------------------------
 
 @run
@@ -349,6 +363,64 @@ async def test_client_that_leaves_during_the_write_leaves_no_lock(home):
         assert not home.pairings.joining
 
 
+@run
+async def test_cancelled_request_goes_on_and_keeps_its_place(home, monkeypatch):
+    monkeypatch.setattr(tabla, "WORKERS", 1)
+    app = web.Application()
+    tabla.register(app, home.registry)
+    client, conn = Client(app), robot(home)
+    await home.pairings.reconcile()
+    first, second = await code(home, conn), await code(home, robot(home, "unit2"))
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def meanwhile():
+        started.set()
+        await release.wait()
+
+    def pair(text):
+        return client.post("/tabla/pair", json={"code": text}, headers={"Origin": BASE, "CF-Connecting-IP": "198.51.100.1"})
+
+    with pausing(home, meanwhile):
+        request = asyncio.create_task(pair(first))
+        await asyncio.wait_for(started.wait(), 2)
+        request.cancel()
+        await asyncio.gather(request, return_exceptions=True)
+        assert request.cancelled() and (await pair(second)).status == 503  # Its writer still runs.
+        release.set()
+        for _ in range(200):
+            if not home.pairings.joining:
+                break
+            await asyncio.sleep(.005)
+    assert len(stored(home)) == 1 and home.pairings.notices(conn.scope)
+    await asyncio.sleep(.01)
+    assert (await pair(second)).status == 200  # The place is free again, and the code was not used up.
+
+
+@run
+async def test_cancelled_save_keeps_the_next_writer_out(home):
+    await home.pairings.reconcile()
+    started, release, running, most = threading.Event(), threading.Event(), [], []
+
+    def persist(*_):
+        running.append(1)
+        most.append(len(running))
+        started.set()
+        release.wait(2)
+        running.pop()
+    with patch.object(home.pairings, "_persist", persist):
+        home.pairings.dirty = True
+        first = asyncio.create_task(home.pairings.save())
+        await asyncio.to_thread(started.wait, 2)
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        home.pairings.dirty = True
+        second = asyncio.create_task(home.pairings.save())
+        await asyncio.sleep(.05)
+        release.set()
+        await second
+    assert most == [1, 1]
+
+
 # --- The request -----------------------------------------------------------------------------------------------------------
 
 @run
@@ -456,7 +528,7 @@ async def test_page_is_the_same_for_everybody_and_every_answer_is_protected(home
             assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"] and response.headers["Referrer-Policy"] == "no-referrer"
             assert response.headers["X-Content-Type-Options"] == "nosniff" and response.headers["Cache-Control"] == "no-store"
         with patch.object(home.pairings, "resolve", side_effect=OSError):
-            response = await client.get("/tabla/api/state", headers={tabla.ASKING: "1"})
+            response = await client.get("/tabla/api/state", headers={tabla.ASKING: "1", "Cookie": f"{tabla.COOKIE}={key}"})
             assert response.status == 503 and "Content-Security-Policy" in response.headers
 
 
@@ -470,6 +542,75 @@ async def test_state_needs_our_own_page(home):
         response = await client.get("/tabla/api/state", headers={**cookie, tabla.ASKING: "1", "Origin": BASE})
         assert response.cookies[tabla.COOKIE].value == key and int(response.cookies[tabla.COOKIE]["max-age"]) == 90 * 86400
         assert "Access-Control-Allow-Origin" not in response.headers
+
+
+# U+2000, U+0085 and U+00A0 are white space for aiohttp, but not for the browser that protects a __Host- name.
+FOREIGN = ["\u2000{}=x", "\x85{}=x", "{}\xa0=x"]
+
+
+@run
+async def test_only_our_own_cookie_counts(home):
+    async with server(home) as client:
+        key, theirs = await paired(home, client), await paired(home, client, robot(home, "unit2"))
+        ours = f"{tabla.COOKIE}={key}"
+
+        async def seen(*cookies):
+            headers = [("Cookie", line) for line in cookies]
+            answer = await (await client.get("/tabla/api/state", headers=[*headers, (tabla.ASKING, "1")])).json()
+            upgrade = [("Origin", BASE), ("Connection", "Upgrade"), ("Upgrade", "websocket")]  # Without a key it is a bad request, but after the cookie.
+            assert (await client.get("/tabla/live", headers=[*headers, *upgrade])).status == (400 if answer["paired"] else 401)
+            return answer.get("robot")
+
+        for foreign in (f.format(tabla.COOKIE).replace("=x", "=" + theirs) for f in FOREIGN):
+            assert await seen(foreign) is None and await seen(f"{ours}; {foreign}") == await seen(f"{foreign}; {ours}") == "Menta"
+        assert await seen(f"a=b; \t{ours} ; c=d; e") == await seen("a=b", ours) == "Menta"
+        for doubled in (f"{ours}; {tabla.COOKIE}={theirs}", f"{ours}; {ours}"):
+            assert await seen(doubled) is None
+        assert await seen(ours, ours) is None and await seen(ours.lower()) is None
+        # Pairing again gives up only the browser's own earlier key.
+        response = await post(client, await code(home), Cookie=f"{ours}; \u2000{tabla.COOKIE}={theirs}")
+        assert response.status == 200 and digest(key) not in home.pairings.rows and digest(theirs) in home.pairings.rows
+
+
+@run
+async def test_four_look_ups_at_once_for_one_browser(home):
+    async with server(home) as client:
+        key, other = await paired(home, client), await paired(home, client, robot(home, "unit2"))
+        release, resolve, begun = asyncio.Event(), home.pairings.resolve, []
+
+        async def slow(token):
+            begun.append(token)
+            if token == key:
+                await release.wait()
+                raise OSError
+            return await resolve(token)
+        ask = lambda: client.get("/tabla/api/state", headers={tabla.ASKING: "1", "Cookie": f"{tabla.COOKIE}={key}"})  # noqa: E731
+        upgrade = {"Origin": BASE, "Cookie": f"{tabla.COOKIE}={key}"}
+        with patch.object(home.pairings, "resolve", slow):
+            requests = [asyncio.create_task(ask()) for _ in range(3)] + [asyncio.create_task(client.get("/tabla/live", headers=upgrade))]
+            while len(begun) < 4:
+                await asyncio.sleep(.005)
+            requests[0].cancel()
+            await asyncio.gather(requests[0], return_exceptions=True)
+            assert (await ask()).status == (await client.get("/tabla/live", headers=upgrade)).status == 503 and len(begun) == 4
+            assert (await state(client, other))["paired"] and await state(client, "A" * 43) == {"paired": False}
+            assert begun[4:] == [other]  # The invented key was not looked up.
+            release.set()
+            assert [r.status for r in await asyncio.gather(*requests[1:])] == [503] * 3
+        assert [(await state(client, key))["paired"] for _ in range(6)] == [True] * 6
+
+
+@run
+async def test_requests_are_marked_private_for_the_logs(home):
+    seen = []
+
+    async def resolve(_):
+        seen.append(private_logs.get())
+    async with server(home) as client:
+        key = await paired(home, client)
+        with patch.object(home.pairings, "resolve", resolve):
+            await state(client, key)
+        assert seen == [True] and not private_logs.get()
 
 
 # --- The live board --------------------------------------------------------------------------------------------------------
@@ -550,6 +691,52 @@ async def test_removal_closes_only_that_browser(home, everybody, failing):
         assert await restarted(home).resolve(first) is None and await restarted(home).resolve(other)
         home.pairings.path.write_bytes(before)
         assert await restarted(home).resolve(first) is None and await restarted(home).resolve(second) is None
+
+
+@run
+async def test_removing_everybody_cancels_a_shown_code(home):
+    async with server(home) as client:
+        text, other = await code(home), await code(home, robot(home, "unit2"))
+        await home.pairings.remove("unit1")
+        assert (await post(client, text)).status == 401 and (await post(client, other)).status == 200
+
+
+@run
+async def test_orderly_stop_writes_a_removal_that_had_failed(home, caplog):
+    async with server(home) as client:
+        key = await paired(home, client)
+        with patch(STORE, side_effect=OSError), pytest.raises(OSError):
+            await home.pairings.remove("unit1")
+        assert digest(key) in stored(home)
+    assert not stored(home)
+    with patch(STORE, side_effect=OSError("private-path")):
+        async with server(home):
+            home.pairings.dirty = True
+    assert "OSError" in caplog.text and "private-path" not in caplog.text
+
+
+@run
+async def test_nobody_comes_back_when_neither_file_can_be_written(home):
+    async with server(home) as client:
+        first, second = await paired(home, client), await paired(home, client)
+        victim = home.pairings.rows[digest(first)]["id"]
+        with patch(STORE, side_effect=OSError), patch.object(pairing, "durable_json", side_effect=OSError):
+            with pytest.raises(OSError):
+                await home.pairings.remove("unit1", victim)
+            assert not home.pairings.path.exists()
+            again = restarted(home)
+            assert await again.resolve(first) is None and await again.resolve(second) is None
+        assert (await state(client, second))["paired"]
+        await home.pairings.save()  # The retry.
+        assert list(stored(home)) == [digest(second)] and await restarted(home).resolve(second)
+
+
+@run
+async def test_counters_are_written_first(home):
+    order = []
+    with patch.object(pairing, "durable_json", lambda *_: order.append("counters")), patch(STORE, lambda *_: order.append("browsers")):
+        home.pairings._persist({}, {})
+    assert order == ["counters", "browsers"]
 
 
 @run
@@ -653,6 +840,13 @@ async def test_unreadable_file_means_nobody(home, damage):
     if damage in ("counters", "no counters"):
         path.write_bytes(original)
         assert await restarted(home).resolve(key) is None
+
+
+@run
+async def test_unreadable_file_is_logged_without_its_content(home, caplog):
+    with patch.object(home.pairings, "_parse", side_effect=ValueError("private-content")):
+        await home.pairings.reconcile()
+    assert "ValueError" in caplog.text and "private-content" not in caplog.text
 
 
 @run
