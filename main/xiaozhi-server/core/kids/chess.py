@@ -1020,7 +1020,7 @@ def note(conn, step, kind):
     said = [text for _, text in _remarks(conn, step.after.moves)]
     if step.after.mode == CHATTY:
         return ("The server has just spoken your move, in these words (data): " + _data(step.text) + f" The child thought for {step.thought} s before theirs.\n"
-                "Mode dumás: add one or two short, lively sentences as a cheeky but always kind playmate: tease YOURSELF, tell a tiny story about one of your own pieces "
+                "Mode dumás: add one or two short, lively sentences, together at most 20 words, as a cheeky but always kind playmate: tease YOURSELF, tell a tiny story about one of your own pieces "
                 "(what it dreams of, had for breakfast, is afraid of), or pick up what the child has said during this game. Never mock the child or their moves, no general praise. "
                 + (f"You have already added these (data): {_data(said)}. Another idea, other words, another beginning. " if said else "")
                 + ("You may end with one light question about anything but the game. " if _may_ask(conn, step) else "Do not ask anything. ") +
@@ -1048,7 +1048,7 @@ def fitting(text, conn=None, step=None):
     """The model's sentence, or "" when it says more than it may. In "dumás" two sentences, and a question now and then."""
     text = " ".join((text or "").split()).strip(' "„”')
     if step is not None and step.after.mode == CHATTY:
-        if len(re.findall(r"[.!?…]+(?=\s|$)", text)) > 2 or text.count("?") > _may_ask(conn, step) or _MORE_CLAIMS.search(text) or len(text) > 220:
+        if len(re.findall(r"[.!?…]+(?=\s|$)", text)) > 2 or text.count("?") > _may_ask(conn, step) or _MORE_CLAIMS.search(text) or len(text) > 170:
             return ""
         return text if _harmless(text) else ""
     return text if "?" not in text and len(text) <= 160 and _harmless(text) else ""
