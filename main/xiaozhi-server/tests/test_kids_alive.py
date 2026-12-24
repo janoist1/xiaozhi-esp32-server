@@ -957,11 +957,12 @@ def drawing(text):
 
 
 def test_the_note_names_openings_and_repeated_drawings():
-    assert variety.note([]) == variety.note([message("user", "Szia!")]) == ""
+    assert variety.note([]) == "" and variety.note([message("user", "Szia!")]) == variety.FIRST  # A newcomer heard "De jó, hogy újra itt vagy".
     talk_ = [message("user", "Szia!"), message("assistant", "🙂 Szia, de jó, hogy <itt> vagy!"), message("user", "Mi újság?")]
     assert '["Szia, de jó,"]' in variety.note(talk_) and "drawings" not in variety.note(talk_)
     examples = [message("user", "拜拜", is_temporary=True), message("assistant", "再见", is_temporary=True)]
-    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")]) == ""
+    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")]) == variety.FIRST
+    assert "újra" not in variety.note(talk_) and variety.note([message("user", "Szia!")], met=True) != variety.FIRST
     drawn = [*drawing("Máris rajzolok egyet!"), *drawing("Máris itt a kutya!"), message("user", "Rajzolj cicát!")]
     assert "2 drawings in a row" in variety.note(drawn)
     assert "drawings" not in variety.note([*drawn, message("assistant", "Rendben."), message("user", "Hány óra van?")])

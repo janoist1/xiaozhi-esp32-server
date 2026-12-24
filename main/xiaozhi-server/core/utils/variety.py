@@ -22,6 +22,10 @@ def _drew(turn):
     return False
 
 
+# The model takes the example turns before the talk for an earlier meeting, and a newcomer heard "De jó, hogy újra itt vagy".
+FIRST = 'These are the first words of a new talk; nothing above them was said by this person. Greet without "újra", "megint" or "ismét", unless they say that you have met.'
+
+
 def _first(text):
     return next(iter(re.findall(r"\w+", text.casefold())), "")
 
@@ -41,6 +45,8 @@ def note(dialogue, met=False):
             turns.append([])
         elif turns:
             turns[-1].append(message)
+    if len(turns) == 1 and not turns[0] and not met:
+        return FIRST
     met = met or any(introduces(_content(m)) for turn in turns for m in turn if m.role == "assistant")
     once = "You have said your own name already: do not introduce yourself again, not even to somebody new." if met else ""
     openings = []
