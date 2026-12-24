@@ -258,3 +258,10 @@ def test_what_comes_after_a_wait_is_the_answer():
     waits(connection(dog()), "Várj, talán a kutya", 2500)
     waits(connection(dog()), "Várj, a kutya vagy a macska", 2500)
     waits(connection(dog()), "Várj, nem a kutya", 2500)
+
+
+def test_waits_from_the_configuration():
+    waits(connection(), "Láttam egy macskát", 1500, config={**LIVE, "waits": {"talk": 1500, "nothing": 5, "quiz": 99999}})
+    turn = waits(connection(), "Láttam egy macskát", 900, config={**LIVE, "waits": {"talk": "soon"}})
+    assert "talk is not a number" in turn.stream.logger.warning.call_args_list[0].args[0]
+    waits(connection(), "várj", 6000, config={**LIVE, "waits": {"thinking": 6000}})  # Longer than max_wait_ms.

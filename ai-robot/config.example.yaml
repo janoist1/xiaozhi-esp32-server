@@ -99,6 +99,7 @@ ASR:
       - Mikrobi
       - Nándi táskája
     turn_end:                      # the waits themselves are in core/providers/asr/turn_end.py (WAITS), by situation and words
+      # waits: {talk: 900, riddle: 2500, thinking: 4500}  # overrides single ones, 300-6000 ms; needs a restart, no rebuild
       max_wait_ms: 2500            # end even if Azure's text never catches up; at least the wait + 500 ms
       cutoff_window_ms: 1500       # a follow-up with words this soon is logged as a likely cut-off
       fresh_tolerance_ms: 150

@@ -14,7 +14,7 @@ turn_end_wait() combines two things: what the words look like (classify) and the
 import re
 from typing import Iterable, Tuple
 
-# Every wait in ms, for all situations. Tune them here: no configuration key overrides them.
+# Every wait in ms, for all situations: the defaults. turn_end.waits in the configuration may override single ones, see tuned().
 WAITS = {
     # What the conversation is about (patience.situation)
     "talk": 900,
@@ -35,6 +35,27 @@ WAITS = {
     "incomplete": 1800,
     "vocative": 2000,
 }
+
+LIMITS = (300, 6000)  # ms, for a configured wait
+
+
+def tuned(wanted) -> Tuple[dict, list]:
+    """(WAITS with the configured ones instead, what was wrong with the others). A wrong one keeps its default."""
+    waits, wrong = dict(WAITS), []
+    if wanted is None:
+        return waits, wrong
+    if not isinstance(wanted, dict):
+        return waits, ["waits is no mapping"]
+    for name, ms in wanted.items():
+        name = "no" if name is False else name  # YAML reads a bare no: as False.
+        if name not in WAITS:
+            wrong.append(f"unknown name {str(name)[:40]!r}")
+        elif type(ms) not in (int, float) or not LIMITS[0] <= ms <= LIMITS[1]:  # A bool is no number here, and nan is in no range.
+            wrong.append(f"{name} is not a number from {LIMITS[0]} to {LIMITS[1]}")
+        else:
+            waits[name] = round(ms)
+    return waits, wrong
+
 
 # Spoken commands and other short sentences that utils/humor.py does not take for a guess.
 QUICK_PHRASES = frozenset({
@@ -128,12 +149,13 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
     return "complete"
 
 
-def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES) -> Tuple[int, str]:
+def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES,
+                  waits: dict = WAITS) -> Tuple[int, str]:
     """(silence in ms that ends the turn, kind). settled: "answer", "move" or "", see patience.settled()."""
     kind = classify(text, names)
     if settled == "move" or settled == "answer" and kind == "complete":  # "B egy" is a cell although it ends in an article.
         kind = settled
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
-    wait = WAITS[situation if kind == "complete" else kind]
-    return max(wait, WAITS[situation]) if kind in ("incomplete", "vocative") else wait, kind
+    wait = waits[situation if kind == "complete" else kind]
+    return max(wait, waits[situation]) if kind in ("incomplete", "vocative") else wait, kind

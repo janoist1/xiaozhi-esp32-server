@@ -3,8 +3,8 @@
 Uses the same credentials, language, output_dir and corrections as azure.py.
 Additional options: phrases, phrase_limit, segmentation_silence_ms,
 segmentation_strategy, final_wait_ms, max_turn_s and turn_end: names, fresh_tolerance_ms,
-stable_ms, max_wait_ms, cutoff_window_ms, empty_retry_min_clip_ms and echo_guard_ms.
-The waits themselves are only in turn_end.WAITS. quick_ms, short_ms, long_ms, vocative_ms,
+stable_ms, max_wait_ms, cutoff_window_ms, empty_retry_min_clip_ms, echo_guard_ms
+and waits: {name in turn_end.WAITS: ms}, read at start. Whatever is missing there has the value of the code. quick_ms, short_ms, long_ms, vocative_ms,
 empty_ms, min_short_ms, adaptive_max_ms and quick_phrases of older configurations are ignored.
 """
 import asyncio
@@ -31,7 +31,7 @@ from core.providers.asr.phrases import (
     extract_tool_phrases, extract_tool_results,
 )
 from core.utils.util import speech_lead_in, tail_bytes
-from core.providers.asr.turn_end import DEFAULT_NAMES, turn_end_wait
+from core.providers.asr.turn_end import DEFAULT_NAMES, WAITS, tuned, turn_end_wait
 
 logger = setup_logging().bind(tag=__name__)
 
@@ -275,6 +275,11 @@ class ASRProvider(ASRProviderBase):
         self.segmentation_ms = config.get("segmentation_silence_ms", 600)
         self.strategy = config.get("segmentation_strategy")
         self.params = dict(config.get("turn_end") or {})
+        self.waits, wrong = tuned(self.params.get("waits"))
+        if wrong:
+            logger.warning(f"turn_end.waits, defaults used instead: {'; '.join(wrong)}")
+        if changed := {name: ms for name, ms in self.waits.items() if ms != WAITS[name]}:
+            logger.info(f"turn_end.waits from the configuration: {changed}")
         self.cutoffs = 0  # turns that began right after another one: it was probably ended too early
         self.retry_min_clip = float(self.params.get("empty_retry_min_clip_ms", 1500)) / 1000
         self.echo_guard = float(self.params.get("echo_guard_ms", 2000)) / 1000
@@ -468,7 +473,7 @@ class ASRProvider(ASRProviderBase):
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"turn_end: not judged ({type(exc).__name__})")
         turn.situation = situation
-        turn.judged = (text, around, turn_end_wait(text, situation, settled, self.names))
+        turn.judged = (text, around, turn_end_wait(text, situation, settled, self.names, self.waits))
         return turn.judged[2]
 
     async def _send_stop_request(self):

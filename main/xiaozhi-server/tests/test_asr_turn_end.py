@@ -6,7 +6,7 @@ from pathlib import Path
 from tests.ai_robot_paths import load_module
 
 load_module("asr_turn_end", "turn_end")
-from turn_end import WAITS, classify, turn_end_wait
+from turn_end import LIMITS, WAITS, classify, tuned, turn_end_wait
 
 
 class HungarianTurnEndTests(unittest.TestCase):
@@ -14,6 +14,27 @@ class HungarianTurnEndTests(unittest.TestCase):
         for text in examples:
             with self.subTest(text=text):
                 self.assertEqual(classify(text), kind)
+
+    def test_configured_waits(self):
+        before = dict(WAITS)
+        waits, wrong = tuned({"riddle": 3200, "no": 1000.4})
+        self.assertEqual((waits, wrong), ({**WAITS, "riddle": 3200, "no": 1000}, []))
+        self.assertEqual(turn_end_wait("a macska", "riddle", waits=waits), (3200, "complete"))
+        self.assertEqual(turn_end_wait("mesélj egy", "riddle", waits=waits), (3200, "incomplete"))
+        self.assertEqual(turn_end_wait("a macska", "talk", waits=waits), (WAITS["talk"], "complete"))
+        for nothing in (None, {}):
+            self.assertEqual(tuned(nothing), (WAITS, []))
+        self.assertEqual(tuned({False: 1000}), ({**WAITS, "no": 1000}, []))
+        self.assertEqual(WAITS, before)
+
+    def test_wrong_configured_waits_keep_the_default(self):
+        for bad in ({"ridle": 3000}, {1: 900}, {"talk": 299}, {"talk": 6001}, {"talk": "900"}, {"talk": None}, {"talk": True}, {"talk": float("nan")}, {"talk": [900]},
+                    [900], "900", 900):
+            waits, wrong = tuned(bad)
+            self.assertEqual((waits, len(wrong)), (WAITS, 1), bad)
+        self.assertEqual(tuned({"talk": 0, "quiz": 2000})[0], {**WAITS, "quiz": 2000})
+        for name in WAITS:
+            self.assertEqual([tuned({name: ms})[0][name] for ms in LIMITS], list(LIMITS))
 
     def test_command(self):
         self.assert_kind("command", [
