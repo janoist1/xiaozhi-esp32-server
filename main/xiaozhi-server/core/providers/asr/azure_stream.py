@@ -531,7 +531,13 @@ class ASRProvider(ASRProviderBase):
             if self._closed or conn.stop_event.is_set() or self._turn is not turn or consent.stale(conn, turn.owner):
                 return
             frames = conn.asr_audio.copy() if turn.ota_reply else voiceid.capture(conn, turn.decision)
+            # Silero hears a voice up to 0.4 s late. A child who goes on just as the turn ends has begun the next word in this
+            # audio: what came after the last voice stays as the lead-in of the next turn. A new listen/start clears it.
+            since_voice = 0 if turn.ota_reply or getattr(conn, "client_listen_mode", None) == "manual" else turn.audio_bytes - round(turn.speech_end * 32000)
+            rest = b"".join(conn.asr_audio)[-since_voice:] if since_voice > 0 else b""
             conn.reset_audio_states()
+            if rest:
+                conn.asr_audio.append(rest)
             if frames or turn.ota_reply:
                 await self._deliver(turn, frames)
         finally:
