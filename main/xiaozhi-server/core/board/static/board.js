@@ -420,6 +420,7 @@ function connect() {
     byId("status").classList.add("offline");
     byId("status").textContent = "Megszakadt a kapcsolat. Újracsatlakozás…";
     if (event.code === 4001) blank();
+    globalThis.boardClosed?.();  // The page of a paired browser (tabla.js) looks whether it still is one.
     blankTimer ??= setTimeout(blank, 30000);
     setTimeout(connect, 500 + Math.random() * (Math.min(8000, delay * 2) - 500));
     delay = Math.min(8000, delay * 2);

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <script src="/tabla/static/tabla.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Mikrobi táblája</title>
+  <link rel="stylesheet" href="/board/static/board.css">
+</head>
+<body>
+  <header>
+    <div class="logo"><span class="face" aria-hidden="true"></span><span id="robot">Mikrobi táblája</span></div>
+    <div id="status" role="status" class="link offline" hidden>Kapcsolódás…</div>
+  </header>
+  <main id="pairing" aria-live="polite">
+    <div class="row"><h1 id="message">Egy pillanat…</h1></div>
+    <div class="row" id="actions" hidden>
+      <button id="join" class="ring">Csatlakozás</button>
+      <button id="stay" class="ring" hidden>Maradok ennél</button>
+    </div>
+  </main>
+  <main id="board" aria-live="polite" hidden>
+    <div class="row"><h1 id="title">Várjuk Mikrobit…</h1>
+      <div class="voice"><span class="waves" aria-hidden="true"><i></i><i></i><i></i></span>Hangosan válaszolj!</div>
+    </div>
+    <section class="lesson" aria-label="Magyarázat">
+      <div id="drawing"></div>
+      <div id="copy" class="copy"></div>
+    </section>
+    <div id="quizzes"></div>
+  </main>
+  <footer><p>Mikrobi mesterséges intelligencia, tévedhet.</p></footer>
+</body>
+</html>

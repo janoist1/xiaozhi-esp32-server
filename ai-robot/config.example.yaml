@@ -252,6 +252,10 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # Board (docs/BOARD.md): set the HTTPS origin for links and QR codes. The tool requires a connected viewer.
 # board:
 #   public_base_url: https://robot.example.org
+#   pairing:                      # A tablet joins by a QR code on the robot. Off by default
+#     enabled: true
+#     public_base_url: https://robot.example.org  # Optional if board.public_base_url is set
+#     trusted_proxies: [127.0.0.1]  # Where the tunnel connects from. Without it the pairing stays off
 
 # Family portal (docs/PORTAL.md). Requires a current robot assignment.
 # portal:

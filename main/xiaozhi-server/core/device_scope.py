@@ -208,6 +208,10 @@ class ScopeRegistry:
             from core.portal import Sessions, origin
             if origin(config):
                 self.portal = Sessions(self)
+        self.pairings = None
+        if isinstance(config.get("board"), dict) and config["board"].get("pairing"):
+            from core.board.pairing import create
+            self.pairings = create(self)
         self._last_allowlist = None
         self._allowlist()
 
@@ -225,8 +229,9 @@ class ScopeRegistry:
             def resolve(device):
                 return self._resolve(data, device)
 
-            if self.portal:
-                self.portal.changes.append(resolve)
+            for store in (self.portal, self.pairings):
+                if store:
+                    store.changes.append(resolve)
             notify = self.on_allowlist_reload
             if notify:
                 notify(resolve)

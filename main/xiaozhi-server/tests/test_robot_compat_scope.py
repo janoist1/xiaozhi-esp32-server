@@ -336,6 +336,13 @@ class RobotCompatibility(Fixture):
             self.assertIsNone(accepted[0].services)
             self.assertTrue(accepted[0].scope.legacy)
 
+    def test_a_closing_connection_ends_its_board_code_before_the_slow_cleanup(self):
+        connection, order = self._connection(), []
+        conn = Mock(_save_and_close=AsyncMock(side_effect=lambda ws: order.append("cleanup")))
+        with patch.object(connection.pairing, "closed", side_effect=lambda conn: order.append("code")):
+            asyncio.run(connection.ConnectionHandler.handle_connection(conn, NS()))
+        self.assertEqual(order, ["code", "cleanup"])
+
     def test_legacy_phrase_learning_across_reconnects(self):
         from tests.test_azure_stream_turns import load_stream
         stream = load_stream()

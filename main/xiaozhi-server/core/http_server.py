@@ -14,6 +14,7 @@ from core.ota import PREFIX as OTA_PREFIX, create_ota
 
 TAG = __name__
 PORTAL_ROUTES = web.AppKey("portal_routes", bool)
+PAIRING_ROUTES = web.AppKey("pairing_routes", bool)
 OTA_ROUTES = web.AppKey("ota_routes", bool)
 SIGNED_FIRMWARE = web.AppKey("signed_firmware", bool)
 
@@ -65,7 +66,8 @@ class SimpleHttpServer:
 
     @web.middleware
     async def _robot_privacy(self, request, handler):
-        if request.app.get(PORTAL_ROUTES) and (request.path == "/portal" or request.path.startswith("/portal/")):
+        if (request.app.get(PORTAL_ROUTES) and (request.path == "/portal" or request.path.startswith("/portal/"))
+                or request.app.get(PAIRING_ROUTES) and (request.path == "/tabla" or request.path.startswith("/tabla/"))):
             request[PRIVATE_ROBOT] = True
             return await handler(request)
         if request.path == MINT_PATH or self.ota is not None and request.path.startswith(OTA_PREFIX + "/"):
@@ -105,6 +107,9 @@ class SimpleHttpServer:
                 if self.config.get("portal") and getattr(self.scopes, "portal", None):
                     from core.portal import routes as portal_routes
                     app[PORTAL_ROUTES] = portal_routes.register(app, self.config, self.scopes)
+                if getattr(self.scopes, "pairings", None):
+                    from core.board import tabla
+                    app[PAIRING_ROUTES] = tabla.register(app, self.scopes)
                 if self.demo is not None:
                     DemoHandler(self.demo).register(app)
 
