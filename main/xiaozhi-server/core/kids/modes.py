@@ -139,12 +139,9 @@ def _route(conn, query, speaker, move, asked):
             reply = said and who.answer(conn, services, said, asked) or who.reply(conn, listener, asked)
             return resume(conn, services, asked, reply)  # "Bence vagyok, mesélj!" answers our question.
         if mode != "story" or story:
-            from core.kids import entry
-
-            begin = lambda counted: enter(conn, services, move, mode, listener, text, counted)  # noqa: E731
-            plan = begin(None) if mode == "story" else entry.with_answer(conn, text, begin)
+            plan = enter(conn, services, move, mode, listener, text)
             if not plan.question and not plan.group and listener.name and who.changes(conn, listener):
-                plan = replace(plan, lead=f'{plan.lead} {lines.of(conn).say("who.hello", name=listener.name)}'.strip())
+                plan = replace(plan, lead=lines.of(conn).say("who.hello", name=listener.name))
             return plan
         return Plan(move, listener, tale=bool(getattr(conn, "story_told", False)))  # "Folytasd!"
     except Exception as exc:

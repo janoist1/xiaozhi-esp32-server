@@ -1519,6 +1519,11 @@ def test_a_right_answer_beside_a_wish_counts(talk):  # noqa: F811
     assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (4, 2, 2)
 
 
+def test_a_careful_guess_is_an_answer():
+    assert passed_on.supported(riddle(), "csiga", "Nem lehet, hogy a csiga?") and passed_on.supported(question(), "nyolc", "Nem lehet, hogy nyolc?")
+    assert not passed_on.supported(riddle(), "csiga", "Nem lehet, hogy a csiga.") and not passed_on.supported(riddle(), "csiga", "Nem lehet, hogy a csiga. Mi az?")
+
+
 @pytest.mark.parametrize("said", ["Az nem lehet, hogy a csiga", "Csiga? Nem tudom.", "Csiga? Nem!", "Dehogy, a csiga", "Csiga vagy béka"])
 def test_a_denial_or_a_doubt_is_never_right(said):
     assert not passed_on.supported(riddle(), "csiga", "Az nem lehet, hogy csiga, mert az lassú!")

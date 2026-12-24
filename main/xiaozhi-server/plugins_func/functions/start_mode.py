@@ -35,7 +35,7 @@ DESC = {
                 },
                 "language": {"type": "string", "enum": list(entry.LANGUAGES), "description": "Only for language, only if they said it."},
                 "topic": {"type": "string", "description": "For tale, lesson or quiz: the subject they named, in Hungarian. For move: the move alone, as they said it."},
-                "answer": {"type": "string", "description": "Only beside a wish for another kind while a <game> is open: the answer to its question that they gave, too. Never a subject."},
+                "answer": {"type": "string", "description": "Only beside a wish for something else or a harder one while a <game> is open: the answer to its question that they gave, too. Never a subject."},
                 "minutes": {"type": "number", "description": "Only for timer: the time they said."},
                 "who": {"type": "string", "description": "Only with <waiting>: the first name in this sentence of the child who will listen or play."},
                 "age": {"type": "integer", "description": "Only with <waiting>: that child's age, if this sentence says it."},
