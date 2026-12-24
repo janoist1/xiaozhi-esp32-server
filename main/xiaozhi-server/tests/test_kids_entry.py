@@ -550,7 +550,16 @@ NOTHING_WANTED = (
     "a kvíz unalmas volt", "az akasztófa ijesztő", "miért hívják amőbának", "volt egy jó viccem", "kérek egy szép napot", "anya azt mondta mossunk fogat", "jó a kvíz",
     "általános kérdést szeretnék", "este mossuk a fogunkat", "tanulni kéne de nincs kedvem", "Amőba?", "szeretnék memorizálni egy verset", "kvízműsort szeretnék", "matekot írtunk ma",
     "az iskolában tanuljuk az angolt", "nagyon nehéz volt a dolgozat", "a szobában rend van",
-    "a zongorát kéne gyakorolni", "tanulni kéne")
+    "a zongorát kéne gyakorolni", "tanulni kéne",
+    # Studies and routines: only as the whole sentence.
+    "holnap dolgozat lesz de ne készüljünk rá", "matekozni szeretnék de nem most", "holnap matekozni szeretnék", "inkább játszani mint matekozni szeretnék",
+    "a barátommal matekozni szeretnék", "a húgomnak kéne egy kis gyakorlás matekból", "nincs kedvem de kéne egy kis gyakorlás matekból", "anya azt mondta készüljünk a dolgozatra",
+    "anya kérdezd ki a matekot", "kérdezd ki a matektanárt", "a magyarázatot kéne gyakorolni", "az angolnát kéne gyakorolni", "legyen nemet", "időzónát kérek",
+    "tíz perc szünetet kell tartani", "rakjuk rendbe a szobanövényt",
+    # Other things with the name of a mode in them.
+    "szeretnék egy memóriakártyát", "jó memóriát szeretnék", "kérek egy rejtvényfüzetet", "rejtvényújságot szeretnék", "kvízkönyvet szeretnék", "legyen szótalan", "szótalpat kérek",
+    "memóriahab", "memóriakártya", "memóriával", "rejtvényben", "kvíznek", "matekozott", "matekórát", "nyelvtankönyvet",
+    "csak amőbázunk", "már kvízezünk", "most memóriázunk", "mesét kérek holnap", "mesét szeretnék írni", "szeretnék mesét nézni")
 
 
 def begins(conn, text):  # noqa: F811
@@ -585,23 +594,63 @@ def test_talk_about_a_mode_starts_nothing(idle_conn, text):
     assert begins(idle_conn, text) is None
 
 
-def said_before(conn, text):  # noqa: F811
-    conn.dialogue.dialogue[:] = [NS(role="assistant", content=text)]
+def said_before(conn, *pieces, heard=True):  # noqa: F811
+    """What the robot said in the turn before, in the pieces of its captions. heard: to the end."""
+    conn.previous_sentence_id = conn.sentence_id = "before"
+    conn._spoken_turn = conn.heard_reply = None
+    for piece in pieces:
+        spoken_history.spoken(conn, piece)
+    if heard:
+        spoken_history.finished(conn, "before")
+    conn.sentence_id, conn.turn_count = "now", 1
 
 
 @pytest.mark.parametrize("before, text, wanted", [
-    ("Kvízezni szeretnél?", "Igen, azt!", "quiz"), ("Jaj, de jó! Játsszunk egy amőbát?", "igen", "tictactoe"), ("Kérsz egy találós kérdést?", "Persze, kérek!", "get_riddle"),
-    ("Angolul szeretnél játszani?", "Igen!", "language"), ("Mondjak egy viccet?", "Jó, mondj!", "tell_joke"), ("Szeretnél egy mesét?", "Igen.", "story"),
-    ("Kvízezni szeretnél?", "Nem.", None), ("Kvízezni szeretnél?", "Igen, de előbb iszom.", None), ("Kvízt vagy memóriát szeretnél?", "Igen.", None),
-    ("Szereted a kvízt?", "Igen.", None), ("Kvízezni szeretnél? Az jó móka!", "Igen.", None), ("Kvízezni szeretnél?", "Igen?", None),
+    ("Kvízezni szeretnél?", "Igen, azt!", None), ("Szeretnél egy mesét?", "Igen.", None), ("Mondjak egy viccet?", "Jó, mondj!", None), ("Angolul szeretnél játszani?", "Igen!", None),
+    ("Szereted a kvízt?", "Igen.", None),
     ("Mit játszottatok az oviban?", "Memóriát.", None), ("Mi a kedvenc játékod?", "Amőba.", None), ("Mit játsszunk?", "Memóriát!", "memory"),
-    ("Kvízt vagy memóriát szeretnél?", "Memóriát!", "memory"), ("Melyik a kedvenc tantárgyad?", "Matekot.", None)])
+    ("Kvízt vagy memóriát szeretnél?", "Memóriát!", "memory"), ("Melyik a kedvenc tantárgyad?", "Matekot.", None),
+    ("Mit szeretnél a születésnapodra?", "memóriát", None), ("Mit szeretnél venni a boltban?", "memóriát", None), ("Mesélj, mi volt ma az oviban!", "memóriát", None),
+    ("Mit szeretnél holnap csinálni a suliban?", "matekot", None), ("Mesélj, mit tanultatok ma!", "matekot", None), ("Szerinted kvíz vagy memória a nehezebb?", "memória", None),
+    ("Van memóriajátékod?", "igen", None), ("Van kvízed?", "igen", None), ("Mit szeretnél játszani?", "Amőbát!", "tictactoe")])
 def test_an_answer_belongs_to_the_last_question(idle_conn, before, text, wanted):
     said_before(idle_conn, before)
-    if wanted == "story":
-        assert modes.route(idle_conn, text, None, humor.current_move(idle_conn, text)).story
-    else:
-        assert begins(idle_conn, text) == wanted
+    assert begins(idle_conn, text) == wanted
+
+
+def test_a_bare_name_needs_the_very_last_question(idle_conn):
+    """The server's own replies are not in the dialogue, where an older question still stands last."""
+    question = "Mit játsszunk?"
+    said_before(idle_conn, "Jaj, de jó!", question)
+    assert begins(idle_conn, "Memóriát!") == "memory"
+    idle_conn.dialogue.dialogue[:] = [NS(role="assistant", content=question)]
+    said_before(idle_conn, "Rendben, két perc")
+    assert begins(idle_conn, "Memóriát!") is None
+    said_before(idle_conn, question, heard=False)
+    assert begins(idle_conn, "Memóriát!") is None  # Cut off.
+
+
+@pytest.mark.parametrize("offer, stop", [("Kvízezni szeretnél?", "Elég!"), ("Kérsz egy találós kérdést?", "Feladom!"), ("Játsszunk egy amőbát?", "Hagyjuk abba!")])
+def test_a_yes_after_the_end_restarts_nothing(talk, offer, stop):  # noqa: F811
+    real, _, say = talk
+    real.kids_asked = True
+    kind = {"Elég!": "quiz", "Feladom!": "riddle"}.get(stop, "tic_tac_toe")
+
+    def hear(text):
+        spoken_history.spoken(real, text)
+        spoken_history.finished(real, real.sentence_id)
+    say("Unatkozom.", offer)
+    hear(offer)
+    say("Igen, azt!", [("start_mode", dict(kind=kind))])
+    play(real)
+    assert real.active_riddle and any(m.role == "tool" for m in real.dialogue.dialogue)  # The history tells that the offer was taken.
+    hear(real.said[-1])
+    say(stop)
+    play(real)
+    assert real.said and state.open_game(real) is None
+    hear(real.said[-1])
+    say("Jó.", "Mihez van kedved?")
+    assert real.llm.response_with_functions.called and state.open_game(real) is None
 
 
 def test_a_bare_name_leaves_an_open_game_alone(idle_conn):

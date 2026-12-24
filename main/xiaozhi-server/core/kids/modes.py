@@ -116,13 +116,10 @@ def _route(conn, query, speaker, move, asked):
                 move = humor.RiddleMove(tool)
                 plan = replace(plan, move=move)
         if move.action == "ordinary" and not asked and not story and (named := _named(conn, text)):
-            if named == "tale":
-                found = enter(conn, services, move, "story", who.resolve(conn, services, text, speaker, request=True), _ANY_TALE)
-                return replace(found, story=True, request=_ANY_TALE) if found.move.action == "ordinary" else found
-            move = humor.RiddleMove("game", game=games.Request(wanted=named)) if named in games.NAMES or languages.is_request(named) else humor.RiddleMove(named)
+            move = humor.RiddleMove("game", game=games.Request(wanted=named)) if named in games.NAMES else humor.RiddleMove(named)
             plan = replace(plan, move=move)
-        if move.action == "ordinary" and not asked and (wish := board_offer.waiting(conn)) and isinstance(wish.what, games.Request) and level.wanted(text) and quiz.goes_on(text):
-            move = humor.RiddleMove("game", game=games.Request(wanted=wish.what.wanted, robot_first=wish.what.robot_first))  # "Nehezebbet!", for the game that waits.
+        if move.action == "ordinary" and not asked and (wanted := board_offer.waiting(conn)) and isinstance(wanted.what, games.Request) and level.wanted(text) and quiz.goes_on(text):
+            move = humor.RiddleMove("game", game=games.Request(wanted=wanted.what.wanted, robot_first=wanted.what.robot_first))  # "Nehezebbet!", for the game that waits.
         if move.action == "ordinary" and not asked and not story and (done := state.wants_next(conn, text)):
             move = humor.RiddleMove("quiz") if isinstance(done, quiz.Quiz) else humor.RiddleMove("game", game=games.again(done))
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
@@ -156,13 +153,9 @@ def _route(conn, query, speaker, move, asked):
         return plan  # Never cost the child the riddle or the tale.
 
 
-_ANY_TALE = "Kérek egy mesét!"
-
-
 def _named(conn, text):
-    """The mode of a bare name ("Memóriát!") or of a yes to our own offer, when nothing else is open and the last question allows it."""
-    if found := languages.accepted(conn, text):
-        return None if languages.is_request(found) and not languages.speakable(conn) else found
+    """The mode of a bare name ("Memóriát!"), when nothing else is open and the last question allows it. Never of a yes to an offer of the model: the
+    history would still end with its offer, and the model would start the mode again after its end."""
     words = "" if "?" in text else humor.request_words(who.request_only(text) or text)
     return kind if (kind := wish.bare(words)) and languages.fits(conn, kind) else None
 

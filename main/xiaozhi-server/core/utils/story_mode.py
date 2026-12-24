@@ -27,7 +27,7 @@ _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", 
 # asks_tale() works on folded words. Do not grow these lists for new wordings: the model understands the rest.
 _ASKS = re.compile(r"\b(?:(?:el)?mesel(?:j|nel|jel|hetnel|sz)|mond(?:j|jal|anal)|kerek|kerunk|kernek|(?:szeretnek|szeretnenk|akarok)(?! meselni)|johet|legyen|halljunk|hallgassunk"
                    r"|tudsz|tudnal|olvass|olvasnal)\b")
-_NAMED = r"\w*mes(?:s?e(?:t|ket)|it)\b(?! (?:kell )?irn)"  # "Szeretnék mesét írni."
+_NAMED = r"\w*mes(?:s?e(?:t|ket)|it)\b(?! (?:\w+ )?(?:irn|nezn|holnap))"  # "Szeretnék mesét írni."
 _STORIES = r"(?:tortenetet|sztorit|legendat|mondat|balladat)\b(?! (?:a )?(?:magadrol|rolad|napodrol))"
 _TALE = re.compile(rf"\b{_NAMED}|\bmeselj\w* (?:\w+ ){{0,4}}{_STORIES}")
 # Recognition often writes no marks, so a "nem" belongs to the request only right before it, or with "hogy" and "ha": "Nem tudok aludni mesélj

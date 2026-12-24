@@ -55,7 +55,7 @@ _REQUEST = re.compile(
 )
 _THANKS = re.compile(r"\b(?:koszonom|koszi)\b")
 _POLITE = re.compile(r"\b(?:kerlek(?: szepen)?|(?<=kerek )szepen|legyszi(?:ves)?|legy ?szives|mikrobi|robi|nekem)\b")
-_AGAIN = re.compile(r"(?:(?:na|jo|igen|akkor) )*(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
+_AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
 OFFER_YES = frozenset({"igen", "kerek", "jo", "persze"})
 HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?(?:kis )?(?:tippet|segitseget))?")
 OFFER_NO = frozenset({"nem", "nem kerek", "ne aruld el"})

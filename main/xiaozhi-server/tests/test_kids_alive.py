@@ -1575,10 +1575,25 @@ def test_the_model_is_told_that_an_unknown_place_is_no_move():
     (question, "Hú, ezt tudom! Nyolc, mert azt tanultuk a suliban!", "quiz_right"), (question, "nyolc mert láttam a tévében", "quiz_right"),
     (tictactoe, "B2, mert az a közepe!", "game_move"), (question, "Nyolc, mert fáj a hasam.", "game_talk"), (question, "Nyolc, mert félek.", "game_talk"),
     (question, "Nyolc, mert azt tanultuk, de lehet, hogy hat.", "game_talk"), (question, "Nyolc, mert láttam! Miért kérdezed?", "quiz_right"),
-    (question, "Nyolc, mert láttam, hogy meghalt a pók.", "game_talk")])
+    (question, "Nyolc, mert láttam, hogy meghalt a pók.", "game_talk"), (question, "hat mert azt tudom és most elég volt", "game_talk"),
+    (question, "nyolc mert tudom és most már hagyjuk abba", "game_talk"), (question, "nyolc mert azt tanultuk kapcsold fel a lámpát", "game_talk"),
+    (question, "Nyolc, mert azt tanultuk, és kérek inni!", "game_talk"), (question, "hat mert azt tanultuk vagyis a nyolc", "game_talk"),
+    (question, "hat mert azt tanultuk jaj mégse", "game_talk"), (question, "Nyolc, mert láttam apát sírni.", "game_talk"),
+    (question, "nyolc mert láttam apa megverte a kutyát", "game_talk"), (tictactoe, "B2 mert azt tanultuk vagyis C3", "game_talk"),
+    (memory, "kettő mert láttam és öt", "game_talk")])
 def test_a_reason_changes_no_answer(make, text, action):
     game = replace(make(), cells=(None,) * 9) if make is tictactoe else make()
     assert humor.current_move(player(game), text).action == action
+
+
+def test_trouble_after_a_finished_round_starts_no_other():
+    for game in (question(solved=True), tictactoe(over=True)):
+        assert humor.current_move(player(game), "igen mert láttam apát sírni").action not in ("quiz", "game")
+
+
+@pytest.mark.parametrize("text", ["na még egyet", "jó még egyet", "igen még egyet"])
+def test_an_open_riddle_is_not_dropped(text):
+    assert humor.current_move(player(riddle()), text).action not in ("get_riddle", "game")
 
 
 @pytest.mark.parametrize("text", ["Játsszunk még egyet!", "Még egy kört!", "Igen, szeretnék!", "Na még egyet!"])
