@@ -57,7 +57,7 @@ from core.kids import board_offer, boards as kids_boards, entry as kids_entry, g
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
-from core import direct, thinking_filler
+from core import direct, early_start, thinking_filler
 from core.utils import llm_select, thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
@@ -260,6 +260,7 @@ class ConnectionHandler:
 
         # 为每个连接单独管理声纹识别
         self.voiceprint_provider = None
+        self.early_draft = self.early_reader = None
 
         # vad相关变量
         self.client_audio_buffer = bytearray()
@@ -1865,7 +1866,10 @@ class ConnectionHandler:
 
             messages, advertised_tools = llm_request.messages(self, self.dialogue, current_sentence_id, functions, memory_str, speaker_for_system)
             if functions is not None:
-                llm_responses = direct.responses(self, query, depth, current_sentence_id, functions) or self.llm.response_with_functions(
+                llm_responses = direct.responses(self, query, depth, current_sentence_id, functions)
+                if llm_responses is None and depth == 0:
+                    llm_responses = early_start.adopt(self, messages, functions, self.logger.bind(tag=TAG))
+                llm_responses = llm_responses or self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,
                 )
             else:

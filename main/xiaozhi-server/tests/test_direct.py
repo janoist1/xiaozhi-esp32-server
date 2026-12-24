@@ -318,3 +318,10 @@ def test_after_a_failure_or_a_look_the_model_may_still_think(name, arguments, re
 def test_while_a_tool_runs_the_phrase_says_what_happens(name, ran, key):
     said, delays, _ = around(name, ActionResponse(Action.REQLLM, "Elindult."), ran=ran, during=True)
     assert (said in lines.catalog()[key]) if key else (said is None and delays[1] == pytest.approx(1.5, abs=0.1))
+
+
+def test_a_direct_answer_is_decided_before_an_early_draft(house):
+    real, say, *_ = house
+    with patch.object(sys.modules["core.early_start"], "adopt") as adopt:
+        say("Mennyi az idő?")
+        assert told(real).endswith(" van.") and not adopt.called

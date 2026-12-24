@@ -96,7 +96,7 @@ class Sandbox:
             gateway=self.services.base + "/v1", home=f"{self.services.base}/home/{self.name}")
         (self.data / ".config.yaml").write_text(config, encoding="utf-8")
         # A clean environment: no key of the parent process can reach the server.
-        env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "TZ", "DYLD_FALLBACK_LIBRARY_PATH") if key in os.environ}
+        env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "TZ", "DYLD_FALLBACK_LIBRARY_PATH", "EARLY_START") if key in os.environ}
         env |= {"AI_ROBOT_ADMIN_PORT": str(self.admin_port), "PYTHONDONTWRITEBYTECODE": "1"}
         self.log = open(self.folder.parent / "server.log", "ab")
         self.process = await asyncio.create_subprocess_exec(

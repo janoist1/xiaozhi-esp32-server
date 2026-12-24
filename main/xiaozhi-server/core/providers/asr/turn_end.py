@@ -135,12 +135,37 @@ _SET_PHRASE = re.compile(
     r"(?:(?:igen|nem|jó|oké|ok|persze|aha|rendben|köszönöm|köszi|köszike|kösz|szépen|szia|sziasztok|szió|helló|hello|hali|viszlát|pápá|jó|reggelt|napot|estét|éjt|éjszakát"
     r"|kérek|kérem|kérlek|légyszi|jól vagyok|jól|mindegy|semmi|semmit|nem tudom|jöhet|mehet|még egyszer|még egyet)(?: |$))+")
 _SKIPPED = GREETINGS | FILLERS | {"és", "de", "akkor", "most", "inkább", "kérlek", "légyszi", "légyszíves", "oké", "igen", "nem", "egy", "kicsit", "még", "a", "az", "ezt", "azt"}
-_NO_ORDER = {"tej", "haj", "baj", "vaj", "olaj", "fáj", "zaj", "száj", "díj", "karaj", "papagáj", "föld", "zöld", "kezd", "küld", "kard", "térd", "friss", "kiss", "éj", "ej", "jaj", "juj", "héj", "táj", "máj", "éhes"}
-_ORDER = re.compile(r"\w+(?:j|j[áé]l|gy[áé]l|junk|jünk|zunk|zünk|ssunk|ssünk|zz|ss|ts|jatok|jetek|[bdglnrszy]d)|gyere|gyertek")
+# "szuper", "hű, de jó", "na jó": a reaction is over at once. Only when nothing else is said.
+_REACTION = re.compile(
+    r"(?:(?:na|hát|de|ez|az|ó|oh|nagyon|tök|olyan|igazán|így|nem|ne|már|jól|van|robi"
+    r"|szuper|klassz|király|remek|nagyszerű|csodás|csodaszép|fantasztikus|szép|jó|vicces|menő|csúcs|állati|izgi|érdekes|furcsa|fura|rossz|kár"
+    r"|h[űú]+(?:ha)?|húha|ejha|azta|wow|jé+|juhé|juhú|hurrá|éljen|naná|ja|aha|haha\w*|fúj|pfuj|jaj|juj|ajaj|bocsi?|bocsánat"
+    r"|értem|tényleg|dehogy(?:is)?|biztos(?:an)?|pontosan|persze|talán|lehet)(?: |$))+")
+_NO_ORDER = {"föld", "zöld", "kezd", "küld", "kard", "térd", "friss", "kiss", "férj", "szomj", "fürj", "éhes"}
+# An order in -j has a consonant before it ("adj", "írj"): "új", "tej", "papagáj" and "olaj" are none. "lőj", "nőj" and "szőj" are.
+_ORDER = re.compile(r"\w*[^\Waáeéiíoóöőuúüű]j|\w+(?:őj|j[áé]l|gy[áé]l|junk|jünk|zunk|zünk|ssunk|ssünk|zz|ss|ts|jatok|jetek|[bdglnrszy]d)|gyere|gyertek")
 _ASKS_FOR = {"kérek", "kérnék", "kérhetek", "kérem", "szeretnék", "szeretném", "szeretnénk", "akarok", "lehet"}
 _WE = re.compile(r"\w+(?:unk|ünk|tuk|tük|juk|jük)")
 # "apa azt mondta, gyere": behind a verb in the past or of saying it is no question or request to us any more
 _TOLD = re.compile(r"\w+(?:t[ae]m?|t[aáeé]l|tunk|tünk|t[ae]k|tuk|tük|dom|dja|dják)|volt\w*|hogy|mert|ha|amikor")
+
+
+# What follows belongs to the clause before it: "mesélj arról, ami tegnap történt".
+_DEPENDS = {"ami", "amit", "amiben", "amiről", "aki", "akit", "akinek", "ahol", "ahová", "ahogy", "amikor", "amíg", "mert", "hogy", "ha", "mintha", "amelyik", "amelyiket", "hiszen", "ugye", "kérlek", "légyszi"}
+_LISTEN = {"figyelj", "figyeljél", "nézd", "nézzed", "várj", "képzeld"}
+# Behind it somebody else's words follow: "anya azt mondta, gyere".
+_SAID = re.compile(r"(?:.* )?(?:azt |így |rám )?(?:mond(?:t[aeá]\w*|ja|ják|tam|tuk)|szólt\w*|kiabál\w*|kiált\w*|kért\w*|kérte\w*|üzen\w*|válaszol\w*)(?: \w+)?")
+
+
+def _deciding(sentence):
+    """The words of the clause that says what the sentence is: the last one that stands by itself."""
+    clauses = [_words(part) for part in re.split(r"[,;:]", sentence) if _words(part)]
+    if any(_SAID.fullmatch(" ".join(clause)) for clause in clauses[:-1]):
+        return _words(sentence)
+    while len(clauses) > 1 and clauses[-1][0] in _DEPENDS:
+        clauses.pop()
+    # "Rajzolj egy házat, egy fát": still the order. "Figyelj, tegnap elestem" is none.
+    return next((clause for clause in clauses if _ORDER.fullmatch(clause[0]) and clause[0] not in _NO_ORDER | _LISTEN), clauses[-1])
 
 
 def tells(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
@@ -149,7 +174,10 @@ def tells(text: str, names: Iterable[str] = DEFAULT_NAMES) -> bool:
     if not parts or parts[-1].endswith("?"):
         return False
     names = {name.lower() for name in names}
-    words = [word for word in _words(parts[-1]) if word not in names]
+    said = " ".join(word for word in _words(parts[-1]) if word not in names)
+    if _REACTION.fullmatch(said):
+        return False
+    words = [word for word in _deciding(parts[-1]) if word not in names]
     said = " ".join(words)
     if not words or _SET_PHRASE.fullmatch(said) or _YOU_ARE.fullmatch(said):
         return False
