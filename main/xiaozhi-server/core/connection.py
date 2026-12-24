@@ -2024,10 +2024,7 @@ class ConnectionHandler:
                                     new_part = self._direct_part(tc, da_text[sent_len:safe_end])
                                     tc["_da_sent"] = safe_end  # Also when it is held back or dropped.
                                     # 清理 delta 中可能泄漏的 JSON 闭合垃圾
-                                    # The filtered stream already contains decoded text. Preserve
-                                    # its spaces so the emitted prefix matches _da_sent exactly.
-                                    if tags is None:
-                                        new_part = self._clean_direct_part(tc, new_part)
+                                    new_part = self._clean_direct_part(tc, new_part)
                                     if new_part:
                                         if self._turn_cancelled(current_sentence_id):
                                             return True
@@ -2155,7 +2152,7 @@ class ConnectionHandler:
                             sent_len = tc.get("_da_sent", 0)
                             remaining, da_response = self._direct_rest(tc, da_response, sent_len)
                             if remaining:
-                                remaining = self._clean_response_garbage(remaining)
+                                remaining = self._clean_direct_part(tc, remaining)
                                 if remaining:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
@@ -2395,12 +2392,9 @@ class ConnectionHandler:
                             if safe_end > sent_len:
                                 new_part = self._direct_part(tc, da_text[sent_len:safe_end])
                                 tc["_da_sent"] = safe_end  # Also when it is held back or dropped, or inside a marker.
-                                # The filtered stream already contains decoded text. Preserve
-                                # its spaces so the emitted prefix matches _da_sent exactly.
                                 if marks:
                                     new_part = marks.push(new_part)  # Before the clean-up, which takes "]]" for JSON.
-                                if tags is None:
-                                    new_part = self._clean_direct_part(tc, new_part)
+                                new_part = self._clean_direct_part(tc, new_part)
                                 if new_part:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
@@ -2499,7 +2493,7 @@ class ConnectionHandler:
                             if marks:
                                 remaining = marks.push(remaining) + marks.finish()
                             if remaining:
-                                remaining = self._clean_response_garbage(remaining)
+                                remaining = self._clean_direct_part(tc, remaining)
                                 if remaining:
                                     if self._turn_cancelled(current_sentence_id):
                                         return True
@@ -2700,16 +2694,15 @@ class ConnectionHandler:
         return call["_talk"].push(text)
 
     def _clean_direct_part(self, call, text):
-        """A piece that is only a space or a quotation mark waits for the next one: alone it would be taken for JSON."""
-        text = call.pop("_blank", "") + text
-        cleaned = self._clean_response_garbage(text)
-        if text and not cleaned:
-            call["_blank"] = text
-        return cleaned
+        """What this piece adds to the clean answer. The pieces together are the text that is kept: a space or a quotation mark at the end, which may
+        be JSON, waits for the next piece."""
+        before = self._clean_response_garbage(call.get("_raw", ""))
+        call["_raw"] = call.get("_raw", "") + text
+        return self._clean_response_garbage(call["_raw"])[len(before):]
 
     def _direct_rest(self, call, text, sent):
         """The end of a direct_answer: (what is still to be said, the whole answer for the history), without self-talk."""
-        rest = call.pop("_blank", "") + self._direct_part(call, text[sent:])
+        rest = self._direct_part(call, text[sent:])
         talk = call["_talk"]
         rest += talk.finish()
         if not talk.dropped:

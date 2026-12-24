@@ -220,7 +220,7 @@ def test_other_forms_of_a_think_tag(tags):
         assert run(f"Szia! {tags[0]}The secret plan. Never closed.", sizes)[0].strip() == "Szia!"
 
 
-def direct(board, text, width=6, before=None, judged=False):
+def direct(board, text, width=6, before=None, judged=False, tags=False):
     """A direct_answer streamed as arguments, without or with an open board: spoken text and what is kept."""
     import json
     from types import SimpleNamespace as NS
@@ -230,6 +230,8 @@ def direct(board, text, width=6, before=None, judged=False):
 
     _, conn = make_connection()
     conn.intent_type, conn.features, conn.system_introduced_speakers = "function_call", {"emoji": False}, set()
+    if tags:
+        conn.config["voiceprint_local"] = {"enabled": True}
     conn.func_handler, stored = Mock(), []
     conn.func_handler.get_functions.return_value = []
     conn.tts.get_tts_text, conn.tts.store_tts_text = lambda sid: "".join(stored) or before, lambda sid, said: stored.append(said)
@@ -278,7 +280,17 @@ def test_a_direct_answer_of_thoughts_only_is_no_silence(board):
 def test_an_ordinary_direct_answer_is_whole(board, width):
     text = "Szia! Jól vagyok, és te? Let me"
     spoken, kept, _ = direct(board, text, width)
-    assert kept == text and "".join(spoken.split()) == "".join(text.split())
+    assert spoken == kept == text
+
+
+@pytest.mark.parametrize("tags", [False, True])
+@pytest.mark.parametrize("board", [False, True])
+@pytest.mark.parametrize("text", ["Az okos lány elment.\n\nMit \"mondott\" (halkan)? \"Szia!\" :) Jó [így]. Vége", "\"}\nAz okos lány", "Az okos\n)\"}}\nlány.\"}}", "Jó :)))))"])
+def test_a_direct_answer_is_spoken_as_it_is_kept(board, text, tags):
+    """However the stream is cut, and JSON garbage at the start, within or at the end is in neither of them."""
+    for width in (*range(1, 14), 5000):
+        spoken, kept, conn = direct(board, text, width, tags=tags)
+        assert spoken == kept == conn._clean_response_garbage(text) and not kept.startswith('"'), width
 
 
 CAT = " A cica is a new drawing, so it replaces the dog.\n\n🙂 Jöjjön egy puha kis cica!\n"
