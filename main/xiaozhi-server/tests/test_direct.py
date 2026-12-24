@@ -344,7 +344,8 @@ def held(house):
         async def run():
             real.loop, real.stop_event, real.asr = asyncio.get_running_loop(), asyncio.Event(), NS(_turn=None)
             await asyncio.to_thread(real.chat, text, current_sentence_id=sid)
-        asyncio.run(run())
+        with patch.dict(sys.modules, {"core.handle.sendAudioHandle": NS(send_tts_message=AsyncMock())}):
+            asyncio.run(run())
     return real, repair, hold, calls, answers
 
 
@@ -427,10 +428,10 @@ def test_a_cancelled_turn_that_comes_late_leaves_nothing(held):
     assert said(real) == before and not real.llm.response_with_functions.called
 
 
-def test_a_tool_that_acts_marks_the_turn(held):
+def test_a_tool_that_acts_closes_the_microphone_first(held):
     real, repair, hold, calls, answers = held
     answers[direct.VOLUME], answers[direct.STATUS] = "true", STATUS
     hold("Hangosabban!", "s2")
-    assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.acted
+    assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.opened
     hold("Mennyi az akkud?", "s3")
-    assert not real._held_turn.acted
+    assert not real._held_turn.opened

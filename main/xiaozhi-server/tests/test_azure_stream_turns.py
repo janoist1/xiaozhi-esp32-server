@@ -274,6 +274,15 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         recognize.assert_not_called()
         self.provider.handle_voice_stop.assert_not_awaited()
 
+    async def test_without_the_repair_a_name_is_a_first_half_like_any_other(self):
+        await self.frame(1)
+        await self.finish(4, "Robi!")
+        self.provider.handle_voice_stop.reset_mock()
+        self.provider.rest._recognize.return_value = ("Success", "Elestem.", "Elestem.", 0, 0, 0)
+        await self.frame(4.6, data=bytes(64000))
+        await self.finish(6.6, "", "Success")
+        self.provider.handle_voice_stop.assert_awaited_once()
+
     async def test_the_second_half_of_a_cut_turn_gets_a_rest_retry(self):
         """It comes right behind words, and the robot was still silent when it began: no echo."""
         await self.frame(1)

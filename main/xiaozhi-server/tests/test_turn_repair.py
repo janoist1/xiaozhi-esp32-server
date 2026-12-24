@@ -45,6 +45,7 @@ class Talk:
         conn.reset_audio_states = conn.asr_audio.clear
         conn.clearSpeakStatus = lambda: setattr(conn, "client_is_speaking", False)
         self.plain = plain
+        self.speaking = False  # Whether the check of a plain turn looks at the robot's own speech, as the real one does.
         self.tasks = []
 
     async def receive(self, message):
@@ -122,7 +123,7 @@ class Talk:
                 patch.object(receive, "handle_user_intent", AsyncMock(return_value=False)), patch.object(receive.follow_up, "check", nothing), \
                 patch.object(receive.routines, "check", nothing), patch.object(receive.board_offer, "check", nothing), patch.object(receive.portal_voice, "check", nothing), \
                 patch.object(receive, "no_voice_close_connect", nothing), patch.object(send, "sendAudio", lambda conn, audios: conn.websocket.send(audios)), \
-                patch.object(early_start, "plain", lambda conn, text: "" if self.plain is True or text not in self.plain else self.plain[text] if isinstance(self.plain, dict) else "routed"):
+                patch.object(early_start, "plain", lambda conn, text: "speaking" if self.speaking and conn.client_is_speaking and not repair.waiting(conn) else "" if self.plain is True or text not in self.plain else self.plain[text] if isinstance(self.plain, dict) else "routed"):
             asyncio.run(self.play(until))
         return self
 
@@ -192,10 +193,15 @@ def test_words_that_vanish_bring_the_first_half_back():
     assert [text for _, text in talk.asked] == [FIRST[2], FIRST[2]]
 
 
-def test_a_tool_that_acted_runs_once_and_nothing_is_joined():
-    talk = Talk(FIRST, (3.6, 4.6, SECOND), tool="board_show").run()
-    assert talk.ran == ["board_show", "board_show"] and [text for _, text in talk.sounded] == [SECOND]  # The second one belongs to the second turn.
-    assert talk.history[0] == ("user", FIRST[2]) and ("user", SECOND) in talk.history
+def test_a_tool_that_acts_closes_the_microphone_and_is_never_cut_off():
+    talk, off = (Talk(FIRST, (3.6, 4.6, SECOND), tool="board_show", reply=4, on=on).run() for on in (True, False))
+    assert talk.ran == ["board_show"] and talk.history == off.history == [("user", FIRST[2]), ("assistant", "Hű!")]
+    assert talk.times("sound") == off.times("sound") and talk.times("tts", "start")[0] < 3.6
+
+
+def test_a_television_does_not_silence_the_robot():
+    talk = Talk(FIRST, *((3.0 + 3 * i, 4.0 + 3 * i, f"Most a hírek {i}.") for i in range(6))).run(until=22)
+    assert talk.asked[2][1] == f"{FIRST[2]} Most a hírek 0. Most a hírek 1." and talk.sounded[0][1] == talk.asked[2][1]
 
 
 def test_a_tool_that_only_reads_may_be_asked_again():
@@ -307,6 +313,56 @@ def test_a_cancelled_first_half_is_always_answered(fault, answered):
     assert talk.history == [("user", answered), ("assistant", "Hű!")] and len(talk.sounded) == 1
 
 
+def test_a_robot_that_seems_to_speak_loses_no_first_half():
+    talk = Talk(FIRST)
+    broken(talk)
+    talk.speaking = True
+    assert talk.run(until=20).history == [("user", BOTH), ("assistant", "Hű!")]
+
+
+def test_a_reply_that_never_comes_does_not_swallow_the_question_about_it():
+    talk = Talk(FIRST, (25, 25.8, "Hahó, ott vagy?"))
+    real = talk.answer
+
+    async def answer(text, sid):
+        if text == FIRST[2]:  # Its worker has died.
+            talk.asked.append((talk.now, text))
+        else:
+            await real(text, sid)
+    talk.answer = answer
+    assert [text for _, text in talk.run(until=32).sounded] == ["Hahó, ott vagy?"]
+
+
+def test_a_question_that_comes_too_late_does_not_stop_the_reply():
+    async def rest(turn, frames):
+        for _ in range(125):  # Nothing else moves the clock meanwhile.
+            talk.now = round(talk.now + TICK, 2)
+            for _ in range(30):
+                await real_sleep(0)
+        return "Success", "Hahó, ott vagy?", "Hahó, ott vagy?", 0, 0
+
+    def fail(talk):
+        talk.asr._rest_recognize = rest
+        talk.asr._turn.result.failed = True
+        talk.conn.client_voice_stop = True
+    talk = Talk(FIRST, (3.0, 3.8, ""), at={4.0: fail}, reply=4)
+    talk.run(until=20)
+    assert talk.history == [("user", FIRST[2]), ("assistant", "Hű!")] and not talk.times("tts", "stop")
+
+
+def test_an_abort_before_the_question_is_asked_still_closes_the_microphone():
+    talk = Talk(FIRST)
+    send_on = talk.conn.websocket.send
+
+    async def sending(message):
+        await send_on(message)
+        if isinstance(message, str) and '"stt"' in message:
+            await abort.handleAbortMessage(talk.conn)
+    talk.conn.websocket.send = sending
+    talk.run()
+    assert len(talk.times("tts", "start")) == 1 and talk.times("tts", "start")[0] <= talk.times("sound")[0]
+
+
 def test_words_wrapped_with_a_speaker_are_joined():
     conn = NS(_held_turn=repair.Held("A", None, sid="1", cancelled=True, expects="B"), logger=Mock())
     with patch.object(repair, "_alone", return_value=False):
@@ -360,8 +416,8 @@ def test_the_numbers(stats, tmp_path):
         talk.conn.scope = NS(household="home", legacy=True)
         talk.run()
     row = json.loads((tmp_path / "turn_stats.json").read_text())["home"]["counts"]
-    assert {field: sum(r[field] for r in row.values()) for field in ("turns", "cut", "joined")} == dict(turns=5, cut=2, joined=1)
-    assert sum(map(sum, (r["pauses"] for r in row.values()))) == 2
+    assert {field: sum(r[field] for r in row.values()) for field in ("turns", "cut", "joined")} == dict(turns=4, cut=1, joined=1)
+    assert sum(map(sum, (r["pauses"] for r in row.values()))) == 1
     assert "Képzeld" not in (tmp_path / "turn_stats.json").read_text()
     stats.reset_cache()
     assert stats.read("home")["counts"] == row and stats.read("other")["counts"] == {}

@@ -565,7 +565,7 @@ class ASRProvider(ASRProviderBase):
         if self.isolated:
             return
         try:
-            house = getattr(getattr(turn.conn, "scope", None), "household", None) or "unknown"
+            house = getattr(getattr(turn.conn, "scope", None), "household", None) or turn_stats.NO_HOUSEHOLD
             if before and cut:
                 turn_stats.add(house, *before[:2], "cut", *(("joined",) if turn_repair.joining(turn.conn, text) else ()), pause=turn.started - before[2])
             elif before and waits and turn.started - before[2] < IMPATIENT_WITHIN:
@@ -757,7 +757,7 @@ class ASRProvider(ASRProviderBase):
             self.cutoffs += 1
             logger.info(f"turn_end: likely cut-off, {turn.started - self._last_word_end:.2f}s after the previous turn "
                         f"({self.cutoffs} on this connection)")
-        if not turn_repair.impatient(fixed):  # "Hahó, ott vagy?" does not come between the two halves.
+        if not self.repair or not turn_repair.impatient(fixed):  # "Hahó, ott vagy?" does not come between the two halves.
             self._last_word_end = now
         marks = getattr(conn, "turn_t", None)
         if isinstance(marks, dict):
@@ -766,7 +766,7 @@ class ASRProvider(ASRProviderBase):
             logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
         turn.raw_text, turn.fixed_text = text, fixed
         if not consent.stale(conn, turn.owner):
-            if not turn_repair.expect(conn, fixed):
+            if not turn_repair.expect(conn, fixed, turn):
                 logger.info("turn repair: the child only waits, the reply is on its way")
                 return
             await self.handle_voice_stop(conn, frames)

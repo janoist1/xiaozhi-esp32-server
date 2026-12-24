@@ -194,6 +194,13 @@ def test_the_numbers_are_those_of_the_household():
     admin(check)
 
 
+def test_a_robot_without_a_household_list_has_its_numbers_too(tmp_path):
+    from core.device_scope import ScopeRegistry
+
+    scope = ScopeRegistry({"selected_module": {}}, tmp_path / "data", tmp_path / "tmp").resolve_robot("02:00:00:00:00:0a")
+    assert scope.household == page.household(NS(scope=None)) == turn_stats.NO_HOUSEHOLD
+
+
 # --- Who can reach it ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", ("/api/turn-end", "/api/turn-stats"))

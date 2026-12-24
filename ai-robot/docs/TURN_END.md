@@ -80,9 +80,10 @@ Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the star
 
 The robot closes its microphone on the message "tts start", not on the first sound. Without the repair the server sends it right after the recognition, so a child who goes on is not heard while the model works. With it the message waits for the first sound (the reply, a waiting phrase or the end of the turn), and until then the robot listens.
 
-- **Words come before the first sound:** the first turn is cancelled, its message leaves the history, and both halves are asked as one text. This can happen several times in a row.
+- **Words come before the first sound:** the first turn is cancelled, its message leaves the history, and both halves are asked as one text. This can happen twice in a row.
 - **Only plain talk is held.** A game, a lesson, a tale, an open question and a command are answered as ever.
-- **A tool that may act** (everything except a short list of tools that only read) waits while a voice is heard. Once one has run, nothing is joined: the first half stays in the history with its result, its unsaid reply is dropped, and the second half is the next turn. Nothing runs twice.
+- **A tool that may act** (everything except a short list of tools that only read) waits while a voice is heard. Then the microphone closes and the turn goes on as without the repair. So nothing runs twice, and nothing that was done is cut off or forgotten.
+- **At most two times in a row.** After that the turn is answered as without the repair: a television never stops talking.
 - **Without a voice nothing waits:** the first sound goes out as soon as it is ready, as without the repair.
 - **Noise** holds a finished reply until it has been quiet for 0.5 s, and for 1.2 s at most. If the recogniser is still working on a voice that has ended, for 3 s at most.
 - **No words after all:** a first half that was cancelled is always answered. If the second one brings no words, is dropped or fails on its way, the first one is asked again after 0.3 s without a voice.

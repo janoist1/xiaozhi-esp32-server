@@ -1,5 +1,5 @@
 """The owner's settings for the end of a turn (tab "Beszédvég"). Server-wide, see core/turn_settings.py."""
-from core import turn_settings
+from core import turn_settings, turn_stats
 
 # In the order of the page: name -> (label, what it means).
 SITUATIONS = {
@@ -99,13 +99,11 @@ _KINDS = {"complete": "Egyéb teljes mondat", "telling": SITUATIONS["telling"][0
 
 
 def household(service):
-    """As the recogniser counts: a robot without a household has its own row."""
-    return getattr(getattr(service, "scope", None), "household", None) or "unknown"
+    """As the recogniser counts."""
+    return getattr(getattr(service, "scope", None), "household", None) or turn_stats.NO_HOUSEHOLD
 
 
 def stats(house):
-    from core import turn_stats
-
     data = turn_stats.read(house)
     rows = []
     for key, counts in data["counts"].items():

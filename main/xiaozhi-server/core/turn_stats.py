@@ -12,6 +12,7 @@ from core.utils.history_store import atomic_json
 
 PATH = "data/admin/turn_stats.json"
 PAUSES = (1.0, 1.5, 2.0, 3.0)  # s; the last bucket holds everything longer
+NO_HOUSEHOLD = "default"  # as core/device_scope.py calls it without a household list
 SAVE_EVERY = 60  # s; a crash loses no more than this
 _FIELDS = ("turns", "cut", "joined", "slow")
 

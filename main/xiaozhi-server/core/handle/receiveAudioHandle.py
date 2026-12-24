@@ -13,7 +13,7 @@ from core.utils.util import audio_to_conn_data
 from core.handle.abortHandle import handleAbortMessage
 from core.handle.intentHandler import handle_user_intent
 from core.utils.output_counter import check_device_output_limit
-from core.handle.sendAudioHandle import send_stt_message, SentenceType
+from core.handle.sendAudioHandle import send_stt_message, send_tts_message, SentenceType
 from core.kids import board_offer, routines  # ai-robot
 from core.log_privacy import error_place  # ai-robot
 from core.utils import follow_up  # ai-robot
@@ -141,6 +141,11 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None, spoken=Fals
     await send_stt_message(conn, actual_text, start=not held)
     if consent.stale(conn, owner):
         return
+
+    if held and turn_repair.lost(conn):
+        await send_tts_message(conn, "start")
+        if consent.stale(conn, owner):
+            return
 
     # 准备开始新会话
     # Publish the new owner before clearing abort or scheduling the worker.

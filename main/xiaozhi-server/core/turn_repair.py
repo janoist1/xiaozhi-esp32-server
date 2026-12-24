@@ -22,6 +22,8 @@ RECOGNISING = 3.0  # s after the end of a voice for its words to come, also from
 NOBODY = 0.3  # s without a voice before a cancelled first half is answered alone
 QUIET = 0.5  # s without a voice and without a word: the same, sooner
 TICK = 0.04
+MAX_JOINS = 2  # so many times a turn is taken back. Then it is answered: a television never stops talking.
+ON_ITS_WAY = 20  # s after the question: a reply that has not come by then is lost, and "hahó" is a turn of its own
 
 # These only look something up and may be asked again. Any other tool counts as acting, also one we do not know.
 _READS = frozenset("self_get_device_status self_camera_take_photo get_departures get_time get_weather get_news_from_newsnow get_news_from_chinanews web_search "
@@ -42,7 +44,6 @@ class Held:
     speaker: object
     sid: str = None
     message: object = None  # its user message in the history
-    acted: bool = False
     opened: bool = False  # the robot was told to speak, its microphone is closed
     went_on: bool = False
     cancelled: bool = False  # to be joined with what comes
@@ -50,6 +51,7 @@ class Held:
     again: bool = False  # nothing came: the first half is asked again as it was
     firsts: tuple = ()  # the held turns that this one was joined from
     guard: object = None  # the task of _answer_anyway()
+    since: float = 0.0
 
 
 def _of(conn):
@@ -59,7 +61,7 @@ def _of(conn):
 def waiting(conn):
     """The robot thinks and still listens: nothing of the reply has sounded."""
     held = _of(conn)
-    return held is not None and held.sid is not None and not held.opened and not held.cancelled
+    return held is not None and held.sid is not None and held.sid == conn.sentence_id and not held.opened and not held.cancelled
 
 
 def drop(conn):
@@ -79,15 +81,20 @@ def _possible(conn, text):
 def begin(conn, text, speaker):
     """Before the reply is asked for. True: "tts start" waits for the first sound."""
     conn._held_turn = None
-    held = Held(text, speaker, firsts=getattr(conn, "_joined_turn", ()))
+    held = Held(text, speaker, firsts=getattr(conn, "_joined_turn", ()), since=time.monotonic())
     try:
-        if not _possible(conn, text):
+        if len(held.firsts) >= MAX_JOINS or not _possible(conn, text):
             return False
     except Exception as exc:  # It must never cost a turn.
         conn.logger.bind(tag=TAG).warning(f"turn repair: not held ({type(exc).__name__})")
         return False
     conn._held_turn = held
     return True
+
+
+def lost(conn):
+    """An abort came between begin() and own(): nobody holds "tts start" back any more, so it must go out now."""
+    return _of(conn) is None
 
 
 def own(conn, sid):
@@ -127,7 +134,8 @@ async def first_sound(conn, sid):
     if not await _silence(conn, held):
         return False
     held.opened = True  # From here on a voice is a new turn, as ever. No await since the last look at the recogniser.
-    if getattr(conn.asr, "_turn", None) is not None:  # Noise: its rest must not become a turn while the robot speaks.
+    if (turn := getattr(conn.asr, "_turn", None)) is not None:  # Noise: its rest must not become a turn while the robot speaks.
+        turn.late = True
         conn.asr.stop_ws_connection()
         conn.reset_audio_states()
     from core.handle.sendAudioHandle import send_tts_message
@@ -137,14 +145,9 @@ async def first_sound(conn, sid):
 
 
 async def may_run(conn, sid, name):
-    """Just before a tool runs. One that acts waits for a voice that is heard now: the child may be changing its mind. False: the turn is over."""
-    held = _of(conn)
-    if held is None or held.sid != sid or held.opened or (name or "") in _READS:
-        return True
-    if not held.acted and not await _silence(conn, held):
-        return False
-    held.acted = True
-    return True
+    """Just before a tool runs. One that acts waits for a voice that is heard now: the child may be changing its mind. Then the microphone
+    closes as it does without the repair, so nobody can cut the tool off halfway or take back what it has done. False: the turn is over."""
+    return (name or "") in _READS or await first_sound(conn, sid)
 
 
 # --- The second half -----------------------------------------------------------------------------------------------------
@@ -167,7 +170,7 @@ async def heard(conn, words):
         return
     held.went_on = True
     try:
-        if held.acted or _began_something(conn, held):
+        if _began_something(conn, held):
             conn.logger.bind(tag=TAG).info("turn repair: the child goes on, but something has begun: two turns")
             return
         held.cancelled = True
@@ -176,6 +179,7 @@ async def heard(conn, words):
         if not hasattr(conn, "_replaced_sids"):
             conn._replaced_sids = deque(maxlen=8)
         conn._replaced_sids.append(held.sid)
+        conn.clearSpeakStatus()  # First: a robot that seems to speak joins nothing.
         conn._spoken_aborted_sid = held.sid
         conn.sentence_id = uuid.uuid4().hex  # Ends the worker: no tool and no sound of it begins any more.
         turn_record.flag(conn, held.sid, "repaired")
@@ -183,7 +187,6 @@ async def heard(conn, words):
         voiceid.invalidate(conn)
         board.hub.interrupt(conn)
         conn.clear_queues()
-        conn.clearSpeakStatus()
         await thinking_look.end(conn)
     except Exception as exc:  # The recogniser goes on, and _answer_anyway() too.
         conn.logger.bind(tag=TAG).warning(f"turn repair: not taken back cleanly ({type(exc).__name__})")
@@ -217,10 +220,10 @@ def joining(conn, text):
     return held is not None and held.cancelled and not _alone(conn, text)
 
 
-def expect(conn, text):
-    """The recogniser hands over what it heard. False: the child only waits for the reply, which is on its way."""
+def expect(conn, text, turn=None):
+    """The recogniser hands over what it heard. False: the child only waits for the reply, which is on its way or has just begun."""
     held = _of(conn)
-    if waiting(conn) and impatient(text):
+    if impatient(text) and (waiting(conn) and time.monotonic() - held.since < ON_ITS_WAY or getattr(turn, "late", False)):
         return False
     if held is not None and held.cancelled:
         held.expects = text
