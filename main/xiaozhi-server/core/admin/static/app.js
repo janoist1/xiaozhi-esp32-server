@@ -121,9 +121,9 @@ async function boards(view) {
   const devices = await api("boards");
   view.append(small("A link birtokában bárki láthatja a táblát. Csak a családdal oszd meg!"));
   if (!devices.length) view.append(empty());
-  for (const {device, name, url, qr, hint, rotate} of devices) {
+  for (const {device, name, url, qr, hint, rotate, paired} of devices) {
     if (!url && !rotate) {
-      view.append(card(title(name || device), small(hint)));
+      view.append(card(title(name || device), small(hint), ...pairedBoards(device, paired)));
       continue;
     }
     const link = url ? Object.assign(el("a", "board-link", url), {href: url, target: "_blank", rel: "noreferrer"}) : small(hint);
@@ -137,8 +137,28 @@ async function boards(view) {
       if (confirm("A régi link érvényét veszti, és a nézők kapcsolata megszakad. Folytatod?"))
         return change("boards/rotate", "POST", {device});
     }, "danger")));
+    if (paired) box.append(small("Az új link csak a régi linket cseréli le. A csatlakoztatott táblák maradnak."));
+    box.append(...pairedBoards(device, paired));
     view.append(box);
   }
+}
+function pairedBoards(device, paired) {  // No list: the feature is off.
+  if (!paired) return [];
+  const unpair = (label, question, path, body) => button(label, async () => {
+    if (!confirm(question)) return;
+    const current = generation;
+    try {
+      await change(path, "POST", body);
+    } catch (error) {  // It is off the board even if that could not be saved yet: show what is there now.
+      if (current === generation) await refresh();
+      showError(error);
+    }
+  }, "danger");
+  if (!paired.length) return [small("Nincs QR-kóddal csatlakoztatott tábla.")];
+  return [el("h3", "", "Csatlakoztatott táblák"),
+    ...paired.map(p => row(el("span", "", p.name), small("csatlakozott: " + p.paired + " · utoljára: " + p.used),
+      unpair("Leválasztás", "Leválasztod ezt a táblát: " + p.name + "?", "boards/unpair", {device, id: p.id}))),
+    row(unpair("Mindet leválasztom", "Leválasztod az összes csatlakoztatott táblát?", "boards/unpair-all", {device}))];
 }
 
 async function drawings(view) {

@@ -123,6 +123,7 @@ def create_app(services, scopes=None, *, ota=None):
     preview_slot = asyncio.Semaphore(1)
     model_slot = asyncio.Semaphore(1)
     portal = getattr(scopes, "portal", None)
+    pairings = getattr(scopes, "pairings", None)
     if portal:
         from core.portal import origin
 
@@ -215,9 +216,15 @@ def create_app(services, scopes=None, *, ota=None):
                        if scope and k == scope.device_id and scope.current()}
         rotate = None
         if request.method == "POST":
-            rotate = request[BODY].get("device")
-            if rotate not in devices:
+            chosen = request[BODY].get("device")
+            if chosen not in devices:
                 raise web.HTTPNotFound()
+            if request.path == "/api/boards/unpair":
+                await pairings.remove(chosen, str(request[BODY]["id"]))
+            elif request.path == "/api/boards/unpair-all":
+                await pairings.remove(chosen)
+            else:
+                rotate = chosen
         rows = []
         for device, info in devices.items():
             if not base:
@@ -231,10 +238,16 @@ def create_app(services, scopes=None, *, ota=None):
             url = f"{base}/board/{token}"
             rows.append(dict(device=device, name=info.get("name"), url=url,
                              qr=await asyncio.to_thread(qr_svg, url)))
+        if pairings:
+            for row in rows:
+                row["paired"] = await pairings.listed(row["device"])
         return web.json_response(rows)
 
     app.router.add_get("/api/boards", boards)
     app.router.add_post("/api/boards/rotate", boards)
+    if pairings:
+        app.router.add_post("/api/boards/unpair", boards)
+        app.router.add_post("/api/boards/unpair-all", boards)
 
     async def sound(request):
         services = request[SERVICE]
