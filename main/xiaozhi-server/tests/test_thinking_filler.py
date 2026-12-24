@@ -60,6 +60,14 @@ async def waiting(here):
     await sent()
 
 
+@pytest.mark.parametrize("since, delay", [(1.0, 3.5), (0.7, 3.8), (2.6, 2.5), (4.6, 2.5), (60, 4.0), (None, 4.0)])
+def test_the_silence_since_the_last_word_counts(since, delay):
+    here = player(turn_t={} if since is None else dict(speech_end=time.monotonic() - since))
+    with patch.object(thinking_filler.threading, "Timer") as timer:
+        thinking_filler.arm(here, "s", "Miért kék az ég?")
+    assert timer.call_args.args[0] == pytest.approx(delay, abs=0.05)
+
+
 # --- The phrase ----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("known, query, key", [
