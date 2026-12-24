@@ -602,7 +602,7 @@ def test_the_demo_keeps_its_words(home):
 
 def test_an_open_board_changes_nothing(home):
     home.open()
-    assert has(home.say("Játsszunk amőbát!"), "ttt.start") and isinstance(home.game, games.TicTacToe)
+    assert has(home.say("Játsszunk amőbát!"), "ttt.start.small") and isinstance(home.game, games.TicTacToe)
     assert "tíz perc" in home.say("Állíts be tízperces időzítőt!") and routines.desk_of(home.real).timer
 
 

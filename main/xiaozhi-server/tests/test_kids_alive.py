@@ -861,8 +861,10 @@ def test_a_taken_cell_says_whose_mark_is_there():
 
 def test_small_children_hear_the_places_only_in_words():
     letters = re.compile(r"\b[ABC][123]\b|betű|szám")
-    for _ in range(20):
-        game, _commit = games.start(NS(), games.Request(band=SMALL, wanted="tictactoe", robot_first=True), True)
+    for n in range(40):
+        known = dict(band=kids.band_for(8), age_unknown=True) if n % 2 else dict(band=SMALL)
+        game, _commit = games.start(NS(), games.Request(**known, wanted="tictactoe", robot_first=True), True)
+        assert "only in words" in state.block(player(replace(game.game, last_move=time.monotonic())))
         texts = [game.text]
         for text in ("Középre!", "Fent balra!", "Lent jobbra!", "Lent balra!"):
             game = humor.current_move(player(replace(game.game, over=False)), text) or game

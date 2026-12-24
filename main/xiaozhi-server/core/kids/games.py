@@ -156,8 +156,8 @@ def cell_name(index):
 
 
 def _small(game):
-    """A child who does not know the letters: the robot names the cells only in words. Older ones hear both."""
-    return (game.band or {}).get("id") == "4-6"
+    """A child who may not know the letters, also one whose age nobody has told: the robot names the cells only in words. Older ones hear both."""
+    return game.age_unknown or (game.band or {}).get("id") == "4-6"
 
 
 def _line(game, key):
@@ -319,7 +319,7 @@ def _listed(names):
 
 def _where_tictactoe(game):
     parts = [f"{owner}: {_listed(held)}." for owner, who in (("A te jeleid", CHILD), ("Az enyéim", ROBOT))
-             if (held := [_SPOTS[i] if _small(game) else cell_name(i) for i, c in enumerate(game.cells) if c == who])]
+             if (held := [_SPOTS[i].replace("középre", "középen") if _small(game) else cell_name(i) for i, c in enumerate(game.cells) if c == who])]
     return " ".join([*parts, game.lines.say(_line(game, "ttt.remind"), **_examples(game))])
 
 

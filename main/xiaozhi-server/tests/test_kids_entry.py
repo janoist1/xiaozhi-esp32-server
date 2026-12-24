@@ -168,7 +168,7 @@ def test_the_model_starts_a_game_in_its_own_turn(talk):
     real.kids_asked = True
     say("Három egy sorbant!", [("start_mode", dict(kind="tic_tac_toe"))])
     assert real.llm.response_with_functions.call_count == 1 and borders(real) == ["FIRST", "LAST"]
-    assert real.said[0] in lines.catalog()["ttt.start"] and real.active_riddle is None and "B2" not in shown(b)
+    assert real.said[0] in lines.catalog()["ttt.start.small"] and real.active_riddle is None and "B2" not in shown(b)
     play(real)
     assert isinstance(real.active_riddle, games.TicTacToe) and "B2" in shown(b)
     kept = json.dumps([vars(m) for m in real.dialogue.dialogue], ensure_ascii=False, default=vars)

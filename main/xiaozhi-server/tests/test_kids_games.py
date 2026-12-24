@@ -394,7 +394,7 @@ def test_game_through_the_chat(live):  # noqa: F811
     play(real)
     assert isinstance(real.active_riddle, games.TicTacToe) and "B2" in shown(b)
     real.chat("B2-re teszek.")
-    assert one_of(said[-1], "ttt.put") and one_of(said[-1], "ttt.turn.teach") and real.active_riddle.cells[4] == "X"
+    assert one_of(said[-1], "ttt.put.small") and one_of(said[-1], "ttt.turn.teach.small") and real.active_riddle.cells[4] == "X"
     play(real)
     assert '"X"' in shown(b) and '"O"' in shown(b)
     real.llm.response_with_functions.assert_not_called()
