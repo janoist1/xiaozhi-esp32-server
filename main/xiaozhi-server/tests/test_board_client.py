@@ -161,7 +161,7 @@ render([{op:"clear"}, {op:"text", id:"scene", text:"🕷️👨‍🍳 Pók a ko
 assert.deepEqual(nodes.copy.children[0].children[0].children, ["🕷️", "👨‍🍳"]);
 assert.equal(nodes.copy.children[0].children[1].children[0], "Pók a konyhában");
 assert.equal(nodes.copy.children[1].className, "number");
-const position = {op:"chess", id:"chess", n:6, fen:"8/8/8/8/8/8/8/8 w - - 0 4", last:"e7e5", check:false, side:"w", legal:["e2e4","b7a8q"], note:"Szia"};
+const position = {op:"chess", id:"chess", n:6, fen:"8/8/8/8/8/8/8/8 w - - 0 4", pos:"0123456789ab", last:"e7e5", check:false, side:"w", legal:["e2e4","b7a8q"], note:"Szia"};
 assert.equal(listeners.message, undefined);  // No game, no frame.
 render([{op:"clear"}, position]);
 assert.equal(nodes.title.textContent, "Sakk");
@@ -190,10 +190,10 @@ assert.equal(sent.length, before);
 assert.equal(told.length, 3);  // What is not possible is answered at once.
 tap("e2", "e4");
 tap("b7", "a8", "q");  // Too fast: the server would end the connection.
-assert.deepEqual(sent.slice(before), [{v:1, tap:"e2e4", n:6}]);
+assert.deepEqual(sent.slice(before), [{v:1, tap:"e2e4", n:6, pos:"0123456789ab"}]);
 clock += 700;
 tap("b7", "a8", "q");
-assert.deepEqual(sent.at(-1), {v:1, tap:"b7a8q", n:6});
+assert.deepEqual(sent.at(-1), {v:1, tap:"b7a8q", n:6, pos:"0123456789ab"});
 const again = told.length;
 sockets[1].frame({v:1, session:"new", seq:1, turn:1, ops:[{op:"clear"}]});  // The answer to a refused tap.
 assert.equal(told.length, again + 1);

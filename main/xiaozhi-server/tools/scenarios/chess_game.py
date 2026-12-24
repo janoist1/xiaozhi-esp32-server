@@ -83,7 +83,8 @@ class Game(Player):
     async def tap(self, move, before):
         """The child taps; the robot, awake, has to say its own move by itself."""
         self.robot.turn = Turn(f"(tapped {move['uci']})")
-        await self.viewer.tap(move["uci"], len(before))
+        seen = next(op for op in self.viewer.items() if op["op"] == "chess")
+        await self.viewer.tap(move["uci"], len(before), seen["pos"])
         turn = await self.robot.wait(12)
         self.result.turns.append((turn, self.viewer.items(), []))
         for _ in range(20):  # The board shows the robot's move a moment after the child's.

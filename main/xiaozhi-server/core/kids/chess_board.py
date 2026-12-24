@@ -6,12 +6,14 @@ one swap). While the robot is asleep the game goes on in silence; nothing here w
 
 A place is (device, binding), as the board's link proved it. What says "worker" may wait for the chess service; everything else runs on the event loop."""
 import asyncio
+import hashlib
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
+from weakref import WeakValueDictionary
 
 from core import board
 from core.agent_policy import allowed
@@ -28,11 +30,17 @@ SAY_WITHIN = 20  # s after a tap; later the robot's move is old news
 RETRY = (5, 60)  # s between two questions to a service that is away, at first and at most
 
 _CLEAR = {"op": "clear"}
-_workers = ThreadPoolExecutor(4, thread_name_prefix="chess-board")
+SHARE = 2  # workers of a pool that one household may have at a time; its other work waits
+
+# A tap may take many seconds when the chess service is slow, so nothing else runs where taps are played.
+_players = ThreadPoolExecutor(8, thread_name_prefix="chess-tap")
+_workers = ThreadPoolExecutor(4, thread_name_prefix="chess-board")  # bringing the stored game to a page
+_judges = ThreadPoolExecutor(2, thread_name_prefix="chess-judge")  # nobody waits for these
+_shares = WeakValueDictionary()  # (pool, household) -> Semaphore
 _robots = {}  # device -> its newest connection
 _tables = {}  # place -> Table
 _taps = set()  # places where a tap is being played
-_looking = {}  # place -> the task that brings the stored game to the board
+_looking = {}  # place -> Look
 _tasks = set()
 
 
@@ -46,6 +54,22 @@ class Table:
     left: bool = False  # the child wanted no other game: the final position goes
     half_at: float = -PAUSE  # when the child's move was shown and the robot's was still to come
     timer: object = None
+
+
+@dataclass
+class Look:
+    """Brings the stored game of a place to its board. One at a time: a worker cannot be called back."""
+    find: object
+    again: asyncio.Event
+    task: object = None
+
+
+async def _in(pool, place, work, *args):
+    key = pool, place[1][1]
+    if (share := _shares.get(key)) is None:
+        share = _shares[key] = asyncio.Semaphore(SHARE)
+    async with share:
+        return await asyncio.get_running_loop().run_in_executor(pool, work, *args)
 
 
 def place_of(conn):
@@ -79,9 +103,14 @@ def _may(conn):
 
 # --- The picture ---------------------------------------------------------------------------------------------------------
 
+def _mark(position):
+    """Of the picture that a tap answers: the number of moves alone may be the same after a move taken back and another one."""
+    return hashlib.sha256(position["fen"].encode()).hexdigest()[:12]
+
+
 def _op(match, position, *, taps=True, note=""):
     mine = taps and match.state == chess.OPEN and position["turn"] == match.colour
-    return dict(op="chess", id="chess", n=len(match.moves), fen=position["fen"], last=match.moves[-1] if match.moves else None, check=bool(position["check"]),
+    return dict(op="chess", id="chess", n=len(match.moves), fen=position["fen"], pos=_mark(position), last=match.moves[-1] if match.moves else None, check=bool(position["check"]),
                 side=match.colour, legal=[m["uci"] for m in position["legal"]] if mine else None, note=note[:200])
 
 
@@ -204,10 +233,13 @@ def seat(place, scopes, config):
 
 def look(place, find):
     """Bring the stored game to a board that shows nothing, or an older position of it. find(): the seat, in a worker."""
-    if (old := _looking.get(place)) and not old.done():
-        old.cancel()
-    task = _looking[place] = asyncio.get_running_loop().create_task(_look(place, find))
-    _keep(task)
+    if (look_ := _looking.get(place)) and not look_.task.done():
+        look_.find = find
+        look_.again.set()
+        return
+    look_ = _looking[place] = Look(find, asyncio.Event())
+    look_.task = asyncio.get_running_loop().create_task(_look(place, look_))
+    _keep(look_.task)
 
 
 def _keep(task):
@@ -215,18 +247,24 @@ def _keep(task):
     task.add_done_callback(_tasks.discard)
 
 
-async def _look(place, find):
+async def _look(place, look_):
     wait, most = RETRY
     while (target := _target(place)) and (_picture(target) or not target.scene.items):
+        look_.again.clear()
         try:
-            found = await asyncio.get_running_loop().run_in_executor(_workers, _stored, place, find)
+            found = await _in(_workers, place, _stored, place, look_.find)
         except service.Unavailable:
-            await asyncio.sleep(wait)
+            try:
+                await asyncio.wait_for(look_.again.wait(), wait)
+            except asyncio.TimeoutError:
+                pass
             wait = min(2 * wait, most)
             continue
         except Exception as exc:
             log.warning("Chess: the board was not set up (%s)", type(exc).__name__)
             return
+        if look_.again.is_set():  # The answer may be older than the last question.
+            continue
         target, conn = _target(place), _robot(place)
         if not found or not target:
             return
@@ -260,25 +298,27 @@ def _stored(place, find):
 # --- A tap ---------------------------------------------------------------------------------------------------------------
 
 def _answer(target, viewer):
-    """A refused tap: this page gets its last picture once more, so that the board there is free again."""
-    if target.seq and not viewer.closed.is_set() and not viewer.queue.full():
+    """A refused tap: this page gets its last picture once more, so that the board there is free again. Without one it frees itself after some seconds."""
+    if target.seen(viewer) and target.answers.allow() and not viewer.closed.is_set() and not viewer.queue.full():
         viewer.queue.put_nowait(target.seq)
 
 
-def tapped(place, target, viewer, uci, n, find):
-    """A tap that the socket has let through. Whatever does not fit the picture is answered without a worker."""
+def tapped(place, target, viewer, uci, n, pos, find):
+    """A tap that the socket has let through. Whatever does not fit the picture is answered without a worker, and takes nothing from the other pages:
+    only the moves that are tried count for the limit of the board."""
     picture = _picture(target)
-    if place in _taps or not picture or picture["n"] != n or uci not in (picture["legal"] or ()):
+    if (place in _taps or not picture or not target.seen(viewer) or (picture["n"], picture["pos"]) != (n, pos) or uci not in (picture["legal"] or ())
+            or not target.taps.allow()):
         _answer(target, viewer)
         return
     _taps.add(place)
-    _keep(asyncio.get_running_loop().create_task(_tap(place, target, viewer, uci, n, find)))
+    _keep(asyncio.get_running_loop().create_task(_tap(place, target, viewer, uci, n, pos, find)))
 
 
-async def _tap(place, target, viewer, uci, n, find):
+async def _tap(place, target, viewer, uci, n, pos, find):
     loop, counts = asyncio.get_running_loop(), False
     try:
-        counts = await loop.run_in_executor(_workers, _play, place, target, viewer, uci, n, find, loop)
+        counts = await _in(_players, place, _play, place, target, viewer, uci, n, pos, find, loop)
     except service.Unavailable as exc:
         log.warning("Chess: the service did not answer (%s)", exc)
     except Exception as exc:
@@ -291,7 +331,7 @@ async def _tap(place, target, viewer, uci, n, find):
         look(place, find)
 
 
-def _play(place, target, viewer, uci, n, find, loop):
+def _play(place, target, viewer, uci, n, pos, find, loop):
     """Worker. Whether the tapped move has become part of the stored game."""
     def linked():
         return board.hub.boards.get(place[0]) is target and not target.revoked and viewer.generation == target.generation
@@ -306,7 +346,7 @@ def _play(place, target, viewer, uci, n, find, loop):
         return False
     position = chess._position(owner, match)
     move = next((m for m in position["legal"] if m["uci"] == uci), None)
-    if move is None or position["turn"] != match.colour or not linked() or not chess.store.claim(key, match):
+    if move is None or _mark(position) != pos or position["turn"] != match.colour or not linked() or not chess.store.claim(key, match):
         return False
     try:
         step = chess._play(owner, match, move, lambda half, known: loop.call_soon_threadsafe(_half, place, half, known))
@@ -323,13 +363,15 @@ def _play(place, target, viewer, uci, n, find, loop):
         text = f"{step.text} {chess.ending(robot, step)}" if step.reviews else step.text
         robot.chess_say = (step.after.moves, text, time.monotonic())
         if step.judged:
-            _workers.submit(_judge, place, robot, step)
+            _judges.submit(_judge, place, robot, step)
     return True
 
 
 def _judge(place, conn, step):
     """Worker. For the talk about the game; the next tap does not wait for it."""
     _private(place)
+    if (now := chess.store.peek(conn.chess_key)) is None or now.moves != step.after.moves:  # The game has gone on.
+        return
     try:
         chess.judged(conn, step)
     except Exception as exc:

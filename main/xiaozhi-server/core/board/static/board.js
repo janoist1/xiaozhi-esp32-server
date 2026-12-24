@@ -354,7 +354,7 @@ function heardChess(event) {
     // The server ends the connection when more than two taps come in a second.
     if (chess.op?.legal?.includes(move) && chess.online && now - chess.tapped > 600) {
       chess.tapped = now;
-      chess.send({tap: move, n: chess.op.n});
+      chess.send({tap: move, n: chess.op.n, pos: chess.op.pos});
     } else tellChess();
   }
 }

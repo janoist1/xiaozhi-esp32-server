@@ -52,6 +52,23 @@ def _continues(old, parts):
     return 2 * len(before & now) > len(before)
 
 
+class Rate(deque):
+    """At most so many in any second and in any minute."""
+
+    def __init__(self, second, minute):
+        super().__init__()
+        self.second, self.minute = second, minute
+
+    def allow(self):
+        now = time.monotonic()
+        while self and self[0] <= now - 60:
+            self.popleft()
+        if len(self) >= self.minute or len(self) >= self.second and now - self[-self.second] < 1:
+            return False
+        self.append(now)
+        return True
+
+
 class Viewer:
     def __init__(self, generation):
         self.generation = generation
@@ -61,7 +78,8 @@ class Viewer:
         self.close_code = 1000
         self.credit = 2
         self.last_resume = time.monotonic()
-        self.taps, self.tapped = deque(maxlen=2), 0
+        self.taps, self.tapped = Rate(2, 60), 0  # A page that sends more is out of order, and its socket is closed.
+        self.sent = ""  # the last frame that went to this page
 
     def allow_resume(self):
         now = time.monotonic()
@@ -73,11 +91,8 @@ class Viewer:
         return True
 
     def allow_tap(self):
-        """At most two in any second."""
-        now = time.monotonic()
-        if len(self.taps) == 2 and now - self.taps[0] < 1:
+        if not self.taps.allow():
             return False
-        self.taps.append(now)
         self.tapped += 1
         return True
 
@@ -105,6 +120,9 @@ class Board:
         self.revoked = False
         self.viewers = set()
         self.resumes = deque()
+        # Shared by all sockets like the resumes, and kept by reset() and renew(): moves that are tried, and frames sent again after a refused tap.
+        # Beyond them a tap is only dropped, because it may come from a page that did nothing wrong.
+        self.taps, self.answers = Rate(2, 30), Rate(6, 60)
         self.reset()
 
     def reset(self, owner=None):
@@ -141,6 +159,10 @@ class Board:
             return False
         self.resumes.append(now)
         return True
+
+    def seen(self, viewer):
+        """Whether this page was sent what the board shows now."""
+        return bool(self.log) and viewer.sent == self.log[-1][2]
 
     def subscribe(self):
         viewer = Viewer(self.generation)

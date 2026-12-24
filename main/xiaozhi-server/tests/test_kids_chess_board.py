@@ -62,8 +62,8 @@ class Page:
         with pytest.raises(asyncio.TimeoutError):
             await self.next(wait)
 
-    async def tap(self, uci, n=None):
-        await self.ws.send_str(json.dumps({"v": 1, "tap": uci, "n": self.chess["n"] if n is None else n}, separators=(",", ":")))
+    async def tap(self, uci, n=None, pos=None):
+        await self.ws.send_str(json.dumps({"v": 1, "tap": uci, "n": self.chess["n"] if n is None else n, "pos": pos or self.chess["pos"]}, separators=(",", ":")))
 
 
 class Room:
@@ -138,7 +138,7 @@ def test_a_spoken_game_is_seen_and_the_childs_move_comes_first(room):
     async def body(r):
         page = await start(r, "e7e5")
         op = page.chess
-        assert op == dict(op="chess", id="chess", n=0, fen=position(())["fen"], last=None, check=False, side="w", legal=[m["uci"] for m in position(())["legal"]], note="")
+        assert op == dict(op="chess", id="chess", n=0, fen=position(())["fen"], pos=chess_board._mark(position(())), last=None, check=False, side="w", legal=[m["uci"] for m in position(())["legal"]], note="")
         assert list(page.scene.items) == ["chess"]
         page.frames.clear()
         assert "e5-re" in await r.say("Gyalog e négy!")
@@ -165,9 +165,9 @@ def test_a_drawing_only_on_request_and_the_game_comes_back(room):
 
 
 def test_the_picture_is_checked():
-    good = dict(op="chess", id="chess", n=0, fen=position(())["fen"], last=None, check=False, side="w", legal=["e2e4"], note="")
+    good = dict(op="chess", id="chess", n=0, fen=position(())["fen"], pos="0123456789ab", last=None, check=False, side="w", legal=["e2e4"], note="")
     Scene().apply([good])
-    for wrong in (dict(n=-1), dict(n=True), dict(n=601), dict(fen="x"), dict(last="e9e4"), dict(check=1), dict(side="x"), dict(legal=["e2"]), dict(legal="e2e4"),
+    for wrong in (dict(n=-1), dict(n=True), dict(n=601), dict(fen="x"), dict(pos="0123"), dict(pos=1), dict(last="e9e4"), dict(check=1), dict(side="x"), dict(legal=["e2"]), dict(legal="e2e4"),
                   dict(note="x" * 201), dict(note=None), dict(more=1)):
         with pytest.raises(Invalid):
             Scene().apply([{**good, **wrong}])
@@ -183,7 +183,7 @@ def test_two_hundred_half_moves_stay_within_the_limits(room):
         r.service.repeats = 4
         page = await start(r, *line[1::2] * 50)
         for n in range(0, 200, 2):
-            r.board.times.clear(), next(iter(r.board.viewers)).taps.clear()
+            r.board.times.clear(), next(iter(r.board.viewers)).taps.clear(), r.board.taps.clear()
             await page.tap(line[n % 4])
             await page.until(lambda op: op["n"] == n + 2)
             assert r.board.seq <= 120 and r.board.log_bytes <= 512 * 1024
@@ -295,6 +295,195 @@ def test_a_flood_closes_the_socket(room):
         while isinstance(code := await page.next(), dict):
             pass
         assert code == 4008 and r.stored().moves == ()
+    room(body)
+
+
+async def pause(s):
+    await asyncio.to_thread(threading.Event().wait, s)
+
+
+def test_more_pages_and_new_sockets_get_no_more_taps(room, monkeypatch):
+    """The limit belongs to the board. A page that did nothing wrong keeps its socket, and what is refused costs no work."""
+    tried = []
+
+    async def tap(place, target, viewer, *rest):  # A move that is refused by the worker, so that the picture stays.
+        tried.append(viewer)
+        chess_board._taps.discard(place)
+        chess_board._answer(target, viewer)
+    monkeypatch.setattr(chess_board, "_tap", tap)
+
+    async def body(r):
+        pages = [await start(r), await r.open(), await r.open()]
+        for page in pages[1:]:
+            await page.until(lambda op: op and op["n"] == 0)
+        for page in pages * 2:
+            await page.tap("e2e4")
+            await pause(0.02)
+        assert len(tried) == 2 and len(r.board.viewers) == 3
+        for page in pages[1:]:
+            await page.ws.close()
+        await pause(0.05)
+        asked = len(r.service.asked)
+        since = time.monotonic()
+        for _ in range(7):  # The board lets ten pages in a minute ask for its picture.
+            page = await r.open()
+            await page.until(lambda op: op and op["n"] == 0)
+            await page.tap("e2e4"), await page.tap("e2e4")
+            await pause(0.01)
+            await page.ws.close()
+        assert len(tried) <= 4 + 2 * (time.monotonic() - since) and len(r.service.asked) - asked <= 7  # Only what each new page asks for itself.
+    room(body)
+
+
+def test_the_taps_of_a_minute(room, monkeypatch):
+    clock, real = [1000.0], time.monotonic
+    monkeypatch.setattr(board, "time", NS(monotonic=lambda: clock[0] + real(), time=time.time))
+    limit = board.Rate(2, 30)
+    assert sum([limit.allow() for _ in range(5)]) == 2
+    for _ in range(40):
+        clock[0] += 1.1
+        limit.allow()
+    assert len(limit) == 30 and not limit.allow()
+    clock[0] += 30
+    assert limit.allow()
+
+    async def body(r):
+        page = await start(r)
+        while r.board.taps.allow() or len(r.board.taps) < 30:
+            clock[0] += 1.1
+        r.board.renew(), r.board.reset(r.board.owner)  # A new session gives no new taps.
+        await r.say("Hol tartunk?")
+        await page.until(lambda op: op is None)
+        await page.until(lambda op: op and op["n"] == 0)
+        clock[0] += 1.1
+        await page.tap("e2e4")
+        await page.next()  # Refused, and the board there is free again.
+        assert r.stored().moves == () and len(r.board.viewers) == 1
+        clock[0] += 60
+        r.service.plays[:] = ["e7e5"]
+        await page.tap("e2e4")
+        await page.until(lambda op: op["n"] == 2)
+    room(body)
+
+
+def test_what_never_fits_takes_nothing_from_the_others_and_is_not_answered_for_ever(room, monkeypatch):
+    clock, real = [1000.0], time.monotonic
+    monkeypatch.setattr(board, "time", NS(monotonic=lambda: clock[0] + real(), time=time.time))
+
+    async def body(r):
+        page, noisy = await start(r, "e7e5"), await r.open()
+        await noisy.until(lambda op: op and op["n"] == 0)
+        seen, asked, r.board.answers.minute = len(noisy.frames), len(r.service.asked), 10
+        for _ in range(61):
+            clock[0] += 0.9
+            await noisy.tap("e2e5")
+            await pause(0.005)
+        while isinstance(code := await noisy.next(), dict):
+            pass
+        assert code == 4008 and len(noisy.frames) - seen <= 11 and len(r.service.asked) == asked
+        await page.tap("e2e4")
+        await page.until(lambda op: op["n"] == 2)
+    room(body)
+
+
+def test_the_same_number_of_moves_but_another_position(room):
+    async def body(r):
+        page = await start(r, "e7e5")
+        await page.tap("e2e4")
+        await page.until(lambda op: op["n"] == 2)
+        old = page.chess["pos"]
+        assert has(await r.say("Visszavonom!"), "chess.undo.two")
+        r.service.plays[:] = ["d7d5"]
+        await r.say("Gyalog d négy!", "-")
+        await page.until(lambda op: op["last"] == "d7d5")
+        r.service.plays[:] = ["b8c6"]
+        assert "g1f3" in page.chess["legal"] and page.chess["n"] == 2
+        await page.tap("g1f3", pos=old)
+        await page.next()
+        assert r.stored().moves == ("d2d4", "d7d5")
+        # The picture is behind the stored game: the worker compares, too.
+        r.service.plays[:] = ["b8c6"]
+        before = r.stored()
+        r.board.taps.clear()
+        chess.store.swap(r.real.chess_key, before, chess.replace(before, moves=("e2e4", "e7e5")))
+        next(iter(r.board.viewers)).taps.clear()
+        await page.tap("g1f3")
+        await page.until(lambda op: op["last"] == "e7e5")
+        assert r.stored().moves == ("e2e4", "e7e5")
+    room(body)
+
+
+def test_a_socket_without_a_picture_cannot_play(room):
+    async def body(r):
+        page = await start(r, "e7e5")
+        ws = await r.http.ws_connect(f"/board/{await links.token('robot')}/live")  # It never asks for the picture.
+        await Page(ws).tap("e2e4", 0, page.chess["pos"])
+        await pause(0.2)
+        assert r.stored().moves == () and not r.board.taps
+        await page.tap("e2e4")
+        await page.until(lambda op: op["n"] == 2)
+    room(body)
+
+
+def test_the_picture_of_a_new_session_or_sent_again_can_be_tapped(room):
+    async def body(r):
+        page = await start(r, "e7e5", "b8c6")
+        await page.tap("e2e5")
+        await page.next()  # Sent again.
+        await page.tap("e2e4")
+        await page.until(lambda op: op["n"] == 2)
+        r.board.seq = chess_board.FRAMES
+        await r.say("Hagyjuk abba!"), await r.say("Folytassuk a sakkot!")
+        session = page.session
+        await page.until(lambda op: op is None)
+        await page.until(lambda op: op and op["n"] == 2)
+        assert page.session != session
+        r.board.taps.clear(), next(iter(r.board.viewers)).taps.clear()
+        await page.tap("d1h5")
+        await page.until(lambda op: op["n"] == 4)
+    room(body)
+
+
+def test_slow_work_of_others_does_not_hold_up_a_tap(room):
+    """Judging and looking run elsewhere, and one household has only its share of the workers that play taps."""
+    gate, foreign = threading.Event(), [(f"d{n}", ("key", "other", "p")) for n in range(12)]
+
+    async def body(r):
+        page = await start(r, "e7e5")
+        slow = [asyncio.create_task(chess_board._in(pool, place, gate.wait, 5)) for place in foreign for pool in (chess_board._players, chess_board._workers)]
+        slow += [asyncio.wrap_future(chess_board._judges.submit(gate.wait, 5)) for _ in range(4)]
+        try:
+            await pause(0.05)
+            since = time.monotonic()
+            await page.tap("e2e4")
+            await page.until(lambda op: op["n"] == 2)
+            assert time.monotonic() - since < 1.5
+        finally:
+            gate.set()
+            await asyncio.gather(*slow)
+    room(body)
+
+
+def test_one_look_at_a_time(room, monkeypatch):
+    busy, most, times, gate = [0], [0], [0], threading.Event()
+
+    def stored_(place, find):
+        busy[0] += 1
+        times[0] += 1
+        most[0] = max(most[0], busy[0])
+        gate.wait(0.1)
+        busy[0] -= 1
+        return None
+    monkeypatch.setattr(chess_board, "_stored", stored_)
+
+    async def body(r):
+        await r.open()
+        place = chess_board.place_of(r.real)
+        for _ in range(20):
+            chess_board.look(place, lambda: r.real)
+            await asyncio.sleep(0.01)
+        await pause(0.4)
+        assert most[0] == 1 and 1 < times[0] < 8 and chess_board._looking[place].task.done()
     room(body)
 
 
@@ -511,17 +700,18 @@ def test_robots_of_two_households_never_meet(room, tmp_path):
 
 
 def test_the_page_may_send_nothing_else(room):
-    good = '{"v":1,"tap":"e2e4","n":3}'
-    assert routes.control(good, taps=True) == ("tap", ("e2e4", 3)) and routes.control(good) is None
-    for bad in ('{"v":1,"tap":"e2e4"}', '{"v":1,"tap":"e2e4","n":-1}', '{"v":1,"tap":"e2e4","n":true}', '{"v":1,"tap":"e2e4","n":601}', '{"v":1,"tap":"e2e4k","n":1}',
-                '{"v":1,"tap":"e2e4\\n","n":1}', '{"v":1,"tap":["e2e4"],"n":1}', '{"v":1,"tap":"e2e4","n":1,"x":1}', '{"v":1,"tap":"e2e4","n":1,"n":1}',
-                '{"v":2,"tap":"e2e4","n":1}', '{"v":1,"undo":1}', '{"v":1,"say":"Szia"}'):
+    good = '{"v":1,"tap":"e2e4","n":3,"pos":"0123456789ab"}'
+    assert routes.control(good, taps=True) == ("tap", ("e2e4", 3, "0123456789ab")) and routes.control(good) is None
+    for old, new in (('"n":3,', ""), (',"pos":"0123456789ab"', ""), (":3", ":-1"), (":3", ":true"), (":3", ":601"), ("e2e4", "e2e4k"), ("e2e4", "e2e4\\n"), ('"e2e4"', '["e2e4"]'),
+                     ("}", ',"x":1}'), ('"n":3', '"n":3,"n":3'), ('"v":1', '"v":2'), ("abcd"[:2], "AB"), ("0123456789ab", "0123456789abc"), ('"0123456789ab"', "1")):
+        assert old in good and routes.control(good.replace(old, new), taps=True) is None, new
+    for bad in ('{"v":1,"undo":1}', '{"v":1,"say":"Szia"}'):
         assert routes.control(bad, taps=True) is None, bad
 
 
 def test_the_model_cannot_draw_a_position(room):
     plugin = importlib.import_module("plugins_func.functions.board_show")
-    ops = [{"op": "clear"}, dict(op="chess", id="chess", n=0, fen=position(())["fen"], last=None, check=False, side="w", legal=["e2e4"], note="")]
+    ops = [{"op": "clear"}, dict(op="chess", id="chess", n=0, fen=position(())["fen"], pos="0123456789ab", last=None, check=False, side="w", legal=["e2e4"], note="")]
 
     async def body(r):
         await r.open()
@@ -549,7 +739,7 @@ def test_without_an_address_the_page_is_as_before(room):
         assert page.status == 200 and "frame-src" not in page.headers["Content-Security-Policy"]
         assert (await r.http.get("/board/chess/view.js")).status == 404
         tablet = await r.open()
-        await tablet.ws.send_str('{"v":1,"tap":"e2e4","n":0}')
+        await tablet.ws.send_str('{"v":1,"tap":"e2e4","n":0,"pos":"0123456789ab"}')
         while isinstance(code := await tablet.next(), dict):
             pass
         assert code == 1000 and not r.service.asked and not r.service.fetched

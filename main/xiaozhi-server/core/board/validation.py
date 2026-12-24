@@ -26,7 +26,7 @@ FIELDS = {
     "grid": "id columns cells marked",
     "draw": "id back parts alt",
     "countdown": "id ends total",
-    "chess": "id n fen last check side legal note",  # Only from the server (core/kids/chess_board.py): board_show refuses it.
+    "chess": "id n fen pos last check side legal note",  # Only from the server (core/kids/chess_board.py): board_show refuses it.
     "highlight": "target part",
 }
 OPTIONAL = {"grid": "headers"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
@@ -42,6 +42,7 @@ MATH = re.compile(r"\\(?:times|div|cdot|frac)(?![A-Za-z])|[0-9A-Za-z+\-*/=×÷·
 
 FEN = re.compile(r"[pnbrqkPNBRQK1-8]{1,8}(?:/[pnbrqkPNBRQK1-8]{1,8}){7} [wb] (?:-|[KQkq]{1,4}) (?:-|[a-h][36]) \d{1,4} \d{1,4}", re.A)
 UCI = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?", re.A)
+POSITION = re.compile(r"[0-9a-f]{12}", re.A)  # the mark of a picture, which a tap sends back
 HALF_MOVES = 600  # the most that the chess service takes
 
 MERGED = 32  # operations in one frame: the server joins the batches of a reply that wait for its first sound
@@ -148,6 +149,7 @@ def chess(op):
     legal, uci = op["legal"], lambda move: isinstance(move, str) and bool(UCI.fullmatch(move))
     require(type(op["n"]) is int and 0 <= op["n"] <= HALF_MOVES, f"n: integer, 0-{HALF_MOVES}")
     require(isinstance(op["fen"], str) and bool(FEN.fullmatch(op["fen"])), "fen: a position")
+    require(isinstance(op["pos"], str) and bool(POSITION.fullmatch(op["pos"])), "pos: 12 hexadecimal digits")
     require(op["last"] is None or uci(op["last"]), "last: a move or null")
     require(type(op["check"]) is bool and op["side"] in ("w", "b"), "check, side: true or false, w or b")
     require(legal is None or isinstance(legal, list) and len(legal) <= 256 and all(map(uci, legal)), "legal: moves or null")

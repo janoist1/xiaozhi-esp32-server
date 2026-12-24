@@ -20,7 +20,7 @@ from core.kids import chess, chess_board
 
 from . import UINT32, chess_view, faces, hub, poses
 from .links import links
-from .validation import ART, HALF_MOVES, UCI, unique_object
+from .validation import ART, HALF_MOVES, POSITION, UCI, unique_object
 
 STATIC = Path(__file__).parent / "static"
 MOODS = faces.moods(ART)
@@ -66,9 +66,9 @@ def control(data, taps=False):
             n = obj.get(key)
             if len(obj) == 2 and type(n) is int and 0 <= n <= UINT32:
                 return key, n
-        if (taps and obj.keys() == {"v", "tap", "n"} and isinstance(obj["tap"], str) and UCI.fullmatch(obj["tap"])
-                and type(obj["n"]) is int and 0 <= obj["n"] <= HALF_MOVES):
-            return "tap", (obj["tap"], obj["n"])
+        if (taps and obj.keys() == {"v", "tap", "n", "pos"} and isinstance(obj["tap"], str) and UCI.fullmatch(obj["tap"])
+                and type(obj["n"]) is int and 0 <= obj["n"] <= HALF_MOVES and isinstance(obj["pos"], str) and POSITION.fullmatch(obj["pos"])):
+            return "tap", (obj["tap"], obj["n"], obj["pos"])
     return None
 
 
@@ -96,6 +96,7 @@ async def send(ws, viewer, board):
                     return
                 if session != board.session or viewer.closed.is_set():
                     break
+                viewer.sent = frame
                 await ws.send_str(frame)
 
 
