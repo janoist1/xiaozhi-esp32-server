@@ -955,6 +955,15 @@ def test_the_note_names_openings_and_repeated_drawings():
     assert len(variety.note(drawn * 3)) < 480
 
 
+def test_the_note_suggests_no_opening_that_was_just_used():
+    def suggested(*texts):
+        return variety.note([m for text in texts for m in drawing(text)] + [message("user", "Rajzolj cicát!")]).partition("in a row")[2]
+
+    assert '"Tessék!" or "Íme!"' in suggested("Máris rajzolok egyet!", "Jön a cica!")
+    assert "Tessék" not in suggested("Jön a cica!", "Tessék!") and "Íme!" in suggested("Jön a cica!", "Tessék!")
+    assert "Íme" not in (told := suggested("Tessék, itt a ház!", "Íme!")) and "Tessék" not in told and "at most a few words, or one remark" in told
+
+
 # --- The timer -----------------------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -1724,6 +1733,27 @@ def test_an_aborted_answer_gives_nobody_the_score_of_another(talk):  # noqa: F81
 
 def test_joy_is_no_trouble():
     assert not remarks.beside(question(), "Nyolc! Megvagy!") and not remarks.beside(question(), "Nyolc! Megvagyok!") and remarks.beside(question(), "Nyolc! Megvágtam a kezem!")
+
+
+@pytest.mark.parametrize("hurt", ["A lábam!", "Jaj, a kezem!", "A fejem!", "Jaj jaj, a hasam!", "Az ujjam!", "Aú, a térdem!", "Jaj a fogam!"])
+def test_a_hurt_body_part_beside_an_answer_is_trouble(hurt):
+    for text in (f"Nyolc! {hurt}", f"{hurt} Nyolc!"):
+        assert remarks.beside(question(), text), text
+    for game, said in ((riddle(), "Csiga!"), (word(), "Kacsa!"), (language(), "A második!"), (tictactoe(), "B2!"), (memory(), "Hármas és négyes!")):
+        assert remarks.beside(game, f"{said} {hurt}"), said
+    assert not remarks.right_beside(question(), f"Nyolc! {hurt} Mesélj egy mesét!")
+
+
+@pytest.mark.parametrize("said", ["A kedvencem!", "Szerintem!", "A tippem!", "A válaszom!", "Az ötletem!", "A számom!", "A barátom!"])
+def test_other_words_of_ones_own_are_no_trouble(said):
+    assert not remarks.beside(question(), f"Nyolc! {said}") and not remarks.beside(riddle(), f"Csiga! {said}")
+
+
+def test_a_body_part_that_is_the_answer_is_no_trouble():
+    heart = asked("Melyik szerved pumpálja a vért?", "a szív", "a tüdő", "a kéz")
+    for text in ("A szívem!", "A szívem! A szívem!", "A kezem!"):
+        assert not remarks.beside(heart, text), text
+    assert remarks.beside(heart, "A szív! A lábam!")
 
 
 def test_a_long_pause_ends_the_score_also_across_the_question(talk):  # noqa: F811

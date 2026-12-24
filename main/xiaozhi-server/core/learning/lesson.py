@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.device_scope import private_logs
-from core.kids.listener import (FAMILY, PROFILE, SAID, UNKNOWN, Listener, Person, age_from_grade, answered_age, bare_number, changes, find_age, heard, introduced,
-                                introduction, known_names, lesson_for, resolve)
+from core.kids.listener import (ADULT, FAMILY, PROFILE, SAID, UNKNOWN, Listener, Person, age_from_grade, answered_age, bare_number, changes, find_age, grown_age, heard,
+                                introduced, introduction, known_names, lesson_for, resolve)
 from core.utils import turn_record
 from core.utils.exit_phrases import _words
 from plugins_func.functions import family_core
@@ -76,6 +76,10 @@ class Lesson:
     question: object = field(default=None, repr=False)  # its message in the dialogue, once it is there
     teaching: bool = True                               # that turn gets the lesson prompt
 
+    @property
+    def adult(self):
+        return self.source == ADULT or grown_age(self.age)
+
 
 def _text(text):
     if isinstance(text, str) and text.lstrip().startswith("{"):
@@ -99,7 +103,8 @@ def _begin(conn, services, text, speaker):
     if not who.household:
         return None
     store, household, scope, subject = services.learning, who.household, getattr(conn, "scope", None), find_subject(text)
-    level = dict(grade=who.grade or grade_for_age(who.age), age=who.age, source=who.source, base=not kids.enabled(conn),
+    age = who.age or (kids.data()["adult_age"] if who.adult else None)  # Of a grown-up the household may know only that: "Anna, anya".
+    level = dict(grade=who.grade or grade_for_age(age), age=who.age, source=who.source, base=not kids.enabled(conn),
                  other=who.person.other and changes(conn, who))
     stranger = who.person.introduced and who.name not in known_names(conn, services)  # Nothing is written down about a visitor.
     if not who.certain or stranger:  # A guess may pick the level of the lesson, nothing else.
@@ -306,10 +311,13 @@ def instruction(lesson, board=False):
     if lesson.ending:
         return ("<lesson>\nThe child wants to stop learning. Agree at once, praise one thing they did in this lesson in one "
                 "short sentence, and do not ask another learning question.\n</lesson>")
-    lines = ["<lesson>", "Learning mode is on: you are practising with a child. It comes before the usual chat style until they want "
+    lines = ["<lesson>", f"Learning mode is on: you are practising with {'an adult' if lesson.adult else 'a child'}. It comes before the usual chat style until they want "
              "something else; if they ask for something else, simply do that."]
     who = f"Child: {_data(lesson.child)}. " if lesson.child else ""
-    if lesson.grade:
+    if lesson.adult:
+        who = f"Adult: {_data(lesson.child)}. " if lesson.child else ""
+        grade = "A grown-up: never ask for a school grade or an age. Begin at once, at a level that fits the topic."
+    elif lesson.grade:
         grade = f"School grade: {lesson.grade} (about {lesson.grade + 6} years old)."
     elif lesson.grade == 0:
         grade = f"Pre-school child, about {lesson.age or 5} years old. They cannot read or write yet."
