@@ -103,15 +103,19 @@ def _may(conn):
 
 # --- The picture ---------------------------------------------------------------------------------------------------------
 
-def _mark(position):
-    """Of the picture that a tap answers: the number of moves alone may be the same after a move taken back and another one."""
-    return hashlib.sha256(position["fen"].encode()).hexdigest()[:12]
+def _mark(match, position):
+    """Of the picture that a tap answers: the number of moves alone may be the same after a move taken back and another one. "Biztosan ezt szeretnéd lépni?"
+    is another picture, too: a second tap confirms only when it was made after the question."""
+    asked = match.options[0] if match.asked == chess.SURE else ""
+    return hashlib.sha256(f'{position["fen"]} {asked}'.encode()).hexdigest()[:12]
 
 
 def _op(match, position, *, taps=True, note=""):
     mine = taps and match.state == chess.OPEN and position["turn"] == match.colour
-    return dict(op="chess", id="chess", n=len(match.moves), fen=position["fen"], pos=_mark(position), last=match.moves[-1] if match.moves else None, check=bool(position["check"]),
-                side=match.colour, legal=[m["uci"] for m in position["legal"]] if mine else None, note=note[:200])
+    arrows, note = chess.arrows(match), note or chess.asking(match, position)
+    return dict(op="chess", id="chess", n=len(match.moves), fen=position["fen"], pos=_mark(match, position), last=match.moves[-1] if match.moves else None, check=bool(position["check"]),
+                side=match.colour, legal=[m["uci"] for m in position["legal"]] if mine else None, note=note[:200],
+                **({"arrows": arrows} if arrows else {}))
 
 
 def _bare(match):
@@ -346,7 +350,7 @@ def _play(place, target, viewer, uci, n, pos, find, loop):
         return False
     position = chess._position(owner, match)
     move = next((m for m in position["legal"] if m["uci"] == uci), None)
-    if move is None or _mark(position) != pos or position["turn"] != match.colour or not linked() or not chess.store.claim(key, match):
+    if move is None or _mark(match, position) != pos or position["turn"] != match.colour or not linked() or not chess.store.claim(key, match):
         return False
     try:
         step = chess._play(owner, match, move, lambda half, known: loop.call_soon_threadsafe(_half, place, half, known))
@@ -357,20 +361,42 @@ def _play(place, target, viewer, uci, n, pos, find, loop):
     finally:
         chess.store.release(key)
     robot = _robot(place)
-    loop.call_soon_threadsafe(_show, place, key, step.after, step.position, "" if robot else step.text)
+    asks = step.after.asked == chess.SURE  # Then the picture says so by itself.
+    loop.call_soon_threadsafe(_show, place, key, step.after, step.position, "" if robot or asks else step.text)
     chess.save(owner)
     if robot is not None and robot is owner:
-        text = f"{step.text} {chess.ending(robot, step)}" if step.reviews else step.text
-        robot.chess_say = (step.after.moves, text, time.monotonic())
+        if step.teaches:  # The next tap does not wait for it, but the robot's words do.
+            loop.call_soon_threadsafe(lambda: _keep(loop.create_task(_in(_workers, place, _teach, place, robot, step))))
+            return True
+        _say(robot, step, chess.ending(robot, step) if step.reviews else "")
         if step.judged:
             _judges.submit(_judge, place, robot, step)
     return True
+
+
+def _say(robot, step, more):
+    robot.chess_say = ((step.after.moves, step.after.asked == chess.SURE), f"{step.text} {more}".strip(), time.monotonic())
+
+
+def _teach(place, robot, step):
+    """Worker. The robot's move with what "tanuló" adds to it."""
+    _private(place)
+    try:
+        more = chess.taught(robot, step)
+    except Exception as exc:
+        log.warning("Chess: nothing added to the answer to a tap (%s)", type(exc).__name__)
+        more = ""
+    if (now := chess.store.peek(robot.chess_key)) and now.moves == step.after.moves:
+        _say(robot, step, more)
+        _judge(place, robot, step)
 
 
 def _judge(place, conn, step):
     """Worker. For the talk about the game; the next tap does not wait for it."""
     _private(place)
     if (now := chess.store.peek(conn.chess_key)) is None or now.moves != step.after.moves:  # The game has gone on.
+        return
+    if (getattr(conn, "chess_judged", None) or ((),))[0] == now.moves:
         return
     try:
         chess.judged(conn, step)
@@ -384,11 +410,11 @@ async def check(conn, have_voice):
         return
     try:
         _refresh(place_of(conn))  # A lesson or another game may have begun or ended.
-        moves, text, since = getattr(conn, "chess_say", None) or ((), "", 0)
+        about, text, since = getattr(conn, "chess_say", None) or ((), "", 0)
         if not text:
             return
         match = chess.store.peek(conn.chess_key)
-        if match is None or match.moves != moves or time.monotonic() - since > SAY_WITHIN:
+        if match is None or (match.moves, match.asked == chess.SURE) != about or time.monotonic() - since > SAY_WITHIN:
             conn.chess_say = None
             return
         from core.kids import routines

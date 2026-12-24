@@ -4,7 +4,8 @@
 
 The child's moves come from the chess service, at the level of --child, and are said in Hungarian in changing forms. After every reply the spoken move of
 the robot is compared with the stored game: what a child hears must be what happened. The rules are the service's; nothing here decides about them.
-With --taps N the first N moves are tapped on the board, through its real socket: the board and the unasked words of the robot must tell the stored game."""
+With --mode tanuló the child asks for hints and reasons and answers "Biztosan ezt szeretnéd lépni?" by a yes, by the same move or by a second tap; with
+--mode dumás the robot talks a lot. In both, too much talk is a problem. With --taps N the first N moves are tapped on the board, through its real socket: the board and the unasked words of the robot must tell the stored game."""
 import argparse
 import asyncio
 import json
@@ -65,10 +66,18 @@ def whole(move):
     return f"{NAMES[move['piece']].capitalize()} {FILES[a]} {OFF[int(b)]} {FILES[c]} {ONTO[int(d)]}."
 
 
+BEGIN = {"": "Sakkozzunk{}!", "tanuló": "Tanítsál sakkozni{}!", "dumás": "Sakkozzunk dumás módban{}!"}
+MOST = {"tanuló": 3, "dumás": 4}  # sentences with a move, "Sakk!" among them
+
+
+def sentences(text):
+    return len(re.findall(r"[.!?…]+(?=\s|$)", text))
+
+
 class Game(Player):
     def __init__(self, args, folder, services):
         super().__init__(dict(name="chess_game", seed={"chess": True}, board=bool(args.taps), steps=[{"say": ""}]), folder, services, speed=20)
-        self.args, self.url, self.problems, self.answers, self.asked, self.end = args, os.environ["CHESS_URL"], [], [], 0, ""
+        self.args, self.url, self.problems, self.answers, self.asked, self.sures, self.end = args, os.environ["CHESS_URL"], [], [], 0, 0, ""
 
     def stored(self):
         found = [json.loads(p.read_text(encoding="utf-8")) for p in self.sandbox.folder.rglob("chess.json")]
@@ -114,8 +123,28 @@ class Game(Player):
         if len(extra) > 1 and not self.end and "vagy" not in turn.reply and not self.stored()["result"]:
             self.problems.append(f"{turn.reply!r}: more than one square")
 
+    async def learn(self, number, before):
+        """What a learner asks between the moves. None of it may change the game, and the third hint has to name a move that can be made."""
+        questions = ["Segíts!", "Még!", "Még!"] if number % 4 == 2 else ["Miért léptél oda?"] if number % 4 == 0 else ["Hogyan lép a huszár?"] if number == 3 else []
+        for question in questions:
+            turn, state = await self.child(question)
+            if not turn.reply or state["moves"].split() != before:
+                self.problems.append(f"{question!r}: {turn.reply!r}, or the game has changed")
+        if len(questions) == 3 and not state.get("arrows"):
+            self.problems.append(f"{turn.reply!r}: no move after three hints")
+
+    async def sure(self, move, state, number):
+        """The answer to "Biztosan ezt szeretnéd lépni?"."""
+        self.sures += 1
+        if state["options"] != move["uci"] and state["options"] != [move["uci"]]:
+            self.problems.append(f"asked about {state['options']}, meant {move['uci']}")
+        before = state["moves"].split()
+        return await (self.tap(move, before) if number <= self.args.taps else self.child("Igen, biztosan!" if self.sures % 2 else whole(move)))
+
     async def _steps(self):
-        turn, state = await self.child("Sakkozzunk, én leszek a fekete!" if self.args.black else "Sakkozzunk!")
+        turn, state = await self.child(BEGIN[self.args.mode].format(", én leszek a fekete" if self.args.black else ""))
+        if state.get("mode", "") != (self.args.mode or "normal"):
+            self.problems.append(f"the mode is {state.get('mode')!r}")
         for _ in range(1, self.args.robot):
             turn, state = await self.child("Játssz erősebben!")
         if state["level"] != self.args.robot:
@@ -132,19 +161,27 @@ class Game(Player):
                 question = QUESTIONS[(number // 3 - 1) % len(QUESTIONS)]
                 turn, state = await self.child(question)
                 self.answers.append((question, turn.reply, ask(self.url, "facts", moves=before)))
+            if self.args.mode == "tanuló":
+                await self.learn(number, before)
             known = ask(self.url, "position", moves=before)
             uci = ask(self.url, "move", moves=before, level=self.args.child)["uci"]
             move = next(m for m in known["legal"] if m["uci"] == uci)
             turn, state = await (self.tap(move, before) if number <= self.args.taps else self.child(said(move, number)))
             for answer in (whole(move), f"{OBJECT[move['promotion'] or 'q'].capitalize()} kérek!"):
-                if state["moves"].split() == before:
+                if state.get("asked") == "sure":
+                    turn, state = await self.sure(move, state, number)
+                elif state["moves"].split() == before:
                     self.asked += 1
                     turn, state = await self.child(answer)
+            if state.get("asked") == "sure":  # After the choice of a promotion.
+                turn, state = await self.sure(move, state, number)
             after = state["moves"].split()
             if len(after) <= len(before):
                 self.problems.append(f"move {number}, {turn.said!r}: not made")
                 break
             self.compare(turn, before, after, move)
+            if self.args.mode and not state["result"] and sentences(turn.reply) > MOST[self.args.mode]:
+                self.problems.append(f"{turn.reply!r}: too much")
         self.end = f"{state['state']}, {state['result'] or 'no result'}, {len(state['moves'].split())} half moves"
         if state["state"] == "over":
             await self.child("Köszönöm, most nem játszom többet.")
@@ -159,6 +196,7 @@ async def main():
     parser.add_argument("--moves", type=int, default=60)
     parser.add_argument("--ask", action="store_true", help="ask about the position now and then, and print the facts beside the answers")
     parser.add_argument("--talk", action="store_true")
+    parser.add_argument("--mode", choices=list(BEGIN), default="", help="tanuló or dumás")
     parser.add_argument("--taps", type=int, default=0, help="so many moves at first are tapped on the board")
     args = parser.parse_args()
     folder = HERE.parents[1] / "tmp" / "scenarios" / datetime.now().strftime(f"%Y%m%d-%H%M%S-chess-{args.child}-{args.robot}")
@@ -179,7 +217,7 @@ async def main():
     if not problems:
         shutil.rmtree(folder / "chess_game" / "sandbox")
     times = sorted(t.first_s for t, _, _ in result.turns if t.first_s is not None)
-    print(f"{'FAIL' if problems else 'PASS'}: {game.end}. {len(result.turns)} exchanges, {game.asked} asked back, {result.calls} model calls, {time.monotonic() - started:.0f} s; "
+    print(f"{'FAIL' if problems else 'PASS'}: {game.end}. {len(result.turns)} exchanges, {game.asked} asked back, {game.sures} asked if sure, {result.calls} model calls, {time.monotonic() - started:.0f} s; "
           f"first sentence {times[len(times) // 2]:.2f} s in the middle, {times[-1]:.1f} s at most" if times else f"FAIL: {problems}")
     for question, reply, facts in game.answers:
         print(f"\n{question}\n  {reply}\n  {in_short(facts)}")

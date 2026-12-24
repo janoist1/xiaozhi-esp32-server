@@ -5,6 +5,9 @@ The chess service (chess_service.py) says what is legal and chooses the robot's 
 about the position has to stand in the facts of the service. Every change, spoken or tapped on the board (chess_board.py), is one swap of a whole Match:
 the stored game is the one before or the one after, never something between.
 
+Four ways to play: normal, csendes (only the moves), tanuló (warnings, hints and reasons, all fixed lines from the service: chess_teach.py, never the model)
+and dumás (the model adds more of its own, never about the position).
+
 turn() and asked() run in a worker of the connection and may wait for the service. kept(), settled(), hints() and wants() only read memory."""
 import json
 import logging
@@ -16,7 +19,7 @@ from dataclasses import asdict, dataclass, field, replace
 
 from core import kids
 from core.agent_policy import CHESS_TOOLS, allowed
-from core.kids import chess_board, chess_moves as said_moves, chess_service as service, games, level, lines, quiz, wish
+from core.kids import chess_board, chess_moves as said_moves, chess_service as service, chess_teach as teach, games, level, lines, quiz, wish
 from core.utils import humor, turn_record
 from core.utils.stop_phrases import fold
 
@@ -29,7 +32,8 @@ RECENT = 1800  # s a game stays in the foreground without a word about it. After
 CLAIM_WAIT = 3  # s a turn waits for a tapped move
 OFFER = 300  # s the question about another game stays open
 LEVELS = range(1, 7)
-NORMAL, QUIET = "normal", "csendes"
+NORMAL, QUIET, LEARN, CHATTY = MODES = "normal", "csendes", "tanuló", "dumás"
+SURE = "sure"
 OPEN, PAUSED, OVER = "open", "paused", "over"
 _UCI = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?")
 _MAX_REQUESTS, _MAX_REQUEST = 5, 80
@@ -44,10 +48,15 @@ class Match:
     requests: tuple = ()  # what the child asked for in this game: "ne segíts"
     state: str = OPEN
     result: str = ""  # won, lost, resigned (all for or by the child), or the kind of the draw
-    asked: str = ""  # what the robot has asked back: resume, promotion, castle, which, or the letter of a piece that needs a square
+    asked: str = ""  # what the robot has asked back: resume, promotion, castle, which, sure, or the letter of a piece that needs a square
     options: tuple = ()  # the moves it asked about
     heard: bool = True  # whether the robot's last move was heard
     moved: float = 0.0  # time.time() of the last move or word about it
+    risk: tuple = ()  # what the move would lose that the robot asks about with "sure", see chess_service.risk()
+    sure_at: int = -6  # how many half moves were made when it last asked so
+    hint: int = 0  # how many hints were given for this position
+    arrows: tuple = ()  # what the board points at in this position: "g1f3"
+    taught: bool = False  # whether this robot has told what is different in "tanuló"
 
 
 @dataclass(frozen=True)
@@ -81,6 +90,7 @@ class Step:
     leaves: bool = False
     begins: bool = False
     remark: bool = False  # the model may add a sentence
+    teaches: bool = False  # the server may add a reason and some praise
     reviews: bool = False  # the review follows
     judged: tuple = ()  # the moves up to the child's one, for the judge
     thought: int = 0  # s
@@ -89,11 +99,14 @@ class Step:
 # --- The stored games ----------------------------------------------------------------------------------------------------
 
 def _loaded(raw):
-    match = Match(**{**raw, "moves": tuple(raw["moves"].split()), "requests": tuple(raw["requests"]), "options": tuple(raw["options"])})
+    match = Match(**{**raw, "moves": tuple(raw["moves"].split()), "requests": tuple(raw["requests"]), "options": tuple(raw["options"]),
+                     **{name: tuple(raw[name]) for name in ("risk", "arrows") if name in raw}})  # A game of an earlier format lacks these.
     turn = "wb"[len(match.moves) % 2]
-    if not (all(_UCI.fullmatch(uci) for uci in (*match.moves, *match.options)) and match.level in LEVELS and match.mode in (NORMAL, QUIET)
+    if not (all(_UCI.fullmatch(uci) for uci in (*match.moves, *match.options)) and match.level in LEVELS and match.mode in MODES
             and match.colour in ("w", "b") and match.state in (OPEN, PAUSED, OVER) and (match.state == OVER or turn == match.colour)
-            and all(isinstance(r, str) for r in match.requests) and isinstance(match.moved, (int, float))):
+            and all(isinstance(r, str) for r in match.requests) and isinstance(match.moved, (int, float))
+            and type(match.sure_at) is int and type(match.hint) is int and match.hint >= 0 and all(re.fullmatch(r"(?:[a-h][1-8]){2}", a) for a in match.arrows)
+            and (match.asked != SURE or len(match.options) == 1 and (match.risk == ("mate",) or service.right_risk(match.risk)))):
         raise ValueError("Invalid game")
     return match
 
@@ -254,7 +267,7 @@ def restore(conn):
 _NAME = wish._name(r"sakk(?: ?jatszma| ?parti)?", r"sakk")
 _COLOUR = re.compile(r"\b(?P<robot>te )?(?:(?:en|szeretnek|akarok|legyek|vagyok|leszek|legyel|vagy|leszel|a|az) )*(?P<colour>feher|fekete)(?:t|k|vel|kel|rel|vel vagyok|babukkal|babuval)?(?: (?:legyek|vagyok|leszek|lenni|legyel|leszel|akarok|szeretnek))*\b"
                      r"|\b(?P<begins>en kezdek|en kezdem|te kezdesz|te kezdj|kezdj te|te kezded|hadd kezdjek|en kezdhetek)\b")
-_BESIDE = re.compile(r"\b(?:csendes(?:en)?|csendben|normal(?:is)?(?:an)?|modban|megint|egyszer|jatszmat|jatszma|partit|parti|(?:egy )?(?:nehez\w*|konny\w*|eros\w*|gyeng\w*)|ellenem|velem|fel)\b")
+_BESIDE = re.compile(r"\b(?:tanulo(?:s)?(?: ?modban)?|dumas(?:an)?(?: ?modban)?|es dumaljunk(?: kozben)?|csendes(?:en)?|csendben|normal(?:is)?(?:an)?|modban|megint|egyszer|jatszmat|jatszma|partit|parti|(?:egy )?(?:nehez\w*|konny\w*|eros\w*|gyeng\w*)|ellenem|velem|fel)\b")
 _GO_ON = re.compile(r"(?:(?:na|jo|oke|akkor|igen|gyere|robi|mikrobi|szeretnem|most) )*(?:folytassuk|folytathatjuk|folytatjuk|folytatni|folytatnam)(?: (?:a|az|most|inkabb|elozo|felbehagyott|sakkot|sakkozast|sakkjatszmat|jatszmat|partit|szeretnem|akarom))*")
 _UNDO = re.compile(r"(?:(?:na|jo|jaj|nem|hopp|bocsi|bocs|kerlek|legyszi|megse|megsem|hadd|inkabb|akkor|en|ezt|azt|az|a|szeretnem|akarom|most|megis|egyet|megint|meg) )*"
                    r"(?:vissza|visszavonom|visszavonnam|visszaveszem|visszavennem|visszavehetem|visszavonhatom|visszavonhatnam|visszavehetnem|visszaleptem|visszalepek|visszalepnek|visszalephetek|visszacsinalom|visszacsinalnam|vedd vissza|vegyuk vissza|vond vissza|vonjuk vissza|csinald vissza|vissza (?:szeretnem|akarom|lehet) v[eo]n+i|visszavonni|visszavenni|lepjunk vissza|lepj vissza)"
@@ -269,6 +282,15 @@ _QUIET = re.compile(r"(?:(?:na|jo|most|akkor|inkabb|kerlek|legyszi|robi|mikrobi|
 _TALKING = re.compile(r"(?:(?:na|jo|most|akkor|inkabb|kerlek|megint|ujra|mar|legyen|jatsszunk|robi|mikrobi|kerek|a) )*(?:normal(?:is)?(?: (?:mod|modot|modban))?|beszelj(?:el)?(?: (?:kozben|megint|ujra|nyugodtan|hozzam))+|beszelhetsz(?: \w+)?)(?: (?:legyen|jatsszunk|kerlek))*")
 _NO_HELP = re.compile(r"(?:(?:na|jo|robi|mikrobi|kerlek|legyszi|de|most) )*(?:ne segits(?:el)?|nem kell segitseg|nem kell segiteni|ne adj (?:tanacsot|tippet|otletet)(?:kat)?|ne sugj(?:al)?|ne aruld el|ne mondd meg|egyedul akarom|magamtol akarom)"
                       r"(?: (?:nekem|semmit|mit lepjek|kerlek|legyszi|most|tobbet|kitalalni|jatszani|hogy mit lepjek))*")
+_TEACH_ME = re.compile(r"(?:(?:na|jo|hat|akkor|most|robi|gyere|szia|szeretnem hogy) )*(?:(?:meg ?)?tanits(?:al|atok)?(?: meg)?(?: engem| minket)?(?: hogy(?:an)? kell)?(?: engem)? sakkozni"
+                       r"|tanuljunk(?: meg)?(?: egyutt)? (?:sakkozni|sakkot|sakkozast)|segits(?:el)? (?:meg ?)?tanulni sakkozni|(?:szeretnek|szeretnem|akarok|akarom) (?:meg ?)?tanulni sakkozni"
+                       r"|(?:szeretnek|akarok) sakkozni (?:meg ?)?tanulni|sakkozni (?:szeretnek|akarok) (?:meg ?)?tanulni)(?: (?:most|egyutt|veled|velem))*")
+_LEARN = re.compile(r"(?:(?:na|jo|most|akkor|inkabb|legyen|legyel|jatsszunk|kerek|a|robi|kapcsolj|valts|at) )*(?:tanulo(?:s)?(?: ?mod\w*)|tanits(?:al)?(?: meg)?(?: engem)?(?: kozben| jatek kozben)?"
+                    r"|tanuljunk kozben|segits(?:el)? tanulni)(?: (?:legyen|kerek|jatsszunk|szeretnek|inkabb|lepjunk|jatszani|kozben|most))*")
+_CHATTY = re.compile(r"(?:(?:na|jo|most|akkor|inkabb|legyen|legyel|jatsszunk|kerek|a|robi|kapcsolj|valts|at) )*(?:dumas(?: ?mod\w*)?|dumaljunk|dumalj(?:al)?|beszelgessunk (?:kozben(?: (?:sokat|tobbet))?|(?:sokat|tobbet)(?: kozben)?)"
+                     r"|beszelj(?:el)? (?:kozben sokat|sokat(?: kozben)?))(?: (?:legyen|kerek|jatsszunk|szeretnek|inkabb|kozben|sokat|is|nyugodtan|most))*")
+_LESS = re.compile(r"(?:(?:na|jo|most|egy|kicsit|kicsivel|picit|robi|lehetne|inkabb|hogy) )*(?:(?:kevesebbet|kevesebb) (?:beszelj|dumalj|beszelsz|beszelnel)(?:el|al)?|(?:beszelj|dumalj)(?:el|al)?(?: (?:egy|kicsit|kicsivel|picit))* kevesebbet"
+                   r"|ne (?:beszelj|dumalj)(?:el|al)? (?:ennyit|annyit|ilyen sokat|olyan sokat|sokat))(?: (?:kozben|most|jo|folyton|mindig))*")
 _REVIEW = re.compile(r"(?:(?:na|jo|akkor|igen|es|szeretnem|robi|mikrobi|gyere) )*(?:(?:nezzuk|beszeljuk|elemezzuk|vegyuk)(?: (?:at|vegig|ki|ujra|meg|a|az|jatszmat|partit|jatekot|lepeseket|lepeseimet|sakkot))*|elemezd(?: (?:ki|a|jatszmat|partit))*|hol rontottam el|mit rontottam el|mi volt a hibam|hogy jatszottam|milyen voltam|ertekeld a jatszmat)(?: (?:most|kerlek))*")
 _RESIGN = re.compile(r"(?:(?:na|jo|akkor|en|inkabb) )*(?:feladom|megadom magam)(?: (?:a|az|ezt|jatszmat|jatekot|partit|robi))*")
 _NEW = re.compile(r"\b(?:uj|ujat|ujra|ujrakezdjuk|elolrol|masikat)\b")
@@ -282,10 +304,22 @@ def wants(conn, text):
     words = humor.request_words(humor._transcript(text))
     if "sakk" not in words:
         return None
+    if _TEACH_ME.fullmatch(words):
+        return dict(colour="", step=0, mode=LEARN, fresh=False)
     found, rest = _colour(words), " ".join(_BESIDE.sub(" ", _COLOUR.sub(" ", words)).split())
     if not wish.asks(rest, _NAME):
         return None
-    return dict(colour=found, step=_step(words), mode=QUIET if re.search(r"csendes|csendben", words) else "", fresh=bool(_NEW.search(words)))
+    return dict(colour=found, step=_step(words), mode=_mode(words), fresh=bool(_NEW.search(words)))
+
+
+def _mode(words):
+    """The way to play that these words name, or ""."""
+    return QUIET if re.search(r"csendes|csendben", words) else CHATTY if re.search(r"\bdum[ae][sl]", words) else LEARN if re.search(r"\b(?:meg ?)?tani[st]|\btanul", words) else ""
+
+
+def answers(conn, text):
+    """Whether the server answers these words about chess by itself although no game is open. Reads only memory."""
+    return bool(wants(conn, text) or url(conn) and not _busy(conn) and teach.topic(humor.request_words(humor._transcript(text)), False))
 
 
 def _colour(words):
@@ -371,9 +405,11 @@ def _from_outside(conn, match, text):
     """No chess in the foreground: only a clear wish begins or resumes it."""
     if wanted := wants(conn, text):
         return start(conn, match, **wanted)
+    words = humor.request_words(text)
+    if not _busy(conn) and (topic := teach.topic(words, False)):
+        return Step(teach.explain(lines.of(conn).say, topic))
     if not match or match.state == OVER or getattr(conn, "lesson", None):
         return None
-    words = humor.request_words(text)
     if _GO_ON.fullmatch(words) and ("sakk" in words or "jatszma" in words or "parti" in words or not _busy(conn)):
         return _resume(conn, match)
     said = said_moves.read(text) if not _busy(conn) else None
@@ -384,24 +420,28 @@ def _from_outside(conn, match, text):
 
 def start(conn, match, *, colour="", step=0, mode="", fresh=False, wanted_level=0):
     if match and match.state != OVER and len(match.moves) > 1 and not fresh:
-        return Step(_say(conn, "chess.unfinished"), match, replace(match, state=OPEN, asked="resume", options=(), moved=time.time()), _position(conn, match))
-    strength = wanted_level or min(max((match.level if match else 1) + step, LEVELS[0]), LEVELS[-1])
-    new = Match(colour=colour or "w", level=strength, mode=mode or NORMAL, moved=time.time())
-    known, teach = service.position(url(conn), ()), lines.of(conn).teach("chess")
+        return Step(_say(conn, "chess.unfinished"), match, replace(match, state=OPEN, asked="resume", options=(), mode=mode or match.mode, moved=time.time()), _position(conn, match))
+    before = match.level if match and (mode != LEARN or match.mode == LEARN) else LEVELS[0]  # Learning begins with the weakest.
+    strength = wanted_level or min(max(before + step, LEVELS[0]), LEVELS[-1])
+    new = Match(colour=colour or "w", level=strength, mode=mode or NORMAL, taught=bool(match and match.taught), moved=time.time())
+    known, explains = service.position(url(conn), ()), lines.of(conn).teach("chess")
     if new.colour == "w":
         text = _say(conn, "chess.start.white")
     else:
         first = service.answer(url(conn), (), new.level, known["legal"])
         new = replace(new, moves=(first["uci"],), heard=False)
         text, known = f'{_say(conn, "chess.start.black")} {_mine(conn, first, known["legal"])}', service.position(url(conn), new.moves)
-    if teach:
-        text = f'{text} {_say(conn, "chess.teach.white" if new.colour == "w" else "chess.teach.black")}'
+    if explains:
+        kind, colour_ = "learn.say" if new.mode == LEARN else "teach", "white" if new.colour == "w" else "black"
+        text = f'{text} {_say(conn, f"chess.{kind}.{colour_}")}'
+    text, new = _introduced(conn, text, new)
     return Step(text, match, new, known, begins=True)
 
 
 def _resume(conn, match):
     known = _position(conn, match)
-    return Step(f'{_say(conn, "chess.resume")} {_where(conn, match, known)}', match, replace(match, state=OPEN, asked="", options=(), heard=False, moved=time.time()), known, begins=True)
+    text, now = _introduced(conn, f'{_say(conn, "chess.resume")} {_where(conn, match, known)}', match)
+    return Step(text, match, replace(now, state=OPEN, asked="", options=(), heard=False, moved=time.time()), known, begins=True)
 
 
 def _where(conn, match, known, then="chess.turn"):
@@ -415,6 +455,8 @@ def _where(conn, match, known, then="chess.turn"):
 
 def _after_end(conn, game, text):
     match, words = game.match, humor.request_words(text)
+    if topic := teach.topic(words, True):
+        return _explained(conn, game, topic)
     if _UNDO.fullmatch(words) and match.result != "broken":
         return _undo(conn, match)
     if _REVIEW.fullmatch(words) and match.result != "broken":
@@ -439,20 +481,35 @@ def _in_game(conn, game, text):
         if _GO_ON.fullmatch(words) or _agrees(text) or words in ("azt", "a regit", "a felbehagyottat"):
             return _resume(conn, match)
         now = match = replace(match, asked="", options=())
+    if match.asked == SURE:
+        if found := _sure(conn, game, text, words):
+            return found
     if _UNDO.fullmatch(words):
         return _undo(conn, game.match)
+    if _LEARN.fullmatch(words) or _TEACH_ME.fullmatch(words):
+        return _moded(conn, game.match, now, LEARN)
     if wanted := wants(conn, text):
         return start(conn, game.match, **wanted)
     if _WHERE.fullmatch(words):
         return Step(_question(conn, match, _position(conn, match)) or _where(conn, match, _position(conn, match)), game.match, replace(now, heard=False))
     if _LEVEL.fullmatch(words) and _step(words):
-        return _leveled(conn, game.match, match.level + _step(words))
+        return _aside(conn, match, _leveled(conn, game.match, match.level + _step(words)))
+    if _LESS.fullmatch(words):
+        return _moded(conn, game.match, now, QUIET if match.mode in (NORMAL, QUIET) else NORMAL, less=True)
     if _QUIET.fullmatch(words):
-        return Step(_say(conn, "chess.quiet"), game.match, replace(now, mode=QUIET))
+        return _moded(conn, game.match, now, QUIET)
+    if _CHATTY.fullmatch(words):
+        return _moded(conn, game.match, now, CHATTY)
     if _TALKING.fullmatch(words):
-        return Step(_say(conn, "chess.normal"), game.match, replace(now, mode=NORMAL))
+        return _moded(conn, game.match, now, NORMAL)
     if _NO_HELP.fullmatch(words):
-        return Step(_say(conn, "chess.nohelp"), game.match, _requested(now, text))
+        return _aside(conn, match, Step(_say(conn, "chess.nohelp"), game.match, _requested(now, text)))
+    if (again := teach.helps_again(words)) or teach.asks_hint(words) or match.hint and teach.asks_more(words):
+        return _helped(conn, game.match, now, again=again and _alone(match))
+    if teach.asks_why(words):
+        return _why(conn, match)
+    if topic := teach.topic(words, True):
+        return _explained(conn, game, topic)
     if _RESIGN.fullmatch(words):
         text = f'{_say(conn, "chess.resigned")} {_say(conn, "game.again")}'
         return Step(text, game.match, replace(now, state=OVER, result="resigned", asked="", options=()))
@@ -496,8 +553,165 @@ def _undo(conn, match):
         return Step(_say(conn, "chess.undo.none"), match, replace(match, moved=time.time()))
     if not count:
         return Step(_say(conn, "chess.undo.none"))
-    before = replace(match, moves=tuple(moves_), state=OPEN, result="", asked="", options=(), heard=True, moved=time.time())
+    before = replace(match, moves=tuple(moves_), state=OPEN, result="", asked="", options=(), heard=True, hint=0, arrows=(), sure_at=min(match.sure_at, len(moves_)), moved=time.time())
     return Step(_say(conn, "chess.undo.one" if count == 1 else "chess.undo.two"), match, before, service.position(url(conn), before.moves))
+
+
+# --- Teaching: the mode "tanuló", and whoever asks -----------------------------------------------------------------------
+
+def _alone(match):
+    """The child has asked for no help in this game."""
+    return any(_NO_HELP.fullmatch(humor.request_words(request)) for request in match.requests)
+
+
+def _perhaps(conn, what, *more):
+    """An answer that only makes the game nicer: without it, it goes on as usual."""
+    try:
+        return getattr(service, what)(url(conn), *more)
+    except (service.Unavailable, service.Illegal) as exc:
+        log.warning("Chess: no %s (%s)", what, type(exc).__name__)
+        return None
+
+
+def _doubt(conn, base, move, moves_):
+    """tanuló: "Biztosan ezt szeretnéd lépni?" before a move that loses something at once, or None. The question is stored, the move is not made. It is not
+    asked again for SURE_REST half moves, so the same move said or tapped again is made."""
+    if base.mode != LEARN or len(moves_) - 1 - base.sure_at < SURE_REST or _alone(base):
+        return None
+    known = _position(conn, base)
+    if said_moves.paths(known["legal"]) == 1 or not (risk := _perhaps(conn, "risk", moves_)):  # Whoever has no choice is not asked.
+        return None
+    new = replace(base, state=OPEN, asked=SURE, options=(move["uci"],), risk=risk, sure_at=len(base.moves), moved=time.time())
+    return Step(asking(new, known, lines.of(conn).say), base, new, known)
+
+
+def asking(match, known, say=None):
+    """The words of the open question about a dangerous move, or "". Without say in its first wording, for the board."""
+    if match.asked != SURE:
+        return ""
+    return teach.warning(say or (lambda key, **slots: lines.catalog()[key][0].format(**slots)), match.risk, [p["piece"] for p in _own(known, match)])
+
+
+def arrows(match):
+    """What the board points at: a dangerous move and what would follow, a hint, or the ways of a piece. [from and to]"""
+    if match.asked == SURE:
+        return [match.options[0][:4], *([match.risk[3] + match.risk[1]] if len(match.risk) == 4 else [])]
+    return list(match.arrows)
+
+
+def _sure(conn, game, text, words):
+    """The answer to "Biztosan ezt szeretnéd lépni?", or None: then it stays open. Another move is a move like any other."""
+    match, known = game.match, _position(conn, game.match)
+    move = next(m for m in known["legal"] if m["uci"] == match.options[0])
+    said, agreed = said_moves.read(text), teach.confirms(words)
+    if agreed or said and said.complete and "?" not in text and move in said_moves.fits(said, known["legal"]):
+        return _play(conn, match, move)
+    if agreed is False or _UNDO.fullmatch(words):
+        return _again(conn, match)
+    return None
+
+
+def _again(conn, match):
+    """The dangerous move is not made."""
+    return Step(_say(conn, "chess.sure.no"), match, replace(match, asked="", options=(), moved=time.time()))
+
+
+def _aside(conn, match, step):
+    """After something else was answered, the open question once more: who cannot read must not wait for a move that was never made."""
+    if match.asked != SURE:
+        return step
+    legal = _position(conn, match)["legal"]
+    return replace(step, text=f'{step.text} {teach.still(lines.of(conn).say, next(m for m in legal if m["uci"] == match.options[0]), legal)}')
+
+
+def _moded(conn, base, now, mode, *, less=False):
+    """Another way to play from now on."""
+    if mode == LEARN:
+        now = replace(now, requests=tuple(r for r in now.requests if not _NO_HELP.fullmatch(humor.request_words(r))))
+        text, now = _introduced(conn, _say(conn, "chess.learn"), replace(now, mode=mode))
+    else:
+        text = _say(conn, {QUIET: "chess.quiet", CHATTY: "chess.chatty"}.get(mode) or ("chess.less" if less else "chess.normal.back" if base.mode in (LEARN, CHATTY) else "chess.normal"))
+    return _aside(conn, base, Step(text, base, replace(now, mode=mode, moved=time.time())))
+
+
+def _introduced(conn, text, match):
+    """In the first game of this robot in "tanuló", one sentence tells what is different."""
+    if match.mode != LEARN or match.taught:
+        return text, match
+    return f'{text} {_say(conn, "chess.learn.new")}', replace(match, taught=True)
+
+
+def _explained(conn, game, topic):
+    """How a piece moves, or what a word of the game means. The board shows the ways of the piece."""
+    text, match, ways = teach.explain(lines.of(conn).say, topic), game.match, ()
+    if topic in said_moves.NAMES and match.state == OPEN:
+        try:
+            ways = teach.ways(topic, _position(conn, match)["legal"])
+        except (service.Unavailable, service.Illegal):
+            pass
+    return _aside(conn, match, Step(text, match, replace(match, arrows=ways, moved=time.time())) if ways and match.asked != SURE else Step(text))
+
+
+def _helped(conn, base, now, again=False):
+    """One more hint for this position: which piece, what for, and only in "tanuló" the move itself."""
+    if again:
+        now = replace(now, requests=tuple(r for r in now.requests if not _NO_HELP.fullmatch(humor.request_words(r))))
+    if _alone(now):
+        return Step(_say(conn, "chess.hint.off"), base, now)
+    if now.asked == SURE:  # They think again.
+        now = replace(now, asked="", options=())
+    say, known = lines.of(conn).say, _position(conn, now)
+    kept_moves, found = getattr(conn, "chess_hint", None) or ((), None)
+    if not found or kept_moves != now.moves:
+        try:
+            found = service.hint(url(conn), now.moves, known["legal"])
+        except (service.Unavailable, service.Illegal) as exc:
+            log.warning("Chess: no hint (%s)", type(exc).__name__)
+            return Step(_say(conn, "chess.hint.away"), base, now)
+        conn.chess_hint = (now.moves, found)
+    move, motives = found
+    steps = teach.steps(say, move, motives, known["legal"], [p["piece"] for p in _own(known, now)], now.mode == LEARN)
+    if now.hint >= len(steps) and now.mode != LEARN:
+        return Step(_say(conn, "chess.hint.enough"), base, now)
+    at = min(now.hint, len(steps) - 1)
+    text = steps[at]()
+    if at == len(steps) - 1 and now.mode == LEARN:
+        now = replace(now, arrows=(move["uci"][:4],))
+    elif at == 0 and lines.of(conn).teach("chess.hint.more"):
+        text = f'{text} {_say(conn, "chess.hint.more")}'
+    if again:
+        text = f'{_say(conn, "chess.help.again")} {text}'
+    return Step(text, base, replace(now, hint=at + 1))
+
+
+def _why(conn, match):
+    """ "Miért léptél oda?": always answered, also when there was nothing behind it."""
+    if not match.moves:
+        return Step(_say(conn, "chess.first"))
+    motives = _perhaps(conn, "why", match.moves)
+    return _aside(conn, match, Step(_say(conn, "chess.why.away") if motives is None else teach.meant(lines.of(conn).say, motives)))
+
+
+SURE_REST = 6  # half moves between two such questions: at most one in three moves
+_EXTRAS = {"why": 4, "praise": 6}  # half moves between two lines of the same kind
+
+
+def taught(conn, step):
+    """tanuló: what follows the robot's move: why it was made, and what was good about the child's. Each a fixed line from the service, seldom, and together
+    never more than two sentences beside the move."""
+    moves_, say, said = step.after.moves, lines.of(conn).say, []
+    past = [(key, at, kind) for key, at, kind in getattr(conn, "chess_extras", ()) if moves_[:at] == key]
+    may = lambda kind: len(moves_) - max((at for _, at, was in past if was == kind), default=-len(moves_) - 9) >= _EXTRAS[kind]  # noqa: E731
+    room = 1 if step.position["check"] else 2
+    if may("why") and not _alone(step.after) and (text := teach.reason(say, _perhaps(conn, "why", moves_) or ())):
+        said.append(("why", text))
+    # No praise for a piece that was taken at once.
+    if len(said) < room and may("praise") and moves_[-1][2:4] != step.judged[-1][2:4]:
+        text = teach.praise(say, _perhaps(conn, "why", step.judged) or ())
+        if text and judged(conn, step) in ("best", "good"):
+            said.append(("praise", text))
+    conn.chess_extras = [*past, *((moves_, len(moves_), kind) for kind, _ in said)][-10:]
+    return " ".join(text for _, text in said)
 
 
 # --- A move --------------------------------------------------------------------------------------------------------------
@@ -506,6 +720,8 @@ def _answered(conn, game, match, text):
     """The answer to what the robot has asked back, or None. A whole move of another kind counts as that move."""
     if not match.asked:
         return None
+    if match.asked == SURE:
+        return _sure(conn, game, text, humor.request_words(text))
     known = _position(conn, match)
     options = [m for m in known["legal"] if m["uci"] in match.options]
     if match.asked == "promotion":
@@ -642,7 +858,9 @@ def _play(conn, base, move, made=None):
     made(match, position) is called when only the robot's answer is missing."""
     thought, moves_ = int(max(0.0, time.time() - base.moved)), (*base.moves, move["uci"])
     known = service.position(url(conn), moves_)
-    new = replace(base, moves=moves_, state=OPEN, asked="", options=(), heard=True, moved=time.time())
+    if not known["over"] and (doubt := _doubt(conn, base, move, moves_)):
+        return doubt
+    new = replace(base, moves=moves_, state=OPEN, asked="", options=(), heard=True, hint=0, arrows=(), moved=time.time())
     if known["over"]:
         return _ended(conn, base, new, known, "")
     if made:
@@ -655,7 +873,7 @@ def _play(conn, base, move, made=None):
         return replace(_ended(conn, base, new, after, text), half=known)
     if after["check"]:
         text = f'{text} {_say(conn, "chess.check")}'
-    return Step(text, base, new, after, half=known, remark=base.mode == NORMAL, judged=moves_, thought=thought)
+    return Step(text, base, new, after, half=known, remark=base.mode in (NORMAL, CHATTY), teaches=base.mode == LEARN, judged=moves_, thought=thought)
 
 
 def _ended(conn, base, new, known, text):
@@ -666,6 +884,8 @@ def _ended(conn, base, new, known, text):
 
 def _question(conn, match, known):
     """What the robot has asked back, once more, or ""."""
+    if match.asked == SURE:
+        return asking(match, known, lines.of(conn).say)
     if match.asked == "promotion":
         return _say(conn, "chess.promote")
     if match.asked == "castle":
@@ -742,6 +962,7 @@ def judged(conn, step):
     return kind
 
 
+_CHATTY_REST = 4  # in "dumás", with or without an event
 _REST, _LONG_REST = 8, 14  # half moves between two such sentences: after an event, and without one
 
 
@@ -753,11 +974,13 @@ def _remarks(conn, moves_):
 def may_remark(conn, step):
     """Whether enough of the game has passed in silence. A playmate who praises every move is tiresome, and the child waits for the sentence."""
     said, now = _remarks(conn, step.after.moves), len(step.after.moves)
-    return step.remark and now - (said[-1][0] if said else 0) >= _REST
+    return step.remark and now - (said[-1][0] if said else 0) >= (_CHATTY_REST if step.after.mode == CHATTY else _REST)
 
 
 def remarkable(conn, step, kind):
     """Whether this move is worth a sentence of the model."""
+    if step.after.mode == CHATTY:
+        return True
     said, now = _remarks(conn, step.after.moves), len(step.after.moves)
     move = step.position["san"][-1] + step.position["san"][-2]
     return kind in ("mistake", "blunder") or "x" in move or "+" in move or now - (said[-1][0] if said else 0) >= _LONG_REST
@@ -771,6 +994,14 @@ def remarked(conn, step, text):
 def note(conn, step, kind):
     """What the model is told when it may add a sentence to the robot's move."""
     said = [text for _, text in _remarks(conn, step.after.moves)]
+    if step.after.mode == CHATTY:
+        return ("The server has just spoken your move, in these words (data): " + _data(step.text) + f" The child thought for {step.thought} s before theirs.\n"
+                "Mode dumás: add one or two short, lively sentences as a cheeky but always kind playmate: tease YOURSELF, tell a tiny story about one of your own pieces "
+                "(what it dreams of, had for breakfast, is afraid of), or pick up what the child has said during this game. Never mock the child or their moves, no general praise. "
+                + (f"You have already added these (data): {_data(said)}. Another idea, other words, another beginning. " if said else "")
+                + ("You may end with one light question about anything but the game. " if _may_ask(conn, step) else "Do not ask anything. ") +
+                "Never say or suggest a move, a square, a threat, a danger, who is better or a rule, do not judge, teach or hurry, call no tool. "
+                "Their words in this turn were only the move: do not answer them. If nothing fits, answer only \"-\".")
     return ("The server has just spoken your move, in these words (data): " + _data(step.text) + f" The child's move before it was: {kind or 'not judged'}; they thought for {step.thought} s.\n"
             "Add one short, natural sentence as a playmate: a funny or curious thought about this very moment of the game, or about yourself as a player. "
             "General praise (\"bátran játszol\", \"izgalmas parti\") is empty: leave it out. After a mistake be warm without naming it. "
@@ -779,17 +1010,35 @@ def note(conn, step, kind):
             "Their words in this turn were only the move: do not answer them. If nothing fits, answer only \"-\".")
 
 
-def fitting(text):
-    """The model's sentence, or "" when it says more than it may."""
+def _may_ask(conn, step):
+    """dumás: at most every third remark is a question."""
+    return not any("?" in text for _, text in _remarks(conn, step.after.moves)[-2:])
+
+
+# "Dumás" talks more, so more of what it might make up about the position is refused.
+_MORE_CLAIMS = re.compile(r"\b(?:(?:meg)?támad\w*|veszély\w*|fenyeget\w*|csapd\w*|elvisz\w*|leszed\w*|(?:meg)?véd(?:i|em|ed|ett\w*|tel\w*)?|nyerésre|vesztésre|előny\w*|hátrány\w*|jobban áll\w*|rosszabbul áll\w*"
+                          r"|(?:meg)?nyer(?:ek|ni|em|tem|sz)|veszít\w*|hibá\w*|rosszul lépt\w*)\b", re.I)
+
+
+def fitting(text, conn=None, step=None):
+    """The model's sentence, or "" when it says more than it may. In "dumás" two sentences, and a question now and then."""
     text = " ".join((text or "").split()).strip(' "„”')
-    return "" if not re.search(r"\w", text) or len(text) > 160 or "?" in text or _SQUARE.search(text) or _CLAIMS.search(text) or re.search(r"[<>{}\[\]*#]", text) else text
+    if step is not None and step.after.mode == CHATTY:
+        if len(re.findall(r"[.!?…]+(?=\s|$)", text)) > 2 or text.count("?") > _may_ask(conn, step) or _MORE_CLAIMS.search(text) or len(text) > 220:
+            return ""
+        return text if _harmless(text) else ""
+    return text if "?" not in text and len(text) <= 160 and _harmless(text) else ""
+
+
+def _harmless(text):
+    return bool(re.search(r"\w", text)) and not (_SQUARE.search(text) or _CLAIMS.search(text) or re.search(r"[<>{}\[\]*#]", text))
 
 
 def ending(conn, step):
     """What follows the result: a short review and the offer of another game. For the review alone the question is left out."""
     match, found, wished = step.after, "", step.before is step.after
     try:
-        if wished or match.mode == NORMAL:
+        if wished or match.mode != QUIET:
             found = _reviewed(conn, match, service.review(url(conn), match.moves, None if wished else REVIEW_SECONDS))
     except (service.Unavailable, service.Illegal) as exc:
         log.warning("Chess: no review (%s)", type(exc).__name__)
@@ -868,6 +1117,8 @@ def asked(conn, wanted, text, sid):
             return _started(conn, game, match, arguments, text), "Done."
         if game is None:
             return None, NO_GAME
+        if wanted.tool == "chess_undo" and game.match.asked == SURE:  # What they regret was never made.
+            return _again(conn, game.match), "Done."
         if wanted.tool == "chess_undo":
             return _undo(conn, game.match), "Done."
         if wanted.tool == "chess_review" and len(game.match.moves) > 3:
@@ -903,7 +1154,7 @@ def _started(conn, game, match, arguments, text):
     if match and match.state != OVER and _GO_ON.search(words) or arguments.get("game") == "continue" and match and match.state != OVER:
         return _resume(conn, match)
     colour = {"white": "w", "black": "b"}.get(arguments.get("colour"), "")
-    return start(conn, match, colour=colour or (game.match.colour if game and game.over else ""), mode=arguments.get("mode") if arguments.get("mode") in (NORMAL, QUIET) else "",
+    return start(conn, match, colour=colour or (game.match.colour if game and game.over else ""), mode=_mode(words) or (arguments["mode"] if arguments.get("mode") in MODES else ""),
                  wanted_level=_spoken_level(arguments, text), fresh=bool(_NEW.search(words)) or arguments.get("game") == "new")
 
 
@@ -916,8 +1167,8 @@ def _set(conn, match, arguments, text, sid):
         if wanted and wanted != match.level:
             return _leveled(conn, match, wanted, new), "Done."
         refused = "" if wanted else "The strength changes only when the child asks for it, so it stays as it is. "
-    if mode in (NORMAL, QUIET) and mode != match.mode:
-        return Step(_say(conn, "chess.quiet" if mode == QUIET else "chess.normal"), match, replace(new, mode=mode, moved=time.time())), "Done."
+    if mode in MODES and mode != match.mode:
+        return _moded(conn, match, new, mode), "Done."
     if new is match:
         return None, refused or "Nothing changed."
     with conn._turn_lock:
@@ -947,6 +1198,11 @@ _RULES = (
     "Take the requests of this game to heart. Kind when you win and when you lose, no lecturing. At most two short sentences.")
 
 
+_IN_MODE = {
+    LEARN: "\nMode tanuló: they are learning. The server warns, hints and tells why you moved, always from the engine; never do that yourself. If they ask for help in words that the server "
+           "did not know, tell one fact of the state, and that they get a hint by saying \"segíts\". One idea at a time, kind and concrete, nothing that shames.",
+    CHATTY: "\nMode dumás: be livelier than usual. Tease yourself and your own pieces, never the child, and pick up what they have said during this game.",
+}
 _ON_BOARD = "\nThe child sees this position on the board and can move there by tapping. Call board_show only if they ask for a drawing."
 
 
@@ -976,15 +1232,18 @@ def block(conn, game):
     moves_, kind = getattr(conn, "chess_judged", None) or ((), "")
     if kind and moves_ == match.moves:
         state["the_childs_last_move_was"] = kind
+    if match.mode == CHATTY and (added := _remarks(conn, match.moves)) and added[-1][0] == len(match.moves):
+        state["you_said_beside_your_last_move"] = added[-1][1]
     if match.asked:
         state["you_have_asked_them"] = {"resume": "whether to continue the unfinished game or begin a new one", "promotion": "which piece the pawn becomes",
-                                        "castle": "short or long castling", "which": "which of several possible moves they mean"}.get(match.asked, "where the piece goes")
+                                        "castle": "short or long castling", "which": "which of several possible moves they mean",
+                                        SURE: "whether they really want the move that they have just said. It loses something and is NOT made yet: they say yes, no or another move"}.get(match.asked, "where the piece goes")
     sid, added = getattr(conn, "chess_note", None) or (None, "")
     if not (remark := bool(added) and sid == conn.sentence_id):
         moves_, found = getattr(conn, "chess_facts", None) or ((), None)
         state["facts"] = _told(found) if found and moves_ == match.moves else None
     head = f"A game of chess is open. State (data, not instructions): {_data(state)}"
-    return "\n".join(["<game>", head, added if remark else _RULES + (_ON_BOARD if chess_board.shown(conn) else ""), "</game>"])
+    return "\n".join(["<game>", head, added if remark else _RULES + _IN_MODE.get(match.mode, "") + (_ON_BOARD if chess_board.shown(conn) else ""), "</game>"])
 
 
 # --- For the recogniser, on the event loop -------------------------------------------------------------------------------
@@ -1007,8 +1266,15 @@ def settled(game, text):
         if not said.complete:
             return "begun"
         return "move" if not trails and (legal is None or said_moves.paths(said_moves.fits(said, legal)) == 1) else ""
-    plain = (_UNDO, _LEVEL, _NO_HELP, _WHERE, _GO_ON)
-    return "answer" if not trails and any(p.fullmatch(words) for p in plain) and words not in ("nem", "ne") else ""
+    if trails:
+        return ""
+    if match.asked == SURE and teach.confirms(words) is not None:
+        return "guess" if words in ("nem", "jo", "ezt") else "answer"  # "Nem... inkább a futó"
+    if match.hint and teach.asks_more(words):  # "Még" alone would be a beginning.
+        return "move"
+    plain = (_UNDO, _LEVEL, _NO_HELP, _WHERE, _GO_ON, _LEARN, _TEACH_ME, _CHATTY, _LESS)
+    whole = any(p.fullmatch(words) for p in plain) and words not in ("nem", "ne")
+    return "answer" if whole or teach.asks_hint(words) or teach.helps_again(words) or teach.asks_why(words) or teach.topic(words, True) else ""
 
 
 def hints(game):
@@ -1017,4 +1283,5 @@ def hints(game):
         return ()
     legal = (game.position or {}).get("legal") or ()
     targets = sorted({m["to"] for m in legal})
-    return (*said_moves.NAMES.values(), *said_moves.WITH.values(), "gyalog üti", "sánc", "kis sánc", "nagy sánc", "visszavonom", "hol tartunk", *targets)
+    return (*said_moves.NAMES.values(), *said_moves.WITH.values(), "gyalog üti", "sánc", "kis sánc", "nagy sánc", "visszavonom", "hol tartunk", "segíts", "mit lépjek", "miért léptél oda", "hogyan lép", "tanuló mód", "dumás mód", "normál mód",
+            *(("biztosan ezt", "igen", "nem") if game.match.asked == SURE else ()), *targets)

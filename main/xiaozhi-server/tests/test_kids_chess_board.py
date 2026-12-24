@@ -138,7 +138,7 @@ def test_a_spoken_game_is_seen_and_the_childs_move_comes_first(room):
     async def body(r):
         page = await start(r, "e7e5")
         op = page.chess
-        assert op == dict(op="chess", id="chess", n=0, fen=position(())["fen"], pos=chess_board._mark(position(())), last=None, check=False, side="w", legal=[m["uci"] for m in position(())["legal"]], note="")
+        assert op == dict(op="chess", id="chess", n=0, fen=position(())["fen"], pos=chess_board._mark(r.stored(), position(())), last=None, check=False, side="w", legal=[m["uci"] for m in position(())["legal"]], note="")
         assert list(page.scene.items) == ["chess"]
         page.frames.clear()
         assert "e5-re" in await r.say("Gyalog e négy!")

@@ -29,7 +29,7 @@ FIELDS = {
     "chess": "id n fen pos last check side legal note",  # Only from the server (core/kids/chess_board.py): board_show refuses it.
     "highlight": "target part",
 }
-OPTIONAL = {"grid": "headers"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
+OPTIONAL = {"grid": "headers", "chess": "arrows"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
 # "emoji x y size[ flip][ mood][ pose]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
 # unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood or pose on a part without it plain.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
@@ -153,6 +153,8 @@ def chess(op):
     require(op["last"] is None or uci(op["last"]), "last: a move or null")
     require(type(op["check"]) is bool and op["side"] in ("w", "b"), "check, side: true or false, w or b")
     require(legal is None or isinstance(legal, list) and len(legal) <= 256 and all(map(uci, legal)), "legal: moves or null")
+    arrows = op.get("arrows", [])
+    require(isinstance(arrows, list) and len(arrows) <= 32 and all(uci(a) and len(a) == 4 for a in arrows), "arrows: at most 32, from and to")
     if op["note"] != "":
         plain(op["note"], "note", 200)
 

@@ -316,7 +316,7 @@ function tellChess() {
   if (!op || !chess.ready) return;
   // The frame has no origin that could be named here, so "*". Nothing in this message is secret.
   chess.frame.contentWindow.postMessage({type: "chess.state", fen: op.fen, last: op.last && uci(op.last), check: op.check, orientation: op.side,
-    legal: op.legal && chess.online ? op.legal.map(uci) : null, arrows: [], note: op.note}, "*");
+    legal: op.legal && chess.online ? op.legal.map(uci) : null, arrows: (op.arrows ?? []).map(uci).map(({from, to}) => ({from, to})), note: op.note}, "*");
 }
 function loadChess() {
   chess.ready = false;

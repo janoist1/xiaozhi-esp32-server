@@ -225,6 +225,8 @@ WITH = {PAWN: "gyaloggal", KNIGHT: "huszárral", BISHOP: "futóval", ROOK: "bás
 YOUR = {PAWN: "gyalogod", KNIGHT: "huszárod", BISHOP: "futód", ROOK: "bástyád", QUEEN: "vezéred", KING: "királyod"}
 YOURS = {PAWN: "gyalogodat", KNIGHT: "huszárodat", BISHOP: "futódat", ROOK: "bástyádat", QUEEN: "vezéredet", KING: "királyodat"}
 INTO = {KNIGHT: "huszárrá", BISHOP: "futóvá", ROOK: "bástyává", QUEEN: "vezérré"}
+MINE = {PAWN: "gyalogomat", KNIGHT: "huszáromat", BISHOP: "futómat", ROOK: "bástyámat", QUEEN: "vezéremet", KING: "királyomat"}
+MY_WITH = {PAWN: "gyalogommal", KNIGHT: "huszárommal", BISHOP: "futómmal", ROOK: "bástyámmal", QUEEN: "vezéremmel", KING: "királyommal"}
 _LOW = "368"  # három, hat and nyolc take -ra and -ról
 
 

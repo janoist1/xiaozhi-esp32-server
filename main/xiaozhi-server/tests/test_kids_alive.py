@@ -30,6 +30,9 @@ SLOTS |= {"ttt.put.small": {"cell"}, "ttt.half.corner": {"one", "other"}, "group
 SLOTS |= {f"chess.{key}": slots for key, slots in {
     **{f"last.{kind}": slots for kind, slots in (("move", {"piece", "to"}), ("takes", {"piece", "to", "victim"}), ("passing", {"piece", "to"}), ("promotes", {"into", "piece", "to"}), ("promotes.takes", {"into", "piece", "to", "victim"}))},
     "move": {"piece", "to"}, "takes": {"piece", "to", "victim"}, "passing": {"piece", "to"}, "promotes": {"into", "piece", "to"}, "promotes.takes": {"into", "piece", "to", "victim"}, "where": {"piece"}, "which": {"choices"}, "which.from": {"choices", "piece"}, "which.to": {"choices", "piece"}, "bad": {"piece", "to"}, "bad.any": {"to"}, "bad.own": {"piece"}, "bad.stuck": {"piece"}, "bad.none": {"piece"}, "review.good": {"move"}, "review.turn": {"move"}, "review.better": {"move"}, "review.mine": {"move"}}.items()}
+SLOTS |= {f"chess.{key}": {"piece"} for key in ("hint.piece", "hint.takes", "hint.takes.free", "hint.saves", "hint.attacks", "why.takes", "why.takes.free", "why.attacks", "why.saves",
+                                               "praise.takes", "praise.saves")}
+SLOTS |= {"chess.sure": {"by", "piece"}, "chess.sure.still": {"move"}, "chess.hint.piece.at": {"at", "piece"}, "chess.hint.move": {"move"}}
 EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
 
@@ -85,7 +88,7 @@ def test_the_file_is_sound():
 
 def test_every_key_in_the_code_exists():
     source = "".join((kids.ASSETS.parents[2] / "core" / name).read_text(encoding="utf-8") for name in (
-        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py", "kids/chess.py"))
+        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py", "kids/chess.py", "kids/chess_teach.py"))
     used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level|chess)\.[a-z.]+)[\"']", source))
     assert used and {key for key in used if key != "chess.last"} <= lines.catalog().keys()  # "chess.last" is the beginning of several.
 

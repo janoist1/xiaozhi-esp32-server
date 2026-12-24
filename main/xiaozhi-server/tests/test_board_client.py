@@ -197,6 +197,8 @@ assert.deepEqual(sent.at(-1), {v:1, tap:"b7a8q", n:6, pos:"0123456789ab"});
 const again = told.length;
 sockets[1].frame({v:1, session:"new", seq:1, turn:1, ops:[{op:"clear"}]});  // The answer to a refused tap.
 assert.equal(told.length, again + 1);
+render([{op:"clear"}, {...position, arrows:["g1f3"]}]);
+assert.deepEqual(told.at(-1)[0].arrows, [{from:"g1", to:"f3"}]);
 render([{op:"clear"}, {...position, n:7, legal:null}]);
 assert.equal(told.at(-1)[0].legal, null);
 render([{op:"clear"}, {op:"text", id:"t", text:"Cica"}]);

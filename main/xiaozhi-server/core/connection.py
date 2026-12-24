@@ -1599,9 +1599,11 @@ class ConnectionHandler:
                 turn_record.kids(self, sid, dict(mode="game", item=chess.KIND, move=chess.recorded(step)))
             if step.reviews:
                 more = chess.ending(self, step)
+            elif step.teaches:
+                more = chess.taught(self, step)
             elif step.remark:
                 if chess.may_remark(self, step):
-                    kind = chess.judged(self, step)
+                    kind = chess.judged(self, step) if step.after.mode == chess.NORMAL else ""
                     more = self._chess_remark(step, kind, query, sid) if chess.remarkable(self, step, kind) else ""
         except Exception as exc:
             self.logger.bind(tag=TAG).warning(f"Chess: nothing added to the move ({type(exc).__name__})")
@@ -1615,12 +1617,12 @@ class ConnectionHandler:
                 self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=more, sentence_id=sid)
             if not inside:
                 self.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
-        if step.remark and (getattr(self, "chess_judged", None) or ((),))[0] != step.after.moves:
+        if (step.remark or step.teaches) and (getattr(self, "chess_judged", None) or ((),))[0] != step.after.moves:
             chess.judged(self, step)  # For the talk about the game. The child does not wait for it.
         return True
 
     def _chess_remark(self, step, kind, query, sid):
-        """One sentence of the model beside the robot's move, or "" when it is late, fails, calls a tool or says too much."""
+        """A sentence of the model beside the robot's move, or "" when it is late, fails, calls a tool or says too much."""
         self.chess_note = (sid, chess.note(self, step, kind))
         history = copy.copy(self.dialogue)
         history.dialogue = [*self.dialogue.dialogue, Message(role="user", content=humor._transcript(query) or "(lépés)")]
@@ -1643,7 +1645,7 @@ class ConnectionHandler:
             return said
 
         try:
-            return chess.fitting(self.executor.submit(ask).result(chess.REMARK_SECONDS))
+            return chess.fitting(self.executor.submit(ask).result(chess.REMARK_SECONDS), self, step)
         except FutureTimeoutError:
             return ""
         finally:

@@ -29,10 +29,12 @@ def position(moves):
 
 class Service:
     """plays: the robot's next moves. kinds: /judge of a move, by its UCI. down: how many of the next requests to `path` fail (True: all).
+    tips: /hint for a position, by its moves: (UCI, motives). motives: /why of a move, risks: /risk of a move, by its UCI.
     repeats: the recorded line is played again and again, for a long game. files: GET /view/<name> -> (status, headers, body)."""
 
     def __init__(self):
         self.plays, self.kinds, self.turning, self.best = [], {}, [], {}
+        self.tips, self.motives, self.risks = {}, {}, {}
         self.asked, self.down, self.before = [], {}, None
         self.repeats, self.found = 0, FACTS
         self.fetched, self.files = [], {name: (200, {}, f"view: {name}".encode()) for name in ("", "view.css", "view.js", "pieces/wK.svg")}
@@ -99,6 +101,20 @@ class Service:
                 return 409, dict(error="over")
             uci = self.plays.pop(0)
             return 200, dict(uci=uci, san="")
+        if what == "hint":
+            if found["over"]:
+                return 409, dict(error="over")
+            uci, motives = self.tips.get(" ".join(moves), (found["legal"][0]["uci"], []))
+            best = next(m for m in found["legal"] if m["uci"] == uci)
+            return 200, dict(best={key: best[key] for key in ("uci", "san", "piece", "from", "to")}, motives=motives)
+        if what in ("why", "risk") and not moves:
+            return 400, dict(error="bad_request")
+        if what == "why" and found["over"]:
+            return 409, dict(error="over")
+        if what == "why":
+            return 200, dict(motives=self.motives.get(moves[-1], []))
+        if what == "risk":
+            return 200, dict(risk=None if found["over"] else self.risks.get(moves[-1]))
         if what == "judge":
             return 200, dict(kind=self.kinds.get(moves[-1], "good"), loss_cp=0, best=None, threat=None, mate_in=None)
         rows = [dict(uci=uci, san=san, kind=self.kinds.get(uci, "good"), loss_cp=0, best=self.best.get(uci)) for uci, san in zip(moves, found["san"])]

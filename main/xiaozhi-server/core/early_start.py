@@ -41,7 +41,7 @@ def plain(conn, text):
         ("tale", lambda: getattr(conn, "story_active", False)),
         ("question", lambda: getattr(conn, "kids_question", None) or getattr(conn, "kids_group", None) or getattr(conn, "drawing_to_delete", None)
             or getattr(kids_board, "wish", None) or getattr(kids_board, "offered", None)),
-        ("routed", lambda: humor.current_move(conn, text).action != "ordinary" or chess.wants(conn, text)),
+        ("routed", lambda: humor.current_move(conn, text).action != "ordinary" or chess.answers(conn, text)),
     )
     return next((name for name, met in checks if met()), "")
 
