@@ -29,10 +29,10 @@ def note(conn, dialogue):
     if state.open_game(conn) or getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or getattr(conn, "kids_question", None):
         return ""
     said = [m for m in dialogue if not getattr(m, "is_temporary", False) and m.role in ("user", "assistant", "tool")]
-    if not said or said[-1].role != "user" or not isinstance(said[-1].content, str):  # Behind a tool the model tells its result.
+    if not said or said[-1].role != "user" or not isinstance(getattr(said[-1], "content", None), str):  # Behind a tool the model tells its result.
         return ""
     now = {"cut": CUT, "telling": TELLING}.get(doubt(said[-1].content), "")
     before = next((m for m in reversed(said[:-1]) if m.role == "user"), None)
-    if before is not None and isinstance(before.content, str) and doubt(before.content) == "cut":
+    if before is not None and isinstance(getattr(before, "content", None), str) and doubt(before.content) == "cut":
         return f"{GOES_ON} {now}".strip()
     return now

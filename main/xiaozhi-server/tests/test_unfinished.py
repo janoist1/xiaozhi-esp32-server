@@ -40,3 +40,21 @@ def test_no_hint_in_games_lessons_tales_or_behind_a_tool():
     assert state.open_game(conn) and unfinished.note(conn, said) == ""
     conn, said = talk(text)
     assert unfinished.note(conn, said + [NS(role="tool", content="true", is_temporary=False)]) == ""
+
+
+def test_the_model_hears_what_the_servers_own_lines_said_last():
+    """A solved riddle was in no history, and the model went on waiting for its solution."""
+    conn, said = talk("Kérek egy találós kérdést!", "Rendben!", "Aha.")
+    conn._spoken_turn, conn.previous_sentence_id = dict(sid="a", texts=["Igen, a cseresznye", "Ügyesen kitaláltad"]), "a"
+    conn.heard_reply = ("a", "Igen, a cseresznye Ügyesen kitaláltad", time.monotonic())
+    assert "Igen, a cseresznye. Ügyesen kitaláltad." in state.server_said(conn, said) and "No game or riddle is open" in state.server_said(conn, said)
+    assert state.server_said(conn, said + [NS(role="tool", content="true", is_temporary=False)]) == ""
+    conn.active_riddle = humor.Riddle(LEGS, time.monotonic())  # Its question is the server's alone.
+    assert state.server_said(conn, said) == ""
+
+
+@pytest.mark.parametrize("spoken, kept", [(["Szia", "De jó"], "🙂 Szia! De jó!"), (["Hmm, gondolkodom", "Szia", "De jó"], "🙂 Szia! De jó!"), ([], "Szia!")])
+def test_the_models_own_reply_is_not_told_twice(spoken, kept):
+    conn, said = talk("Szia!", kept, "Aha.")
+    conn._spoken_turn, conn.previous_sentence_id, conn.heard_reply = dict(sid="a", texts=spoken), "a", ("a", " ".join(spoken), time.monotonic())
+    assert state.server_said(conn, said) == ""

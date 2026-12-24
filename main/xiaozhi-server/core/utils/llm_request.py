@@ -58,6 +58,8 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
     if playing := state.block(conn):
         board.with_instruction(request, playing)
     else:
+        if said := state.server_said(conn, dialogue.dialogue):
+            board.with_instruction(request, said)
         lesson.with_lesson(conn, request, "board_show" in advertised_tools)
         modes.with_story(conn, request)
         if offered := board_offer.instruction(conn, sid):

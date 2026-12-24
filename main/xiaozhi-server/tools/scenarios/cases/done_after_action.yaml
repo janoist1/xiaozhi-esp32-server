@@ -2,8 +2,8 @@ about: After an action of the model that surely worked there is a short confirma
 owner: talk
 steps:
   - say: Állítsd a hangerődet pontosan harmincra, légyszi!
-    expect: {tools: self_audio_speaker_set_volume, reply_not: ["(?i)gondol"]}
+    expect: {tools: self.audio_speaker.set_volume, reply_not: ["(?i)gondol"]}
   - say: Most állítsd a képernyőd fényerejét ötvenre!
-    expect: {tools: self_screen_set_brightness, reply_not: ["(?i)gondol"]}
+    expect: {tools: self.screen.set_brightness, reply_not: ["(?i)gondol"]}
   - say: Legyen a hangerőd mégis inkább hatvan!
-    expect: {tools: self_audio_speaker_set_volume, reply_not: ["(?i)gondol"]}
+    expect: {tools: self.audio_speaker.set_volume, reply_not: ["(?i)gondol"]}
