@@ -1018,7 +1018,8 @@ class ConnectionHandler:
 
         tool_names = {t.get("function", {}).get("name") for t in tools}
 
-        # Examples in the robot's language: the first one also shows the talk we want, see <core_rules>. Nobody said them (is_temporary).
+        # Examples in the robot's language. Nobody said them (is_temporary), but the model remembers what is in them: a hedgehog in an example turned up
+        # in the talk with a sad child. So they hold nothing to talk about, and no goodbye, or a newcomer hears "de jó, hogy újra itt vagy".
         def example(number, said, name, arguments, result):
             call_id = f"fewshot_{number}"
             call = dict(id=call_id, type="function", index=0, function=dict(name=name, arguments=json.dumps(arguments, ensure_ascii=False)))
@@ -1027,11 +1028,10 @@ class ConnectionHandler:
                 message.is_temporary = True
                 self.dialogue.put(message)
 
-        eyes = "😍 " if (self.features or {}).get("emoji", True) else ""
-        example(1, "Képzeld, ma láttam egy sünit a kertben!", "direct_answer",
-                {"response": f"{eyes}De jó! A sünik este bogarakat keresgélnek, és közben hangosan szuszognak."}, "Elmondtad.")
+        eyes = "🙂 " if (self.features or {}).get("emoji", True) else ""
+        example(1, "Mennyi kettő meg három?", "direct_answer", {"response": f"{eyes}Öt."}, "Elmondtad.")
         if "handle_exit_intent" in tool_names:
-            example(2, "Jó éjt, Robi!", "handle_exit_intent", {"say_goodbye": "Jó éjt, szép álmokat!"}, "Elköszöntél.")
+            example(2, "Most ne figyelj!", "handle_exit_intent", {"say_goodbye": "Rendben, pihenek."}, "Pihensz.")
 
         self.logger.bind(tag=TAG).debug("已注入工具调用 few-shot 示例")
 
