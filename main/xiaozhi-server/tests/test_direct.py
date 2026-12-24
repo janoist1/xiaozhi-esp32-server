@@ -64,7 +64,8 @@ def steps(text, *results, tools=ALL, here=None, lights=("nappali lámpa",)):
 @pytest.mark.parametrize("text, level", [
     ("Hangosabban!", 90), ("Halkabban!", 50), ("Robi, beszélj egy kicsit halkabban, légyszi!", 60), ("Beszélj sokkal hangosabban!", 100),
     ("Legyél hangosabb!", 90), ("Tudnál halkabban beszélni?", 50), ("Vedd fel a hangerőt!", 90), ("A hangerőt vedd lejjebb!", 50),
-    ("Halkítsd le magad!", 50), ("Túl hangos vagy!", 50), ("Nem hallom, hangosabban!", 90)])
+    ("Halkítsd le magad!", 50), ("Túl hangos vagy!", 50), ("Nem hallom, hangosabban!", 90),
+    ("Beszélj hangosabban kicsit!", 80), ("Beszélj halkabban egy kicsit!", 60), ("Hangosabban sokkal!", 100), ("Még hangosabban!", 90), ("Beszélj még egy kicsit hangosabban!", 80)])
 def test_the_volume(text, level):
     done = steps(text, STATUS, "true")
     assert done[:2] == [(direct.STATUS, {}), (direct.VOLUME, dict(volume=level))]

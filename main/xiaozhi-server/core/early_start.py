@@ -9,7 +9,7 @@ from core.utils.exit_phrases import is_exit_phrase
 
 SILENCE = 0.4  # s without a voice before a start
 MAX_STARTS = 2  # per turn
-_WHOLE = ("complete", "telling")  # turn_end.classify() and tells()
+_WHOLE = ("complete", "telling", "order")  # turn_end.classify(), tells() and long_order()
 _NO_QUESTION = ("nomem", "mem_report_only")  # memory modules that ask nobody
 
 

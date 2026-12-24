@@ -15,7 +15,8 @@ The wait depends on two things: what the conversation is about, and what the wor
 
 | Situation | Wait |
 |---|---|
-| Ordinary talk: a question, a request, a greeting, thanks, "igen" or "nem tudom" | 0.9 s |
+| Ordinary talk: a question, an order of one word ("mesélj"), a greeting, thanks, "igen" or "nem tudom" | 0.9 s |
+| Ordinary talk, or after a yes/no question: an order of several words ("rajzolj egy kutyát"). An order that `core/direct.py` serves by itself (the volume, a picture together with its bag) keeps the shorter wait | 1.2 s |
 | Ordinary talk: everything else, such as "tegnap este" or "éhes vagyok". It may be the start of a story | 1.6 s |
 | After a yes/no question of the robot | 0.8 s; a bare "nem" 1.2 s |
 | Quiz, language round | 1.8 s |
@@ -32,10 +33,14 @@ Some words matter more than the situation:
 | No words yet, also a bare "ööö" that the recogniser leaves out | at least 1.2 s |
 | An unfinished sentence ("mesélj egy", "mert", "szeretnék") or a usual beginning ("képzeld", "és utána", "nekem van") | at least 1.8 s |
 | Only a time, a place or a person in ordinary talk ("tegnap", "képzeld a kutyám"); after a question of the robot with when, where or who it is a whole answer | at least 1.8 s |
+| An order without its object ("tedd fel", "varázsolj a táskára"), "tudod mit?" | at least 1.8 s; after a yes/no question 1.5 s |
+| The stream has failed, so there are no words to judge; REST reads the recording afterwards | at least 1.5 s |
 | Only a name ("Robi,") | at least 2 s |
 | Thinking aloud ("várj", "gondolkodom", "ööö", "várj, megszámolom") | 4.5 s, and it never counts as a wrong answer |
 
 "At least" means that a situation with a longer wait wins. A doubtful answer ("talán a kutya", "a kutya, nem...") is not taken for the right answer, so it gets the full time. So does half a move (one memory card, one axis in tic-tac-toe) and a description ("van négy lába"). In a lesson the server does not know the right number, so every number waits 1.5 s.
+
+Azure drops a lone article at the end: "Tedd fel a ..." comes as "Tedd fel." That is why an order that needs an object and has none counts as unfinished, also with only a place or a person ("rajzolj nekem"). "Igen, tedd fel!" answers a question and is whole.
 
 A "vagy" at the end counts as "or" and is unfinished, but not in "hogy vagy", "hány éves vagy" or "jól vagy", where it means "you are".
 
@@ -52,7 +57,7 @@ ASR:
       waits: {telling: 2000, riddle: 3000}
 ```
 
-The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `order`, `half_order`, `failed`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
 
 ## Early start (only a log so far)
 

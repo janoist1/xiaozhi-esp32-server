@@ -32,7 +32,8 @@ FAILED = "error: the tool failed. Say so in one short sentence."
 
 _POLITE = re.compile(r"\b(?:robi|mikrobi|kerlek|legyszi(?:ves)?|legy ?szives|szepen|na|hat|akkor|most|figyelj|hallod|szia|jo)\b")
 _SMALL, _LARGE = r"(?:egy )?(?:kicsit|picit|kicsivel)", r"(?:sokkal|joval)"
-_DEGREE = rf"(?:(?P<small>{_SMALL}) |(?P<large>{_LARGE}) )?"
+_DEGREE = rf"(?:meg )?(?:(?P<small>{_SMALL}) |(?P<large>{_LARGE}) )?"
+_AFTER = re.compile(rf"(?P<rest>.+?) (?:(?P<small>{_SMALL})|(?P<large>{_LARGE}))")  # "Beszélj hangosabban kicsit!"
 _CAN = r"(?:tudnal|tudsz|lehetnel|lehetne|legyel|legy|legyen)"
 _VOLUME = tuple(re.compile(p) for p in (
     rf"(?:nem hallom |nem hallak )?(?:beszelj |{_CAN} )?{_DEGREE}(?:(?P<up>hangosabban)|(?P<down>halkabban))(?: beszelj| beszelni| lenni)?",
@@ -206,14 +207,23 @@ def _wanted_magic(text):
     return " ".join(["egy", *(word.lower() for word in said[:-1]), _PICTURES[words[-1]]]), bag
 
 
+def whole(text):
+    """An order that needs nothing more: the volume, or a picture together with its bag. For the end of the turn (turn_end.py)."""
+    words = _words(text or "")
+    after = _AFTER.fullmatch(words)
+    return any(p.fullmatch(after["rest"] if after else words) for p in _VOLUME) or " taska" in words and bool((_wanted_magic(text) or ("",))[0])
+
+
 def find(conn, query, tools):
     """The request in these words, or None. tools: the names that the model could call in this turn."""
     text = humor.without_hesitation(humor._transcript(query)) or ""
     words = _words(text)
     if not words or len(words.split()) > 9:
         return None
-    if {STATUS, VOLUME} <= tools and (found := next((m for p in _VOLUME if (m := p.fullmatch(words))), None)):
-        size = SMALL if found.groupdict().get("small") else LARGE if found.groupdict().get("large") else STEP
+    after = _AFTER.fullmatch(words)
+    if {STATUS, VOLUME} <= tools and (found := next((m for p in _VOLUME if (m := p.fullmatch(after["rest"] if after else words))), None)):
+        degree = {**found.groupdict(), **(after.groupdict() if after else {})}
+        size = SMALL if degree.get("small") else LARGE if degree.get("large") else STEP
         return _volume(size if found["up"] else -size)
     if STATUS in tools and _BATTERY.fullmatch(words):
         return _battery()
