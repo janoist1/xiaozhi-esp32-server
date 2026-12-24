@@ -338,6 +338,7 @@ function showChess(op) {
   }
   if (!chess.box) return;
   chess.box.hidden = !op;
+  document.body.classList.toggle("playing", !!op);
   if (!op) return;
   if (chess.ready) tellChess();
   else if (!chess.frame.src) loadChess();

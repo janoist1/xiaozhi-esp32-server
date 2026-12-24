@@ -31,11 +31,20 @@ ONTO = ("", "egyre", "kettőre", "háromra", "négyre", "ötre", "hatra", "hétr
 OFF = ("", "egyről", "kettőről", "háromról", "négyről", "ötről", "hatról", "hétről", "nyolcról")
 TALK = {3: "Te szereted a palacsintát?", 6: "Várj, gondolkodom!", 9: "Szerinted jól állok?", 13: "Ma hóembert építettünk a Petivel.", 18: "Hol tartunk?", 24: "Félek, hogy elveszítem a vezéremet."}
 
+QUESTIONS = ("Veszélyben van a vezérem?", "Mit tudok most leütni?", "Ki áll jobban?", "Melyik bábumat támadod?", "Mit lépjek szerinted?", "Hol van a királyod?", "Meg tudod védeni a futódat?", "Hány gyalogom van még?")
+
 
 def ask(url, what, **body):
     reply = requests.post(f"{url}/{what}", json=body, timeout=30)
     reply.raise_for_status()
     return reply.json()
+
+
+def in_short(facts):
+    """The facts of the service for somebody who reads the answers."""
+    own = {colour: [f"{p['piece']}{p['at']}" for p in facts["pieces"] if p["colour"] == colour] for colour in "wb"}
+    danger = [f"{p['colour']}:{p['piece']}{p['at']} {p['danger']} by {' '.join(a['piece'] + a['at'] for a in p['attackers'])}" for p in facts["pieces"] if p["attackers"]]
+    return f"material {facts['material']}; attacked {danger}; can take {[m['piece'] + m['from'] + 'x' + m['victim'] + m['at'] for m in facts['can_take']]}; {own}"
 
 
 def said(move, number):
@@ -59,7 +68,7 @@ def whole(move):
 class Game(Player):
     def __init__(self, args, folder, services):
         super().__init__(dict(name="chess_game", seed={"chess": True}, board=bool(args.taps), steps=[{"say": ""}]), folder, services, speed=20)
-        self.args, self.url, self.problems, self.asked, self.end = args, os.environ["CHESS_URL"], [], 0, ""
+        self.args, self.url, self.problems, self.answers, self.asked, self.end = args, os.environ["CHESS_URL"], [], [], 0, ""
 
     def stored(self):
         found = [json.loads(p.read_text(encoding="utf-8")) for p in self.sandbox.folder.rglob("chess.json")]
@@ -118,6 +127,10 @@ class Game(Player):
                 if state["moves"].split() != before:
                     self.problems.append(f"{TALK[number]!r} changed the game")
                     continue
+            if self.args.ask and number % 3 == 0:
+                question = QUESTIONS[(number // 3 - 1) % len(QUESTIONS)]
+                turn, state = await self.child(question)
+                self.answers.append((question, turn.reply, ask(self.url, "facts", moves=before)))
             known = ask(self.url, "position", moves=before)
             uci = ask(self.url, "move", moves=before, level=self.args.child)["uci"]
             move = next(m for m in known["legal"] if m["uci"] == uci)
@@ -143,6 +156,7 @@ async def main():
     parser.add_argument("--robot", type=int, default=1)
     parser.add_argument("--black", action="store_true", help="the child has the black pieces")
     parser.add_argument("--moves", type=int, default=60)
+    parser.add_argument("--ask", action="store_true", help="ask about the position now and then, and print the facts beside the answers")
     parser.add_argument("--talk", action="store_true")
     parser.add_argument("--taps", type=int, default=0, help="so many moves at first are tapped on the board")
     args = parser.parse_args()
@@ -166,6 +180,8 @@ async def main():
     times = sorted(t.first_s for t, _, _ in result.turns if t.first_s is not None)
     print(f"{'FAIL' if problems else 'PASS'}: {game.end}. {len(result.turns)} exchanges, {game.asked} asked back, {result.calls} model calls, {time.monotonic() - started:.0f} s; "
           f"first sentence {times[len(times) // 2]:.2f} s in the middle, {times[-1]:.1f} s at most" if times else f"FAIL: {problems}")
+    for question, reply, facts in game.answers:
+        print(f"\n{question}\n  {reply}\n  {in_short(facts)}")
     for problem in problems:
         print("  ", problem)
     print(folder / "chess_game" / "transcript.md")

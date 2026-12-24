@@ -27,7 +27,8 @@ class Element {
     this.attrs = {};
     this.classList = {
       add: cls => this.className = (this.className || "") + " " + cls,
-      remove: () => {}
+      remove: () => {},
+      toggle: (cls, on) => this.toggled = {...this.toggled, [cls]: on}
     };
   }
   setAttribute(key, value) { this.attrs[key] = value; }
@@ -41,6 +42,7 @@ class Element {
   }
 }
 const document = {
+  body: new Element("body"),
   getElementById: id => nodes[id] ??= new Element("div"),
   createElement: tag => new Element(tag),
   createElementNS: (ns, tag) => new Element(tag)
@@ -201,12 +203,14 @@ render([{op:"clear"}, {op:"text", id:"t", text:"Cica"}]);
 assert.equal(table.hidden, true);
 render([{op:"clear"}, position]);
 assert.equal(table.hidden, false);
+assert.equal(document.body.toggled.playing, true);  // The heading makes room for the board.
 assert.equal(nodes.quizzes.earlier, table);  // The same frame: it did not load again.
 sockets[1].onclose({});
 assert.equal(told.at(-1)[0].legal, null);  // No tapping without a connection.
 timers.findLast(t => t.fn.name === "connect").fn();
 timers.findLast(t => t.fn.name === "blank").fn();
 assert.equal(table.hidden, true);
+assert.equal(document.body.toggled.playing, false);
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
 (async () => {
   // This tablet is ten minutes behind the server.

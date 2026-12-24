@@ -101,4 +101,5 @@ figure .scene{display:block;width:100%;aspect-ratio:4/3;border-radius:24px}
 .ring[hidden]{display:none}
 .chess{padding:clamp(8px,1.5vw,18px)}
 .chess[hidden]{display:none}
-.chess iframe{display:block;width:100%;height:calc(100vh - 210px);min-height:420px;border:0;border-radius:18px;color-scheme:normal}
+.playing main>.row{display:none}  /* the board needs the room */
+.chess iframe{display:block;width:100%;height:calc(100vh - 150px);min-height:420px;border:0;border-radius:18px;color-scheme:normal}
