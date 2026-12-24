@@ -19,6 +19,17 @@ def wanted(text):
     return steps.pop() if len(steps) == 1 else 0
 
 
+GROWN = 2  # steps from the first band, which an unknown age gets, to 10-13
+_SMALL = re.compile(r"\b(?:ne|nem|semmi)(?: (?:a|az|is|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
+                    r"(?:(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]ket)?|(?:ovis|ovodas|baba|kicsi|(?:kis)?gyerek)(?:[aeo]?k)?nek|(?:ovis|ovodas|baba)(?:[aeo]?k)?nak)"
+                    r"\b(?! vagyok)|\bnem vagyok (?:(?:mar|en|egy) )*(?:kis)?gyerek\b")
+
+
+def not_small(text):
+    """The words that say it must not be for little ones: "Ne ovisat!", "Nem vagyok kisgyerek!". Not "Nem vagyok ovis": a child of six says that, too."""
+    return " ".join(found[0] for clause in re.split(r"[.,!?;:…]+", text) for found in _SMALL.finditer(fold(clause)))
+
+
 def compares(text):
     """Whether it asks for easier or harder than the last one ("könnyebbet"), not just for something easy ("könnyűt")."""
     return re.search(r"\b(?:konnyebb|nehezebb)", fold(text)) is not None

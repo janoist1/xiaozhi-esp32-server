@@ -192,11 +192,13 @@ def _without_introduction(conn, text, changes):
     return found if found and found.action not in ("ordinary", "game_talk") and not found.talk else None
 
 
-def resume(conn, services, asked, reply):
-    """The answer to who is there leads to the next question, or at last to what was asked for."""
+def resume(conn, services, asked, reply, text=""):
+    """The answer to who is there leads to the next question, or at last to what was asked for. text: the sentence, when it says more than the answer."""
     listener, move = reply.listener, humor.RiddleMove
     if asked.mode != "story":
         listener = _leveled(conn, listener)
+    if asked.mode in ("quiz", "riddle"):
+        listener = _grown(listener, f"{asked.request}. {text}")
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
         question = replace(question, wish=asked.wish, again=asked.again or question.step == asked.step, score=_score(conn, asked.mode, listener, asked))
@@ -232,7 +234,10 @@ def enter(conn, services, move, mode, listener, text, counted=None):
     if asked := who.question(conn, listener, mode, game or text):
         return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish, score=score))
     if mode != "story":
-        listener, note = _wished(conn, _leveled(conn, listener, game), wish, asks=mode != "game" or languages.is_request(game),
+        listener = _leveled(conn, listener, game)
+        if mode != "game":
+            listener = _grown(listener, text)
+        listener, note = _wished(conn, listener, wish, asks=mode != "game" or languages.is_request(game),
                                   played=level.compares(text) and _played(conn, mode, move, listener), quizzed=mode == "quiz")
         if mode == "game":
             move = _start(conn, services, game, listener, move.game.robot_first)
@@ -250,9 +255,19 @@ def _leveled(conn, listener, game=""):
     if game in games.UNASKED and not listener.known:
         return who.for_board(listener, same and getattr(conn, "kids_board_level", 0) or 0)
     band, steps = same and getattr(conn, "kids_level", None) or (None, 0)
-    if steps and band == replace(listener, board=False).band["id"] and not listener.adult:
+    if steps and band == _level_key(listener) and not listener.adult:
         listener = replace(listener, level=steps)
     return who.for_board(listener) if game in games.UNASKED else listener
+
+
+def _level_key(listener):
+    """What a wished level belongs to: the band of the age, or "" while none is known, so that an age told later always wins."""
+    return replace(listener, level=0, board=False).band["id"] if listener.known else ""
+
+
+def _grown(listener, text):
+    """At least the level of 10-13 for somebody of unknown age who says "ne ovisat"."""
+    return replace(listener, level=max(listener.level, level.GROWN)) if not listener.known and level.not_small(text) else listener
 
 
 def _wish(text):
@@ -316,8 +331,8 @@ def settle(conn, plan):
         if plan.note and listener.board and not listener.known:
             conn.kids_warmed_up = _warmed_up(conn, listener)
             conn.kids_board_level = listener.level
-        elif plan.note:
-            conn.kids_level = (replace(listener, level=0, board=False).band["id"], listener.level)
+        elif plan.note or listener.level and not (listener.known or listener.board or listener.person.group):  # "Ne ovisat!" is not commented on.
+            conn.kids_level = (_level_key(listener), listener.level)
     if plan.move.action in ("game_won", "game_draw") and isinstance(plan.move.game, games.TicTacToe):
         conn.kids_warmed_up = True
     if getattr(conn, "kids_question", None) and plan.listener and plan.listener.known:

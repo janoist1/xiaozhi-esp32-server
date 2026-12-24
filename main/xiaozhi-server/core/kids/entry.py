@@ -8,7 +8,7 @@ from functools import partial
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import board_offer, first_names, games, group, languages, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
+from core.kids import board_offer, first_names, games, group, languages, level, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
@@ -184,7 +184,7 @@ def _begin(conn, wanted, text, speaker, counted=None):
         reply = _reply(conn, services, asked, wanted, text)
         if asked.score and reply.listener.person.name and who.tells_of_another(conn, services, text):
             asked = replace(asked, score=None)
-        return modes.resume(conn, services, asked, reply)
+        return modes.resume(conn, services, asked, reply, text)
     listener = who.resolve(conn, services, text, speaker, request=True)
     if wanted.kind == MENU:
         return modes.Plan(games.menu(modes.boards.connected(conn)))
@@ -237,8 +237,9 @@ _RATHER = re.compile(r"nagy(?:mam|pap|szul)|egyszarv")  # topics that begin like
 def _wants_topic(conn, topic, text):
     """Whether the child asked for a quiz about something. A topic the model adds by itself, or repeats after the child took mixed questions, is none."""
     said = fold(text).split()
+    small = {word[:4] for word in level.not_small(text).split()}
     named = [word for word, after in zip(said, said[1:]) if after.startswith("kviz") and word.endswith("s")]  # "űrös kvíz", "lovas kvíz"
-    stems = {word[:4] for word in fold(topic).split() if word[:4] not in _NO_TOPICS and len(word) > 2 or _RATHER.match(word)}
+    stems = {word[:4] for word in fold(topic).split() if word[:4] not in small.union(_NO_TOPICS) and len(word) > 2 or _RATHER.match(word)}
     if short := {word[:4] for word in fold(topic).split() for name in named if word[:2] == name[:2] and (name[:4] not in _NO_TOPICS or _RATHER.match(name))}:
         stems |= short
         said += short

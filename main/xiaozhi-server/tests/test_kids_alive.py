@@ -1817,6 +1817,71 @@ def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811
     assert real.active_riddle.item["band"] == "10-13" and real.kids_level == ("7-9", 1)
 
 
+NOT_SMALL = ["Szia. Kvízezz velem, de ne ilyen ovisat.", "Kvízezzünk, de ne babásat!", "Kvízt kérek, nem vagyok kisgyerek!", "Kvízezz velem, ne ilyen gyerekeset!", "kvízezz velem de ne legyen túl ovis"]
+
+
+@pytest.mark.parametrize("text", NOT_SMALL)
+def test_not_for_little_ones_lifts_an_unknown_age(talk, text):  # noqa: F811
+    real, b, say = talk
+    say(text, [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.kids_question
+    say("Titok!")
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+    say(real.active_riddle.item["answer"])
+    say("Igen, jöhet!")
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+    say("Mondj egy találós kérdést!")
+    play(real)
+    assert kids.fits(kids.band_for(10), real.active_riddle.item)
+    say("Nehezebbet!")
+    play(real)
+    assert kids.fits(kids.band_for(15), real.active_riddle.item)
+
+
+def test_a_known_age_wins_over_not_for_little_ones(talk):  # noqa: F811
+    real, b, say = talk
+    say(NOT_SMALL[0], [("start_mode", dict(kind="quiz"))])
+    play(real)
+    say("Öt éves vagyok.")
+    play(real)
+    assert real.active_riddle.item["band"] == "4-6"
+    say("Ne ilyen ovisat!", [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.active_riddle.item["band"] == "4-6"
+
+
+def test_an_age_told_later_wins_too(talk):  # noqa: F811
+    real, b, say = talk
+    say(NOT_SMALL[0], [("start_mode", dict(kind="quiz"))])
+    play(real)
+    say("Titok!")
+    play(real)
+    say("Hat éves vagyok, kérek egy kvízt!")
+    play(real)
+    assert real.active_riddle.item["band"] == "4-6"
+
+
+def test_not_for_little_ones_beside_the_answer_or_later(talk):  # noqa: F811
+    real, b, say = talk
+    say("Kvízezzünk!")
+    play(real)
+    say("Nem mondom meg, de ne ovisat!", [("start_mode", dict(kind="quiz", topic="nem ovis"))])
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+    real.kids_level = None
+    say("Ez túl könnyű, ne ilyen babásat!", [("start_mode", dict(kind="quiz", topic="ne babás"))])
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+
+
+@pytest.mark.parametrize("text", ["Ne gyerekeskedj!", "Ovisat kérek!", "Nem vagyok ovis.", "Ez ovis volt?", "Ne nehezet, ovisat!", "A babásat kérem, ne a nehezet!", "Nem vagyok kicsi!"])
+def test_other_words_about_little_ones(text):
+    assert not level.not_small(text)
+
+
 def test_the_level_belongs_to_one_age():
     from core.kids import listener, modes
 
