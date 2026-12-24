@@ -234,7 +234,7 @@ def _is_guess(game, said):
     if isinstance(game, quiz.Quiz):
         return True
     words = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
-    if game.talked or listener._called(words, ()) or quiz.asks_else(fold(said)) or humor.route_riddle(game, said).action != "wrong":
+    if game.talked or humor.may_wait(said) or listener._called(words, ()) or quiz.asks_else(fold(said)) or humor.route_riddle(game, said).action != "wrong":
         return False
     return bool(humor._ANSWER_TALK.search(fold(said))) or " ".join(map(fold, words)) in humor.riddle_answers()
 

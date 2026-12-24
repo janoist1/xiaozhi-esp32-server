@@ -1635,6 +1635,33 @@ def test_what_is_not_certain_beside_a_plain_wish_keeps_its_path(talk, game, said
     assert not any(has(text, key) for key in ("quiz.right", "riddle.right", "quiz.out")) and SNAIL["explanation"] not in text and LEGS["explanation"] not in text
 
 
+CASTLE = next(r for r in humor._catalog("riddles") if r["id"] == "r0151")
+
+
+@pytest.mark.parametrize("said", ["Vár!", "Vár, vár!", "Na, vár!", "Várja!", "Várjál!"])
+def test_a_clipped_wait_is_no_guess(said):
+    for game in (riddle(), word()):
+        assert humor.current_move(player(game), said).action in ("wait", "game_wait"), said
+
+
+@pytest.mark.parametrize("said", ["Vár! Másikat!", "Vár, másikat!", "vár kérek még egyet", "Várja! Másikat!", "Pillanat! Másikat!", "Egy perc! Másikat!"])
+def test_a_clipped_wait_beside_a_wish_reveals_nothing(talk, said):  # noqa: F811
+    butterfly = next(item for item in library.active("quiz") if item["answer"] == "pillangó" or "pillangó" in item["wrong"])
+    for game in (riddle(), quiz.Quiz(butterfly, (butterfly["answer"], *butterfly["wrong"]), time.monotonic())):
+        real = alone(talk, game, said, "Rendben!")
+        assert real.said == [] and real.active_riddle.item is game.item and not getattr(real.active_riddle, "gone", None), said
+        assert not remarks.wrong_beside(game, said, "vár") and not remarks.wrong_beside(game, said, "pillanat")
+
+
+def test_a_castle_is_still_a_guess(talk):  # noqa: F811
+    castle = lambda: humor.Riddle(CASTLE, time.monotonic())  # noqa: E731
+    assert humor.current_move(player(castle()), "Vár!").action == "correct" and humor.current_move(player(castle()), "Várj!").action == "wait"
+    assert remarks.with_wish(castle(), "Vár! Másikat!")[1] and not remarks.with_wish(riddle(), "A vár! Másikat!")[1]
+    assert humor.current_move(player(riddle()), "A vár!").action == "wrong" and humor.current_move(player(riddle()), "Egy vár!").action == "wrong" and humor.current_move(player(riddle()), "Szerintem vár!").action == "wrong"
+    assert humor.current_move(player(word()), "A vár!").action == "game_hint"
+    assert humor.judge_guess(player(riddle()), "vár").action == "wrong"  # The model has understood it as a guess.
+
+
 def test_the_robot_has_just_asked_something_else(talk):  # noqa: F811
     real = alone(talk, riddle(talked=True), "A kutya! Másikat!", "Rendben!")
     assert not has(" ".join(real.said), "quiz.out") and SNAIL["explanation"] not in " ".join(real.said)
