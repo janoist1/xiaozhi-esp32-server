@@ -146,6 +146,12 @@ def test_a_quiet_wait_only_moves_the_start_to_the_first_sound():
     assert talk.times("stt")[0] < talk.times("tts", "start")[0] - 1.9
 
 
+@pytest.mark.parametrize("reply", (0.0, 0.3, 0.9, 2.0, 4.5))
+def test_without_a_voice_the_first_sound_is_not_later(reply):
+    on, off = (Talk(FIRST, reply=reply, on=on).run() for on in (True, False))
+    assert on.times("sound") == off.times("sound") != []
+
+
 def test_both_halves_are_one_turn():
     talk = Talk(FIRST, (3.6, 4.6, SECOND)).run()
     assert [text for _, text in talk.sounded] == [BOTH]

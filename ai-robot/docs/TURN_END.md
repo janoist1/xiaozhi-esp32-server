@@ -72,9 +72,11 @@ The robot closes its microphone on the message "tts start", not on the first sou
 - **Words come before the first sound:** the first turn is cancelled, its message leaves the history, and both halves are asked as one text. This can happen several times in a row.
 - **Only plain talk is held.** A game, a lesson, a tale, an open question and a command are answered as ever.
 - **A tool that may act** (everything except a short list of tools that only read) waits while a voice is heard. Once one has run, nothing is joined: the first half stays in the history with its result, its unsaid reply is dropped, and the second half is the next turn. Nothing runs twice.
-- **Noise** holds the finished reply for 1.2 s at most, usually 0.5 s after the noise ends.
+- **Without a voice nothing waits:** the first sound goes out as soon as it is ready, as without the repair.
+- **Noise** holds a finished reply until it has been quiet for 0.5 s, and for 1.2 s at most. If the recogniser is still working on a voice that has ended, for 3 s at most.
+- **No words after all:** a first half that was cancelled is always answered. If the second one brings no words, is dropped or fails on its way, the first one is asked again after 0.3 s without a voice.
 - **"Hahó, ott vagy?"** and the robot's name alone are no second half. The reply goes on.
-- **A second half that stands by itself** ("Viszlát!", "Játsszunk kvízt!") is not joined.
+- **A second half that stands by itself** ("Viszlát!", "Játsszunk kvízt!") is not joined. Neither is anything after a first half that has opened a game, a lesson or a question.
 
 Prices: the status line says "listening" while the robot thinks, and a press of the button in that time closes the conversation instead of stopping the reply (firmware 2.6.41).
 
