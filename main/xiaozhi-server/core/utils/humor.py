@@ -435,6 +435,17 @@ def _waits(words):
     return bool(words & _WAIT) and words <= _WAIT_FILLERS
 
 
+# "Várj!" may arrive clipped, as "Vár!", the answer of a riddle. With an article ("A vár!", "Egy vár!") it is a guess.
+_WAIT_SOUND = r"(?:var(?:j(?:a|al|unk|atok)?)?|gondolko\w+|(?:(?:egy|fel) )?(?:pillanat|perc)(?:ot|et)?)"
+_BESIDE_WAIT = "na|hat|jaj|csak|meg|most"
+_MAY_WAIT = re.compile(rf"(?:(?:{_BESIDE_WAIT}) )*{_WAIT_SOUND}(?: (?:{_WAIT_SOUND}|{_BESIDE_WAIT}|egy|kicsit))*")
+
+
+def may_wait(text):
+    """Whether these words sound like nothing but a request to wait. Only as the answer of the open question are they a guess."""
+    return bool(_MAY_WAIT.fullmatch(fold(text)))
+
+
 def _is_question(text, words):
     """Tell "Ki vagy?" or "Hány éves vagy?" from "Nem tudom, mi az" and "Az egy pók?"."""
     said = words.split()
@@ -676,6 +687,8 @@ def route_riddle(game, transcript, *, numbers=True, sure=False):
     if number or _answers(item, text) or numbers and any(sounds_like(v, text) for v in (item["answer"], *item["accept"])):
         praise = ("Eltaláltad!", "Ügyes vagy!", "Úgy van!")
         return RiddleMove("correct", f'{lines.say("riddle.right") if lines else praise[variant % len(praise)]} {item["explanation"]}')
+    if not sure and may_wait(text):
+        return RiddleMove("wait", lines.say("game.wait") if lines else "Rendben, gondolkodj csak!", replace(game, no_reveal_turns=no_reveal))
     if sure and _sure_guess(words):
         if _near_answer(item, text, 0.8):  # Most likely the answer, misheard.
             return _ask_again(game, unclear, "", lines)

@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 _UNITS = ("", "egy", "ketto", "harom", "negy", "ot", "hat", "het", "nyolc", "kilenc")
 _TENS = {"tiz": 10, "tizen": 10, "husz": 20, "huszon": 20, "harminc": 30, "negyven": 40, "otven": 50, "hatvan": 60,
          "hetven": 70, "nyolcvan": 80, "kilencven": 90}
-_NUMBERS = {unit: i for i, unit in enumerate(_UNITS) if unit} | {"ket": 2} | {
+_NUMBERS = {unit: i for i, unit in enumerate(_UNITS) if unit} | {"ket": 2, "nyoc": 8} | {
     ten + unit: value + i for ten, value in _TENS.items() for i, unit in enumerate(_UNITS)
     if ten not in (("tiz", "husz") if unit else ("tizen", "huszon"))}
 _NUMBERS |= {word[:-2]: value for word, value in _NUMBERS.items() if word.endswith("ketto")}  # "tizenkét"
@@ -159,6 +159,8 @@ class Question:
     turns: int = 0  # of ordinary talk since
     wish: int = 0  # 1 or -1: harder or easier, said in the request
     again: bool = False  # the same step for the second time: there is no third
+    about: str = field(default="", repr=False)  # the person it is about, as far as known
+    score: object = field(default=None, repr=False)  # the quiz.Quiz whose score goes on with the answer
 
     @property
     def expired(self):
@@ -559,6 +561,19 @@ def changes(conn, listener):
     return listener.person.introduced and (listener.person.key != before.key or not before.introduced)
 
 
+def answers_for(conn, listener, asked):
+    """Whether the listener is the one our question was about. A name that we asked for tells who has been playing all along."""
+    if listener.person.other:
+        return False
+    return asked.step != AGE or not listener.person.name or listener.person.key == Person(asked.about).key
+
+
+def tells_of_another(conn, services, text):
+    """Whether the sentence only tells of somebody else, who is going to play: "A húgom fog játszani, Lili, ő öt éves."."""
+    words = _words(text)
+    return bool(_OTHER.search(words)) and not _FIRST_PERSON.search(words) and not introduction(text, known_names(conn, services))
+
+
 def remember(conn, listener):
     """Keep the person for the rest of the connection. A guessed voice never gives a name, and a voice alone is recognised again each time."""
     if listener.source == SAID or listener.person.introduced:
@@ -593,7 +608,7 @@ def ask(conn, step, listener, mode, request):
     text = said.say(key, name=name)
     if key == "who.age.other" and text.split()[0] == said.last("who.name.other").partition(" ")[0]:
         text = said.say(key, name=name)  # Not "Rendben! Csak ..." twice.
-    return text, Question(mode, request, step, listener.maybe)
+    return text, Question(mode, request, step, listener.maybe, about=listener.name)
 
 
 def answer(conn, services, text, asked):

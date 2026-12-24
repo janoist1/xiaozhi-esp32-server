@@ -20,7 +20,7 @@ _PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | froz
     "is de mert na legjobb ugye koszonom koszonjuk koszi kerlek legyszi legyszives remelem szerencset kesz mondtam valasztom valasztok "  # manners
     "jossz jovok kovetkezel most nyerek nyersz nyerj legyozlek figyelek".split())) - _TURNS  # talk about the game
 _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\w*|ismet\w*)\b")  # "Mit mondtál?" asks for the words again.
-_TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|baj|felek)\b")
+_TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|megvag(?!y)\w*|meg(?:eget|harap|csip)\w*|be(?:ut|ver)(?:ott|t)\w*|fullad\w*|hany(?:ok|tam)|eg a \w+|rosszul vagyok|baj(?:ban|om)?|felek)\b")
 
 
 _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I)  # "Nehogy nyerj!", but "Nehogy!" takes the move back.
@@ -74,6 +74,9 @@ def _move(game, said):
     if isinstance(game, games.Memory):
         return tuple(games.cards_said(said, len(game.cards)) or games._card_or_picture(game, said) or ()) or None
     if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        own = {word for option in (*asked.options, *asked.item["accept"]) for word in fold(option).split()}  # "A szívem!" may be the answer.
+        if any(_about_me(word, _known(game) | _PLAIN) and not any(quiz._same(word, name) for name in own) for word in fold(said).split()):
+            return None
         return quiz._choice(asked, said)
     if isinstance(game, games.WordGame) and (letter := games.letter_asked(said)):
         return "letter", letter
@@ -86,7 +89,19 @@ def _move(game, said):
     return fold(core[0]) if len(core) == 1 and humor._short_guess(core[0]) else None  # "Azt mondtam, hogy kacsa"
 
 
+_ABOUT_ME = re.compile(r"\w+(?:[oe][km]|am|unk)")
+
+
+def _about_me(word, known):
+    """ "Hányok!" and "A lábam!" are no words of the question "Hány lába van a póknak?"."""
+    from core.kids import listener
+
+    return word not in known and bool(_ABOUT_ME.fullmatch(word)) and listener.numeral(word) is None
+
+
 def _is_known(word, known):
+    if _about_me(word, known):
+        return False
     return word in known or not humor.ended(word) and any(quiz._same(word, own) for own in known if len(own) > 3)  # "Abbahagyom" is no "abban".
 
 
@@ -219,12 +234,13 @@ def _is_guess(game, said):
     if isinstance(game, quiz.Quiz):
         return True
     words = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
-    if game.talked or listener._called(words, ()) or quiz.asks_else(fold(said)) or humor.route_riddle(game, said).action != "wrong":
+    if game.talked or humor.may_wait(said) or listener._called(words, ()) or quiz.asks_else(fold(said)) or humor.route_riddle(game, said).action != "wrong":
         return False
     return bool(humor._ANSWER_TALK.search(fold(said))) or " ".join(map(fold, words)) in humor.riddle_answers()
 
 
-_NO_ANSWER = re.compile(r"\b(?:vicc\w*|segitseg\w*)\b")
+_CRY = re.compile(r"\b(?:segitseg|segits\w*)\b")  # "Kérek egy segítséget!" is a calm wish for a hint.
+_NO_ANSWER = re.compile(rf"\b(?:vicc\w*|segitseg\w*)\b|{_CRY.pattern}")
 
 
 def _not_judged(said):
@@ -318,12 +334,15 @@ def _answer_before(game, text, answer):
 
 
 def _help(game, said):
-    """A cry for help is a wish for a hint only beside words about the game: "Az öt betű... Segítség!", not "Elestem! Segítség!"."""
-    known = _known(game)
+    """A cry for help is a wish for a hint only beside words about the game: "Az öt betű... Segítség!", not "Elestem! Segítség!" or "Nyolc! Segítség!"."""
+    known, guesses = _known(game), isinstance(getattr(game, "riddle", game), humor.Riddle)
     rest = [(one, mark) for one, mark in said if not humor._HINT.fullmatch(humor.request_words(one))]
     explicit = any(re.search(r"\b(?:tippet|segitseget)\b", fold(one)) for one, _ in said)
     for one, mark in rest:
-        guess = explicit and "?" in mark and _move(game, one) is not None  # "Piac? Kérek egy segítséget!"
+        step = _move(game, one)
+        guess = explicit and "?" in mark and step is not None  # "Piac? Kérek egy segítséget!"
+        if step is not None and not guess and not guesses:
+            return OTHER  # A choice or a place is an answer, although it is a word of the game.
         if not guess and not _LOST.fullmatch(fold(one)) and _rest(one, mark, known) != ALONE:
             return OTHER
     return ALONE
@@ -337,4 +356,6 @@ def says_nothing(said):
 def beside(game, text):
     """Whether something in the sentence of this move wants an answer: a real question, boredom, or trouble."""
     text = humor.without_hesitation(text) or text
-    return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(humor._FEELING.search(fold(text)) or _TROUBLE.search(fold(text)))
+    words = fold(text)
+    cries = _CRY.search(words) and _help(game, parts(text, ".,;:!?…")) == OTHER  # "Nem tudom, segíts!" only wants a hint.
+    return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(cries or humor._FEELING.search(words) or _TROUBLE.search(words))

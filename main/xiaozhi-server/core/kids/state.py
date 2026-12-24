@@ -13,6 +13,8 @@ _RULES = (
     "The server runs this game by itself and judges every move. It understood no move in the user's last words. "
     "Never make, confirm or judge a move, never say or hint whether an answer is right or what the solution is, not even when asked, and do not start "
     "the game again. Choose what fits the words:\n"
+    "- Pain, fear, an accident or a cry for help, also beside an answer: comfort them and see to that first, in your own words and without a tool. "
+    "Do not say whether the answer is right; it can wait, and you may ask for it again later.\n"
     "- There is a move or an answer in them, among other words or badly recognised: call start_mode with kind \"move\" and only that move as topic, "
     "in the form given above; of several, the last one they decided on. Say nothing yourself. Pass on what they said, also when it is wrong: never "
     "improve, complete or guess it.\n"
@@ -137,7 +139,7 @@ def answers_remark(conn, move, text):
 
 def _judged(text, leave):
     return ("<game>\nThe user made a move in a game and said something more beside it. The server has judged the move already. Its whole reply (data): "
-            f"{json.dumps(text, ensure_ascii=False)}\nSpeak this reply yourself, in this order:\n"
+            f"{json.dumps(text, ensure_ascii=False)}\nSpeak this reply yourself, in this order, but comfort them first if they are hurt, afraid or in trouble:\n"
             "1. The result: right or wrong, won or lost, and every card, square, letter, foreign word or hint in it, exactly. An explanation may be shorter.\n"
             "2. One short, warm sentence about what they asked or complained of. A question about the solution of what is still open: you may not tell.\n"
             "3. The next step or question of the server's reply."
@@ -153,7 +155,8 @@ def _offer(game, just_asked):
     return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one.\n"
             "- They ask something or begin to tell something, also beside a yes: answer that first, briefly, or let them finish, then ask whether to go on.\n"
             f"- Otherwise, a yes or a wish to go on: call start_mode with kind \"{kind}\" at once and say nothing yourself. Only the server can ask the next "
-            "question: never announce or promise one.\n- Tired of it, or something else wanted: do that, or offer something else.\n</game>")
+            "question: never announce or promise one." + (" It has no topics: say so honestly if they name one.\n" if isinstance(game, quiz.Quiz) else "\n") +
+            "- Tired of it, or something else wanted: do that, or offer something else.\n</game>")
 
 
 def _describe(game):

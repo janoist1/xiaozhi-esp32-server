@@ -196,6 +196,8 @@ robot offers another round.
 - Memory: two clear pairs in one breath ("Egy-négy az alma, kettő-hét a labda!") are played one after the other. When the first is no pair, only that
   one is, because the cards have to be seen. Four numbers that do not fall into two pairs still get "too many".
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
+  At 4-6 the robot completes its own three only when no other square is free. With an unknown age it does the same until the child has won or drawn
+  a round or has asked for a harder one (`games.holds_back`, `conn.kids_warmed_up`). It never says so.
 - **Tic-tac-toe and memory start at once,** without the question about name and age. What is known is used; an unknown age plays at the middle level
   (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.for_board`). That level and such a wish
   (`conn.kids_board_level`) count only in these two games: for a quiz or a tale the age stays unknown, and the one question is still free.

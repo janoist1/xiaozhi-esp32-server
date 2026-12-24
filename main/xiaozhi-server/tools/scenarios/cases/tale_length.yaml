@@ -1,0 +1,7 @@
+about: A tale for an eleven-year-old takes about two and a half minutes at most, and a short one is really short
+owner: kids-modes
+steps:
+  - say: Tizenegy éves vagyok, mesélj egy űrhajós mesét!
+    expect: {mode: story, words: 330}
+  - say: Most egy nagyon rövid mesét kérek egy rókáról!
+    expect: {mode: story, words: 175}

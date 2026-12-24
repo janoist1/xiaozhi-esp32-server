@@ -147,6 +147,8 @@ def with_answer(conn, text, begin, action="", answer=""):
     if plan and plan.listener and isinstance(step.game, quiz.Quiz) and who.changes(conn, plan.listener):  # The score of somebody new begins with this answer.
         right = int(step.action == "quiz_right")
         step = replace(step, game=replace(step.game, asked=1, right=right, streak=right))
+    if plan and plan.question and plan.question.mode == "quiz" and isinstance(step.game, quiz.Quiz):
+        plan = replace(plan, question=replace(plan.question, score=step.game))  # It goes on after our question.
     return plan and replace(plan, lead=f"{lead} {plan.lead}".strip(), answered=step, group=plan.group or counted)
 
 
@@ -179,7 +181,10 @@ def _begin(conn, wanted, text, speaker, counted=None):
     if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
         if wanted.kind == TALE and _names_topic(wanted.topic) and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
             asked = replace(asked, request=f"Kérek egy mesét! {_tale_words(wanted.topic)}")
-        return modes.resume(conn, services, asked, _reply(conn, services, asked, wanted, text))
+        reply = _reply(conn, services, asked, wanted, text)
+        if asked.score and reply.listener.person.name and who.tells_of_another(conn, services, text):
+            asked = replace(asked, score=None)
+        return modes.resume(conn, services, asked, reply)
     listener = who.resolve(conn, services, text, speaker, request=True)
     if wanted.kind == MENU:
         return modes.Plan(games.menu(modes.boards.connected(conn)))

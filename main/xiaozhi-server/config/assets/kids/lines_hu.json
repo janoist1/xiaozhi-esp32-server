@@ -306,6 +306,11 @@
    "Hopp, megvan a harmadik O is! Köszönöm, hogy ilyen jól játszottál velem.",
    "Nálam lett meg előbb a három egy sorban. Voltak ám jó húzásaid!"
   ],
+  "ttt.lost.small": [
+   "Most nekem lett meg a három O. Te is jókat léptél!",
+   "Ezt most én nyertem, a következőt talán már te!",
+   "Összejött nekem a három O. De jó veled játszani!"
+  ],
   "ttt.draw": [
    "Betelt a tábla, döntetlen!",
    "Nincs több üres mező, senki sem nyert. Jól figyeltünk mind a ketten!",

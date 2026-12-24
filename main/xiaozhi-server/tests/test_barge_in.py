@@ -122,6 +122,7 @@ def test_delayed_worker_cannot_reclaim_turn(turn):
         assert not conn.client_abort
         assert conn.sentence_id == kwargs["current_sentence_id"]
         jobs.append(lambda: worker(query, **kwargs))
+        return Mock()  # the turn's Future
 
     conn.executor.submit.side_effect = submit
     asyncio.run(receive.startToChat(conn, "old"))
