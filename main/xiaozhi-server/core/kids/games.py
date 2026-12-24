@@ -312,7 +312,7 @@ def _place_move(game, text, rng):
     stopped = winner(_put(cells, mine, CHILD)) == CHILD
     cells, said = _put(cells, mine, ROBOT), game.lines.say(_line(game, "ttt.put"), cell=_on(game, mine))
     if winner(cells):
-        return _finish(game, "game_lost", "ttt.lost", said, cells=cells)
+        return _finish(game, "game_lost", _line(game, "ttt.lost"), said, cells=cells)
     if all(cells):
         return _finish(game, "game_draw", "ttt.draw", said, cells=cells)
     game = replace(game, cells=cells, unclear=0)

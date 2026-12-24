@@ -309,6 +309,13 @@ def test_the_robot_holds_back_from_an_unknown_child_until_a_round_went_well(conn
     assert gentle("Öt éves vagyok. Játsszunk amőbát!") == ("4-6", True)
 
 
+@pytest.mark.parametrize("band, key", [(SMALL, "ttt.lost.small"), (kids.band_for(8), "ttt.lost")])
+def test_a_lost_round_ends_kindly_and_offers_another(band, key):
+    # Only the last square is left for the robot, and it completes its three.
+    lost = games.route(games.TicTacToe(band=band, cells=("O", "O", "X", "X", "O", "O", "X", None, None)), "B3")
+    assert lost.action == "game_lost" and one_of(lost.text, key) and any(lost.text.endswith(line) for line in lines.catalog()["game.again"])
+
+
 def test_a_wish_for_harder_ends_holding_back(conn):  # noqa: F811
     def wish(text):
         conn.active_riddle = games.TicTacToe(over=True)
