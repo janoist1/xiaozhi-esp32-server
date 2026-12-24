@@ -1,9 +1,11 @@
 """The early start with a draft: what the model answers early may only save time, never change anything. Real chat(), real threads, a model made of lists."""
 import asyncio
+import re
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
@@ -59,7 +61,7 @@ def conn(turn):  # noqa: F811
     conn.executor.shutdown()
 
 
-def chat(conn, text="Tegnap este."):
+def chat(conn, text="Tegnap elestem."):
     async def run():
         conn.loop = asyncio.get_running_loop()
         await asyncio.to_thread(conn.chat, text, current_sentence_id="parent")
@@ -72,7 +74,7 @@ def spoken(conn):
 
 
 def test_the_same_request_is_asked_once_and_the_answer_is_the_same(conn):
-    early_start.start(conn, "Tegnap este.")
+    early_start.start(conn, "Tegnap elestem.")
     chat(conn)
     assert len(conn.llm.calls) == 1 and spoken(conn) == "Szia, itt vagyok." and conn.early_draft is None
     assert [m.role for m in conn.dialogue.dialogue] == ["system", "assistant", "tool", "user", "assistant"]
@@ -86,7 +88,7 @@ def test_the_same_request_is_asked_once_and_the_answer_is_the_same(conn):
 
 def test_the_answer_goes_on_after_it_was_adopted(conn):
     conn.llm = Model(gate=threading.Event())
-    early_start.start(conn, "Tegnap este.")
+    early_start.start(conn, "Tegnap elestem.")
     threading.Timer(0.1, conn.llm.gate.set).start()
     chat(conn)
     assert len(conn.llm.calls) == 1 and spoken(conn) == "Szia, itt vagyok."
@@ -94,7 +96,7 @@ def test_the_answer_goes_on_after_it_was_adopted(conn):
 
 @pytest.mark.parametrize("change", ["text", "history", "model", "tools", "age"])
 def test_any_other_request_is_asked_anew(conn, change):
-    draft = early_start.start(conn, "Tegnap este.")
+    draft = early_start.start(conn, "Tegnap elestem.")
     first = conn.llm
     if change == "history":
         conn.dialogue.put(Message(role="user", content="Közben."))
@@ -104,7 +106,7 @@ def test_any_other_request_is_asked_anew(conn, change):
         conn.func_handler.get_functions.return_value = [dict(type="function", function=dict(name="new"))]
     elif change == "age":
         draft.began -= early_start.KEPT + 1
-    chat(conn, "Ma reggel." if change == "text" else "Tegnap este.")
+    chat(conn, "Ma reggel." if change == "text" else "Tegnap elestem.")
     assert len(first.calls) + (len(conn.llm.calls) if conn.llm is not first else 0) == 2 and spoken(conn) == "Szia, itt vagyok."
 
 
@@ -112,7 +114,7 @@ def test_a_draft_leaves_no_trace(conn):
     conn.llm = Model([("Szia", None), (None, [tool()])])
     before = {name: repr(value) for name, value in vars(conn).items() if name not in ("early_draft", "early_reader", "llm", "executor")}
     messages = list(conn.dialogue.dialogue)
-    draft = early_start.start(conn, "Tegnap este.")
+    draft = early_start.start(conn, "Tegnap elestem.")
     assert conn.llm.closed.wait(5)
     draft.drop()
     assert {name: repr(value) for name, value in vars(conn).items() if name in before} == before and conn.dialogue.dialogue == messages
@@ -122,7 +124,7 @@ def test_a_draft_leaves_no_trace(conn):
 
 def test_a_tool_call_runs_once_and_only_in_the_turn(conn):
     conn.llm = Model([("OK", None), (None, [tool()])])
-    early_start.start(conn, "Tegnap este.")
+    early_start.start(conn, "Tegnap elestem.")
     assert conn.llm.closed.wait(5)
     conn.func_handler.handle_llm_function_call.assert_not_called()
     chat(conn)
@@ -131,7 +133,7 @@ def test_a_tool_call_runs_once_and_only_in_the_turn(conn):
 
 def test_a_draft_that_failed_is_asked_again(conn):
     conn.llm = Model([], error=RuntimeError("busy"))
-    early_start.start(conn, "Tegnap este.")
+    early_start.start(conn, "Tegnap elestem.")
     assert conn.llm.closed.wait(5)
     time.sleep(0.05)
     conn.llm.parts, conn.llm.error = ANSWER, None
@@ -180,7 +182,7 @@ def test_adopt_and_drop_at_the_same_time():
 def test_a_late_drop_does_not_touch_an_adopted_answer(conn):
     """A slow chat() may adopt the draft of the same sentence said again, and then the child goes on."""
     conn.llm = Model(gate=threading.Event())
-    draft = early_start.start(conn, "Tegnap este.")
+    draft = early_start.start(conn, "Tegnap elestem.")
     threading.Timer(0.1, lambda: (draft.drop(), conn.llm.gate.set())).start()
     chat(conn)
     assert len(conn.llm.calls) == 1 and spoken(conn) == "Szia, itt vagyok."
@@ -205,9 +207,9 @@ def test_near_the_daily_limit_the_calls_belong_to_real_questions(conn, tmp_path,
     config = {"_households": {"profiles": {}, "households": {"h": {"limits": limits}}, "devices": {"aa": {"household": "h"}}}}
     model = Model()
     conn.llm = households.MeteredLLM(model, config, "aa", Mock(), "LIMIT")
-    assert early_start.start(conn, "Tegnap este.").done.wait(5) and not model.calls
+    assert early_start.start(conn, "Tegnap elestem.").done.wait(5) and not model.calls
     limits["llm_calls_per_day"] += 1
-    assert early_start.start(conn, "Tegnap este.").done.wait(5) and len(model.calls) == 1
+    assert early_start.start(conn, "Tegnap elestem.").done.wait(5) and len(model.calls) == 1
     chat(conn)
     assert len(model.calls) == 1 and spoken(conn) == "Szia, itt vagyok."
 
@@ -229,11 +231,11 @@ def heard(model, *speech, **known):
 
 
 def test_the_recogniser_starts_keeps_and_drops():
-    conn, _ = heard(Model(), (0.2, 1, "Tegnap este."))
+    conn, _ = heard(Model(), (0.2, 1, "Tegnap elestem."))
     assert len(conn.llm.calls) == 1 and conn.early_draft.adopt(conn.early_draft.key)
-    conn, _ = heard(Model(), (0.2, 1, "Tegnap este."), (2, 2.6, "Láttam egy sünit."))
-    assert [call[-1]["content"] for call in conn.llm.calls] == ["Tegnap este.", "Tegnap este. Láttam egy sünit."]
-    conn, _ = heard(Model(), (0.2, 1, "Tegnap este."), (2, 2.6, "Láttam egy sünit."), (3.6, 4.2, "A kertben."))
+    conn, _ = heard(Model(), (0.2, 1, "Tegnap elestem."), (2, 2.6, "Láttam egy sünit."))
+    assert [call[-1]["content"] for call in conn.llm.calls] == ["Tegnap elestem.", "Tegnap elestem. Láttam egy sünit."]
+    conn, _ = heard(Model(), (0.2, 1, "Tegnap elestem."), (2, 2.6, "Láttam egy sünit."), (3.6, 4.2, "A kertben."))
     assert len(conn.llm.calls) == 2 and conn.early_draft.adopt(conn.early_draft.key) is None
 
 
@@ -242,8 +244,8 @@ def test_the_log_claims_nothing_for_a_draft_that_was_not_started(conn):
     early_start.start(conn, "Egy.")
     watch = early_start.Watch(on=True)
     with patch.object(early_start, "plain", return_value=""):
-        watch.tick(conn, "Tegnap este.", True, "telling", 0, 1)
-    assert watch.line("Tegnap este.", 2).endswith("but no draft: the last one still runs")
+        watch.tick(conn, "Tegnap elestem.", True, "telling", 0, 1)
+    assert watch.line("Tegnap elestem.", 2).endswith("but no draft: the last one still runs")
     conn.llm.gate.set()
 
 
@@ -251,7 +253,7 @@ def test_no_draft_without_the_switch_or_outside_plain_talk():
     from tests.test_patient_listening import dog
     assert not heard(Model(), (0.2, 1, "van négy lába"), game=dog())[0].llm.calls
     conn = talk(llm=Model())
-    listen(conn, (0.2, 1, "Tegnap este."))
+    listen(conn, (0.2, 1, "Tegnap elestem."))
     assert not conn.llm.calls
 
 
@@ -260,8 +262,21 @@ def test_a_turn_that_is_given_up_drops_it():
     watch.draft = draft = early_start.Draft(Model(), "s", [], None)
     watch.abandon()
     assert draft.adopt(draft.key) is None
-    watch.draft, watch.text = early_start.Draft(Model(), "s", [], None), "Tegnap este."
+    watch.draft, watch.text = early_start.Draft(Model(), "s", [], None), "Tegnap elestem."
     draft = watch.draft
-    watch.line("Tegnap este.", 0) if watch.starts else setattr(watch, "ended", True)
+    watch.line("Tegnap elestem.", 0) if watch.starts else setattr(watch, "ended", True)
     watch.abandon()
     assert draft.adopt(draft.key)
+
+
+@pytest.mark.parametrize("config", [{}, dict(early_start=None), dict(early_start=False), dict(early_start="true"), dict(early_start=1)])
+def test_only_a_plain_true_switches_it_on(config):
+    conn = talk(llm=Model(), config=config, dialogue=Dialogue(), executor=NS(submit=lambda work: work()), early_draft=None, early_reader=None,
+                func_handler=Mock(get_functions=lambda: []), headers={})
+    listen(conn, (0.2, 1, "Tegnap elestem."))
+    assert not conn.llm.calls and conn.early_draft is None
+
+
+def test_the_server_comes_with_it_switched_off():
+    root = Path(__file__).parents[1]
+    assert not [name for name in ("config.yaml", "config_from_api.yaml") if re.search(r"^\s*early_start\s*:", (root / name).read_text(encoding="utf-8"), re.M)]

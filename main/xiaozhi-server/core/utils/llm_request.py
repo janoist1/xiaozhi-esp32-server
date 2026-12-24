@@ -4,7 +4,7 @@ from core import board
 from core.agent_policy import isolated
 from core.kids import board_offer, boards, entry, modes, state
 from core.learning import lesson
-from core.utils import unfinished, variety
+from core.utils import story_mode, unfinished, variety
 
 DIRECT_ANSWER_TOOL = {
     "type": "function",
@@ -62,6 +62,8 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
             board.with_instruction(request, said)
         lesson.with_lesson(conn, request, "board_show" in advertised_tools)
         modes.with_story(conn, request)
+        if getattr(conn, "story_resumes", False):
+            board.with_instruction(request, story_mode.RESUME)
         if offered := board_offer.instruction(conn, sid):
             board.with_instruction(request, offered)
     if offered := board_offer.just_offered(conn):

@@ -212,12 +212,26 @@ def is_story_control(text):
     return any(pattern.search(text) for pattern in (_STORY, _GO_ON, _TEMPO))
 
 
+RESUME = ("The tale was cut short only because the child wanted another volume. If the tool results show that it was not changed, say so in one short sentence. "
+          "Then go on with the tale at the sentence where it was cut, straight to its real ending: no new beginning, no question.")
+
+
+def _resumes(conn, query):
+    """Whether a tale was cut only to change the volume: "Hangosabban!". Nobody asks for the rest then, but everybody waits for it."""
+    from core import direct
+    from core.utils.spoken_history import INTERRUPTED
+
+    said = next((m.content for m in reversed(conn.dialogue.dialogue) if m.role == "assistant" and isinstance(m.content, str) and m.content), "")
+    return said.rstrip().endswith(INTERRUPTED) and direct.louder_or_softer(query)
+
+
 def on_user_turn(conn, query):
     """Called once per top-level user turn: is this reply a story (or its next chapter)?"""
     if not isinstance(query, str):
         return
     was_story = bool(getattr(conn, "story_active", False))
-    go_on = bool(_GO_ON.search(query)) or bool(_TEMPO.search(query))
+    conn.story_resumes = was_story and enabled(conn) and getattr(conn, "dialogue", None) is not None and _resumes(conn, query)
+    go_on = conn.story_resumes or bool(_GO_ON.search(query)) or bool(_TEMPO.search(query))
     conn.story_active = enabled(conn) and (
         asks_tale(query) or goes_back(conn, query) or (was_story and go_on and not _NOT_STORY.search(query))
     )

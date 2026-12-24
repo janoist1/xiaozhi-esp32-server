@@ -93,15 +93,18 @@ def _number(value):
     return round(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100 else None
 
 
-def _volume(by):
+def _volume(conn, by):
     level = _number((_status((yield _call(STATUS))).get("audio_speaker") or {}).get("volume"))
     if level is None:
         return
     wanted = max(SOFTEST, min(LOUDEST, level + by))
+    tale = getattr(conn, "story_resumes", False)  # Without a text from here the model says the rest: the tale.
     if wanted == level or (wanted > level) != (by > 0):
+        if tale:
+            return
         yield "Ennél hangosabb már nem tudok lenni." if by > 0 else "Ennél halkabb már nem tudok lenni."
         return
-    if str((yield _call(VOLUME, volume=wanted))).strip().lower() == "true":
+    if str((yield _call(VOLUME, volume=wanted))).strip().lower() == "true" and not tale:
         yield f"Rendben, {'hangosabb' if by > 0 else 'halkabb'} lettem."
 
 
@@ -210,6 +213,12 @@ def _wanted_magic(text):
 _TRAILS = re.compile(r"(?:[,…–—-]|\.\.)\s*$")  # The recogniser ends so where the voice broke off.
 
 
+def louder_or_softer(text):
+    """Whether these words only ask for another volume."""
+    text = humor.without_hesitation(humor._transcript(text)) or ""
+    return not _TRAILS.search(text) and any(p.fullmatch(_words(text)) for p in _VOLUME)
+
+
 def find(conn, query, tools):
     """The request in these words, or None. tools: the names that the model could call in this turn."""
     text = humor.without_hesitation(humor._transcript(query)) or ""
@@ -222,7 +231,7 @@ def find(conn, query, tools):
         return None
     if {STATUS, VOLUME} <= tools and (found := next((m for p in _VOLUME if (m := p.fullmatch(words))), None)):
         size = SMALL if found.groupdict().get("small") else LARGE if found.groupdict().get("large") else STEP
-        return _volume(size if found["up"] else -size)
+        return _volume(conn, size if found["up"] else -size)
     if STATUS in tools and _BATTERY.fullmatch(words):
         return _battery()
     for pattern, reply in ((_CLOCK, _clock), (_WEEKDAY, _weekday), (_DATE, _date)):

@@ -258,6 +258,39 @@ def test_the_model_tells_a_failure_in_its_own_turn_too(house):
     assert result.startswith(direct.FAILED) and "超时" in result
 
 
+def after_a_tale(real, told):
+    """The state behind a tale. told: as the history kept it."""
+    real.story_active, real.story_told, real.config["story_mode"] = True, True, {"enabled": True}
+    real.dialogue.dialogue += [NS(role="user", content="Mesélj!", is_temporary=False, tool_calls=None), NS(role="assistant", content=told, is_temporary=False, tool_calls=None)]
+
+
+@pytest.mark.parametrize("level, asked", [(70, [direct.STATUS, direct.VOLUME]), (100, [direct.STATUS])])
+def test_a_tale_goes_on_after_another_volume(house, level, asked):
+    from core.utils import story_mode
+    real, say, calls, answers = house
+    after_a_tale(real, "Élt egyszer egy kis róka. [félbeszakítva]")
+    answers.update({direct.STATUS: json.dumps(dict(audio_speaker=dict(volume=level))), direct.VOLUME: "true"})
+    say("Hangosabban!", "A róka elindult az erdőbe.")
+    assert [name for name, _ in calls] == asked and told(real) == "A róka elindult az erdőbe." and real.story_active
+    request = real.llm.response_with_functions.call_args.args[1]
+    assert any(story_mode.RESUME in str(m.get("content")) for m in request if m["role"] == "system")
+    say("Mi a kedvenc színed?", "A kék.")
+    assert not real.story_active and not real.story_resumes
+
+
+def test_a_tale_that_was_told_to_its_end_does_not_begin_again(house):
+    real, say, calls, answers = house
+    after_a_tale(real, "Itt a vége, fuss el véle!")
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: "true"})
+    say("Hangosabban!")
+    assert told(real) == "Rendben, hangosabb lettem." and not real.story_active and not real.llm.response_with_functions.called
+
+
+@pytest.mark.parametrize("text", ["Hangosabban!", "Halkabban, Robi!", "Túl halk vagy!"])
+def test_words_about_the_volume(text):
+    assert direct.louder_or_softer(text) and not direct.louder_or_softer("A róka hangosabban kiabált?") and not direct.louder_or_softer("Mesélj hangosabban egy másikat!")
+
+
 def test_the_lamp_speaks_for_itself(house):
     real, say, calls, answers = house
     answers[direct.HOME] = ActionResponse(Action.RESPONSE, "A lámpa felkapcsolva.", "A lámpa felkapcsolva.")
