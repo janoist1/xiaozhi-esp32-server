@@ -1,0 +1,295 @@
+"""Clear requests without the model, and what the wait sounds like around a tool."""
+import asyncio
+import importlib
+import json
+import sys
+import time
+from contextlib import contextmanager
+from datetime import datetime
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+from core.kids import lines
+from core.utils import humor
+from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
+from tests.test_kids_entry import borders, talk  # noqa: F401 (fixture)
+from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
+from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
+from tests.test_thinking_filler import player, thinking_filler
+
+with patch.dict(sys.modules), patch.object(importlib.import_module("config.logger"), "setup_logging"):  # The log needs a configuration file.
+    from core import direct
+    from plugins_func.functions import home_control
+    from plugins_func.functions.home_control_core import Device
+    _PLUGINS = {name: module for name, module in sys.modules.items() if name.startswith("plugins_func")}
+Action, ActionResponse = thinking_filler.Action, thinking_filler.ActionResponse
+
+ALL = frozenset({direct.STATUS, direct.VOLUME, direct.CAMERA, direct.MAGIC, direct.HOME})
+STATUS = '{"audio_speaker": {"volume": 70}, "battery": {"level": 82, "charging": false}}'
+
+
+def lamps(*names):
+    devices = [Device(name, f"light.l{i}") for i, name in enumerate(names)] + [Device("fűtés", "climate.panel")]
+    home = patch.object(home_control, "household_setup", return_value=("home", NS(devices=devices)))
+
+    @contextmanager
+    def both():
+        with patch.dict(sys.modules, _PLUGINS), home:
+            yield
+    return both()
+
+
+def steps(text, *results, tools=ALL, here=None, lights=("nappali lámpa",)):
+    """What the request does: calls and texts, or None when the model gets it."""
+    here = here or NS(dialogue=NS(dialogue=[]), headers={}, config={}, common_config={})
+    with lamps(*lights):
+        found = direct.find(here, text, tools)
+        if found is None:
+            return None
+        done, results = [next(found)], list(results)
+        while results:
+            try:
+                done.append(found.send(results.pop(0)))
+            except StopIteration:
+                break
+        return done
+
+
+# --- Which sentences -----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, level", [
+    ("Hangosabban!", 90), ("Halkabban!", 50), ("Robi, beszélj egy kicsit halkabban, légyszi!", 60), ("Beszélj sokkal hangosabban!", 100),
+    ("Legyél hangosabb!", 90), ("Tudnál halkabban beszélni?", 50), ("Vedd fel a hangerőt!", 90), ("A hangerőt vedd lejjebb!", 50),
+    ("Halkítsd le magad!", 50), ("Túl hangos vagy!", 50), ("Nem hallom, hangosabban!", 90)])
+def test_the_volume(text, level):
+    done = steps(text, STATUS, "true")
+    assert done[:2] == [(direct.STATUS, {}), (direct.VOLUME, dict(volume=level))]
+    assert done[2] == f"Rendben, {'hangosabb' if level > 70 else 'halkabb'} lettem."
+
+
+@pytest.mark.parametrize("volume, text, said", [(100, "Hangosabban!", "hangosabb"), (10, "Halkabban!", "halkabb"), (0, "Halkabban!", "halkabb")])
+def test_the_volume_at_its_end(volume, text, said):
+    assert steps(text, json.dumps(dict(audio_speaker=dict(volume=volume)))) == [(direct.STATUS, {}), f"Ennél {said} már nem tudok lenni."]
+
+
+@pytest.mark.parametrize("results", [("?",), ("[]",), ('{"audio_speaker": {}}',), (STATUS, "error"), (STATUS, "false")])
+def test_an_unclear_result_is_left_to_the_model(results):
+    assert all(isinstance(step, tuple) for step in steps("Hangosabban!", *results))
+
+
+@pytest.mark.parametrize("text", [
+    "Mondd hangosabban!", "Ne beszélj hangosabban!", "Hangosabban ugat a kutya.", "Halkabban, mert alszik a baba!", "Vedd fel a hangot!", "Hangosabb.",
+    "Mesélj halkabban!", "Mennyi az idő Londonban?", "Mennyi az idő, és mesélj!", "Hány óra van a pályán egy meccsben?", "Milyen nap van holnap?",
+    "Mit látsz a képen?", "Mit látsz, amikor alszol?", "Mondd el újra a mesét!", "Mit mondtál a kutyáról?", "Az anyukám telefonja lemerült.",
+    "Varázsolj nyulat a kalapból!", "Varázsolj el engem!", "Varázsolj egy pisztolyt a táskára!", "Varázsolj egy halott cicát!",
+    "Varázsolj egy pillangót, amit mutatok!", "Varázsolj egy mesét!", "Varázsolt egy pillangót.", "Kapcsold fel a tévét!", "Kapcsold ki a fűtést!",
+    "Ne kapcsold fel a lámpát!", "Kapcsold fel a lámpát, ha hazaérek!", "Szeretem a lámpát.", "Igen.", "", "Nem tudom."])
+def test_everything_else_goes_to_the_model(text):
+    assert steps(text) is None
+
+
+@pytest.mark.parametrize("text", ["Mennyi az akkud?", "Hány százalékon vagy?", "Fel vagy töltve?", "Robi, mennyi az akkumulátorod?", "Hogy áll az akkud?"])
+def test_the_battery(text):
+    assert steps(text, STATUS) == [(direct.STATUS, {}), "Az akkum nyolcvankét százalékon áll."]
+
+
+def test_the_battery_is_low_or_charging():
+    def said(**battery):
+        return steps("Mennyi az akkud?", json.dumps(dict(battery=battery)))[1:]
+    assert said(level=15, charging=False) == ["Az akkum tizenöt százalékon áll. Jó lenne feltölteni."]
+    assert said(level=15, charging=True) == ["Az akkum tizenöt százalékon áll, és éppen töltődöm."]
+    assert said(level=100, charging=True) == ["Az akkum tele van."] and said() == []
+
+
+@pytest.mark.parametrize("text", ["Mennyi az idő?", "Hány óra van?", "Szia Robi, mennyi most az idő?", "Mondd meg, hány óra van!", "Meg tudod mondani, mennyi az idő?"])
+def test_asking_for_the_time(text):
+    assert steps(text)[0].endswith(" van.")
+
+
+@pytest.mark.parametrize("at, said", [
+    ((0, 5), "Éjjel tizenkét óra öt perc van."), ((7, 0), "Reggel hét óra van."), ((10, 2), "Délelőtt tíz óra két perc van."),
+    ((0, 0), "Éjfél van."), ((4, 0), "Hajnali négy óra van."), ((22, 0), "Este tíz óra van."), ((12, 0), "Pont dél van."),
+    ((12, 5), "Tizenkét óra öt perc van."), ((14, 32), "Délután két óra harminckét perc van."), ((19, 45), "Este hét óra negyvenöt perc van.")])
+def test_the_time_in_words(at, said):
+    assert next(direct._clock(datetime(2026, 12, 24, *at))) == said
+
+
+def test_the_day():
+    assert steps("Milyen nap van ma?")[0].startswith("Ma ") and steps("Ma milyen nap van?") and steps("Hányadika van ma?")
+    assert next(direct._date(datetime(2026, 12, 24))) == "Ma december huszonnegyedike van."
+    assert next(direct._date(datetime(2026, 5, 1))) == "Ma május elseje van."
+
+
+@pytest.mark.parametrize("text, lights, call", [
+    ("Kapcsold fel a lámpát!", ["álló lámpa"], ("álló lámpa", "turn_on")), ("A lámpát kapcsold le!", ["álló lámpa"], ("álló lámpa", "turn_off")),
+    ("Kapcsold le a villanyt, légyszi!", ["álló lámpa"], ("álló lámpa", "turn_off")), ("Oltsd el a lámpát!", ["álló lámpa"], ("álló lámpa", "turn_off")),
+    ("Kapcsold fel az álló lámpát!", ["álló lámpa", "konyhai lámpa"], ("álló lámpa", "turn_on")),
+    ("Kapcsold fel a lámpát!", ["álló lámpa", "konyhai lámpa"], None), ("Kapcsold fel a lámpát!", [], None),
+    ("Kapcsold fel a nappali lámpát!", ["álló lámpa"], None)])
+def test_only_one_lamp_that_fits(text, lights, call):
+    assert steps(text, lights=lights) == (call and [(direct.HOME, dict(device=call[0], action=call[1]))])
+
+
+@pytest.mark.parametrize("text, what, bag", [
+    ("Varázsolj egy pillangót!", "egy pillangó", ""), ("Varázsolj egy pillangót a táskára!", "egy pillangó", ""),
+    ("Varázsolj egy piros szívet Panni táskájára!", "egy piros szív", "Panni táskája"), ("Robi, varázsolj nekem unikornist!", "egy unikornis", "")])
+def test_magic_of_a_known_picture(text, what, bag):
+    assert steps(text, "Elindult.") == [(direct.MAGIC, dict(description=what, bag=bag))]  # The model words the answer of the bag.
+
+
+def test_magic_alone_asks_and_seeing_asks_the_camera():
+    assert steps("Varázsolj!") == steps("Varázsolj valamit a táskára!") == ["Varázsoljunk! Mit rajzoljak, és melyik táskára?"]
+    assert steps("Mit látsz, Robi?") == [(direct.CAMERA, dict(question="Mit látsz, Robi?"))]
+
+
+@pytest.mark.parametrize("text", ["Hangosabban!", "Mit látsz?", "Varázsolj!", "Mennyi az akkud?", "Kapcsold fel a lámpát!"])
+def test_a_robot_without_the_tool(text):
+    assert steps(text, tools=frozenset()) is None
+
+
+# --- The last answer -----------------------------------------------------------------------------------------------------
+
+def spoke(*texts, kept=None, whole=True, **known):
+    said = " ".join(texts)
+    return NS(dialogue=NS(dialogue=[NS(role="assistant", content=kept, is_temporary=False)] if kept else []), headers={}, config={}, common_config={},
+              _spoken_turn=dict(sid="a", texts=list(texts)), heard_reply=("a", said, time.monotonic()) if whole else None, previous_sentence_id="a", **known)
+
+
+@pytest.mark.parametrize("text", ["Mondd újra!", "Gond újra.", "Mit mondtál?", "Nem értettem, mondd még egyszer!", "Ismételd meg!", "Az előbb mit mondtál?"])
+def test_the_last_answer_again(text):
+    kept = "🙂 A csiga lassú. Te láttál már?"
+    assert steps(text, here=spoke("Hmm, gondolkodom", "A csiga lassú", "Te láttál már?", kept=kept)) == [kept]
+    assert steps(text, here=spoke("Jó, játsszunk", kept="Régi válasz.")) == ["Jó, játsszunk."]  # The server's own words are not in the history.
+
+
+@pytest.mark.parametrize("here", [
+    spoke("Egy", kept="Egy.", whole=False), spoke("Egyszer volt", kept="Egyszer volt.", story_active=True), spoke("szó " * 61),
+    NS(dialogue=NS(dialogue=[]), headers={}, config={})])
+def test_a_tale_or_half_an_answer_is_not_said_again(here):
+    assert steps("Mondd újra!", here=here) is None
+
+
+# --- A whole turn --------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def house(talk, robot):  # noqa: F811
+    real, _, say = talk
+    module, own = robot[0], robot[0].thinking_filler  # The harness loads its modules anew, with an Action of their own.
+    calls, answers = [], {}
+
+    async def run(conn, data, speaker=None, **_):
+        calls.append((data["name"], json.loads(data["arguments"])))
+        found = answers[data["name"]]
+        if isinstance(found, Exception):
+            raise found
+        if isinstance(found, ActionResponse):
+            return module.ActionResponse(module.Action[found.action.name], found.result, found.response)
+        return module.ActionResponse(module.Action.REQLLM, found)
+    functions = [dict(type="function", function=dict(name=name)) for name in ALL]
+    with patch.object(real.func_handler, "get_functions", lambda: functions), patch.object(real.func_handler, "handle_llm_function_call", run), \
+            patch.object(module.direct, "_lamp", lambda conn, words: direct._switch("lámpa", "turn_on") if words == "kapcsold fel a lampat" else None), \
+            patch.multiple(own, Action=module.Action, ActionResponse=module.ActionResponse):
+        yield real, say, calls, answers
+
+
+def told(real):
+    return "".join(getattr(m, "content_detail", None) or "" for m in real.queued).strip()
+
+
+def test_a_direct_turn_leaves_the_trace_of_any_other(house):
+    real, say, calls, answers = house
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: "true"})
+    say("Hangosabban!")
+    assert not real.llm.response_with_functions.called
+    assert calls == [(direct.STATUS, {}), (direct.VOLUME, dict(volume=90))] and told(real) == "Rendben, hangosabb lettem."
+    trace = [(m.role, getattr(m, "content", None) or m.tool_calls[0]["function"]["name"]) for m in real.dialogue.dialogue if not getattr(m, "is_temporary", False)][-6:]
+    assert trace == [("user", "Hangosabban!"), ("assistant", direct.STATUS), ("tool", STATUS), ("assistant", direct.VOLUME), ("tool", "true"),
+                     ("assistant", "Rendben, hangosabb lettem.")]
+    assert borders(real) == ["FIRST", "LAST"]
+
+
+@pytest.mark.parametrize("failure", [ActionResponse(Action.ERROR, response="工具调用请求超时"), ActionResponse(Action.NOTFOUND, response="x"), TimeoutError("x")])
+def test_the_model_tells_a_failure(house, failure):
+    real, say, calls, answers = house
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: failure})
+    say("Hangosabban!", "Ez most nem sikerült.")
+    assert told(real) == "Ez most nem sikerült." and real.said == [] and real.dialogue.dialogue[-2].content == direct.FAILED
+
+
+def test_the_lamp_speaks_for_itself(house):
+    real, say, calls, answers = house
+    answers[direct.HOME] = ActionResponse(Action.RESPONSE, "A lámpa felkapcsolva.", "A lámpa felkapcsolva.")
+    say("Kapcsold fel a lámpát!")
+    assert real.said == ["A lámpa felkapcsolva."] and not real.llm.response_with_functions.called
+
+
+def test_in_a_game_or_beside_a_lesson_nothing_changes(house):
+    real, say, calls, _ = house
+    real.active_riddle = humor.Riddle(LEGS, time.monotonic())
+    assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
+    real.active_riddle = None
+    assert direct.responses(real, "Mennyi az idő?", 0, "s", [])
+    real.lesson = NS()
+    assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
+
+
+def test_an_error_here_never_costs_the_turn(house):
+    real, say, *_ = house
+    with patch.object(direct, "find", side_effect=RuntimeError("private")):
+        say("Mennyi az idő?", "Kettő.")
+    assert told(real) == "Kettő."
+
+
+# --- The wait around a tool ----------------------------------------------------------------------------------------------
+
+def around(name, result, *, arguments="{}", ran=0.0, during=False):
+    """The phrase that comes when the timer rings while the tool runs, or after it, and the delays that were set."""
+    here, delays, rings = player(), [], []
+
+    def timer(delay, run, args):
+        delays.append(delay)
+        rings.append(lambda: run(*args))
+        return Mock()
+
+    async def turn():
+        async def work():
+            if during:
+                running = here._robot_filler["running"]
+                entry = running[0]
+                running[0] = (entry[0] - ran, entry[1])
+                rings[-1]()
+                running[0] = entry
+            return result
+        await thinking_filler.during(here, "s", dict(name=name, arguments=arguments), work())
+    with patch.object(thinking_filler.threading, "Timer", timer), patch.object(thinking_filler.thinking_look, "end", AsyncMock()) as eyes:
+        thinking_filler.arm(here, "s", "Csináld!")
+        asyncio.run(turn())
+        if not during:
+            rings[-1]()
+    queue = here.tts.tts_text_queue
+    return (queue.get_nowait().content_detail.strip() if not queue.empty() else None), delays, eyes.await_count
+
+
+def test_after_a_sure_action_one_short_confirmation():
+    said, delays, eyes = around(direct.VOLUME, ActionResponse(Action.REQLLM, "true"))
+    assert said in lines.catalog()["filler.done"] and delays[-1] == 1.0 and eyes == 1
+
+
+def test_an_action_that_may_have_failed_in_words_gets_silence():
+    assert around(direct.MAGIC, ActionResponse(Action.REQLLM, "Nem látok bekapcsolt táskát."))[::2] == (None, 1)
+
+
+@pytest.mark.parametrize("name, arguments, result", [
+    (direct.VOLUME, "{}", ActionResponse(Action.ERROR, "x")), (direct.VOLUME, "{}", None), ("get_departures", "{}", ActionResponse(Action.REQLLM, "7:05")),
+    (direct.HOME, '{"action": "status"}', ActionResponse(Action.REQLLM, "Bent húsz fok van."))])
+def test_after_a_failure_or_a_look_the_model_may_still_think(name, arguments, result):
+    said, delays, eyes = around(name, result, arguments=arguments)
+    assert said in lines.catalog()["filler"] and len(delays) == 1 and eyes == 0
+
+
+@pytest.mark.parametrize("name, ran, key", [(direct.MAGIC, 3.0, "filler.work"), (direct.MAGIC, 0.5, None), ("get_departures", 0.1, "filler.look")])
+def test_while_a_tool_runs_the_phrase_says_what_happens(name, ran, key):
+    said, delays, _ = around(name, ActionResponse(Action.REQLLM, "Elindult."), ran=ran, during=True)
+    assert (said in lines.catalog()[key]) if key else (said is None and delays[1] == pytest.approx(1.5, abs=0.1))

@@ -392,7 +392,7 @@ def test_chat_sends_the_lesson_in_the_dynamic_tail_only(tool, robot, conn, viewe
 
     async def check():
         real.loop = asyncio.get_running_loop()
-        for text in ("Hány óra van?", "Tanuljunk matekot!"):
+        for text in ("Miért kék az ég?", "Tanuljunk matekot!"):
             real.dialogue.get_llm_dialogue_with_memory.return_value = [
                 {"role": "system", "content": "static"}, {"role": "system", "content": "dynamic"}]
             real.llm.response_with_functions.return_value = iter([("OK", None)])

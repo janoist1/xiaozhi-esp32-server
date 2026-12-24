@@ -1,0 +1,15 @@
+about: Clear requests are answered without the model, and the model knows about them afterwards
+owner: talk
+steps:
+  - say: Hány óra van?
+    expect: {model_calls: 0, reply: ["óra"]}
+  - say: Mondd újra!
+    expect: {model_calls: 0, reply: ["óra"]}
+  - say: Hangosabban!
+    expect: {model_calls: 0, reply: ["hangosabb lettem"]}
+  - say: Mennyi az akkud?
+    expect: {model_calls: 0, reply: ["nyolcvan százalék"]}
+  - say: Varázsolj!
+    expect: {model_calls: 0, reply: ["Mit rajzoljak"]}
+  - say: Mit kértem tőled az előbb a hangerővel?
+    expect: {reply: ["(?i)hangos"]}

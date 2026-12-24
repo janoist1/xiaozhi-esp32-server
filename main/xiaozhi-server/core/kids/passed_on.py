@@ -11,17 +11,22 @@ _IGNORED = (humor._GUESS_FILLERS | quiz._FILLERS | humor._QUESTION | {"ezt"}) - 
 # Everyday words that only resemble an answer: "csinálni" is no "csiga", "hallod" no "hal".
 _COMMON = re.compile(r"(?:csinal|kell|tud|hall|mond|ert|un[ok]|unal|akar|szeret|jatsz|jatek|kerdes|valasz|nehez|konnyu|gondol|lehet|kerek|kerem|segit|varj|"
                      r"nezd|latt|lattam|voltam|megy|menj|jon|gyere|legy|nincs|vannak|nekem|neked|ilyen|olyan|minden|valami|nagyon|megint|mar|meg|csak|de|mert|sem|is)\w*")
-_OWN = ("m", "am", "em", "om", "im", "aim", "eim", "nk", "unk", "ink")  # "kutyám is van" talks about the child's own dog.
+# "kutyám is van" and "a kutyámat Bodrinak hívják" talk about the child's own dog.
+_OWN = re.compile(rf"(?:[aeo]?m|[ae]?im|[ui]?nk)(?:{'|'.join(quiz._ENDINGS)}|[mk][ae]l)?")
 _GIVES_UP = re.compile(r"\b(?:felad(?:om|juk|nam|ni)|fel \w+ adni|ad(?:om|juk) fel|passz|mondd (?:mar |csak )?meg|aruld (?:mar )?el|mi (?:volt )?a (?:helyes )?(?:megoldas|megfejtes|valasz))\b")
 _HOLDS_ON = re.compile(r"\b(?:nem|ne|se|sem|sosem?|soha|dehogy(?:is)?|sincs) (?:(?:akar\w*|szeretn\w*|fogom|is|meg) )*(?:fel|ad|arul|mondd)")
-_DENIED = re.compile(r"\b(?!nem lehet\W+hogy [^.!?;:…]*\?)(?:nem|ne|se|sem|mégsem?) (?:(?:lehet|hiszem|gondolom)\W+hogy )?(?:is )?(?:az? )?\w+")  # "Ne a B2-re!", "Nem az öt, inkább a hat"; not the guess "Nem lehet, hogy a csiga?"
+# "Ne a B2-re!", "Nem az öt, inkább a hat", "Nem lehet kutya!"; not the guesses "Nem lehet, hogy a csiga?" and "Nem lehet a csiga?"
+_DENIED = re.compile(r"\b(?!nem lehet(?:\W+hogy [^.!?;:…]*| [^.,!?;:…]*)\?)(?:(?:kizárt|lehetetlen)\W+hogy |(?:nem|ne|se|sem|mégsem?|dehogy(?:is)?) (?:(?:lehet|hiszem|gondolom)\W+hogy |lehet )?)"
+                     r"(?:(?:is|ez) )?(?:az? )?\w+")
+# "A kutya nem lehet.", "A kutya biztos nem az, ...": the word before it is denied. Not "A kutya nem?", nor "a kutya nem" without any mark, nor "Az nem lehet, hogy".
+_DENIED_BEFORE = re.compile(r"\w+ (?:(?:biztos(?:an)?|az|ez|már) )?(?<!vagy )(?:nem|sem?)(?:(?: (?:lehet|az|ez|jó|hiszem|gondolom))(?=\s*(?:[.,!;:…]|$))|(?=\s*[.,!;:…]))(?!\W+hogy\b)")
 _BARE_NO = re.compile(r"\b(?:nem|ne|soha|dehogy(?:is)?)\s*[.,!?;:…]")  # "Nem, feladom!" gives up, "Nem adom fel" does not.
 # "A kék bálna! Dehogy, vicceltem!": what was said before such a part no longer counts.
 _TAKES_BACK = re.compile(r"(?:nem|dehogy(?:is)?|viccel\w*|kizart|teved\w*|rossz|megsem?|hagyjuk|allj|eleg|stop)")
 _BESIDE_IT = frozenset("a az ez csak biztos hat jaj ja na de bocs bocsi bocsanat dolog valasz volt abba igazabol unom mar".split())
 _NUMBER = "|".join(sorted(who._NUMBERS, key=len, reverse=True))
-_ASIDE = re.compile(rf"\bmint (?:az? )?\w+|\b(?:\d+|{_NUMBER}|két|három|négy|öt|hét) (?:éves|perc|óra)\w*")  # "Gyorsabb, mint a nyúl", "Öt éves vagyok"
-_COMPARED = re.compile(r"\bmint (?:az? )?\w+")
+_ASIDE = re.compile(rf"(?<!\bmás )(?<!\bmás, )\bmint (?:az? )?\w+|\b(?:\d+|{_NUMBER}|két|három|négy|öt|hét) (?:éves|perc|óra)\w*")  # "Gyorsabb, mint a nyúl", "Öt éves vagyok"; not "Nem lehet más, mint a nyúl!"
+_COMPARED = re.compile(r"(?<!\bmás )(?<!\bmás, )\bmint (?:az? )?\w+")
 _SAYS_A = re.compile(r"\bá\b|\ba[- ]+(?:betű|van|benne)|\b(?:benne|van) (?:egy )?a\b")  # the letter, not the article
 _LETTER_NAMES = {fold(name): letter for name, letter in games._LETTER_NAMES.items()}
 _PLACES = {"elso": "első", "1": "első", "masodik": "második", "2": "második", "harmadik": "harmadik", "3": "harmadik"}
@@ -44,7 +49,7 @@ def supported(game, move, sentence):
             if "," in option:  # "Nem fényre, vízre és levegőre!" denies every part.
                 parts = "|".join(map(re.escape, re.findall(r"\w+", option.lower())))
                 sentence = re.sub(rf"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?(?:(?:{parts})\b\s*)+", " nem ", sentence)
-    whole, sentence = sentence, _without(_DENIED, sentence, move)
+    whole, sentence = sentence, _without(_DENIED, _without_denied_before(sentence, move), move)
     words = fold(sentence).split()
     if isinstance(game, games.TicTacToe) and (cell := games.place_in(game, move)) is not None:
         # "Fent, ahol a kutyám alszik!" "Melyik oldalra?" "Ablak felé... jobb!", passed on as C1.
@@ -129,6 +134,17 @@ def _without(pattern, sentence, move):
     return pattern.sub(one, sentence)
 
 
+def _without_denied_before(sentence, move):
+    """The sentence without "kutya nem lehet", and without "kürtős kalács nem lehet" when that is the move."""
+    answer = "".join(fold(move).split())
+    for found in reversed(list(_DENIED_BEFORE.finditer(sentence))):
+        start = found.start()
+        while (last := re.search(r"\w{2,}\s+$", sentence[:start])) and fold(last[0]) in answer:
+            start = last.start()
+        sentence = f"{sentence[:start]} {sentence[found.end():]}"
+    return sentence
+
+
 def name(said, sentence):
     """The word of the sentence that the name means (Hanna, though the model wrote Anna), without its ending, else "". A denied one is refused."""
     from core.kids import listener as who
@@ -172,7 +188,8 @@ def _named(wanted, words):
     """Whether one of the wanted words was said, perhaps in two parts."""
     said = [word for word in words if word not in _IGNORED]
     telling = [word for word in said if not _COMMON.fullmatch(word)]
-    return any(a in said or any(_alike(a, b) for b in (*telling, *map("".join, zip(telling, telling[1:])))) for a in wanted)
+    # Two words may be one that was torn apart, but "kutyám ugat" already begins with a whole one.
+    return any(a in said or any(_alike(a, b) for b in (*telling, *(b + c for b, c in zip(telling, telling[1:]) if not b.startswith(a)))) for a in wanted)
 
 
 def _joined(wanted, words):
@@ -214,5 +231,5 @@ def _alike(a, b):
         return numeral(a) == numeral(b)
     a, b = sorted((humor._sound([a]), humor._sound([b])), key=len)
     if b.startswith(a):
-        return b[len(a):] in quiz._ENDINGS or b[len(a):] not in _OWN and len(b) - len(a) <= (2 if len(a) == 3 else 5) and len(a) >= 3
+        return b[len(a):] in quiz._ENDINGS or not _OWN.fullmatch(b[len(a):]) and len(b) - len(a) <= (2 if len(a) == 3 else 5) and len(a) >= 3
     return len(a) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.8
