@@ -342,7 +342,7 @@ _CARDS = ("", "az egyes", "a kettes", "a hármas", "a négyes", "az ötös", "a 
 _COUNTED = ("", "egy", "kettő", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz", "tizenegy", "tizenkettő")
 _CARD_FORMS = {form: n for n, forms in enumerate((
     "", "1 egy egyes elso", "2 ketto kettes ket masodik", "3 harom harmat harmas harmadik", "4 negy negyes negyedik", "5 ot otos otodik", "6 hat hatos hatodik",
-    "7 het hetes hetedik", "8 nyolc nyolcas nyolcadik", "9 kilenc kilences kilencedik", "10 tiz tizes tizedik", "11 tizenegy tizenegyes tizenegyedik",
+    "7 het hetes hetedik", "8 nyolc nyolcas nyolcadik nyoc nyocas", "9 kilenc kilences kilencedik", "10 tiz tizes tizedik", "11 tizenegy tizenegyes tizenegyedik",
     "12 tizenketto tizenkettes tizenkettedik")) for form in forms.split()}
 _CARD_FILLERS = frozenset("a az es meg vagy en akkor most na jo legyen kerem kerek kartya kartyat lap lapot szamu forditsd forditom forditsuk fordits fel "
                           "nezzuk mutasd nyisd szerintem talan utana aztan inkabb par parja robi mikrobi kerlek johet valasztom".split()) - {"vagy"}

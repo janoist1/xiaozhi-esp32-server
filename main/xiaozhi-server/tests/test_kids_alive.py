@@ -1035,6 +1035,14 @@ def test_a_known_picture_opens_its_card(text, opened):
     assert move.action.startswith("game") and move.action != "game_unclear" and {0, opened} <= move.game.found
 
 
+def test_nyoc_is_eight():
+    cards = memory("🍎🐶🌞🍎🐶🌷🌞🌷")
+    move = humor.current_move(player(cards), "Hat! Meg nyóc!")
+    assert move.game.found == frozenset({5, 7}) or set(move.game.found) == {5, 7}
+    assert passed_on.supported(cards, "hat és nyolc", "Hat! Cica! Meg… nyóc! Cica, na!")
+    assert humor.current_move(player(question()), "Nyóc!").action == "quiz_right" and listener.find_age("Nyóc éves vagyok!") == 8
+
+
 def test_two_known_pictures_open_two_cards():
     game = games.Memory(cards=("🐸", "🌷", "🌷", "🍎", "🐸", "🍎"), seen=frozenset({0, 1}))
     move = humor.current_move(player(game), "Most a békát meg a virágot!")

@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 _UNITS = ("", "egy", "ketto", "harom", "negy", "ot", "hat", "het", "nyolc", "kilenc")
 _TENS = {"tiz": 10, "tizen": 10, "husz": 20, "huszon": 20, "harminc": 30, "negyven": 40, "otven": 50, "hatvan": 60,
          "hetven": 70, "nyolcvan": 80, "kilencven": 90}
-_NUMBERS = {unit: i for i, unit in enumerate(_UNITS) if unit} | {"ket": 2} | {
+_NUMBERS = {unit: i for i, unit in enumerate(_UNITS) if unit} | {"ket": 2, "nyoc": 8} | {
     ten + unit: value + i for ten, value in _TENS.items() for i, unit in enumerate(_UNITS)
     if ten not in (("tiz", "husz") if unit else ("tizen", "huszon"))}
 _NUMBERS |= {word[:-2]: value for word, value in _NUMBERS.items() if word.endswith("ketto")}  # "tizenkét"
