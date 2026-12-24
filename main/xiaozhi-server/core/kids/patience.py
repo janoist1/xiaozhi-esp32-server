@@ -4,7 +4,7 @@ The streaming recogniser asks on the event loop whenever its text changes (azure
 picked, no state changes, no file is read. The waits are in core/providers/asr/turn_end.py."""
 import re
 
-from core.kids import games, languages, quiz, remarks, state
+from core.kids import games, languages, listener, quiz, remarks, state
 from core.utils import humor, spoken_history
 from core.utils.stop_phrases import fold
 
@@ -14,6 +14,8 @@ _ASKS_OPEN = re.compile(  # Folded. "ki" may be a preverb and "mi" may be "we": 
     r"|hol|hova|honnan|merre|merrol|meddig|hogyan)\b|^(?:(?:es|na|de|te) )*hogy\b|\bvagy (?=\w)")  # "Kék vagy zöld?", but "Fáradt vagy?"
 _UNFINISHED = re.compile(r"[?]|(?:[,…–—-]|\.\.)\s*$")
 _DOUBT = re.compile(r"\b(?:talan|lehet\w*|esetleg|hatha|de)\b")
+_ASKS_NUMBER = re.compile(r"\b(?:hany\w*|mennyi\w*)\b")
+_AROUND = humor._GUESS_FILLERS - {"hat"}  # Words around a guess. Folded, "hát" (well) and "hat" (six) are the same.
 _ANEW = re.compile(r"^.*\b(?:várj(?:ál|atok|unk)?|jaj)\b[\s,.!…–—-]*", re.I | re.S)  # "Nem... várj, a kutya!": only what comes after it is the answer.
 
 
@@ -40,7 +42,8 @@ def situation(conn):
 
 
 def settled(conn, text):
-    """"answer": the right answer without any doubt, giving up, stop, a wish for help or a yes to our offer. "move": a complete move on the board. Else ""."""
+    """"answer": the right answer without any doubt, giving up, stop, a wish for help or a yes to our offer. "move": a complete move on the board.
+    "guess": a whole answer by its form that is not the right one, or in a lesson not known to be. Else ""."""
     game = state.open_game(conn)
     if not game and not _lesson(conn):
         return ""
@@ -54,16 +57,33 @@ def settled(conn, text):
     if game and _agrees(game, words):
         return "answer"
     text = _ANEW.sub("", text)
-    if not game or not text or remarks.replaces(text) or _DOUBT.search(fold(text)):
+    if not text or remarks.replaces(text) or _DOUBT.search(fold(text)):
         return ""
+    if not game:
+        return "guess" if _ASKS_NUMBER.search(fold(spoken_history.captions(conn))) and _one_number(text) else ""
     if isinstance(game, games.TicTacToe):
         return "move" if _whole_place(game, text) else ""
     if isinstance(game, games.Memory):
         return "move" if _two_cards(game, text) else ""
     if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
         picked = quiz.choice(asked, text)
-        return "answer" if picked is not None and asked.options[picked] == asked.item["answer"] else ""
-    return "answer" if humor._answers(getattr(game, "riddle", game).item, text) else ""
+        return "" if picked is None else "answer" if asked.options[picked] == asked.item["answer"] else "guess"
+    return "answer" if humor._answers(getattr(game, "riddle", game).item, text) else "guess" if _lone_guess(text) else ""
+
+
+def _content(text):
+    return [word for word in fold(re.sub(r"\bhát\b", " ", text.lower())).split() if word not in _AROUND]
+
+
+def _one_number(text):
+    said = _content(text)
+    return len(said) == 1 and listener.numeral(said[0]) is not None
+
+
+def _lone_guess(text):
+    """One word that may be the thing itself: "szerintem a macska". Not "piros", "láttam" or "az erdőben", which tell something about it."""
+    said = _content(text)
+    return len(said) == 1 and said[0] not in humor._NON_GUESS_WORDS and not humor._ADJECTIVE.fullmatch(said[0]) and not humor._STATEMENT.search(said[0])
 
 
 def _agrees(game, words):

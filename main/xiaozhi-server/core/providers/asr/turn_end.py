@@ -29,6 +29,7 @@ WAITS = {
     "command": 600,
     "no": 1200,          # a bare "nem" to a yes/no question
     "answer": 600,       # settled: the right answer, giving up, stop, asking for help (patience.settled)
+    "guess": 1500,       # settled: a whole answer, only not the right one; never longer than the situation asks for
     "move": 900,         # settled: a complete move on the board
     # Never less than these, and never less than the situation asks for
     "empty": 1200,       # also a voice without words, "ööö"
@@ -166,11 +167,13 @@ def classify(text: str, names: Iterable[str] = DEFAULT_NAMES) -> str:
 
 def turn_end_wait(text: str, situation: str = "talk", settled: str = "", names: Iterable[str] = DEFAULT_NAMES,
                   waits: dict = WAITS) -> Tuple[int, str]:
-    """(silence in ms that ends the turn, kind). settled: "answer", "move" or "", see patience.settled()."""
+    """(silence in ms that ends the turn, kind). settled: "answer", "guess", "move" or "", see patience.settled()."""
     kind = classify(text, names)
-    if settled == "move" or settled == "answer" and kind == "complete":  # "B egy" is a cell although it ends in an article.
+    if settled == "move" or settled in ("answer", "guess") and kind == "complete":  # "B egy" is a cell although it ends in an article.
         kind = settled
     elif situation == "yes_no" and set(_words(text or "")) == {"nem"} and kind == "complete":
         kind = "no"
     wait = waits[situation if kind == "complete" else kind]
+    if kind == "guess":
+        return min(wait, waits[situation]), kind
     return max(wait, waits[situation]) if kind in ("empty", "incomplete", "vocative") else wait, kind

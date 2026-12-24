@@ -27,12 +27,13 @@ Some words matter more than the situation:
 |---|---|
 | Command ("halkabban", "állj", "mondd újra", the lamp), the right answer, "nem tudom", "feladom", asking for help | 0.6 s |
 | A complete move on the board ("B3", "kettő és öt") | 0.9 s |
+| A whole answer that is not the right one: one option of the quiz, a number in a lesson, a single word as a riddle guess ("szerintem a macska") | 1.5 s |
 | No words yet, also a bare "ööö" that the recogniser leaves out | at least 1.2 s |
 | An unfinished sentence ("mesélj egy", "mert", "szeretnék") or a usual beginning ("képzeld", "és utána", "nekem van") | at least 1.8 s |
 | Only a name ("Robi,") | at least 2 s |
 | Thinking aloud ("várj", "gondolkodom", "ööö", "várj, megszámolom") | 4.5 s, and it never counts as a wrong answer |
 
-"At least" means that a situation with a longer wait wins. A doubtful answer ("talán a kutya", "a kutya, nem...") is not taken for the right answer, so it gets the full time.
+"At least" means that a situation with a longer wait wins. A doubtful answer ("talán a kutya", "a kutya, nem...") is not taken for the right answer, so it gets the full time. So does half a move (one memory card, one axis in tic-tac-toe) and a description ("van négy lába"). In a lesson the server does not know the right number, so every number waits 1.5 s.
 
 A "vagy" at the end counts as "or" and is unfinished, but not in "hogy vagy", "hány éves vagy" or "jól vagy", where it means "you are".
 
@@ -49,7 +50,7 @@ ASR:
       waits: {talk: 1100, riddle: 3000}
 ```
 
-The names are the keys of `WAITS` in `turn_end.py`: `talk`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
+The names are the keys of `WAITS` in `turn_end.py`: `talk`, `yes_no`, `quiz`, `riddle`, `lesson`, `game`, `tale`, `thinking`, `command`, `no`, `answer`, `guess`, `move`, `empty`, `incomplete`, `vocative`. A name that is left out keeps the value of the code. An unknown name or a value outside 300 to 6000 ms leaves a warning in the log and keeps the default. Without `waits` everything is as in the tables above. The word rules cannot be changed this way.
 
 ## Late text
 

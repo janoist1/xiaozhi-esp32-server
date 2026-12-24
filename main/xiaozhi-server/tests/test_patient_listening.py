@@ -77,14 +77,18 @@ SITUATIONS = {
     "yes": (lambda: connection(said=ASKED), "igen", 800),
     "bare no": (lambda: connection(said=ASKED), "Nem.", 1200),
     "another round": (lambda: connection(tictactoe(over=True)), "igen", 800),
-    "quiz": (lambda: connection(question()), "Négy", 1800),
+    "quiz": (lambda: connection(question()), "Négy", 1500),
+    "not an option": (lambda: connection(question()), "tizenkettő", 1800),
     "language": (lambda: connection(language()), "nem az", 1800),
-    "riddle": (lambda: connection(dog()), "a macska", 2500),
-    "riddle without kids": (lambda: connection(dog(), config=dict(kids=False)), "a macska", 2500),
-    "word": (lambda: connection(word()), "liba", 2500),
+    "riddle": (lambda: connection(dog()), "van négy lába", 2500),
+    "riddle, a guess": (lambda: connection(dog()), "a macska", 1500),
+    "riddle without kids": (lambda: connection(dog(), config=dict(kids=False)), "a macska", 1500),
+    "word": (lambda: connection(word()), "liba", 1500),
     "memory": (lambda: connection(memory()), "kettő", 2500),
     "tic-tac-toe": (lambda: connection(tictactoe()), "középre", 2500),
-    "lesson": (lambda: connection(lesson=LESSON, said="Mennyi három meg négy? Számolj nyugodtan!"), "hat", 2500),
+    "lesson": (lambda: connection(lesson=LESSON, said="Mennyi három meg négy? Számolj nyugodtan!"), "hat", 1500),
+    "lesson, no number": (lambda: connection(lesson=LESSON, said="Mennyi három meg négy?"), "sok az", 2500),
+    "lesson, no number asked": (lambda: connection(lesson=LESSON, said="Mi Franciaország fővárosa?"), "hat", 2500),
     "lesson without a question": (lambda: connection(lesson=LESSON, said="Szuper!"), "köszi", 900),
     "tale": (lambda: connection(story_active=True, said="Mit talált a róka az erdőben?"), "egy kalapot", 2000),
     "tale, go on": (lambda: connection(story_active=True, said="Folytassam?"), "igen", 800),
@@ -157,7 +161,7 @@ def test_a_game_that_ends_or_changes_during_the_hold():
     turn = listen(conn, (0.2, 1, "a macska"), at={2.4: lambda: setattr(conn, "active_riddle", None)})
     assert 1.4 <= turn.silence < 1.5 and "situation=talk" in turn.line
     conn = connection(question())
-    turn = listen(conn, (0.2, 1, "a macska"), at={2: lambda: setattr(conn, "active_riddle", dog())})
+    turn = listen(conn, (0.2, 1, "van négy lába"), at={1.8: lambda: setattr(conn, "active_riddle", dog())})
     assert 2.5 <= turn.silence < 2.6 and "situation=riddle" in turn.line
 
 
@@ -202,6 +206,37 @@ def test_manual_listening_is_not_ended():
         assert conn.text is None
         await provider.close()
     asyncio.run(run())
+
+
+def both(texts):
+    return [form for text in texts for form in (text, text[0].upper() + text[1:] + ".")]
+
+
+def kinds(conn, texts):
+    from core.providers.asr.turn_end import turn_end_wait
+    return {text: turn_end_wait(text, patience.situation(conn), patience.settled(conn, text))[1] for text in both(texts)}
+
+
+def test_a_whole_answer_that_is_not_the_right_one():
+    lesson = connection(lesson=LESSON, said="Mennyi három meg négy?")
+    for conn, texts in ((connection(dog()), ["macska", "a macska", "szerintem a macska", "ez egy macska", "hát a macska", "hat"]), (connection(word()), ["liba", "szerintem liba"]),
+                        (connection(question()), ["négy", "szerintem a négy"]), (lesson, ["hat", "hát hat", "szerintem nyolc", "7", "tizenhárom"])):
+        assert set(kinds(conn, texts).values()) == {"guess"}, kinds(conn, texts)
+    assert set(kinds(connection(dog()), ["kutya", "szerintem a kutya"]).values()) == {"answer"}
+
+
+def test_what_is_no_whole_answer():
+    dogs = ["talán a ló", "macska nem", "nem macska", "macska vagy ló", "van négy lába", "az állatkertben lakik", "az erdőben", "láttam", "piros", "macska és", "macska vagy a",
+            "macska izé", "hát", "igen", "mi ez", "milyen állat"]
+    for conn, texts in ((connection(dog()), dogs), (connection(memory()), ["kettő"]), (connection(tictactoe()), ["középre", "b"]), (connection(question()), ["négy vagy hat", "talán négy", "négy nem"]),
+                        (connection(lesson=LESSON, said="Mennyi három meg négy?"), ["hat vagy nyolc", "talán hat", "hat nem", "hát", "három meg négy", "sok"])):
+        assert "guess" not in kinds(conn, texts).values() and "answer" not in kinds(conn, texts).values(), kinds(conn, texts)
+    for text in ("macska,", "macska...", "macska?", "Macska, nem"):
+        assert patience.settled(connection(dog()), text) != "guess", text
+
+
+def test_a_guess_never_waits_longer_than_its_situation():
+    waits(connection(dog()), "a macska", 1000, config={**LIVE, "waits": {"riddle": 1000}})
 
 
 def test_judging_changes_nothing():
@@ -255,7 +290,8 @@ def test_a_yes_to_our_offer_in_a_game_ends_the_turn_early_and_a_bare_no_may_go_o
 def test_what_comes_after_a_wait_is_the_answer():
     waits(connection(dog()), "Nem, várj, a kutya!", 600)
     waits(connection(dog()), "Jaj, a kutya!", 600)
-    waits(connection(dog()), "Nem, várj, a macska!", 2500)
+    waits(connection(dog()), "Nem, várj, a macska!", 1500)
+    waits(connection(dog()), "Nem, várj, van négy lába!", 2500)
     waits(connection(dog()), "A kutya, várj!", 4500)
     waits(connection(dog()), "Várj, talán a kutya", 2500)
     waits(connection(dog()), "Várj, a kutya vagy a macska", 2500)
