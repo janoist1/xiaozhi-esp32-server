@@ -335,6 +335,12 @@ def _reveal(game, key):
     return humor.RiddleMove("quiz_reveal", text, replace(game, solved=True, streak=0))
 
 
+def told(game):
+    """The solution after a wrong answer when the child wants the next question, without the offer of one."""
+    step = _reveal(game, "quiz.out")
+    return replace(step, text=step.text.removesuffix(game.lines.last("quiz.next")).strip())
+
+
 def _score(game):
     if game.asked <= 1:
         return game.lines.say("game.end")

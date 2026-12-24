@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import board_offer, boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state, wish
+from core.kids import board_offer, boards, games, group, languages, level, library, lines, listener as who, played, quiz, remarks, routines, state, wish
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
 from core.utils.stop_phrases import fold
@@ -131,6 +131,9 @@ def _route(conn, query, speaker, move, asked):
                 move = humor.RiddleMove("game", game=games.Request(wanted=kind))
             elif (games.menu_requested(text) or games.menu_requested(who.request_only(text))) and not getattr(conn, "lesson", None):
                 return Plan(games.menu(boards.connected(conn)), overheard=plan.overheard)
+        if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk") and (beside := _beside_answer(conn, text)):
+            move = humor.RiddleMove(beside)
+            plan = replace(plan, move=move)
         if move.action in ("get_riddle", "quiz", "game"):
             mode = "riddle" if move.action == "get_riddle" else move.action
         elif move.action == "ordinary" and (story or getattr(conn, "story_active", False) or story_mode.enabled(conn) and story_mode.goes_back(conn, text)):
@@ -144,10 +147,13 @@ def _route(conn, query, speaker, move, asked):
             reply = said and who.answer(conn, services, said, asked) or who.reply(conn, listener, asked)
             return resume(conn, services, asked, reply)  # "Bence vagyok, mesélj!" answers our question.
         if mode != "story" or story:
-            plan = enter(conn, services, move, mode, listener, text)
-            if not plan.question and not plan.group and listener.name and who.changes(conn, listener):
-                plan = replace(plan, lead=lines.of(conn).say("who.hello", name=listener.name))
-            return plan
+            from core.kids import entry
+
+            def begin(counted):
+                begun = enter(conn, services, move, mode, listener, text, counted)
+                greets = not begun.question and not begun.group and listener.name and who.changes(conn, listener)
+                return replace(begun, lead=lines.of(conn).say("who.hello", name=listener.name)) if greets else begun
+            return entry.with_answer(conn, text, begin, move.action)
         return Plan(move, listener, tale=bool(getattr(conn, "story_told", False)))  # "Folytasd!"
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)
@@ -159,6 +165,13 @@ def _named(conn, text):
     history would still end with its offer, and the model would start the mode again after its end."""
     words = "" if "?" in text else humor.request_words(who.request_only(text) or text)
     return kind if (kind := wish.bare(words)) and languages.fits(conn, kind) else None
+
+
+def _beside_answer(conn, text):
+    """The action of a plain wish after an answer to the open riddle or quiz: "A csiga! Másikat!", or None."""
+    game = None if getattr(conn, "lesson", None) else state.open_game(conn)
+    found = remarks.with_wish(game, text) if isinstance(game, (humor.Riddle, quiz.Quiz)) else None
+    return found[2] if found and (found[2] != "quiz" or library.active("quiz")) else None
 
 
 _TURN_TAKING = re.compile(r"\b(?:en|is|de|most|engem|minket|nekem|kerdezz(?:el)?|mondj|valamit?|nagyon|konny\w+|nehez\w*|jovok|jojjek|kovetkezem|szeretnek|akarok|jatszani)\b")

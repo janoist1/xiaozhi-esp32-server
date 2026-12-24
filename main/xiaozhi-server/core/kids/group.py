@@ -939,15 +939,22 @@ def _without(text, game, before=(), after=()):
     return text
 
 
+def shouted(conn, text):
+    """Whether somebody else than the asked player says that they have answered."""
+    group = _settled(_ready(conn), text)
+    return bool(group and not group.helped and _spoken_by(group, text)[0] not in (None, group.turn))
+
+
 def counted(conn, move, text):
-    """(group, what is said) after a right answer beside a wish for something else, or None without a group. The next turn belongs to the next player."""
+    """(group, what is said) after a right answer, or the solution after a wrong one, beside a wish for something else, or None without a group. The next
+    turn belongs to the next player."""
     group, game = _settled(_ready(conn), text), _held(conn) or move.game
     if not group or not group.mode or alone(text, group):
         return None
     group = replace(group, asked="", turns=0)
     if _spoken_by(group, text)[0] not in (None, group.turn) and not group.helped:  # Somebody else's answer: the turn stays.
         return replace(group, shouts=group.shouts + 1), move.text
-    group, lead = _credited(conn, group, game, move, text)
+    group, lead = (group.updated(group.turn, streak=0), move.text) if move.action in _REVEALED else _credited(conn, group, game, move, text)
     return replace(group, done=True, shouts=0, finished=group.finished + 1), lead
 
 

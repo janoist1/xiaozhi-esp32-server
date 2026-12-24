@@ -1502,7 +1502,7 @@ def test_a_right_answer_beside_another_wish_is_confirmed_first(talk, game, said,
 
 
 @pytest.mark.parametrize("game, said, kind, answer, topic", [
-    (question(), "Hat! Adj egy nehezebb kvízkérdést inkább!", "quiz", "hat", ""), (riddle(), "Béka! Csináljunk inkább kérdezőset!", "quiz", "béka", ""),
+    (question(), "Hat! Na most valami találósat!", "riddle", "hat", ""), (riddle(), "Béka! Csináljunk inkább kérdezőset!", "quiz", "béka", ""),
     (language(), "A második! Na most kérdezgessünk mást!", "quiz", "a második", ""), (riddle(), "Ez uncsi, mondj egy másikat egy csigáról!", "riddle", "", "csiga"),
     (riddle(), "Ez uncsi, mondj egy másikat egy csigáról!", "riddle", "csiga", ""), (riddle(), "Lehet hogy csiga vagy béka? Inkább kérek egy másikat!", "riddle", "csiga", ""),
     (riddle(), "Csiga? Nem tudom. Kérek egy másikat!", "riddle", "csiga", ""), (riddle(), "Csiga! Béka! Kérek egy másikat!", "riddle", "csiga", ""),
@@ -1533,6 +1533,85 @@ def test_a_right_answer_beside_a_wish_counts(talk):  # noqa: F811
     real = beside(talk, game, "Nyolc! Adj egy nehezebbet, légyszi!", kind="quiz", answer="nyolc")
     play(real)
     assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (4, 2, 2)
+
+
+def alone(talk, game, said, *answers):  # noqa: F811
+    real, b, say = talk
+    real.kids_asked = True  # The question about the age is not what these are about.
+    real.active_riddle = replace(game, last_move=time.monotonic())
+    say(said, *answers)
+    return real
+
+
+@pytest.mark.parametrize("game, said, starts", [
+    (riddle(), "A csiga! Másikat!", humor.Riddle), (riddle(), "Csiga! Következő!", humor.Riddle), (riddle(), "Csiga, még egyet!", humor.Riddle),
+    (riddle(), "Csiga! Nehezebbet!", humor.Riddle), (riddle(), "Csiga! Kérek egy másik találós kérdést!", humor.Riddle), (riddle(), "Csiga! Kérek egy kvízt!", quiz.Quiz),
+    (riddle(), "a csiga kérek még egyet", humor.Riddle), (riddle(), "csiga másikat", humor.Riddle), (riddle(), "csiga kérek egy kvízt", quiz.Quiz),
+    (riddle(), "Panni vagyok, a csiga! Másikat!", humor.Riddle), (question(), "Nyolc! Következő!", quiz.Quiz), (question(), "Nyolc, nehezebbet!", quiz.Quiz),
+    (question(), "Könnyű! A második! Másikat!", quiz.Quiz), (question(), "Nyolc! Tovább!", quiz.Quiz), (question(), "nyolc kérek még egyet", quiz.Quiz),
+    (question(), "Nyolc! Kérek egy találós kérdést!", humor.Riddle), (question(), "Panni vagyok, nyolc! Következő!", quiz.Quiz)])
+def test_a_right_answer_beside_a_plain_wish_needs_no_model(talk, game, said, starts):  # noqa: F811
+    real = alone(talk, game, said)
+    key, item = ("quiz.right", LEGS) if isinstance(game, quiz.Quiz) else ("riddle.right", SNAIL)
+    assert has(real.said[0], key) and item["explanation"] in real.said[0] and not has(real.said[0], "quiz.next")
+    assert not real.llm.response_with_functions.called
+    play(real)
+    assert isinstance(real.active_riddle, starts) and real.active_riddle.item["question"] in real.said[0]
+    if isinstance(game, quiz.Quiz) and starts is quiz.Quiz:
+        assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (2, 1, 1)
+
+
+@pytest.mark.parametrize("game, said", [
+    (riddle(), "A béka! Másikat!"), (riddle(), "Béka! Következő!"), (riddle(), "Béka, nehezebbet!"), (question(asked=2, right=1, streak=1), "Hat! Következő!"),
+    (question(asked=2, right=1, streak=1), "Hat, nehezebbet!"), (question(asked=2, right=1, streak=1), "Az első! Másikat!"),
+    (question(asked=2, right=1, streak=1), "négy kérek még egyet")])
+def test_after_a_wrong_answer_beside_a_wish_for_the_next_one_the_solution_is_told(talk, game, said):  # noqa: F811
+    real = alone(talk, game, said)
+    item = LEGS if isinstance(game, quiz.Quiz) else SNAIL
+    assert has(real.said[0], "quiz.out") and f"{item['answer']}. {item['explanation']}" in real.said[0] and not has(real.said[0], "quiz.next")
+    assert not real.llm.response_with_functions.called
+    play(real)
+    assert type(real.active_riddle) is type(game) and real.active_riddle.item is not item
+    if isinstance(game, quiz.Quiz):
+        assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (3, 1, 0)
+
+
+def test_the_model_finds_the_wish_beside_a_wrong_answer(talk):  # noqa: F811
+    real = beside(talk, question(), "Hat! Adj egy nehezebb kvízkérdést inkább!", kind="quiz", answer="hat")
+    assert has(real.said[0], "quiz.out") and LEGS["explanation"] in real.said[0]
+
+
+@pytest.mark.parametrize("game, said", [
+    *((riddle(), said) for said in (
+        "Nem a csiga! Másikat!", "Talán a csiga? Nem tudom, másikat!", "Csiga? Másikat!", "Csiga vagy béka! Másikat!", "Csiga! Béka! Másikat!", "Csiga! Mégse! Másikat!",
+        "Kérek egy másikat, csigásat!", "Kérek egy másikat a csigáról!", "Csiga! Elég!", "Csiga! Hagyjuk abba!", "Csiga! Másikat! Elég!", "Csiga! Másikat ne!", "Csiga! Nem kérek másikat!",
+        "Csiga! Fáj a hasam, másikat!", "Uncsi! Másikat!", "Unalmas, másikat!", "Zsuzsi! Másikat!", "Köszi! Másikat!", "Szuper, következő!", "Rossz! Másikat!", "Hülye! Következő!",
+        "Fáradt! Másikat!", "béka kérek még egyet", "unalmas kérek még egyet", "Zsuzsi kérek még egyet", "Vicces! Másikat!", "Anya, másikat!", "Hopp, következő!", "Nehéz! Másikat!", "Egy csigásat, másikat!")),
+    *((question(), said) for said in (
+        "Nem nyolc! Másikat!", "Nyolc? Másikat!", "Hat vagy nyolc! Másikat!", "Hat! Nyolc! Másikat!", "Nyolc! Mégse! Másikat!", "Kérek egy másikat, nyolcasat!", "Kérek még nyolcat!",
+        "Nyolc! Elég!", "Nyolc! Kérek nyolc kérdést!", "nyolc másikat", "nyolc nehezebbet", "hat következő", "Hát, következő!", "Hát következő!", "Hat... nem tudom, következő!",
+        "még egy nyolcas kérdést kérek", "Jó, következő!", "nyolc meg egy másikat kérek", "Nyolc! Nem kérek többet!"))])
+def test_what_is_not_certain_beside_a_plain_wish_keeps_its_path(talk, game, said):  # noqa: F811
+    real = alone(talk, game, said, "Rendben!")
+    text = " ".join(real.said)
+    assert remarks.with_wish(real.active_riddle or game, said) is None
+    assert not any(has(text, key) for key in ("quiz.right", "riddle.right", "quiz.out")) and SNAIL["explanation"] not in text and LEGS["explanation"] not in text
+
+
+def test_the_robot_has_just_asked_something_else(talk):  # noqa: F811
+    real = alone(talk, riddle(talked=True), "A kutya! Másikat!", "Rendben!")
+    assert not has(" ".join(real.said), "quiz.out") and SNAIL["explanation"] not in " ".join(real.said)
+
+
+def test_the_answer_of_somebody_new_beside_a_wish_begins_their_score(talk):  # noqa: F811
+    real = alone(talk, question(asked=5, right=3, streak=3), "Panni vagyok, nyolc! Következő!")
+    play(real)
+    assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (2, 1, 1)
+
+
+def test_a_right_answer_beside_a_plain_wish_for_a_tale_is_said_first(talk):  # noqa: F811
+    real = alone(talk, riddle(), "Csiga! Mesélj egy mesét!", "Egyszer volt...")
+    assert real.active_riddle is None and has(real.kids_story.lead, "riddle.right") and SNAIL["explanation"] in real.kids_story.lead
 
 
 def test_a_cell_can_be_named_in_words():

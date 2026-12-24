@@ -555,6 +555,12 @@ def riddle_reveal(item):
     return f'A megfejtés: {answer}{end} {item["explanation"]}'
 
 
+@lru_cache(maxsize=1)
+def riddle_answers():
+    """The answers of all riddles, folded and without their article."""
+    return frozenset(_guess_words(form) for item in _catalog("riddles") for form in (item["answer"], *item["accept"]))
+
+
 def _repeats_clue(question, text):
     clue, said = fold(question).split(), fold(text).split()
     if clue == said:
