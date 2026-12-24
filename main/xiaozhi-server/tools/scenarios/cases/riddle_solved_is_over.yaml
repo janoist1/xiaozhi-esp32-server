@@ -3,7 +3,11 @@ owner: kids-modes
 board: false
 steps:
   - say: Kérek egy találós kérdést!
-    expect: {mode: riddle}
+    expect: {mode: riddle, asks: name}
+  - say: Anna.
+    expect: {asks: age}
+  - say: Tíz éves.
+    expect: {mode: riddle, solution_hidden: true}
   - say: Feladom.
     expect: {model_calls: 0}
   - say: Aha.
