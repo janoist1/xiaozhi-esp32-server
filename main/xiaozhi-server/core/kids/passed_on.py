@@ -163,11 +163,11 @@ def _joined(wanted, words):
 
 def _cell_said(cell, words, letter_a):
     """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
-    if any(games._COLUMN[m[1]] + 3 * games._ROW[m[2]] == cell for m in games._CELL.finditer(" ".join(words))):
-        return True
     words = games.by_the_middle(" ".join(words)).split()
     if {"fole", "folott", "ala", "alatt", "melle", "mellett"}.intersection(words):
         return False  # "B2 fölé", "az X alá": the model has to ask which one is meant.
+    if any(games._COLUMN[m[1]] + 3 * games._ROW[m[2]] == cell for m in games._CELL.finditer(" ".join(words))):
+        return True
     columns, rows = set(), set()
     for word in words:
         if word in games._COLUMN and (word != "a" or letter_a):  # else the article
