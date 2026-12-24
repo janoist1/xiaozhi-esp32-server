@@ -266,6 +266,10 @@ class MeteredLLM:
         record(self._config, self._device_id, "llm_calls", 1)
         return True
 
+    def spare(self, calls):
+        """Are at least this many calls left under every limit?"""
+        return not over_limit(self._config, self._device_id, "llm", calls)
+
     def response_no_stream(self, *a, **kw):
         # Legacy non-stream calls remain unmetered but cannot use a retired provider.
         if self._config.get("_scope_root"):

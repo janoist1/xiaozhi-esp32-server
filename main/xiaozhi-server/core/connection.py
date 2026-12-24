@@ -260,7 +260,7 @@ class ConnectionHandler:
 
         # 为每个连接单独管理声纹识别
         self.voiceprint_provider = None
-        self.early_draft = None
+        self.early_draft = self.early_reader = None
 
         # vad相关变量
         self.client_audio_buffer = bytearray()

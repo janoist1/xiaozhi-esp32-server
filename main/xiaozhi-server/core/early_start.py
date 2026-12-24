@@ -18,6 +18,7 @@ from core.utils.exit_phrases import is_exit_phrase
 
 SILENCE = 0.4  # s without a voice before a start
 MAX_STARTS = 2  # per turn
+SPARE = 20  # calls that must be left under the household's limit
 KEPT = 6  # s a draft may wait for its turn
 _WHOLE = ("complete", "telling")  # turn_end.classify() and tells()
 _NO_QUESTION = ("nomem", "mem_report_only")  # memory modules that ask nobody
@@ -30,7 +31,7 @@ def plain(conn, text):
     game = getattr(conn, "active_riddle", None)
     checks = (
         ("mode", lambda: isolated(conn) or conn.client_listen_mode == "manual" or getattr(conn, "intent_type", None) != "function_call"),
-        ("voice", lambda: voiceid.enabled(conn) or getattr(conn, "voiceprint_provider", None)),
+        ("voice", lambda: voiceid.may_tag(conn) or getattr(conn, "voiceprint_provider", None)),
         ("memory", lambda: memory is not None and type(memory).__module__.rsplit(".", 1)[-1] not in _NO_QUESTION),
         ("speaking", lambda: getattr(conn, "client_is_speaking", False)),
         ("closing", lambda: getattr(conn, "need_bind", False) or getattr(conn, "close_after_chat", False) or is_exit_phrase(text)),
@@ -93,10 +94,15 @@ def _key(llm, messages, functions):
 
 
 class Draft:
-    """One answer of the model that nobody has asked for yet. A single lock guards the state: running, then adopted or dropped for good."""
+    """One answer of the model that nobody has asked for yet, and an iterator over it once it is adopted.
+
+    One lock guards the state: running, then dropped, or adopted and later closed. From outside only a running draft can be dropped: an adopted one
+    belongs to chat(), which closes it like any other stream."""
 
     def __init__(self, llm, session_id, messages, functions):
         self.key, self.began = _key(llm, messages, functions), time.monotonic()
+        self.done = threading.Event()  # The reader has left its worker.
+        self._llm = llm
         self._ask = lambda: llm.response_with_functions(session_id, messages, functions=functions)
         self._parts = queue.Queue()  # ("part", ...) and at last ("end", None) or ("error", exception)
         self._lock, self._state, self._failed = threading.Lock(), "running", False
@@ -104,71 +110,82 @@ class Draft:
     def drop(self):
         """The reading thread closes its own stream at the next part; nobody closes it from outside."""
         with self._lock:
-            self._state = "dropped"
-
-    def _over(self):
-        with self._lock:
-            if self._state == "running" and time.monotonic() - self.began > KEPT:
+            if self._state == "running":
                 self._state = "dropped"
-            return self._state == "dropped"
+
+    def _over(self, enough=True):
+        with self._lock:
+            if self._state == "running" and (not enough or time.monotonic() - self.began > KEPT):
+                self._state = "dropped"
+            return self._state in ("dropped", "closed")
 
     def read(self):
         """On a worker of the connection, until the answer ends or nobody wants it any more."""
         stream = None
         try:
-            if self._over():
+            spare = getattr(self._llm, "spare", None)  # Near the daily limit the calls that are left belong to real questions.
+            if self._over(enough=spare is None or spare(SPARE)):
                 return
             stream = self._ask()
             for part in stream:
                 if self._over():
                     return
                 self._parts.put(("part", part))
-            self._parts.put(("end", None))
         except Exception as exc:
             with self._lock:
                 self._failed = True
             self._parts.put(("error", exc))
         finally:
+            self._parts.put(("end", None))  # Always: whoever reads must never wait for a reader that has gone.
             if close := getattr(stream, "close", None):
                 try:
                     close()
                 except Exception:
                     pass
+            self.done.set()
 
     def adopt(self, key):
-        """The answer as chat() would get it from the model, or None. A draft that has already failed is not taken: then the real call is made."""
+        """Itself, as chat() would get the answer from the model, or None. A draft that has already failed is not taken: then the real call is made."""
         with self._lock:
             if self._state != "running" or self._failed or key != self.key or time.monotonic() - self.began > KEPT:
-                self._state = "dropped"
+                if self._state == "running":
+                    self._state = "dropped"
                 return None
             self._state = "adopted"
-        return self._replay()
+        return self
 
-    def _replay(self):
-        try:
-            while True:
-                kind, value = self._parts.get()
-                if kind == "error":
-                    raise value
-                if kind == "end":
-                    return
-                yield value
-        finally:
-            self.drop()
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._state == "closed":
+            raise StopIteration
+        kind, value = self._parts.get()
+        if kind == "part":
+            return value
+        self.close()
+        if kind == "error":
+            raise value
+        raise StopIteration
+
+    def close(self):
+        with self._lock:
+            self._state = "closed"
+        self._parts.put(("end", None))
 
 
 def start(conn, text):
     """On the loop, where nothing else changes the state it reads. None when there is nothing to start."""
-    if (old := getattr(conn, "early_draft", None)) is not None:
-        old.drop()
-    conn.early_draft = None
+    if (last := getattr(conn, "early_reader", None)) is not None and not last.done.is_set():
+        last.drop()
+        return None  # Never more than one worker for drafts, also when the model hangs.
     history = copy.copy(conn.dialogue)
     history.dialogue = [*conn.dialogue.dialogue, SimpleNamespace(role="user", content=text, tool_calls=None, tool_call_id=None, is_temporary=False)]
     functions = llm_request.tools(conn, "")
     messages, _ = llm_request.messages(conn, history, "", functions, "" if getattr(conn, "memory", None) is not None else None)
     draft = Draft(conn.llm, conn.session_id, messages, functions)
     conn.executor.submit(draft.read)
-    conn.early_draft = draft
+    conn.early_draft = conn.early_reader = draft
     return draft
 
 

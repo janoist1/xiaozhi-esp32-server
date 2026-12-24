@@ -47,6 +47,18 @@ def test_what_is_no_plain_talk(why, known):
     assert early_start.plain(talk(**known), "Láttam egy macskát.") == why
 
 
+def test_voice_identity_stands_in_the_way_only_when_somebody_can_be_recognised():
+    voices = NS(profiles=NS(centroids={"other": {"Anna": 1}}))
+    conn = talk(config=dict(voiceprint_local=dict(enabled=True)), services=NS(voice=voices), voice_household="home")
+    assert early_start.plain(conn, "Láttam egy macskát.") == ""
+    conn.voice_enrollment = object()
+    assert early_start.plain(conn, "Láttam egy macskát.") == "voice"
+    conn.voice_enrollment, voices.profiles.centroids["home"] = None, {"Anna": 1}
+    assert early_start.plain(conn, "Láttam egy macskát.") == "voice"
+    del conn.voice_household, voices.profiles.centroids["home"]
+    assert early_start.plain(conn, "Láttam egy macskát.") == "voice"
+
+
 def test_goodbye_and_our_own_games_are_not_plain_talk():
     assert early_start.plain(talk(), "Viszlát!") == "closing"
     assert early_start.plain(talk(), "Kérek egy találós kérdést!") == "routed"

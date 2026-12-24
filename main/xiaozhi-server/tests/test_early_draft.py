@@ -54,7 +54,7 @@ def conn(turn):  # noqa: F811
     conn.dialogue.put(Message(role="assistant", tool_calls=[dict(id="1", type="function", function=dict(name="x", arguments="{}"))]))
     conn.dialogue.put(Message(role="tool", tool_call_id="1", content="done"))
     conn.executor = ThreadPoolExecutor(2)
-    conn.memory, conn.early_draft, conn.llm = None, None, Model()
+    conn.memory, conn.early_draft, conn.early_reader, conn.llm = None, None, None, Model()
     yield conn
     conn.executor.shutdown()
 
@@ -110,7 +110,7 @@ def test_any_other_request_is_asked_anew(conn, change):
 
 def test_a_draft_leaves_no_trace(conn):
     conn.llm = Model([("Szia", None), (None, [tool()])])
-    before = {name: repr(value) for name, value in vars(conn).items() if name not in ("early_draft", "llm", "executor")}
+    before = {name: repr(value) for name, value in vars(conn).items() if name not in ("early_draft", "early_reader", "llm", "executor")}
     messages = list(conn.dialogue.dialogue)
     draft = early_start.start(conn, "Tegnap este.")
     assert conn.llm.closed.wait(5)
@@ -161,19 +161,69 @@ def test_a_drop_at_any_part_closes_the_stream(read):
 
 def test_adopt_and_drop_at_the_same_time():
     """Whoever comes first wins: a complete answer or none, never a part of one, and nobody waits for ever."""
-    for _ in range(300):
+    won = 0
+    for n in range(300):
         draft = early_start.Draft(Model(), "s", [], None)
         reader, dropper = threading.Thread(target=draft.read), threading.Thread(target=draft.drop)
-        reader.start(), dropper.start()
-        dropper.join(5)
-        assert draft.adopt(draft.key) is None
-        reader.join(5)
-        assert not reader.is_alive()
+        threads = (reader, dropper) if n % 2 else (dropper, reader)
+        threads[0].start()
+        answer = draft.adopt(draft.key) if n % 4 > 1 else None
+        threads[1].start()
+        answer = answer or draft.adopt(draft.key)
+        if answer:
+            won += 1
+            assert list(answer) == ANSWER
+        assert draft.done.wait(5)
+    assert won
+
+
+def test_a_late_drop_does_not_touch_an_adopted_answer(conn):
+    """A slow chat() may adopt the draft of the same sentence said again, and then the child goes on."""
+    conn.llm = Model(gate=threading.Event())
+    draft = early_start.start(conn, "Tegnap este.")
+    threading.Timer(0.1, lambda: (draft.drop(), conn.llm.gate.set())).start()
+    chat(conn)
+    assert len(conn.llm.calls) == 1 and spoken(conn) == "Szia, itt vagyok."
+
+
+def test_an_answer_closed_before_its_first_part_stops_the_reader():
+    model = Model([(str(n), None) for n in range(5)], gate=threading.Event())
+    draft = early_start.Draft(model, "s", [], None)
+    threading.Thread(target=draft.read).start()
+    answer = draft.adopt(draft.key)
+    answer.close()
+    model.gate.set()
+    assert draft.done.wait(5) and model.closed.is_set() and list(answer) == []
+
+
+def test_near_the_daily_limit_the_calls_belong_to_real_questions(conn, tmp_path, monkeypatch):
+    from core import households
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    limits = {"llm_calls_per_day": early_start.SPARE - 1}
+    config = {"_households": {"profiles": {}, "households": {"h": {"limits": limits}}, "devices": {"aa": {"household": "h"}}}}
+    model = Model()
+    conn.llm = households.MeteredLLM(model, config, "aa", Mock(), "LIMIT")
+    assert early_start.start(conn, "Tegnap este.").done.wait(5) and not model.calls
+    limits["llm_calls_per_day"] += 1
+    assert early_start.start(conn, "Tegnap este.").done.wait(5) and len(model.calls) == 1
+    chat(conn)
+    assert len(model.calls) == 1 and spoken(conn) == "Szia, itt vagyok."
+
+
+def test_a_hanging_model_holds_one_worker_at_most(conn):
+    conn.llm = Model(gate=threading.Event())
+    first = early_start.start(conn, "Egy.")
+    assert early_start.start(conn, "Kettő.") is None and early_start.start(conn, "Három.") is None
+    assert conn.executor.submit(lambda: 1).result(2) == 1
+    conn.llm.gate.set()
+    assert first.done.wait(5) and early_start.start(conn, "Négy.")
 
 
 def heard(model, *speech, **known):
     pool = NS(submit=lambda work: work())  # At once: the simulated clock is faster than any thread.
-    conn = talk(config=dict(early_start=True), dialogue=Dialogue(), llm=model, executor=pool, early_draft=None, func_handler=Mock(get_functions=lambda: []), headers={}, **known)
+    conn = talk(config=dict(early_start=True), dialogue=Dialogue(), llm=model, executor=pool, early_draft=None, early_reader=None, func_handler=Mock(get_functions=lambda: []), headers={}, **known)
     turn = listen(conn, *speech)
     return conn, turn
 

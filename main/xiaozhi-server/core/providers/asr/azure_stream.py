@@ -694,6 +694,8 @@ class ASRProvider(ASRProviderBase):
     def discard_ota_audio(self):
         turn, self._turn = self._turn, None
         if turn:
+            if turn.early is not None:
+                turn.early.abandon()
             self._release(turn)
             with turn.result.lock:
                 turn.result.finals.clear()

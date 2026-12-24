@@ -30,6 +30,16 @@ def enabled(conn):
     return bool((config.get("voiceprint_local") or {}).get("enabled"))
 
 
+def may_tag(conn):
+    """Can the end of the turn still add a speaker tag? Only reads. Without an enrolled voice or a running enrollment there is never one."""
+    if not enabled(conn):
+        return False
+    if getattr(conn, "voice_enrollment", None) or getattr(conn, "voice_saved", None) or not hasattr(conn, "voice_household"):
+        return True
+    profiles = getattr(get_service(conn), "profiles", None)
+    return profiles is None or bool(profiles.centroids.get(conn.voice_household))
+
+
 def household(conn, config):
     """Bind exactly once on the authenticated socket. None means unresolved, never default."""
     if not hasattr(conn, "voice_household"):
