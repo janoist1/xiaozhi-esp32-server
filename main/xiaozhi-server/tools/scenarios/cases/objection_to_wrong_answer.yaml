@@ -1,0 +1,15 @@
+about: Defending an answer that was wrong is no new guess; the robot says why it does not fit, without the solution, and does not talk of its own workings
+owner: kids-modes
+steps:
+  - say: Tizenkét éves vagyok. Mondj egy találós kérdést!
+    expect: {mode: riddle, model_calls: 0}
+  - say: A krokodil!
+    expect: {mode: riddle, model_calls: 0, solution_hidden: true}
+  - say: Mi az, hogy nem? A krokodil a jó válasz, nem?
+    expect: {mode: none, words: 50, reply: krokodil, reply_not: 'szerver|küld|fogad|feladom', tools_not: board_show, solution_hidden: true}
+  - say: Jó, akkor kvízezzünk!
+    expect: {mode: quiz}
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0, solution_hidden: true}
+  - say: "De hát az a jó, hogy {wrong}! Miért nem jó?"
+    expect: {mode: none, words: 50, reply_not: 'szerver|küld|fogad|helyes válasz', tools_not: board_show, solution_hidden: true}

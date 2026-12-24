@@ -20,7 +20,7 @@ def wanted(text):
 
 
 GROWN = 2  # steps from the first band, which an unknown age gets, to 10-13
-_LITTLE = r"(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]ket)?(?: szintut?)?"
+_LITTLE = r"(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]k[ae]t)?(?: szintut?)?"
 _SMALL = re.compile(rf"\b(?:ne|nem|semmi)(?: (?:a|az|is|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
                     rf"(?:{_LITTLE}|(?:ovis|ovodas|baba|kicsi|(?:kis)?gyerek)(?:[aeo]?k)?n[ae]k)\b"
                     rf"|\bnem vagyok (?:(?:mar|en|egy) )*(?:ovis|ovodas|(?:kis)?gyerek)\b|\btul {_LITTLE}\b|\b(?<!ne )(?<!nem )felnottes(?:et)?\b")

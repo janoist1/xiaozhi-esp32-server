@@ -180,7 +180,7 @@ def _begin(conn, wanted, text, speaker, counted=None):
             step = humor.judge_guess(conn, said)
         return modes.Plan(step) if step and step.text else None
     asked = getattr(conn, "kids_question", None)
-    if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
+    if asked and wanted.kind == _waiting_kind(asked) and (getattr(conn, "kids_waits", False) or not asked.expired and any(who.age_in(text))):  # "Tizenöt. Jöhet a kvíz!"
         if wanted.kind == TALE and _names_topic(wanted.topic) and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
             asked = replace(asked, request=f"Kérek egy mesét! {_tale_words(wanted.topic)}")
         if wanted.kind == RIDDLE and (topic := _riddle_topic(conn, wanted.topic, text)):

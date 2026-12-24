@@ -2061,11 +2061,23 @@ def test_such_a_wish_opens_the_quiz_and_no_lesson(talk, text):  # noqa: F811
     assert real.kids_question.mode == "quiz" and not real.lesson and not real.llm.response_with_functions.called
 
 
+def test_an_age_beside_the_same_wish_answers_our_question(talk):  # noqa: F811
+    real, b, say = talk
+    say("Kvízezzünk!")
+    play(real)
+    say("Nóri.")
+    play(real)
+    assert real.kids_question.step == listener.AGE
+    say("Tizenöt. De ne kezdj el gügyögni, jó? Jöhet a kvíz.", [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.kids_person.age == 15 and real.active_riddle.item["band"] == "14-16"
+
+
 def test_a_quiz_about_robots_is_no_plain_one():
     assert not quiz.requested("Kérek egy robot kvízt!")
 
 
-@pytest.mark.parametrize("text", ["Másikat, egy felnőtteset!", "Ez túl ovis!", "Nem vagyok ovis.", "Ne ovis szintűt!"])
+@pytest.mark.parametrize("text", ["Másikat, egy felnőtteset!", "Ez túl ovis!", "Nem vagyok ovis.", "Ne ovis szintűt!", "De ne ovisakat."])
 def test_more_words_against_little_ones(text):
     assert level.not_small(text)
 
