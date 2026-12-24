@@ -23,6 +23,7 @@ BODY_WAIT = 10  # seconds
 FAILED = "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!"
 LIMITED = ("login", "signin", "approve")
 SESSION = "X-Mikrobi-Session"  # Which session the page was opened with. Tabs share the cookie, so it alone cannot tell.
+FIRST = "GET", "overview"  # A page starts with this, and learns the session from the answer. Everything else must name it.
 SELECTORS = {"scope", "device", "device_id", "device-id", "household", "profile", "session_id"}
 
 
@@ -165,8 +166,9 @@ def _mount(app, scopes, base, board_base):
 
         # What deletes, changes or shows a link that outlives the session. Anything new with these methods is protected, too.
         fresh = name.startswith("board") or method in ("PUT", "DELETE") and name != "sessions"
+        page = request.headers.get(SESSION, None if action == FIRST else "")
         try:
-            scope = await asyncio.to_thread(sessions.resolve, token, page=request.headers.get(SESSION), logout=name == "logout", fresh=fresh)
+            scope = await asyncio.to_thread(sessions.resolve, token, page=page, logout=name == "logout", fresh=fresh)
         except OtherSession:
             return error(409)
         except NeedsApproval:
@@ -210,6 +212,8 @@ def _mount(app, scopes, base, board_base):
             return error(401)
         if len(pending) >= WORKERS:  # Before the number: the answer tells nothing about it, and no try is used up.
             return error(503)
+        if action[1] == "approve" and request.headers.get(SESSION) != sessions.public_id(token):  # Before the number: it stays usable.
+            return error(409)
         if action[1] in ("signin", "approve"):
             number = sessions.trusted and (sessions.check(params.get("number"), code=params.get("code")) if action[1] == "signin"
                                            else sessions.check(params.get("number"), token=token))

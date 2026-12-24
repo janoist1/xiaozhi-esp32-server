@@ -83,10 +83,16 @@ async def login(site, token):
     return await site.public.post(API + "login", headers=GUARDS, json={"token": token})
 
 
+def opened(site, response):
+    """What a page of this new session sends: the browser's cookie, and which session it was opened with."""
+    token = response.cookies[routes.COOKIE].value
+    return {"Cookie": routes.COOKIE + "=" + token, routes.SESSION: site.sessions.public_id(token)}
+
+
 async def cookie(site, svc):
     response = await login(site, await link(site, svc))
     assert response.status == 200
-    return {"Cookie": routes.COOKIE + "=" + response.cookies[routes.COOKIE].value}
+    return opened(site, response)
 
 
 async def request(site, auth, path, method="GET", body=None, status=200):
@@ -173,7 +179,7 @@ async def test_oldest_dropped_and_logout(site):
     tokens = [site.sessions.login(site.sessions.issue(site.a.scope)) for _ in range(6)]
     assert not site.sessions.resolve(tokens[0])
     assert all(site.sessions.resolve(t) for t in tokens[1:])
-    auth = {"Cookie": routes.COOKIE + "=" + tokens[-1]}
+    auth = {"Cookie": routes.COOKIE + "=" + tokens[-1], routes.SESSION: site.sessions.public_id(tokens[-1])}
     await request(site, auth, "logout", "POST")
     await request(site, auth, "overview", status=401)
     assert site.sessions.resolve(tokens[1])

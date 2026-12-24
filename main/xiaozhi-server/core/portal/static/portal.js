@@ -40,7 +40,8 @@ function keepDrafts() {
     const text = make("textarea", lines.join("\n"));
     text.readOnly = true;
     text.rows = lines.length + 1;
-    el("draftList").append(field(form.querySelector("h2").textContent, text));
+    // With the robot's name: another family's page may be the next one here.
+    el("draftList").append(field(el("name").textContent + " · " + form.querySelector("h2").textContent, text));
   }
   if (forms.length) el("drafts").hidden = false;
   return forms.length > 0;
@@ -82,11 +83,18 @@ function greet(title, message, ...nodes) {
   el("welcome").hidden = false;
 }
 
-function enter() {
+let unsaid = "";  // Kept until a page has shown it, also when a second change interrupts the first restart.
+async function enter(message) {
+  unsaid = message || unsaid;
   clear();
   greet("Szervusz!", "Egy pillanat…");
-  return show("overview", true);
+  const request = version + 1;
+  await show("overview", true);
+  if (!unsaid || request !== version || !current) return;
+  notify(unsaid);
+  unsaid = "";
 }
+const replaced = "Közben újra beléptek ebben a böngészőben. Nézd át, melyik Mikrobi oldala ez!";
 
 function ended() {
   if (el("entrance").querySelector("form")) return;
@@ -99,20 +107,24 @@ function ended() {
 
 if (channel) channel.onmessage = event => {
   if (event.data === "logout") return ended();
+  const message = current && replaced;
   keepDrafts();
-  return enter();
+  return enter(message);
 };
 window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 
+// An answer belongs to the session that asked. When the page has another one by then, nothing goes on from it: no question, no repeat, no sign-out.
 async function api(path, method = "GET", data = {}, repeated = false) {
-  const opened = version;
-  const options = {method, cache:"no-store", redirect:"error", headers:session ? {"X-Mikrobi-Session":session} : {}};
+  const opened = version, owner = session;
+  const options = {method, cache:"no-store", redirect:"error", headers:owner ? {"X-Mikrobi-Session":owner} : {}};
   if (method !== "GET") {
     Object.assign(options.headers, {"Content-Type":"application/json", "X-Mikrobi-Portal":"1"});
     options.body = JSON.stringify(data);
   }
   const response = await fetch("/portal/api/" + path, options);
-  const result = await response.json().catch(() => { throw new Error("Nem sikerült kapcsolódni."); });
+  const picture = (response.headers.get("Content-Type") || "").startsWith("image/svg");
+  const result = await (picture ? response.text() : response.json()).catch(() => { throw new Error("Nem sikerült kapcsolódni."); });
+  if (owner && owner !== session) throw new Error("");
   if (response.ok) {
     if (opened === version) session = session || response.headers.get("X-Mikrobi-Session");
     return result;
@@ -122,10 +134,10 @@ async function api(path, method = "GET", data = {}, repeated = false) {
     ended();
     throw new Error("");  // The sign-in page has said it already.
   }
-  if (response.status === 409 && session) {  // Another tab signed in, perhaps to another family.
+  if (response.status === 409 && owner) {  // Another tab signed in, perhaps to another family.
     keepDrafts();
-    enter();
-    throw new Error(result.error);
+    enter(replaced);
+    throw new Error("");  // enter() says it, on the new page.
   }
   if (response.status === 403 && result.reason === "approval" && !repeated) {
     await approval(purpose(method, path, data));
@@ -236,6 +248,7 @@ const warning = () => make("p", "Telefonon senkinek ne olvasd fel a számot! Akk
 
 async function signIn(message) {
   clear();
+  unsaid = "";
   const request = version;
   greet("Belépés", message);
   try {
@@ -297,7 +310,7 @@ function action(node, fn) {
     event.preventDefault();
     node.disabled = true;
     try { await fn(); }
-    catch (error) { notify(reason(error)); }
+    catch (error) { if (reason(error)) notify(reason(error)); }  // Nothing to say: the page has said it, leave that standing.
     finally {
       node.disabled = false;
       if (document.activeElement === document.body && node.isConnected) node.focus();
@@ -509,14 +522,20 @@ function board({url}) {
     main.append(make("h2", "Próbáljátok ki a pizzás feladatot!"),
       make("p", "„Mikrobi, mutasd meg, mennyi egy negyed!”"), link, make("p", url),
       make("p", "A linkkel bárki láthatja a táblát. Csak a családdal oszd meg!"));
-    const qr = make("img", null, "qr");
-    qr.alt = "A tábla QR-kódja";
+    const qr = box("qr");
     const hint = make("p", "Olvasd be a QR-kódot, vagy küldd át a linket a másik eszközre.");
-    qr.onerror = () => {
+    // Not an <img>: that cannot name the session, and would show another family's code after a sign-in in another tab.
+    api("board/qr").then(text => {
+      if (typeof text !== "string") throw new Error("");  // The link has gone since.
+      const svg = document.importNode(new DOMParser().parseFromString(text, "image/svg+xml").documentElement, true);
+      svg.setAttribute("viewBox", `0 0 ${parseInt(svg.getAttribute("width"))} ${parseInt(svg.getAttribute("height"))}`);
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "A tábla QR-kódja");
+      qr.append(svg);
+    }).catch(() => {
       qr.hidden = true;
       hint.textContent = "Küldd át a linket a másik eszközre.";
-    };
-    qr.src = "/portal/api/board/qr";
+    });
     cards.append(box("card", make("h2", "Másik eszközön"), qr, hint));
     main.append(button("Új link készítése", () => {
       if (confirm("A régi link nem fog működni, és a nézők lekapcsolódnak. Folytatod?"))

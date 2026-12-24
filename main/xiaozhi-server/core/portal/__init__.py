@@ -272,7 +272,7 @@ class Sessions:
             row = data["rows"].get(key)
             if not row or row["kind"] != "session":
                 return None
-            if page and page != row["id"]:
+            if page is not None and page != row["id"]:
                 raise OtherSession()
             now = int(time.time())
             if fresh and not approved_until(row, now):
