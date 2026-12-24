@@ -1203,15 +1203,17 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
         finished = asyncio.Event()
 
         def scan():
-            release.wait(5)
+            release.wait(10)
             loop.call_soon_threadsafe(finished.set)
             return {"default": [("2", "default_2.bin")]}
 
-        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 0.1), \
+        # The scan must have started before the budget ends. A garbage collection
+        # stops the whole test process for up to 0.63 s on the Pi.
+        with patch.object(self.ota, "VERIFIED_BOOT_BUDGET", 1.0), \
                 patch.object(handler, "_scan_firmware", side_effect=scan):
             try:
                 response, body = await asyncio.wait_for(
-                    self.retry(await self.ota_challenge(), **{"Device-Version": "1"}), 1)
+                    self.retry(await self.ota_challenge(), **{"Device-Version": "1"}), 5)
                 self.assertEqual(response.status, 200)
                 self.assertIn("websocket", body)
                 self.assertEqual(body["firmware"], {"version": "1", "url": ""})
@@ -1219,7 +1221,7 @@ class TestDeviceAuth(unittest.IsolatedAsyncioTestCase):
                     "Verified OTA firmware lookup timed out, offer omitted")
             finally:
                 release.set()
-                await asyncio.wait_for(finished.wait(), 1)
+                await asyncio.wait_for(finished.wait(), 5)
         with patch.object(handler, "_signed_download_url", return_value="unexpected"):
             _, body = await self.retry(await self.ota_challenge(), **{"Device-Version": "1"})
         self.assertEqual(body["firmware"], {"version": "1", "url": ""})
