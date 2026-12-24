@@ -5,7 +5,7 @@ steps:
   - say: Játsszunk amőbát!
     expect: {mode: game, item: tictactoe, asks: "no", model_calls: 0, board: {grid: 1}, board_not: Kivel játszom}
   - say: B2.
-    expect: {mode: game, asks: "no", model_calls: 0, reply: '[ABC][123]-?(re|ra) teszek'}
+    expect: {mode: game, asks: "no", model_calls: 0, reply: '(balra|jobbra|középre) teszek', reply_not: '[ABC][123]'}
   - say: Kvízezzünk!
     expect: {asks: name, model_calls: 0, board_has: Kivel játszom}
   - say: Nem mondom meg!

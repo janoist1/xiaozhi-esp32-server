@@ -206,7 +206,7 @@ def assert_no_digits(home, conn, captured, digits):
     pairs = re.findall("..", digits)
     assert digits not in text and ", ".join(pairs[:2]) not in text and ", ".join(pairs[-2:]) not in text
     for line in captured:
-        said = re.sub(r"\d\d:\d\d:\d\d\S*|\d{4}-\d\d-\d\d|0x[0-9a-f]+|\d+\.\d+|chars=\d+|:\d+|\d+ 个包", "", line)
+        said = re.sub(r"\d\d:\d\d:\d\d\S*|\d{4}-\d\d-\d\d|0x[0-9a-f]+|\d+\.\d+|chars=\d+|:\d+|\d+ ?ms\b|\d+ 个包", "", line)
         assert not re.search(r"(?<!\d)(?:" + "|".join(pairs) + r")(?!\d)", said), line
         assert not any(re.search(rf"\b{word}\b", said) for word in spoken_words(digits)), line
 
