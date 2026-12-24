@@ -30,10 +30,9 @@ SLOTS |= {"ttt.put.small": {"cell"}, "ttt.half.corner": {"one", "other"}, "group
 SLOTS |= {f"chess.{key}": slots for key, slots in {
     **{f"last.{kind}": slots for kind, slots in (("move", {"piece", "to"}), ("takes", {"piece", "to", "victim"}), ("passing", {"piece", "to"}), ("promotes", {"into", "piece", "to"}), ("promotes.takes", {"into", "piece", "to", "victim"}))},
     "move": {"piece", "to"}, "takes": {"piece", "to", "victim"}, "passing": {"piece", "to"}, "promotes": {"into", "piece", "to"}, "promotes.takes": {"into", "piece", "to", "victim"}, "where": {"piece"}, "which": {"choices"}, "which.from": {"choices", "piece"}, "which.to": {"choices", "piece"}, "bad": {"piece", "to"}, "bad.any": {"to"}, "bad.own": {"piece"}, "bad.stuck": {"piece"}, "bad.none": {"piece"}, "review.good": {"move"}, "review.turn": {"move"}, "review.better": {"move"}, "review.mine": {"move"}}.items()}
-SLOTS |= {f"chess.{key}": {"piece"} for key in ("hint.piece", "hint.takes", "hint.takes.free", "hint.saves", "hint.attacks", "why.takes", "why.takes.free", "why.attacks", "why.saves",
-                                               "praise.takes", "praise.saves")}
+SLOTS |= {f"chess.{key}": {"piece"} for key in ("hint.piece", "hint.takes", "hint.takes.free", "hint.saves", "hint.attacks", "why.takes", "why.attacks", "why.saves", "praise.saves")}
 SLOTS |= {"chess.sure": {"by", "piece"}, "chess.sure.still": {"move"}, "chess.hint.piece.at": {"at", "piece"}, "chess.hint.move": {"move"}}
-EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
+EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}, "chess.praise.takes": {"piece"}}  # not every line has all
 
 
 def has(text, key):
