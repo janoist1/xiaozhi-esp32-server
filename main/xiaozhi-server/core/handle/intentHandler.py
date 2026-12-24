@@ -15,6 +15,7 @@ from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
 from core.providers.tts.dto.dto import ContentType
 from core.handle.helloHandle import checkWakeupWords
 from plugins_func.register import Action, ActionResponse
+from core.providers.tools import tool_failure
 from core.handle.sendAudioHandle import send_stt_message
 from core.handle.reportHandle import enqueue_tool_report
 from core.utils.util import remove_punctuation_and_length
@@ -227,7 +228,7 @@ async def process_intent_result(
                 except Exception as e:
                     conn.logger.bind(tag=TAG).error(f"工具调用失败: {e}")
                     result = ActionResponse(
-                        action=Action.ERROR, result="工具调用超时，请一会再试下哈", response="工具调用超时，请一会再试下哈"
+                        action=Action.ERROR, result=tool_failure.FAILED, response=tool_failure.FAILED
                     )
 
                 # 上报工具调用结果

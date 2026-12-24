@@ -1,0 +1,8 @@
+about: 'A bag is saved as "Nándi", but Robi calls it a bag: "Nándi táskája", with the ending the sentence needs'
+owner: platform
+steps:
+  - say: Tedd fel a hóembert Nándi táskájára!
+    expect: {tools: self_bag_show_anim, reply: '(?i)nándi táskáj', reply_not: '(?i)táskája táskáj|nándi(ra|n|nak)\b'}
+  - reconnect: true
+  - say: Kapcsold ki a fényt Kamilla táskáján!
+    expect: {tools: self_bag_light, reply: '(?i)kamilla táskáj', reply_not: '(?i)táskája táskáj|kamill(ára|án|ának)\b'}

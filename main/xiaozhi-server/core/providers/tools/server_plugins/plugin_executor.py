@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from core.ota.voice import enabled as firmware_update_enabled
 from core.portal.voice import ready as portal_ready
+from core.providers.tools import tool_failure
 from plugins_func.register import all_function_registry, module_func_map, Action, ActionResponse
 
 # 插件专用线程池：不用 asyncio 默认池（DNS 解析、ASR、initialize_modules 等都在用），
@@ -38,7 +39,7 @@ class ServerPluginExecutor(ToolExecutor):
         func_item = all_function_registry.get(tool_name)
         if not func_item or (tool_name == "tts_voice" and not self._tts_voice_enabled(conn)):
             return ActionResponse(
-                action=Action.NOTFOUND, response=f"插件函数 {tool_name} 不存在"
+                action=Action.NOTFOUND, response=tool_failure.FAILED
             )
 
         try:
@@ -64,10 +65,11 @@ class ServerPluginExecutor(ToolExecutor):
 
             return result
 
-        except Exception as e:
+        except Exception as e:  # ai-robot: only its type in the log, the text may be private.
+            conn.logger.bind(tag=__name__).warning(f"Tool {tool_name} failed: {type(e).__name__}")
             return ActionResponse(
                 action=Action.ERROR,
-                response="A tábla nem érhető el." if tool_name == "board_show" else str(e),
+                response="A tábla nem érhető el." if tool_name == "board_show" else tool_failure.FAILED,
             )
 
     def _expand_plugin_names(self, config_functions):

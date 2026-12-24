@@ -4,6 +4,7 @@ from typing import Dict, Any, Optional
 from config.logger import setup_logging
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from plugins_func.register import Action, ActionResponse
+from core.providers.tools import tool_failure
 from core.utils.voiceprint_provider import SpeakerIdentification
 from .mcp_endpoint_handler import call_mcp_endpoint_tool
 from .mcp_endpoint_policy import MCPEndpointPolicyError, load_disabled_tools
@@ -50,19 +51,19 @@ class MCPEndpointExecutor(ToolExecutor):
         if self._is_disabled(tool_name):
             return ActionResponse(
                 action=Action.NOTFOUND,
-                response=f"工具 {tool_name} 已禁用，未发送调用",
+                response=tool_failure.FAILED,
             )
 
         if not hasattr(conn, "mcp_endpoint_client") or not conn.mcp_endpoint_client:
             return ActionResponse(
                 action=Action.ERROR,
-                response="MCP接入点客户端未初始化",
+                response=tool_failure.FAILED,
             )
 
         if not await conn.mcp_endpoint_client.is_ready():
             return ActionResponse(
                 action=Action.ERROR,
-                response="MCP接入点客户端未准备就绪",
+                response=tool_failure.FAILED,
             )
 
         try:
@@ -105,10 +106,10 @@ class MCPEndpointExecutor(ToolExecutor):
 
             return ActionResponse(action=Action.REQLLM, result=str(result))
 
-        except ValueError as e:
-            return ActionResponse(action=Action.NOTFOUND, response=str(e))
-        except Exception as e:
-            return ActionResponse(action=Action.ERROR, response=str(e))
+        except Exception as e:  # ai-robot: only its type in the log, the text may be private.
+            logger.bind(tag=TAG).warning(f"Tool {tool_name} failed: {type(e).__name__}")
+            action = Action.NOTFOUND if isinstance(e, ValueError) else Action.ERROR
+            return ActionResponse(action=action, response=tool_failure.FAILED)
 
     def get_tools(self) -> Dict[str, ToolDefinition]:
         """获取所有MCP接入点工具（不含已禁用项）"""

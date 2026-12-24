@@ -6,7 +6,11 @@ if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from ..base import ToolType, ToolDefinition, ToolExecutor
 from plugins_func.register import Action, ActionResponse
+from core.providers.tools import tool_failure
+from core.utils.log_redact import redact
 from .mcp_handler import call_mcp_tool
+
+TAG = __name__
 
 
 class DeviceMCPExecutor(ToolExecutor):
@@ -22,13 +26,13 @@ class DeviceMCPExecutor(ToolExecutor):
         if not hasattr(conn, "mcp_client") or not conn.mcp_client:
             return ActionResponse(
                 action=Action.ERROR,
-                response="设备端MCP客户端未初始化",
+                response=tool_failure.FAILED,
             )
 
         if not await conn.mcp_client.is_ready():
             return ActionResponse(
                 action=Action.ERROR,
-                response="设备端MCP客户端未准备就绪",
+                response=tool_failure.FAILED,
             )
 
         try:
@@ -38,7 +42,8 @@ class DeviceMCPExecutor(ToolExecutor):
             args_str = json.dumps(arguments) if arguments else "{}"
 
             # 调用设备端MCP工具
-            result = await call_mcp_tool(conn, conn.mcp_client, tool_name, args_str)
+            result = await call_mcp_tool(conn, conn.mcp_client, tool_name, args_str,
+                                         timeout=tool_failure.time_limit(tool_name, 30))
 
             resultJson = None
             if isinstance(result, str):
@@ -60,10 +65,11 @@ class DeviceMCPExecutor(ToolExecutor):
 
             return ActionResponse(action=Action.REQLLM, result=str(result))
 
-        except ValueError as e:
-            return ActionResponse(action=Action.NOTFOUND, response=str(e))
+        # ai-robot: the response of a failed tool is spoken as it is.
         except Exception as e:
-            return ActionResponse(action=Action.ERROR, response=str(e))
+            conn.logger.bind(tag=TAG).warning(f"Device tool {tool_name} failed: {type(e).__name__}: {redact(str(e))}")
+            action = Action.NOTFOUND if isinstance(e, ValueError) else Action.ERROR
+            return ActionResponse(action=action, response=tool_failure.FAILED)
 
     def get_tools(self) -> Dict[str, ToolDefinition]:
         """获取所有设备端MCP工具"""

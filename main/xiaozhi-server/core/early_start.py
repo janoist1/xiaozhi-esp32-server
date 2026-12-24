@@ -46,6 +46,16 @@ def plain(conn, text):
     return next((name for name, met in checks if met()), "")
 
 
+def _local(conn, text):
+    """Whether the server answers this without the model. Not in plain(): the turn repair joins such a request like any other talk."""
+    try:
+        from core import direct
+
+        return direct.wanted(conn, text, frozenset(f["function"]["name"] for f in llm_request.tools(conn, "") or ()))
+    except Exception:
+        return False
+
+
 class Watch:
     """One turn: when a start would have been made, and whether the turn ended with the same text."""
 
@@ -63,7 +73,7 @@ class Watch:
             self.drop()
         if self.text is None and final and kind in _WHOLE and self.starts < MAX_STARTS and now - last_voice >= SILENCE:
             self.starts += 1
-            self.text, self.since, self.voice, self.why = text, now, last_voice, plain(conn, text)
+            self.text, self.since, self.voice, self.why = text, now, last_voice, plain(conn, text) or ("local" if _local(conn, text) else "")
             if self.on and not self.why:
                 self.draft = start(conn, text)
                 self.why = "" if self.draft else "busy"

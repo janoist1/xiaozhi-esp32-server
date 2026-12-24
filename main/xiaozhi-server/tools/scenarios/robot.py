@@ -16,8 +16,8 @@ FRAME_S = 0.06  # one downlink packet
 SILENT_BYTES = 1920  # the same time of the microphone, 16 kHz
 TOOLS = json.loads((Path(__file__).parent / "device_tools.json").read_text(encoding="utf-8"))
 RESULTS = {  # What the fake device answers. Everything else just succeeds.
-    "self.bag.status": '{"connected": false, "bags": []}',
-    "self.bag.scan": '{"found": []}',
+    "self.bag.status": "Még egy táskát sem ismerek. Kapcsold be, és megkeresem (self.bag.scan).",
+    "self.bag.scan": "Nem látok bekapcsolt táskát. Kapcsold be, és hozd közelebb hozzám!",
     "self.get_device_status": '{"audio_speaker": {"volume": 70}, "screen": {"brightness": 75, "theme": "dark"}, "battery": {"level": 80}}',
 }
 

@@ -79,3 +79,14 @@ def test_the_line_has_no_words_and_a_fault_never_blocks_the_turn():
     with patch.object(early_start, "plain", side_effect=RuntimeError("private")):
         turn = listen(talk(), (0.2, 1, "Tegnap elestem."))
     assert turn.text == "Tegnap elestem." and all("private" not in str(c) for c in turn.stream.logger.warning.call_args_list)
+
+
+def test_what_the_server_answers_itself_needs_no_start():
+    for own, said in ((True, "possible, but not plain talk: local"), (False, "the last one kept")):
+        with patch.object(early_start, "_local", return_value=own), patch.object(early_start, "start") as start:
+            conn = talk()
+            assert said in line(conn, (0.2, 1, "Tegnap elestem.")).replace("the last one kept, 1.16 s earlier, but", "possible, but")
+            watch = early_start.Watch(on=True)
+            watch.tick(conn, "Hány óra van?", True, "complete", 0, 1)
+            assert (watch.why, start.called) == (("local", False) if own else ("", True))
+            assert early_start.plain(conn, "Hány óra van?") == ""  # The repair joins it like any other talk.

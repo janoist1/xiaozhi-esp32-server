@@ -9,6 +9,7 @@ from core.kids import boards as kids_boards, chess
 from plugins_func.loadplugins import auto_import_modules
 
 from .base import ToolType
+from core.providers.tools import tool_failure
 from plugins_func.register import Action, ActionResponse
 from .unified_tool_manager import ToolManager
 from .server_plugins import ServerPluginExecutor
@@ -162,7 +163,7 @@ class UnifiedToolHandler:
             # Viewer presence can change after the provider request was sent.
             if "board_show" not in advertised_tools and any(
                     isinstance(call, dict) and call.get("name") == "board_show" for call in calls):
-                return ActionResponse(action=Action.NOTFOUND, response="工具 board_show 不存在")
+                return ActionResponse(action=Action.NOTFOUND, response=tool_failure.FAILED)
             if isolated(self.conn):
                 if not all(isinstance(call, dict) and "function_calls" not in call
                            and self.has_tool(call.get("name"), advertised_tools=advertised_tools) for call in calls):
@@ -205,7 +206,7 @@ class UnifiedToolHandler:
                     self.logger.error(f"无法解析函数参数: {arguments}")
                     return ActionResponse(
                         action=Action.ERROR,
-                        response="无法解析函数参数",
+                        response=tool_failure.FAILED,
                     )
 
             self.logger.debug(f"调用函数: {function_name}, 参数: {arguments}")
@@ -224,7 +225,7 @@ class UnifiedToolHandler:
 
         except Exception as e:
             self.logger.error(f"处理function call错误: {e}")
-            return ActionResponse(action=Action.ERROR, response=str(e))
+            return ActionResponse(action=Action.ERROR, response=tool_failure.FAILED)
 
     def _combine_responses(self, responses: List[ActionResponse]) -> ActionResponse:
         """合并多个函数调用的响应"""

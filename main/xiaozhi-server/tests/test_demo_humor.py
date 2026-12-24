@@ -448,6 +448,8 @@ class DemoHumor(f.Case):
         self.assert_usage(1)
 
     async def test_no_robot_state_writes_identifiers_or_logs(self):
+        # A garbage collection stops the test process on the Pi for 0.2 s and more, and asyncio would log that.
+        asyncio.get_running_loop().slow_callback_duration = 60
         real_open = builtins.open
 
         def read_only(path, mode="r", *args, **kwargs):

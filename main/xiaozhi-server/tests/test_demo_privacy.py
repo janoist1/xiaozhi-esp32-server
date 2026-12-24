@@ -35,6 +35,8 @@ def event(**choice):
 
 class Privacy(f.Case):
     async def test_no_private_imports_calls_logs_or_recordings(self):
+        # A garbage collection stops the test process on the Pi for 0.2 s and more, and asyncio would log that.
+        asyncio.get_running_loop().slow_callback_duration = 60
         private = ("core.connection", "core.households", "core.auth", "core.admin", "core.voiceid",
                    "core.handle", "core.providers", "core.utils", "config.manage_api_client",
                    "plugins_func", "plugins_func.functions.family_memory",

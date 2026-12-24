@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from core import early_start
 from core.kids import lines
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -140,6 +141,13 @@ def test_only_one_lamp_that_fits(text, lights, call):
     ("Varázsolj egy piros szívet Panni táskájára!", "egy piros szív", "Panni táskája"), ("Robi, varázsolj nekem unikornist!", "egy unikornis", "")])
 def test_magic_of_a_known_picture(text, what, bag):
     assert steps(text, "Elindult.") == [(direct.MAGIC, dict(description=what, bag=bag))]  # The model words the answer of the bag.
+
+
+@pytest.mark.parametrize("text", ["Kapcsold be az összes táska fényét!", "Kapcsold be az összes táskát!", "Kapcsold ki mindegyik táskát!", "Kapcsold ki az összes táska fényét!"])
+def test_all_bags_are_for_the_model_not_for_a_lamp(text):
+    from core.utils.exit_phrases import is_exit_phrase
+
+    assert steps(text, lights=("nappali lámpa", "karácsonyfa")) is None and steps(text, lights=("lámpa",)) is None and not is_exit_phrase(text)
 
 
 def test_magic_alone_asks_and_seeing_asks_the_camera():
@@ -306,6 +314,9 @@ def test_in_a_game_or_beside_a_lesson_nothing_changes(house):
     real.active_riddle = None
     assert direct.responses(real, "Mennyi az idő?", 0, "s", [])
     assert direct.wanted(real, "Mennyi az idő?", frozenset()) and not direct.wanted(real, "Miért?", ALL) and not direct.wanted(real, None, ALL)
+    real.intent_type = "function_call"
+    with patch.object(early_start.llm_request, "tools", return_value=[{"function": {"name": n}} for n in ALL]), patch.dict(sys.modules, {"core.direct": direct}), patch.object(sys.modules["core"], "direct", direct):
+        assert early_start._local(real, "Mennyi az idő?") and early_start._local(real, "Hangosabban!") and not early_start._local(real, "Miért?")
     real.lesson = NS()
     assert not direct.wanted(real, "Mennyi az idő?", ALL)
     assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
@@ -515,3 +526,36 @@ def test_a_tool_that_acts_closes_the_microphone_first(held):
     assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.opened
     hold("Mennyi az akkud?", "s3")
     assert not real._held_turn.opened
+
+
+def test_a_resumed_tale_that_is_cut_again_goes_on_after_the_second_cut(house):
+    real, _, _, answers = house
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: "true"})
+    from tests.test_early_draft import Dialogue, Message
+
+    asked = []
+    type(real).chat.__globals__["Message"], real.dialogue = Message, Dialogue()
+    real.dialogue.put(Message(role="system", content="You are a robot."))
+    after_a_tale(real, "Élt egyszer egy róka. [félbeszakítva]")
+
+    def model(_sid, messages, functions=None):
+        asked.append(json.dumps(messages, ensure_ascii=False, default=str))
+        yield "Elindult az erdőbe. ", None
+        if len(asked) == 1:  # The button, while the model still writes.
+            real._spoken_turn = dict(sid=real.sentence_id, texts=["Elindult az erdőbe."])
+            real._spoken_aborted_sid, real.client_abort = real.sentence_id, True
+        yield "Találkozott a farkassal.", None
+
+    def say(text):
+        async def run():
+            real.loop = asyncio.get_running_loop()
+            await asyncio.to_thread(real.chat, text)
+        asyncio.run(run())
+
+    with patch.object(real.llm, "response_with_functions", model):
+        say("Hangosabban!")
+        kept = [m.content for m in real.dialogue.dialogue if m.role == "assistant" and m.content][-1]
+        real.client_abort = False
+        say("Még hangosabban!")
+    assert kept == "Elindult az erdőbe. [félbeszakítva]" and "farkassal" not in asked[1]
+    assert "Elindult az erdőbe. [félbeszakítva]" in asked[1] and "cut short only because" in asked[1]
