@@ -2036,7 +2036,41 @@ def test_not_for_little_ones_beside_the_answer_or_later(talk):  # noqa: F811
     assert real.active_riddle.item["band"] == "10-13"
 
 
-@pytest.mark.parametrize("text", ["Ne gyerekeskedj!", "Ovisat kérek!", "Nem vagyok ovis.", "Ez ovis volt?", "Ne nehezet, ovisat!", "A babásat kérem, ne a nehezet!", "Nem vagyok kicsi!"])
+def test_not_for_little_ones_is_kept_from_any_turn_until_an_age_is_known(talk):  # noqa: F811
+    real, b, say = talk
+    say("Na, mi újság?", "Semmi különös.")
+    say("Mesélj valamit, de nem vagyok ovis!", "Rendben.")
+    say("Most jöjjön egy találós kérdés.", [("start_mode", dict(kind="riddle"))])
+    play(real)
+    say("Nóri vagyok. Na de jöjjön a találós kérdés.", [("start_mode", dict(kind="riddle"))])  # The name we asked for is that of who has spoken all along.
+    play(real)
+    if not real.active_riddle:
+        say("Titok!")
+        play(real)
+    assert kids.fits(kids.band_for(10), real.active_riddle.item) and real.kids_level == ("", 2)
+    say("Zsombi vagyok, mondj egy találós kérdést!")  # Somebody else.
+    play(real)
+    assert real.kids_level is None
+
+
+@pytest.mark.parametrize("text", ["Na, robot, kvízkérdés jöhet? De ne ovis szintűt.", "Kvízezzünk, de ne babásat!", "Robot, kvízezzünk!"])
+def test_such_a_wish_opens_the_quiz_and_no_lesson(talk, text):  # noqa: F811
+    real, b, say = talk
+    say(text)
+    play(real)
+    assert real.kids_question.mode == "quiz" and not real.lesson and not real.llm.response_with_functions.called
+
+
+def test_a_quiz_about_robots_is_no_plain_one():
+    assert not quiz.requested("Kérek egy robot kvízt!")
+
+
+@pytest.mark.parametrize("text", ["Másikat, egy felnőtteset!", "Ez túl ovis!", "Nem vagyok ovis.", "Ne ovis szintűt!"])
+def test_more_words_against_little_ones(text):
+    assert level.not_small(text)
+
+
+@pytest.mark.parametrize("text", ["Ne gyerekeskedj!", "Ovisat kérek!", "Ne felnőtteset!", "Nem vagyok baba!", "Ez ovis volt?", "Ne nehezet, ovisat!", "A babásat kérem, ne a nehezet!", "Nem vagyok kicsi!"])
 def test_other_words_about_little_ones(text):
     assert not level.not_small(text)
 

@@ -188,7 +188,7 @@ def _begin(conn, wanted, text, speaker, counted=None):
         reply = _reply(conn, services, asked, wanted, text)
         if asked.score and reply.listener.person.name and who.tells_of_another(conn, services, text):
             asked = replace(asked, score=None)
-        return modes.resume(conn, services, asked, reply, text)
+        return modes.resume(conn, services, asked, reply)
     listener = who.resolve(conn, services, text, speaker, request=True)
     if wanted.kind == MENU:
         return modes.Plan(games.menu(modes.boards.connected(conn)))

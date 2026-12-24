@@ -20,14 +20,20 @@ def wanted(text):
 
 
 GROWN = 2  # steps from the first band, which an unknown age gets, to 10-13
-_SMALL = re.compile(r"\b(?:ne|nem|semmi)(?: (?:a|az|is|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
-                    r"(?:(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]ket)?|(?:ovis|ovodas|baba|kicsi|(?:kis)?gyerek)(?:[aeo]?k)?nek|(?:ovis|ovodas|baba)(?:[aeo]?k)?nak)"
-                    r"\b(?! vagyok)|\bnem vagyok (?:(?:mar|en|egy) )*(?:kis)?gyerek\b")
+_LITTLE = r"(?:ovis|ovodas|babas|dedos|(?:kis)?gyerekes)(?:[aeo]?t|[ae]k|[ae]ket)?(?: szintut?)?"
+_SMALL = re.compile(rf"\b(?:ne|nem|semmi)(?: (?:a|az|is|legyen|kell|kerek|kerunk|ilyen|olyan|tul|nagyon|annyira|ennyire|valami))* "
+                    rf"(?:{_LITTLE}|(?:ovis|ovodas|baba|kicsi|(?:kis)?gyerek)(?:[aeo]?k)?n[ae]k)\b"
+                    rf"|\bnem vagyok (?:(?:mar|en|egy) )*(?:ovis|ovodas|(?:kis)?gyerek)\b|\btul {_LITTLE}\b|\b(?<!ne )(?<!nem )felnottes(?:et)?\b")
 
 
 def not_small(text):
-    """The words that say it must not be for little ones: "Ne ovisat!", "Nem vagyok kisgyerek!". Not "Nem vagyok ovis": a child of six says that, too."""
+    """The words that say it must not be for little ones: "Ne ovisat!", "Nem vagyok kisgyerek!". Not "Nem vagyok baba": a child of four says that, too."""
     return " ".join(found[0] for clause in re.split(r"[.,!?;:…]+", text) for found in _SMALL.finditer(fold(clause)))
+
+
+def without_small(words):
+    """Folded words of a request without such a remark."""
+    return re.sub(r" de$", "", _SMALL.sub("", words).strip())
 
 
 def compares(text):

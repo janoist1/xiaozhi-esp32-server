@@ -98,7 +98,7 @@ def for_another(game):
 
 def requested(text):
     """A plain request for a quiz. With a subject or topic ("kvízezzünk matekból") it is a lesson."""
-    words = humor.request_words(humor._transcript(text))
+    words = level.without_small(re.sub(r"^(?:(?:na|jo|szia|hello|hali) )*robot ", "", humor.request_words(humor._transcript(text))))
     return bool(_REQUEST.fullmatch(words)) or wish.asks(words, wish.NAMES[wish.QUIZ])
 
 
