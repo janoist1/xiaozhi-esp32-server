@@ -237,6 +237,16 @@ def test_the_recogniser_starts_keeps_and_drops():
     assert len(conn.llm.calls) == 2 and conn.early_draft.adopt(conn.early_draft.key) is None
 
 
+def test_the_log_claims_nothing_for_a_draft_that_was_not_started(conn):
+    conn.llm = Model(gate=threading.Event())
+    early_start.start(conn, "Egy.")
+    watch = early_start.Watch(on=True)
+    with patch.object(early_start, "plain", return_value=""):
+        watch.tick(conn, "Tegnap este.", True, "telling", 0, 1)
+    assert watch.line("Tegnap este.", 2).endswith("but no draft: the last one still runs")
+    conn.llm.gate.set()
+
+
 def test_no_draft_without_the_switch_or_outside_plain_talk():
     from tests.test_patient_listening import dog
     assert not heard(Model(), (0.2, 1, "van négy lába"), game=dog())[0].llm.calls

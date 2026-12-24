@@ -65,6 +65,7 @@ class Watch:
             self.text, self.since, self.voice, self.why = text, now, last_voice, plain(conn, text)
             if self.on and not self.why:
                 self.draft = start(conn, text)
+                self.why = "" if self.draft else "busy"
 
     def abandon(self):
         """The turn is over. Without a judged text nobody will come for the draft."""
@@ -85,7 +86,7 @@ class Watch:
             return ""
         kept = self.text is not None and text == self.text
         return (f"early start{'' if self.on else ' (not made)'}: {self.starts} possible, " + (f"the last one kept, {now - self.since:.2f} s earlier" if kept else "none kept")
-                + (f", but not plain talk: {self.why}" if self.why else ""))
+                + (", but no draft: the last one still runs" if self.why == "busy" else f", but not plain talk: {self.why}" if self.why else ""))
 
 
 def _key(llm, messages, functions):
