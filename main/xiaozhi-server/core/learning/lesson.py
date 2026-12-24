@@ -133,7 +133,8 @@ def _update(lesson, text):
     age = None if grade else find_age(text)
     if age is None and lesson.grade is None and lesson.turns == 1:
         age = answered_age(text)
-    if grade and (lesson.grade is None or lesson.adult or _OWN_GRADE.search(words) or starts(text)):  # A parent names the grade of the child.
+    if grade and (lesson.grade is None or lesson.adult or _OWN_GRADE.search(words) or starts(text)):
+        lesson.other = lesson.other or lesson.adult  # A parent named the grade of the child, for this lesson only.
         lesson.grade, lesson.age, lesson.source, lesson.guess = grade, age_from_grade(grade), SAID, False
     elif age and (lesson.grade is None or lesson.guess or lesson.source not in (SAID, PROFILE)
                   or (lesson.source == SAID and abs(grade_for_age(age) - lesson.grade) > 1)):  # "Öt." was a mishearing

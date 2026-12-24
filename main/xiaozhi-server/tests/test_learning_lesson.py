@@ -143,6 +143,8 @@ def test_a_parent_gets_the_lesson_of_the_child(conn):
     now = say(conn, "A lányom hatodikos.", heard("Anna"))
     assert now.grade == 6 and "with a child" in lesson.instruction(now)
     assert say(conn, "Hét.", heard("Anna")).grade == 6
+    conn.lesson = None
+    assert "never ask for a school grade" in lesson.instruction(say(conn, "Tanuljunk törteket!", heard("Anna")))  # Her own again.
 
 
 @pytest.mark.parametrize("text, asked", [("Tanuljunk törteket!", True), ("Bence vagyok, hétéves. Tanuljunk törteket!", False)])
