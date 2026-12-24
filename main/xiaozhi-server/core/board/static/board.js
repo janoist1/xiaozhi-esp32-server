@@ -307,6 +307,57 @@ function picture(text) {
   return el("figure", "picture", emoji, el("figcaption", "", parts[2].trim()));
 }
 
+// The game of chess. The board itself is a page of the chess service in a frame without an origin: it cannot read the address of this page, which is
+// a secret. It only gets the position and sends back what was tapped; the server decides.
+const chess = {frame: null, box: null, op: null, ready: false, online: false, tapped: -Infinity, send: null, reload: null};
+const uci = text => ({from: text.slice(0, 2), to: text.slice(2, 4), promotion: text[4] ?? null});
+function tellChess() {
+  const op = chess.op;
+  if (!op || !chess.ready) return;
+  // The frame has no origin that could be named here, so "*". Nothing in this message is secret.
+  chess.frame.contentWindow.postMessage({type: "chess.state", fen: op.fen, last: op.last && uci(op.last), check: op.check, orientation: op.side,
+    legal: op.legal && chess.online ? op.legal.map(uci) : null, arrows: [], note: op.note}, "*");
+}
+function loadChess() {
+  chess.ready = false;
+  chess.frame.src = "/board/chess/?origin=" + encodeURIComponent(location.origin);
+  clearTimeout(chess.reload);
+  // The chess service may be away for a while.
+  chess.reload = setTimeout(() => { if (!chess.ready && chess.op) loadChess(); }, 10000);
+}
+function showChess(op) {
+  chess.op = op;
+  if (op && !chess.box) {
+    chess.frame = el("iframe");
+    chess.frame.setAttribute("sandbox", "allow-scripts");
+    chess.frame.setAttribute("referrerpolicy", "no-referrer");
+    chess.frame.setAttribute("title", "Sakktábla");
+    chess.box = el("section", "chess", chess.frame);
+    byId("quizzes").before(chess.box);  // It stays there, hidden: a frame that is moved loads again.
+    window.addEventListener("message", heardChess);
+  }
+  if (!chess.box) return;
+  chess.box.hidden = !op;
+  if (!op) return;
+  if (chess.ready) tellChess();
+  else if (!chess.frame.src) loadChess();
+}
+function heardChess(event) {
+  if (event.source !== chess.frame.contentWindow || event.origin !== "null" || !event.data) return;
+  const {type, from, to, promotion} = event.data;
+  if (type === "chess.ready") {
+    chess.ready = true;
+    tellChess();
+  } else if (type === "chess.tap") {
+    const move = "" + from + to + (promotion ?? ""), now = Date.now();
+    // The server ends the connection when more than two taps come in a second.
+    if (chess.op?.legal?.includes(move) && chess.online && now - chess.tapped > 600) {
+      chess.tapped = now;
+      chess.send({tap: move, n: chess.op.n});
+    } else tellChess();
+  }
+}
+
 const items = new Map(), highlights = new Map();
 function render(ops) {
   for (const op of ops) {
@@ -322,7 +373,7 @@ function render(ops) {
   }
   clearInterval(ticking);
   const figures = [], copy = [], quizzes = [], alts = [];
-  let shapes, title, caption;
+  let shapes, title, caption, game = null;
   for (const op of items.values()) {
     switch (op.op) {
       case "text":
@@ -354,6 +405,10 @@ function render(ops) {
       case "grid": figures.push(grid(op)); break;
       case "countdown": figures.push(countdown(op)); break;
       case "quiz": quizzes.push(quiz(op)); break;
+      case "chess":
+        game = op;
+        caption ??= "Sakk";
+        break;
     }
   }
   if (![...items.values()].some(op => op.op === "countdown")) letSleep();
@@ -365,6 +420,7 @@ function render(ops) {
   byId("drawing").replaceChildren(...figures);
   byId("copy").replaceChildren(...copy);
   byId("quizzes").replaceChildren(...quizzes);
+  showChess(game);
 }
 
 const retired = new Set();
@@ -387,6 +443,8 @@ function connect() {
     blankTimer = undefined;
     byId("status").classList.remove("offline");
     byId("status").textContent = "Kapcsolódva";
+    chess.online = true;
+    chess.send = send;
     send({resume:seq});
   };
   ws.onmessage = event => {
@@ -402,7 +460,10 @@ function connect() {
         return;
       }
     }
-    if (frame.seq <= seq) return;
+    if (frame.seq <= seq) {  // Sent again: a tap was refused, or the page is back.
+      tellChess();
+      return;
+    }
     if (frame.seq !== seq + 1 && !(resuming && frame.ops[0].op === "clear")) {
       resuming = true;
       send({resume:seq});
@@ -417,6 +478,8 @@ function connect() {
     }));
   };
   ws.onclose = event => {
+    chess.online = false;
+    tellChess();
     byId("status").classList.add("offline");
     byId("status").textContent = "Megszakadt a kapcsolat. Újracsatlakozás…";
     if (event.code === 4001) blank();

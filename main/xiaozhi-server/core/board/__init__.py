@@ -61,6 +61,7 @@ class Viewer:
         self.close_code = 1000
         self.credit = 2
         self.last_resume = time.monotonic()
+        self.taps, self.tapped = deque(maxlen=2), 0
 
     def allow_resume(self):
         now = time.monotonic()
@@ -69,6 +70,15 @@ class Viewer:
         if self.credit < 1:
             return False
         self.credit -= 1
+        return True
+
+    def allow_tap(self):
+        """At most two in any second."""
+        now = time.monotonic()
+        if len(self.taps) == 2 and now - self.taps[0] < 1:
+            return False
+        self.taps.append(now)
+        self.tapped += 1
         return True
 
     def discard(self):
@@ -98,6 +108,18 @@ class Board:
         self.reset()
 
     def reset(self, owner=None):
+        self._begin(owner)
+        if self.viewers:
+            self.publish(1, [{"op": "clear"}], owner=owner)
+
+    def renew(self):
+        """A new session for the next picture, which has to begin with a clear: a long game must not use up the frames of the conversation.
+        What a second may bring stays limited."""
+        times, turn = self.times, self.turn
+        self._begin(self.owner)
+        self.times, self.turn = times, turn
+
+    def _begin(self, owner):
         self.owner = owner
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
@@ -109,8 +131,6 @@ class Board:
         for viewer in self.viewers:
             viewer.discard()
             viewer.ack = 0
-        if self.viewers:
-            self.publish(1, [{"op": "clear"}], owner=owner)
 
     def allow_resume(self):
         # Shared by all sockets for this binding, including reconnects.
@@ -152,6 +172,8 @@ class Board:
         if not isinstance(ops, list) or not ops or not all(isinstance(op, dict) for op in ops):
             return ops
         scene = self.scene.apply(held) if held else self.scene
+        if ops[0] != {"op": "clear"} and any(op["op"] == "chess" for op in scene.items.values()):
+            ops = [{"op": "clear"}, *ops]  # The game of chess stands alone.
         if self.reply.turn != turn:
             self.reply = Reply(turn)
         cleared = ops[0] == {"op": "clear"}
@@ -190,6 +212,13 @@ class Board:
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
 
+    def hurried(self):
+        """Whether this second has had its four frames."""
+        now = time.monotonic()
+        while self.times and self.times[0] <= now - 1:
+            self.times.popleft()
+        return len(self.times) >= 4
+
     def publish(self, turn, ops, *, owner=None, call_id=None):
         if self.owner is not None and owner != self.owner:
             return "stale"
@@ -200,10 +229,7 @@ class Board:
         require(type(turn) is int and max(self.turn, 1) <= turn <= UINT32, "turn: expected nondecreasing uint32")
         if call_id and (turn, call_id) in self.calls:
             return "queued"
-        now = time.monotonic()
-        while self.times and self.times[0] <= now - 1:
-            self.times.popleft()
-        if self.seq >= 120 or len(self.times) >= 4:
+        if self.seq >= 120 or self.hurried():
             return "busy"
 
         data = wire(self.frame(self.seq + 1, turn, ops))
@@ -215,7 +241,7 @@ class Board:
         self.turn = turn
         if call_id:
             self.calls.add((turn, call_id))
-        self.times.append(now)
+        self.times.append(time.monotonic())
         message = data.decode()
         self.log.append((self.seq, ops[0]["op"] == "clear", message, len(data)))
         self.log_bytes += len(data)

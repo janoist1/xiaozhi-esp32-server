@@ -1,4 +1,5 @@
-"""Public read-only board routes, independent of the admin listener."""
+"""Public board routes, independent of the admin listener. A page only reads, except for one thing: it may tap a move in the game of chess
+that it shows (core/kids/chess_board.py), and only where a chess service is configured."""
 import asyncio
 import json
 import logging
@@ -15,14 +16,17 @@ if sys.version_info >= (3, 11):
 else:
     from async_timeout import timeout
 
-from . import UINT32, faces, hub, poses
+from core.kids import chess, chess_board
+
+from . import UINT32, chess_view, faces, hub, poses
 from .links import links
-from .validation import ART, unique_object
+from .validation import ART, HALF_MOVES, UCI, unique_object
 
 STATIC = Path(__file__).parent / "static"
 MOODS = faces.moods(ART)
 MADE = MOODS | poses.pictures(ART, MOODS)  # every picture drawn from art/ at start
 SCOPES = web.AppKey("board_scopes", object)
+CHESS = web.AppKey("board_chess", dict)  # the configuration of the server, if it has a chess service, else empty
 PER_BOARD = 3
 GLOBAL_LIMIT = 32
 LOOKUP_LIMIT = 16
@@ -32,15 +36,16 @@ slots = Counter()
 pending_lookups = set()
 
 
-def headers(request):
+def headers(request, frames=False):
+    """frames: for the page itself, which shows the chess board in a frame."""
     host = request.host
-    sockets = ""
+    sockets, framed = "", "frame-src 'self'; " if frames else ""
     if re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::\d+)?", host):
         sockets = f" ws://{host} wss://{host}"
     return {
         "Content-Security-Policy": (
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-            f"connect-src 'self'{sockets}; frame-ancestors 'none'; base-uri 'none'; "
+            f"connect-src 'self'{sockets}; {framed}frame-ancestors 'none'; base-uri 'none'; "
             "object-src 'none'; form-action 'none'"
         ),
         "Referrer-Policy": "no-referrer",
@@ -50,7 +55,8 @@ def headers(request):
     }
 
 
-def control(data):
+def control(data, taps=False):
+    """(name, value) of a message of the page, or None. taps: a game of chess can be on this board."""
     try:
         obj = json.loads(data, object_pairs_hook=unique_object)
     except (ValueError, RecursionError):
@@ -60,6 +66,9 @@ def control(data):
             n = obj.get(key)
             if len(obj) == 2 and type(n) is int and 0 <= n <= UINT32:
                 return key, n
+        if (taps and obj.keys() == {"v", "tap", "n"} and isinstance(obj["tap"], str) and UCI.fullmatch(obj["tap"])
+                and type(obj["n"]) is int and 0 <= obj["n"] <= HALF_MOVES):
+            return "tap", (obj["tap"], obj["n"])
     return None
 
 
@@ -90,7 +99,8 @@ async def send(ws, viewer, board):
                 await ws.send_str(frame)
 
 
-async def receive(ws, viewer, board):
+async def receive(ws, viewer, board, chess_table=None):
+    """chess_table: (place, find) for core/kids/chess_board.py, where there is a chess service."""
     messages = aiter(ws)
     pinged = False
     while True:
@@ -112,13 +122,22 @@ async def receive(ws, viewer, board):
             continue
         if msg.type == WSMsgType.PONG:
             continue
-        cmd = control(msg.data) if msg.type == WSMsgType.TEXT else None
+        cmd = control(msg.data, taps=chess_table is not None) if msg.type == WSMsgType.TEXT else None
         if not cmd:
             return
         key, n = cmd
         if key == "ack":
             if n <= board.seq:
                 viewer.ack = max(viewer.ack, n)
+        elif key == "tap":
+            if not viewer.allow_tap():
+                viewer.close_code = 4008
+                return
+            if board.revoked or viewer.generation != board.generation:
+                viewer.close_code = 4001
+                return
+            place, find = chess_table
+            chess_board.tapped(place, board, viewer, *n, find)
         else:
             if not viewer.allow_resume() or not board.allow_resume():
                 viewer.close_code = 4008
@@ -128,6 +147,8 @@ async def receive(ws, viewer, board):
                 return
             viewer.discard()
             viewer.queue.put_nowait(n)
+            if chess_table:
+                chess_board.look(*chess_table)
 
 
 async def close(request, ws, code):
@@ -185,8 +206,11 @@ async def live(request, device, binding):
             await close(request, ws, 4001)
             return ws
         board, viewer = target
+        table, place, scopes, config = None, (device, binding), request.app[SCOPES], request.app.get(CHESS)
+        if config:
+            table = place, lambda: chess_board.seat(place, scopes, config)
         tasks = [asyncio.create_task(task) for task in (
-            send(ws, viewer, board), receive(ws, viewer, board), viewer.closed.wait()
+            send(ws, viewer, board), receive(ws, viewer, board, table), viewer.closed.wait()
         )]
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -199,6 +223,8 @@ async def live(request, device, binding):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await close(request, ws, viewer.close_code)
+            if viewer.tapped:
+                logging.getLogger(__name__).info("Chess: %d taps from a board page", viewer.tapped)
         return ws
     finally:
         slots[device] -= 1
@@ -230,7 +256,7 @@ async def handle(request):
         return web.Response(status=404, headers=headers(request))
     if request.path.endswith("/live"):
         return await live(request, *target)
-    return web.FileResponse(STATIC / "index.html", headers=headers(request))
+    return web.FileResponse(STATIC / "index.html", headers=headers(request, frames=bool(request.app[CHESS])))
 
 
 async def asset(request):
@@ -248,6 +274,20 @@ async def art(request):
     # The same public pictures for everyone. A changed picture reaches an open tablet within the hour.
     about = {**headers(request), "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600"}
     return web.FileResponse(path, headers=about) if path else web.Response(body=MADE[name].encode(), headers=about)
+
+
+async def view(request):
+    """A file of the chess board for the frame on the page. The policy keeps it without an origin also when somebody opens it alone."""
+    name = request.match_info["name"] or "index.html"
+    if name not in chess_view.NAMES:
+        return web.Response(status=404, headers=headers(request))
+    body = await chess_view.file(chess.url_of(request.app[CHESS]), name)
+    if body is None:
+        return web.Response(status=503, headers=headers(request))
+    return web.Response(body=body, headers={
+        **headers(request), "Content-Type": chess_view.NAMES[name], "Cache-Control": "no-store" if name == "index.html" else "public, max-age=600",
+        "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                                   "frame-ancestors 'self'; base-uri 'none'; form-action 'none'"})
 
 
 async def watch_assignments(app):
@@ -284,11 +324,14 @@ async def watch_assignments(app):
         await task
 
 
-def register(app, scopes=None):
+def register(app, scopes=None, config=None):
     app[SCOPES] = scopes
+    app[CHESS] = config if chess.url_of(config) else {}
     if scopes is not None:
         app.cleanup_ctx.append(watch_assignments)
     app.router.add_get("/board/static/{name}", asset)
     app.router.add_get("/board/static/art/{name}.svg", art)
+    if app[CHESS]:
+        app.router.add_get("/board/chess/{name:.*}", view)
     app.router.add_get("/board/{token}", handle)
     app.router.add_get("/board/{token}/live", handle, allow_head=False)

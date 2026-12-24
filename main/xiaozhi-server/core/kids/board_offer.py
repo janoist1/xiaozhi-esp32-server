@@ -605,6 +605,8 @@ def scene(conn):
         return boards.riddle_ops(game.item, game.hints_given)
     if isinstance(game, quiz.Quiz):
         return boards.quiz_ops(game.item, game.options)
+    if game and game.kind == "chess":
+        return None  # chess_board.py follows the stored game by itself.
     if game:
         return group.titled(conn, modes.Plan(humor.RiddleMove("game", game=game)), games.ops(game))
     desk = routines.desk_of(conn) if getattr(conn, "device_id", None) else None

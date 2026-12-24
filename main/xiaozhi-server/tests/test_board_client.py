@@ -32,6 +32,7 @@ class Element {
   }
   setAttribute(key, value) { this.attrs[key] = value; }
   append(...children) { this.children.push(...children); }
+  before(node) { this.earlier = node; }
   replaceChildren(...children) { this.children = children; }
   querySelectorAll(selector) {
     return this.children.flatMap(n => n instanceof Element ?
@@ -44,7 +45,8 @@ const document = {
   createElement: tag => new Element(tag),
   createElementNS: (ns, tag) => new Element(tag)
 };
-const location = {href:"https://example.org/board/key", pathname:"/board/key", protocol:"https:"};
+const listeners = {}, window = {addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }};
+const location = {origin:"https://example.org", href:"https://example.org/board/key", pathname:"/board/key", protocol:"https:"};
 class WebSocket {
   static OPEN = 1;
   constructor(url) {
@@ -157,8 +159,54 @@ render([{op:"clear"}, {op:"text", id:"scene", text:"🕷️👨‍🍳 Pók a ko
 assert.deepEqual(nodes.copy.children[0].children[0].children, ["🕷️", "👨‍🍳"]);
 assert.equal(nodes.copy.children[0].children[1].children[0], "Pók a konyhában");
 assert.equal(nodes.copy.children[1].className, "number");
+const position = {op:"chess", id:"chess", n:6, fen:"8/8/8/8/8/8/8/8 w - - 0 4", last:"e7e5", check:false, side:"w", legal:["e2e4","b7a8q"], note:"Szia"};
+assert.equal(listeners.message, undefined);  // No game, no frame.
+render([{op:"clear"}, position]);
+assert.equal(nodes.title.textContent, "Sakk");
+const table = nodes.quizzes.earlier, board = table.children[0], told = [];
+assert.equal(board.tag, "iframe");
+assert.deepEqual(board.attrs, {sandbox:"allow-scripts", referrerpolicy:"no-referrer", title:"Sakktábla"});  // The view must not learn the address of the page.
+assert.equal(board.src, "/board/chess/?origin=https%3A%2F%2Fexample.org");
+board.contentWindow = {postMessage: (data, target) => told.push([data, target])};
+const from = (data, origin = "null", source = board.contentWindow) => listeners.message[0]({data, origin, source});
+from({type:"chess.ready"}, "null", {});
+from({type:"chess.ready"}, "https://example.org");
+assert.equal(told.length, 0);
+from({type:"chess.ready"});
+const move = (from, to, promotion = null) => ({from, to, promotion});
+assert.deepEqual(told, [[{type:"chess.state", fen:position.fen, last:move("e7", "e5"), check:false, orientation:"w",
+  legal:[move("e2", "e4"), move("b7", "a8", "q")], arrows:[], note:"Szia"}, "*"]]);
+assert(!JSON.stringify(told).includes("key"));
+const sent = sockets[1].sent, before = sent.length, tap = (...squares) => from({type:"chess.tap", ...move(...squares)});
+from({type:"chess.tap", ...move("e2", "e4")}, "null", {});
+from({type:"chess.tap", ...move("e2", "e4")}, "https://example.org");
+from(null);
+from({type:"chess.undo"});
+tap("e2", "e5");
+tap("b7", "a8");
+assert.equal(sent.length, before);
+assert.equal(told.length, 3);  // What is not possible is answered at once.
+tap("e2", "e4");
+tap("b7", "a8", "q");  // Too fast: the server would end the connection.
+assert.deepEqual(sent.slice(before), [{v:1, tap:"e2e4", n:6}]);
+clock += 700;
+tap("b7", "a8", "q");
+assert.deepEqual(sent.at(-1), {v:1, tap:"b7a8q", n:6});
+const again = told.length;
+sockets[1].frame({v:1, session:"new", seq:1, turn:1, ops:[{op:"clear"}]});  // The answer to a refused tap.
+assert.equal(told.length, again + 1);
+render([{op:"clear"}, {...position, n:7, legal:null}]);
+assert.equal(told.at(-1)[0].legal, null);
+render([{op:"clear"}, {op:"text", id:"t", text:"Cica"}]);
+assert.equal(table.hidden, true);
+render([{op:"clear"}, position]);
+assert.equal(table.hidden, false);
+assert.equal(nodes.quizzes.earlier, table);  // The same frame: it did not load again.
 sockets[1].onclose({});
-timers[2].fn();
+assert.equal(told.at(-1)[0].legal, null);  // No tapping without a connection.
+timers.findLast(t => t.fn.name === "connect").fn();
+timers.findLast(t => t.fn.name === "blank").fn();
+assert.equal(table.hidden, true);
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
 (async () => {
   // This tablet is ten minutes behind the server.

@@ -800,8 +800,6 @@ def ops(game):
 
     if isinstance(game, languages.Round):
         return languages.ops(game)
-    if game.kind == "chess":
-        return [{"op": "clear"}, {"op": "text", "id": "title", "text": "Sakk"}]
     head = [{"op": "clear"}, {"op": "text", "id": "title", "text": NAMES[game.kind].capitalize()}]
     if isinstance(game, TicTacToe):
         return head + [{"op": "grid", "id": "cells", "columns": 3, "cells": [c or cell_name(i) for i, c in enumerate(game.cells)],

@@ -54,7 +54,7 @@ from plugins_func.register import Action, ActionResponse, all_function_registry,
 from core.auth import AuthenticationError
 from config.config_loader import get_private_config_from_api
 from core import board
-from core.kids import board_offer, boards as kids_boards, chess, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
+from core.kids import board_offer, boards as kids_boards, chess, chess_board, entry as kids_entry, games as kids_games, group as kids_group, languages as kids_languages, listener as kids_listener, modes as kids_modes, quiz as kids_quiz, routines as kids_routines, state as kids_state  # ai-robot
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
@@ -377,6 +377,7 @@ class ConnectionHandler:
                 self.services.devices.connect(self.device_id, self.client_ip)
             if self.device_id:
                 board.hub.board(self.device_id, board.assignment(self.scope)).reset(self.session_id)
+                chess_board.arrived(self)
             turn_record.connected(self)  # ai-robot: admin device MCP calls (audio tuning)
 
             # 认证通过,继续处理
@@ -1568,7 +1569,6 @@ class ConnectionHandler:
         turn_record.flag(self, sid, "riddle")  # Not for the memory digest.
         if not inside:
             turn_timing.begin_reply(self, sid)
-        viewer = kids_boards.connected(self)
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
                 return True
@@ -1580,7 +1580,8 @@ class ConnectionHandler:
                     lesson.leave(self)
                 self.story_active, self.last_humor = False, None
                 self.kids_question = self.kids_left = self.kids_group = None
-                self._pending_board = (sid, kids_games.ops(self.active_riddle)) if viewer else None
+            if step.after is not None:
+                self._pending_board = None
             self.kids_confirm = self.foreign_speech = None
             self._mode_opening = (sid, text) if inside else None
             self._pending_riddle = chess.when_heard(self, step)
@@ -1591,6 +1592,7 @@ class ConnectionHandler:
             self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text, sentence_id=sid)
         more = ""
         try:  # The robot is speaking already.
+            chess_board.moved(self, step)
             if step.after is not None:
                 chess.save(self)
             if step.begins or step.after is not None and step.after.state == chess.OVER and step.before is not step.after:
@@ -2993,6 +2995,7 @@ class ConnectionHandler:
         thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)
         lesson.finish(self)
+        chess_board.gone(self)
         consent.end(self)
         voiceid.disconnect(self)
         try:

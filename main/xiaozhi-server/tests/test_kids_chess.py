@@ -611,12 +611,8 @@ def test_what_the_loop_asks_reads_no_file(table):
         assert early_start.plain(table.real, "Sakkozzunk!") == "routed"
 
 
-def test_the_board_shows_only_a_title(table):
-    table.board.subscribe()
+def test_the_reminder_is_a_question_of_the_game(table):
     begin(table)
-    from core.kids import board_offer
-
-    assert "Sakk" in shown(table.board) and board_offer.scene(table.real)[1]["text"] == "Sakk"
     assert games.reminder(table.real.active_riddle)() in lines.catalog()["chess.turn"]
 
 

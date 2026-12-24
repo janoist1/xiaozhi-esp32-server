@@ -50,3 +50,22 @@ def test_a_game_with_the_real_opponent(table):  # noqa: F811
     print(f"slowest turn with the judge: {slowest:.2f} s")
     assert has(table("Nézzük át a játszmát!"), "chess.review") and len(table.real.said) == 2 and stored(table)["moves"] == moves(table)
     assert chess_service.judge(URL, table.real.active_riddle.match.moves)["kind"]
+
+
+def test_the_facts_are_read():
+    found = chess_service.facts(URL, tuple("e2e4 e7e5 d1h5 g8f6".split()))
+    told = chess._told(found)
+    assert found["material"]["ahead"] is None and "equal" in told["material"]
+    assert any(line.startswith("white queen h5 by knight f6, in danger") for line in told["attacked"]), told
+    assert "queen h5 takes pawn e5" in told["the_child_can_take"] and told["taken_so_far"] == "nothing"
+
+
+def test_the_names_of_the_views_files():
+    import requests
+
+    from core.board import chess_view
+
+    files = {f["name"]: f for f in requests.get(f"{URL}/view/files.json", timeout=5).json()}
+    assert files.keys() == chess_view.NAMES.keys()
+    for name, about in files.items():
+        assert about["type"] == chess_view.NAMES[name] and len(chess_view._fetch(URL, name)) == about["bytes"] < chess_view.MAX_BYTES, name

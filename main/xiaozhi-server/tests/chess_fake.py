@@ -8,6 +8,13 @@ from pathlib import Path
 POSITIONS = json.loads((Path(__file__).parent / "fixtures" / "chess_positions.json").read_text(encoding="utf-8"))
 
 
+FACTS = dict(material=dict(w=39, b=36, ahead="w", by=3), checks=dict(by_side_to_move=False), lost=dict(w=[], b=["n"]),
+             pieces=[dict(piece="n", colour="w", at="c3", attackers=[], defenders=[], danger="none"),
+                     dict(piece="q", colour="w", at="h5", attackers=[dict(piece="n", at="f6")], defenders=[], danger="loses"),
+                     dict(piece="p", colour="b", at="e5", attackers=[dict(piece="q", at="h5")], defenders=[dict(piece="n", at="c6")], danger="attacked")],
+             can_take=[{"piece": "q", "from": "h5", "victim": "p", "at": "e5"}])
+
+
 def position(moves):
     """The recorded answer of POST /position, or None."""
     if (known := POSITIONS.get(" ".join(moves))) is None:
@@ -21,16 +28,31 @@ def position(moves):
 
 
 class Service:
-    """plays: the robot's next moves. kinds: /judge of a move, by its UCI. down: how many of the next requests to `path` fail (True: all)."""
+    """plays: the robot's next moves. kinds: /judge of a move, by its UCI. down: how many of the next requests to `path` fail (True: all).
+    repeats: the recorded line is played again and again, for a long game. files: GET /view/<name> -> (status, headers, body)."""
 
     def __init__(self):
         self.plays, self.kinds, self.turning, self.best = [], {}, [], {}
         self.asked, self.down, self.before = [], {}, None
+        self.repeats, self.found = 0, FACTS
+        self.fetched, self.files = [], {name: (200, {}, f"view: {name}".encode()) for name in ("", "view.css", "view.js", "pieces/wK.svg")}
         service = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_GET(self):
+                service.fetched.append(self.path)
+                status, headers, body = service.files.get(self.path.removeprefix("/view/"), (404, {}, b""))
+                self.send_response(status)
+                for name, value in {"Content-Length": str(len(body)), **headers}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -61,7 +83,7 @@ class Service:
         if left := self.down.get(what):
             self.down[what] = left if left is True else left - 1
             return 503, dict(error="busy")
-        found = position(moves)
+        found = position(moves[:len(moves) % self.repeats] if self.repeats else moves)
         if found is None:
             for n in range(len(moves)):
                 here = position(moves[:n])
@@ -70,6 +92,8 @@ class Service:
             raise LookupError(f"not recorded: {moves}")
         if what == "position":
             return 200, found
+        if what == "facts":
+            return 200, self.found
         if what == "move":
             if found["over"]:
                 return 409, dict(error="over")

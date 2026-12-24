@@ -26,6 +26,7 @@ FIELDS = {
     "grid": "id columns cells marked",
     "draw": "id back parts alt",
     "countdown": "id ends total",
+    "chess": "id n fen last check side legal note",  # Only from the server (core/kids/chess_board.py): board_show refuses it.
     "highlight": "target part",
 }
 OPTIONAL = {"grid": "headers"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
@@ -38,6 +39,10 @@ UNSAFE = re.compile(
     r"|\[[^\]]*\]\(", re.I
 )
 MATH = re.compile(r"\\(?:times|div|cdot|frac)(?![A-Za-z])|[0-9A-Za-z+\-*/=×÷·()[\] ^.,{}]")
+
+FEN = re.compile(r"[pnbrqkPNBRQK1-8]{1,8}(?:/[pnbrqkPNBRQK1-8]{1,8}){7} [wb] (?:-|[KQkq]{1,4}) (?:-|[a-h][36]) \d{1,4} \d{1,4}", re.A)
+UCI = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?", re.A)
+HALF_MOVES = 600  # the most that the chess service takes
 
 MERGED = 32  # operations in one frame: the server joins the batches of a reply that wait for its first sound
 
@@ -139,6 +144,17 @@ def diagram(op):
             require(edge[key] in ids, f"edge.{key}: unknown node")
 
 
+def chess(op):
+    legal, uci = op["legal"], lambda move: isinstance(move, str) and bool(UCI.fullmatch(move))
+    require(type(op["n"]) is int and 0 <= op["n"] <= HALF_MOVES, f"n: integer, 0-{HALF_MOVES}")
+    require(isinstance(op["fen"], str) and bool(FEN.fullmatch(op["fen"])), "fen: a position")
+    require(op["last"] is None or uci(op["last"]), "last: a move or null")
+    require(type(op["check"]) is bool and op["side"] in ("w", "b"), "check, side: true or false, w or b")
+    require(legal is None or isinstance(legal, list) and len(legal) <= 256 and all(map(uci, legal)), "legal: moves or null")
+    if op["note"] != "":
+        plain(op["note"], "note", 200)
+
+
 def validate_item(op, kind):
     if "alt" in op:
         plain(op["alt"], "alt", 180)
@@ -181,6 +197,8 @@ def validate_item(op, kind):
     elif kind == "countdown":
         require(type(op["ends"]) is int and 0 < op["ends"] <= 2**42, "ends: Unix time in milliseconds")
         require(type(op["total"]) is int and 1 <= op["total"] <= 3600, "total: 1-3600 seconds")
+    elif kind == "chess":
+        chess(op)
     elif kind == "quiz":
         plain(op["question"], "question", 180)
         choices = op["choices"]
@@ -227,6 +245,7 @@ class Scene:
                 if old and old.get("asset") != op.get("asset"):
                     scene.highlights.pop(key, None)
                 require(len(scene.items) <= 32, "scene: maximum 32 items")
+        require(len(scene.items) == 1 or all(item["op"] != "chess" for item in scene.items.values()), "chess: stands alone")
         require(len(encode(scene.ops())) <= 65536, "scene: exceeds 64 KiB")
         return scene
 

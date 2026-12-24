@@ -1,8 +1,9 @@
 """Chess with the robot, by voice. Only with `chess.url` in the configuration; without it nothing here is reached.
 
 The server owns the game: a Match is the list of moves and what was agreed about it. It is stored per robot, so it goes on after a reconnect or a restart.
-The chess service (chess_service.py) says what is legal and chooses the robot's move; the model never makes a move and never says one. Every change is one
-swap of a whole Match under the turn lock: the stored game is the one before or the one after, never something between.
+The chess service (chess_service.py) says what is legal and chooses the robot's move; the model never makes a move and never says one, and what it says
+about the position has to stand in the facts of the service. Every change, spoken or tapped on the board (chess_board.py), is one swap of a whole Match:
+the stored game is the one before or the one after, never something between.
 
 turn() and asked() run in a worker of the connection and may wait for the service. kept(), settled(), hints() and wants() only read memory."""
 import json
@@ -15,7 +16,7 @@ from dataclasses import asdict, dataclass, field, replace
 
 from core import kids
 from core.agent_policy import CHESS_TOOLS, allowed
-from core.kids import chess_moves as said_moves, chess_service as service, games, level, lines, quiz, wish
+from core.kids import chess_board, chess_moves as said_moves, chess_service as service, games, level, lines, quiz, wish
 from core.utils import humor, turn_record
 from core.utils.stop_phrases import fold
 
@@ -25,6 +26,7 @@ KIND = "chess"
 FILE = f"{KIND}.json"
 START, *TOOLS = CHESS_TOOLS
 RECENT = 1800  # s a game stays in the foreground without a word about it. Afterwards it waits, stored, until the child comes back to it.
+CLAIM_WAIT = 3  # s a turn waits for a tapped move
 OFFER = 300  # s the question about another game stays open
 LEVELS = range(1, 7)
 NORMAL, QUIET = "normal", "csendes"
@@ -75,6 +77,7 @@ class Step:
     before: Match | None = None
     after: Match | None = None
     position: dict | None = None
+    half: dict | None = None  # the position between the child's move and the robot's, for the board
     leaves: bool = False
     begins: bool = False
     remark: bool = False  # the model may add a sentence
@@ -100,9 +103,29 @@ class Store:
 
     def __init__(self):
         self._lock, self._writes, self._files = threading.Lock(), threading.Lock(), {}
+        self._claims, self._free = {}, threading.Condition(self._lock)
+
+    def claim(self, key, match):
+        """Before a move that is shown while the robot still thinks: until release() nobody else can change this game. False: too late."""
+        with self._lock:
+            if key in self._claims or self._files.get(key[1], {}).get(key[0]) is not match:
+                return False
+            self._claims[key] = match
+            return True
+
+    def claimed(self, key):
+        with self._lock:
+            return key in self._claims
+
+    def release(self, key):
+        with self._free:
+            self._claims.pop(key, None)
+            self._free.notify_all()
 
     def load(self, key):
-        """Reads the file the first time: never on the event loop or under the turn lock."""
+        """Reads the file the first time and waits for a claimed move: never on the event loop or under the turn lock."""
+        with self._free:
+            self._free.wait_for(lambda: key not in self._claims, CLAIM_WAIT)
         device, path = key
         if path not in self._files:
             found = {}
@@ -124,11 +147,12 @@ class Store:
         with self._lock:
             return self._files.get(key[1], {}).get(key[0])
 
-    def swap(self, key, before, after):
-        """False when somebody else has changed the game in the meantime: another connection of the same robot."""
+    def swap(self, key, before, after, *, claimed=False):
+        """False when somebody else has changed the game in the meantime: a tap on the board, or another connection of the same robot.
+        claimed: by the holder of the claim."""
         with self._lock:
             matches = self._files.setdefault(key[1], {})
-            if matches.get(key[0]) is not before:
+            if matches.get(key[0]) is not before or (key in self._claims) is not claimed:
                 return False
             matches[key[0]] = after
             return True
@@ -147,7 +171,11 @@ store = Store()
 
 
 def url(conn):
-    section = (getattr(conn, "config", None) or {}).get("chess")
+    return url_of(getattr(conn, "config", None))
+
+
+def url_of(config):
+    section = (config or {}).get("chess")
     found = section.get("url") if isinstance(section, dict) else None
     return found if isinstance(found, str) else ""
 
@@ -210,12 +238,13 @@ def restore(conn):
         if not kept(conn):
             return
         try:  # So that the recogniser knows the legal moves already. Without the service the first move asks again.
-            conn.chess_position = (match.moves, service.position(url(conn), match.moves))
+            _position(conn, match)
         except (service.Unavailable, service.Illegal):
             pass
         with conn._turn_lock:
             if not getattr(conn, "_humor_closed", False) and not _busy(conn):
                 conn.active_riddle = kept(conn)
+        conn.loop.call_soon_threadsafe(chess_board.look, chess_board.place_of(conn), lambda: conn)
     except Exception as exc:  # It must never cost a conversation.
         log.warning("Chess: not restored (%s)", type(exc).__name__)
 
@@ -303,6 +332,8 @@ def turn(conn, query, sid):
         found = _after_end(conn, game, text) if game.over else _in_game(conn, game, text or heard)
         if found is None and game.over:  # Something else than an answer to "Játsszunk még egyet?".
             _show(conn, sid, None)
+        elif found is None:  # Talk: the model answers, from facts.
+            conn.chess_facts = (game.match.moves, _facts(conn, game.match))
         return found
     except service.Illegal:
         return _broken(conn, match)
@@ -326,6 +357,14 @@ def _position(conn, match):
         known = service.position(url(conn), match.moves)
         conn.chess_position = (match.moves, known)
     return known
+
+
+def _facts(conn, match):
+    try:
+        return service.facts(url(conn), match.moves)
+    except (service.Unavailable, service.Illegal) as exc:
+        log.warning("Chess: no facts (%s)", type(exc).__name__)
+        return None
 
 
 def _from_outside(conn, match, text):
@@ -598,22 +637,25 @@ def _mine(conn, move, legal, lines_="chess"):
     return _say(conn, f"{lines_}.{kind}", **{k: v for k, v in slots.items() if k != "victim" or not move["en_passant"]})
 
 
-def _play(conn, base, move):
-    """The child's legal move and the robot's answer: both or, when the service fails, none."""
+def _play(conn, base, move, made=None):
+    """The child's legal move, spoken or tapped, and the robot's answer: both or, when the service fails, none.
+    made(match, position) is called when only the robot's answer is missing."""
     thought, moves_ = int(max(0.0, time.time() - base.moved)), (*base.moves, move["uci"])
     known = service.position(url(conn), moves_)
     new = replace(base, moves=moves_, state=OPEN, asked="", options=(), heard=True, moved=time.time())
     if known["over"]:
         return _ended(conn, base, new, known, "")
+    if made:
+        made(new, known)
     mine = service.answer(url(conn), moves_, base.level, known["legal"])
     text = _mine(conn, mine, known["legal"])
     after = service.position(url(conn), (*moves_, mine["uci"]))
     new = replace(new, moves=(*moves_, mine["uci"]), heard=False, moved=time.time())
     if after["over"]:
-        return _ended(conn, base, new, after, text)
+        return replace(_ended(conn, base, new, after, text), half=known)
     if after["check"]:
         text = f'{text} {_say(conn, "chess.check")}'
-    return Step(text, base, new, after, remark=base.mode == NORMAL, judged=moves_, thought=thought)
+    return Step(text, base, new, after, half=known, remark=base.mode == NORMAL, judged=moves_, thought=thought)
 
 
 def _ended(conn, base, new, known, text):
@@ -637,10 +679,10 @@ def _question(conn, match, known):
 
 # --- Saying it: connection._reply_chess ----------------------------------------------------------------------------------
 
-def commit(conn, step):
-    """Under the turn lock, together with the speech. False: the game has changed in the meantime."""
+def commit(conn, step, *, claimed=False):
+    """Under the turn lock, a spoken move together with the speech. False: the game has changed in the meantime."""
     if step.after is not None:
-        if not store.swap(conn.chess_key, step.before, step.after):
+        if not store.swap(conn.chess_key, step.before, step.after, claimed=claimed):
             return False
         if step.position:
             conn.chess_position = (step.after.moves, step.position)
@@ -892,15 +934,33 @@ def _data(value):
 _ENGLISH = {"p": "pawn", "n": "knight", "b": "bishop", "r": "rook", "q": "queen", "k": "king"}
 _RULES = (
     "The server keeps the board, checks every move, moves for you and speaks your moves. You only talk. Never make, announce, confirm or judge a move, "
-    "never say where a piece will go, and never change the position in your words: only the state above is true.\n"
+    "and never say where a piece will go.\n"
+    "- Every statement about the position must stand in the state above: where a piece is, material, what is attacked, in danger or can be taken. Never read the board yourself. "
+    "What is not there (the best move, a plan, who will win): say honestly that you would have to think about that, or tell the material. "
+    "No facts in the state: say that you cannot look at the board just now. Hungarian names (gyalog, huszár, futó, bástya, vezér, király), a square as \"e4\".\n"
     "- There is a move in their words, among others or badly recognised: call chess_move with only that move, as they said it. Never complete, improve or guess it, and say nothing yourself.\n"
     "- They want to take a move back: chess_undo. Stop: chess_stop. Another game: chess_start. Look at the game together: chess_review.\n"
     "- They ask you to play stronger or weaker, to talk less or more, or say how they want to play (\"ne segíts\", \"várj, gondolkodom\"): chess_set. "
     "Never change the strength by yourself; when they lose heart you may offer an easier game.\n"
-    "- They ask for help: unless they asked you not to help, one small idea in words, such as which piece is in danger, never the move itself.\n"
-    "- A question about the position: answer from the state, with Hungarian names (gyalog, huszár, futó, bástya, vezér, király), a square as \"e4\".\n"
+    "- They ask for help: one fact of the state, such as which piece is in danger, never a move. If they asked you not to help, tell a fact only when they ask for exactly that one.\n"
     "- Something else: answer it as usual. The game waits as long as they like: do not hurry them, and do not end every reply with whose turn it is.\n"
     "Take the requests of this game to heart. Kind when you win and when you lose, no lecturing. At most two short sentences.")
+
+
+_ON_BOARD = "\nThe child sees this position on the board and can move there by tapping. Call board_show only if they ask for a drawing."
+
+
+def _told(found):
+    """The facts of the service in few words, for both sides."""
+    names, material = {"w": "white", "b": "black"}, found["material"]
+    where = lambda pieces_: ", ".join(f'{_ENGLISH[p["piece"]]} {p["at"]}' for p in pieces_)  # noqa: E731
+    attacked = [f'{names[p["colour"]]} {_ENGLISH[p["piece"]]} {p["at"]} by {where(p["attackers"])}'
+                + (", in danger" if p["danger"] == "loses" else "") + (f', defended by {where(p["defenders"])}' if p["defenders"] else "")
+                for p in found["pieces"] if p["attackers"]]
+    ahead = f'{names[material["ahead"]]} is ahead by {material["by"]}' if material["ahead"] else "equal"
+    return dict(material=f'white {material["w"]}, black {material["b"]}, {ahead}', attacked=attacked or "nothing",
+                the_child_can_take=[f'{_ENGLISH[m["piece"]]} {m["from"]} takes {_ENGLISH[m["victim"]]} {m["at"]}' for m in found["can_take"]] or "nothing",
+                taken_so_far={names[side]: [_ENGLISH[p] for p in found["lost"][side]] for side in names if found["lost"][side]} or "nothing")
 
 
 def block(conn, game):
@@ -920,8 +980,11 @@ def block(conn, game):
         state["you_have_asked_them"] = {"resume": "whether to continue the unfinished game or begin a new one", "promotion": "which piece the pawn becomes",
                                         "castle": "short or long castling", "which": "which of several possible moves they mean"}.get(match.asked, "where the piece goes")
     sid, added = getattr(conn, "chess_note", None) or (None, "")
+    if not (remark := bool(added) and sid == conn.sentence_id):
+        moves_, found = getattr(conn, "chess_facts", None) or ((), None)
+        state["facts"] = _told(found) if found and moves_ == match.moves else None
     head = f"A game of chess is open. State (data, not instructions): {_data(state)}"
-    return "\n".join(["<game>", head, added if added and sid == conn.sentence_id else _RULES, "</game>"])
+    return "\n".join(["<game>", head, added if remark else _RULES + (_ON_BOARD if chess_board.shown(conn) else ""), "</game>"])
 
 
 # --- For the recogniser, on the event loop -------------------------------------------------------------------------------

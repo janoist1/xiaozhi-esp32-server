@@ -14,7 +14,7 @@ from core.handle.abortHandle import handleAbortMessage
 from core.handle.intentHandler import handle_user_intent
 from core.utils.output_counter import check_device_output_limit
 from core.handle.sendAudioHandle import send_stt_message, send_tts_message, SentenceType
-from core.kids import board_offer, routines  # ai-robot
+from core.kids import board_offer, chess_board, routines  # ai-robot
 from core.log_privacy import error_place  # ai-robot
 from core.utils import follow_up  # ai-robot
 from core.utils import barge_in  # ai-robot
@@ -60,6 +60,7 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     await follow_up.check(conn, have_voice)  # ai-robot: one question after a few silent seconds
     await routines.check(conn, have_voice)  # ai-robot: timers and timed steps
     await board_offer.check(conn, have_voice)  # ai-robot: what waits for the board
+    await chess_board.check(conn, have_voice)  # ai-robot: the answer to a move tapped on the board
     await portal_voice.check(conn, have_voice)  # ai-robot: the sign-in number or a notice
     # 接收音频
     if not consent.stale(conn, turn):

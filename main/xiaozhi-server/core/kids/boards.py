@@ -77,7 +77,7 @@ def riddle_step(previous, move, item=None):
     if move.action == "ask_age":
         return [{"op": "clear"}, {"op": "text", "id": "title", "text": _asking()}]
     if move.action.startswith("game"):
-        return games.ops(move.game) if move.game and move.game.kind and move.action != "game_wait" else None
+        return games.ops(move.game) if move.game and move.game.kind not in ("", "chess") and move.action != "game_wait" else None
     if move.action.startswith("quiz"):
         if item:
             return quiz_ops(item, item["options"])
