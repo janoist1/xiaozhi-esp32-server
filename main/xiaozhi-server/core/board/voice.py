@@ -98,7 +98,7 @@ async def _remove(conn):
 
 async def check(conn, have_voice):
     """Called for every microphone frame, so the robot is awake and listening."""
-    if pairing.unable(conn):
+    if pairing.unable(conn) in ("off", "unverified"):  # Firmware that cannot show a code still warns.
         return
     try:
         pairings = pairing.store(conn)

@@ -135,7 +135,8 @@ async def test_without_it_everything_is_as_before(home, why):  # noqa: F811
     before = set(vars(conn))
     for text in SHOW + WISH + ([] if why == "firmware" else REMOVE):
         assert not await voice.handle(conn, text), text
-    await silence(conn)
+    if why != "firmware":  # That one still warns, see below.
+        await silence(conn)
     assert not conn.websocket.send.await_count and conn.tts.tts_text_queue.empty() and set(vars(conn)) - before <= {"board_quiet"}
     assert len(home.pairings.rows) == 1 and not home.pairings.codes
     if why == "firmware":
@@ -286,6 +287,18 @@ async def test_announced_in_quiet_and_once(home):  # noqa: F811
         assert speak.await_args.args[1] == voice.SEVERAL
     for c in (conn, other):
         c.stop_event.set()
+
+
+@run
+async def test_firmware_without_the_code_still_warns(home):  # noqa: F811
+    conn = await connect(home)
+    async with server(home) as client:
+        await paired(home, client)
+        del conn.features[pairing.FEATURE]  # An older firmware came back.
+        await silence(conn)
+        await conn.played()
+        assert "Válaszd le a táblákat" in conn.shown
+    conn.stop_event.set()
 
 
 @run
