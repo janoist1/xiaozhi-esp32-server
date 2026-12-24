@@ -190,6 +190,8 @@ robot offers another round.
   miss brings the next clue, then the start of the word, then the answer. "Van benne A betű?" is free. Guesses use the riddle rules.
 - **Tic-tac-toe** (3x3, "B2-re teszek" or "a jobb felső sarokba") and **memory** (6, 8 or 12 cards, "kettő és öt") need an open board; without one
   the robot asks for it and offers word guessing meanwhile (see "Without an open board"). The robot always says its move, so a lost viewer does not break a running game.
+- Memory: two clear pairs in one breath ("Egy-négy az alma, kettő-hét a labda!") are played one after the other. When the first is no pair, only that
+  one is, because the cards have to be seen. Four numbers that do not fall into two pairs still get "too many".
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
 - **Tic-tac-toe and memory start at once,** without the question about name and age. What is known is used; an unknown age plays at the middle level
   (7-9), and "Nehezebbet!" or "Könnyebbet!" moves one step from there (`listener.for_board`). That level and such a wish

@@ -1737,3 +1737,45 @@ def test_an_open_riddle_is_not_dropped(text):
 def test_one_more_round_in_other_words(text):
     for game in (question(solved=True), memory(over=True), tictactoe(over=True)):
         assert humor.current_move(player(game), text).action in ("quiz", "game"), text
+
+
+# --- Two pairs of cards in one breath ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", ["Egy-négy a nap, kettő-öt a labda!", "Egy és négy, kettő és öt!", "Egy meg négy! Aztán kettő meg öt!", "Egy és négy, utána kettő és öt.",
+                                  "Egy és négy aztán kettő és öt", "1-4 és 2-5", "14, 25", "Az egyes és a négyes. A kettes és az ötös."])
+def test_two_pairs_in_one_breath_are_played_one_after_the_other(text):
+    both = humor.current_move(player(memory()), text)
+    assert both.action == "game_move" and both.game.found == {0, 3, 1, 4} and both.game.tries == 2, text
+    assert both.text.count("alma") == both.text.count("kutya") == 2 and has(both.text, "memory.pair") and has(both.text, "memory.streak"), both.text
+    assert not has(both.text.partition("A kettes")[0], "memory.last") and not has(both.text.partition("A kettes")[0], "memory.done")
+    second = humor.current_move(player(memory("🍎🐶🌞🍎🌞🐶")), text)
+    assert second.game.found == {0, 3} and second.game.shown == (1, 4) and has(second.text, "memory.miss.teach"), text
+    first = humor.current_move(player(memory("🍎🐶🌞🐶🍎🌞")), text)
+    assert first.game.shown == (0, 3) and not first.game.found and first.game.tries == 1 and first.game.seen == {0, 3}, text
+    assert "ötös" not in first.text
+
+
+def test_the_second_pair_can_end_the_game():
+    won = humor.current_move(player(memory(found=frozenset({2, 5}))), "Egy és négy, kettő és öt!")
+    assert won.action == "game_won" and won.game.over
+
+
+@pytest.mark.parametrize("text", ["Egy, négy, kettő, öt", "Egy, négy, öt", "Egy és négy, aztán kettő", "Egy és négy, kettő és öt, három és hat", "Egy és négy, inkább kettő és öt!", "Egy és négy? Kettő és öt?",
+                                  "Egy és négy... legyen kettő és öt!", "Egy és négy! Én kettő és öt!", "Egy és négy, vagy kettő és öt", "Egy és négy, négy és öt", "Egy és négy, kettő és kilenc"])
+def test_what_is_not_clearly_two_pairs_opens_nothing(text):
+    move = humor.current_move(player(memory()), text)
+    assert move.action in ("game_unclear", "game_talk") and not move.game.shown and not move.game.found, text
+
+
+def test_two_pairs_open_nothing_beside_an_open_or_a_found_card():
+    for game in (memory(shown=(2,)), memory(found=frozenset({1, 4}))):
+        move = humor.current_move(player(game), "Egy és négy, kettő és öt!")
+        assert move.action == "game_unclear" and (move.game.shown, move.game.found) == (game.shown, game.found)
+
+
+def test_the_model_may_pass_on_two_pairs_but_not_an_alternative():
+    both = "egy és négy, kettő és öt"
+    assert "two pairs" in state.block(player(memory(last_move=time.monotonic()))) and "two pairs" not in state.block(player(memory(shown=(0,))))
+    assert passed_on.supported(memory(), both, "Hű, várj csak, egy és négy az alma, kettő és öt meg a kutya, én emlékszem!")
+    for said in ("Egy és négy, vagy inkább kettő és öt, nem is tudom!", "Egy és négy, nem, kettő és öt!"):
+        assert not passed_on.supported(memory(), both, said), said

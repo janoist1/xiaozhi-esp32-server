@@ -354,6 +354,22 @@ def _card_or_picture(game, text):
     return found
 
 
+# "Egy és négy, inkább kettő és hét", "Egy és négy! Én kettő és hét!": the second pair takes the place of the first or is somebody else's.
+_WAVERS = frozenset("inkabb vagy talan legyen jo en".split())
+_BETWEEN_PAIRS = (r"[.!]+", r"[.,;:!]+", r"\b(?:aztán|azután|utána|majd)\b", r"\b(?:és|meg)\b")
+
+
+def _two_pairs(text, numbers, read):
+    """The cards of "Egy-négy az alma, kettő-hét a labda!" as two pairs, when the sentence itself falls into them, else None."""
+    if len(numbers) != 4 or len(set(numbers)) != 4 or re.search(r"\?|…|\.\.", text):
+        return None
+    for between in _BETWEEN_PAIRS:
+        parts = [(part, cards) for part in re.split(between, text.lower()) if (cards := read(part))]
+        if [len(cards) for _, cards in parts] == [2, 2] and [*parts[0][1], *parts[1][1]] == list(numbers):
+            return None if _WAVERS.intersection(fold(parts[1][0]).split()) else [tuple(n - 1 for n in cards) for _, cards in parts]
+    return None
+
+
 _AGREES = frozenset("igen jo azt az oke ok persze rendben legyen nezzuk mehet johet".split())
 
 
@@ -384,6 +400,12 @@ def _open_cards(game, text):
     unclear = lambda key, **slots: humor.RiddleMove("game_unclear", say(key, **slots), replace(game, unclear=0))  # noqa: E731
     if any(not 1 <= n <= len(game.cards) for n in numbers):
         return unclear("memory.range", count=len(game.cards))
+    if not waiting and (pairs := _two_pairs(text, numbers, lambda said: read(said) or _card_or_picture(game, said))) and game.found.isdisjoint(sum(pairs, ())):
+        first = _turn_up(game, pairs[0], going_on=True)
+        if not first.game.found > game.found:  # They have to see these cards before they choose again.
+            return first
+        second = _turn_up(first.game, pairs[1])
+        return replace(second, text=_join(first.text, second.text))
     opened = tuple(dict.fromkeys((*waiting, *(n - 1 for n in numbers))))  # A card named again is no further card: "Három! Az a három!"
     if len(opened) > 2:
         return unclear("memory.first.teach" if waiting else "memory.many")
@@ -391,13 +413,23 @@ def _open_cards(game, text):
         return unclear("memory.taken")
     # Only the open card, or "kettő és kettő" in one breath.
     twice = len(opened) == 1 and (waiting or any(len(cards_said(part, len(game.cards)) or ()) > 1 for part in re.split(r"[.,!?;:…]+", text)))
-    named = [f"{_CARDS[i + 1]} {PICTURES[game.cards[i]]}" for i in opened]
-    said = " ".join(s[:1].upper() + s[1:] + "." for s in named[len(waiting):])
+    said = _named_cards(game, opened[len(waiting):])
     if twice:  # Named once, it is open now and waits for another one.
         return humor.RiddleMove("game_unclear", _join(said, say("memory.same")), replace(game, shown=opened, unclear=0))
     if len(opened) == 1:
         return humor.RiddleMove("game_move", _join(said, _cue(game, "memory.first.teach", "memory.first", "memory.first.teach")),
                                 replace(game, shown=opened, unclear=0))
+    return _turn_up(game, opened, waiting)
+
+
+def _named_cards(game, cards):
+    named = [f"{_CARDS[i + 1]} {PICTURES[game.cards[i]]}" for i in cards]
+    return " ".join(s[:1].upper() + s[1:] + "." for s in named)
+
+
+def _turn_up(game, opened, waiting=(), going_on=False):
+    """The move with two cards. going_on: the next pair is turned up in the same breath, so nothing is said about what is left."""
+    say, said = game.lines.say, _named_cards(game, opened[len(waiting):])
     before, game = game, replace(game, tries=game.tries + 1, unclear=0, seen=game.seen | set(opened))
     if game.cards[opened[0]] != game.cards[opened[1]]:
         return humor.RiddleMove("game_move", _join(said, _miss(before, opened)), replace(game, shown=opened, streak=0))
@@ -408,6 +440,8 @@ def _open_cards(game, text):
         return humor.RiddleMove("game_won", _join(said, won, say("game.again")), replace(game, over=True))
     recalled = before.seen.issuperset(opened[len(waiting):])  # Both cards of one move, or the one said to an open card.
     praise = say("memory.streak" if game.streak > 1 else "memory.recall" if recalled else "memory.pair")
+    if going_on:
+        return humor.RiddleMove("game_move", _join(said, praise), game)
     first = not before.found
     ahead = say("memory.last") if left == 1 else f"Még {quiz.count(left)} pár van hátra." if not first and random.random() < 0.3 else ""
     return humor.RiddleMove("game_move", _join(said, praise, say("memory.done") if first else "", ahead), game)

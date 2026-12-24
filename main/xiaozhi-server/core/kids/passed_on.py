@@ -47,6 +47,8 @@ def supported(game, move, sentence):
     if isinstance(game, games.TicTacToe) and (cell := games.place(move)) is not None:
         return _cell_said(cell, words, "á" in re.findall(r"\w+", sentence))
     if isinstance(game, games.Memory) and (numbers := games.cards_said(move, len(game.cards))):
+        if len(set(numbers)) > 2 and {"vagy", "inkabb"}.intersection(words):
+            return False  # One pair or the other: they have to say which.
         return set(numbers) <= {n for word in words for n in games.card_numbers(word, len(game.cards))}
     secret = game.riddle.item if isinstance(game, games.WordGame) else game.item if isinstance(game, humor.Riddle) else None
     if secret and humor._HINT.fullmatch(humor.request_words(move)):  # "Ez nehéz" asks for one, too, but an answer must be judged.

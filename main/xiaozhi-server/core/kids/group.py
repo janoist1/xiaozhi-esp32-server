@@ -995,8 +995,8 @@ def _memory(conn, group, plan, game):
     if not isinstance(after, games.Memory) or after.tries == game.tries:
         return replace(plan, group=group)
     text = move.text
-    if len(after.found) > len(game.found):
-        group = replace(group, pairs=group.pairs + 1)
+    group = replace(group, pairs=group.pairs + (len(after.found) - len(game.found)) // 2)
+    if not after.shown:  # Two different cards stay up; after a pair and a miss in one breath the turn is over, too.
         if after.over:
             text = _join(_without(text, after, after=("game.again",)), say("group.round"))
             group = replace(group, done=True, asked=MORE)

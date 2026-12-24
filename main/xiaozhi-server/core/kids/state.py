@@ -109,7 +109,7 @@ def _memory(game):
                  pictures_seen_so_far=pictures(game.seen - game.found))  # Their places are for the child to remember.
     if waiting:
         state["open_card"] = dict(number=waiting[0] + 1, picture=games.PICTURES[game.cards[waiting[0]]])
-    return "memory: cards lie face down, two equal pictures make a pair", ("one more number" if waiting else "two card numbers, such as \"kettő és öt\""), state
+    return "memory: cards lie face down, two equal pictures make a pair", ("one more number" if waiting else "two card numbers, such as \"kettő és öt\"; two pairs said at once are one move: \"egy és négy, kettő és hét\""), state
 
 
 def _word(game):

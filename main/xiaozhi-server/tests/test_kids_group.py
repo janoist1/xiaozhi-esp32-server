@@ -440,6 +440,19 @@ def test_a_pair_keeps_the_turn_and_a_miss_passes_it(party):
     assert has(said, "group.fact.pairs") and "három" in said
 
 
+def test_two_pairs_at_once_keep_the_rules_of_the_turn(party):
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    a, b = pair(party.game)
+    c, d = miss(replace(party.game, found=frozenset({a - 1, b - 1})))
+    said = party.say(f"{a} és {b}, {c} és {d}")  # The pair keeps the turn, so the miss is Panni's, too.
+    assert party.game.found == {a - 1, b - 1} and party.group.pairs == 1
+    assert has(said, "group.memory.next") and not has(said, "group.memory.again") and party.turn == "Zsombi"
+    one = pair(party.game)
+    two = pair(replace(party.game, found=party.game.found | {n - 1 for n in one}))
+    assert has(party.say("%d és %d, " % one + "%d és %d" % two), "group.round") and party.group.pairs == 3
+
+
 @pytest.mark.parametrize("who_, cards", [("Lili és Bence", 8), ("Panni és Bence", 6), ("Marci és Bence", 8), ("Marci és Zsombi", 8)])
 def test_a_player_of_unknown_age_counts_as_the_middle_in_memory(party, who_, cards):
     party.board.subscribe()
