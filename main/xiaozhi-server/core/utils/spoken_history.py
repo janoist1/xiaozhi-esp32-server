@@ -44,6 +44,11 @@ def began(conn, sid, text):
     return _compact(text)[:_OPENING] in _compact(" ".join(spoken_texts(conn, sid)))
 
 
+def contains(said, text):
+    """Whether all of text is in what was said. Captions lose punctuation and are cut into parts."""
+    return _compact(text) in _compact(said)
+
+
 def finished(conn, sid):
     """Called when the last audio of turn sid was played: conn.heard_reply is what was said, and when."""
     if getattr(conn, "broken_speech", None) == sid:  # The voice failed inside a sentence: its caption went out, but not all of its words.

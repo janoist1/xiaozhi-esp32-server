@@ -25,18 +25,20 @@ _REPEAT = r"(?: ujra| meg egyszer)?"
 _WISH = re.compile(spoken._LEAD + "(?:" + "|".join((
     rf"mutasd(?: meg)?{_REPEAT} (?:a {_CODE}|a tabla (?:qr ?)?kodjat){_REPEAT}",
     rf"(?:{_WANT}|adj|mutass) {_NEW}{_CODE}", rf"{_NEW}{_CODE} {_WANT}", rf"{_TO} {_WANT} {_NEW}(?:qr ?)?kodot", rf"{_NEW}(?:qr ?)?kodot {_WANT} {_TO}",
-    rf"{_WANT} (?:egy )?(?:uj|masik) kodot",  # The page tells them to ask for a new one.
+    rf"(?:{_WANT}|adj|mutass) (?:egy )?(?:uj|masik) kodot", rf"(?:egy )?(?:uj|masik) kodot {_WANT}",  # The page tells them to ask for a new one.
     rf"{_JOIN} {_NEW}{_ONE}", rf"{_NEW}{_ONE} {_JOIN}",
     rf"{_LIKE} csatlakoztatni {_NEW}{_ONE}", rf"{_NEW}{_ONE} {_LIKE} csatlakoztatni", rf"csatlakoztatni {_LIKE} {_NEW}{_ONE}",
     rf"csatlakozz(?:unk)? {_TO}",
 )) + ")" + spoken._TAIL)
 _SHOW = re.compile(spoken._LEAD + r"mutasd (?:meg )?(?:(?:ezt|azt) )?a tablan" + spoken._TAIL)
 
-_ALL = rf"(?:(?:a|az|minden|(?:az )?osszes|az uj|azt a|ezt a) )?(?:{_ONE}|tablakat|tablagepeket|tableteket)"
-_CUT = r"valas+z+(?:d|ad|a)?"  # Speech recognition writes it in several ways.
+_ALL = rf"(?:(?:a|az|minden|mindegyik|(?:az )?osszes|az uj|azt a|ezt a) )?(?:csatlakoztatott )?(?:{_ONE}|tablakat|tablagepeket|tableteket)"
+_CUT = r"valas+z+(?:d|ad|a|atok)?"  # Speech recognition writes it in several ways.
 _OFF = rf"(?:{_CUT}|kapcsold|kapcsolj|csatlakoztasd)"
-_REMOVE = re.compile(spoken._DENIED + spoken._LEAD + rf"(?:{_OFF} le {_ALL}|{_ALL} {_OFF} le|{_CUT} le (?:mindenkit|mindet|oket) a tablarol)" + spoken._HURRY)
+_ASK = r"levalasztan(?:ad|atok)"
+_REMOVE = re.compile(spoken._DENIED + spoken._LEAD + rf"(?:{_OFF} le {_ALL}|{_ALL} {_OFF} le|{_ASK} {_ALL}|{_ALL} {_ASK}|{_CUT} le (?:mindenkit|mindet|oket) a tablarol)" + spoken._HURRY)
 _REMOVE_IT = re.compile(spoken._DENIED + spoken._LEAD + rf"{_CUT} le(?: (?:mindenkit|mindet|mindegyiket|oket|azt|ot))?" + spoken._HURRY)
+_STRANGER = re.compile(r"\bnem (?:(?:mi|en) )?(?:volt(?:unk|am)|ismer(?:em|juk)|tud(?:om|juk) ki)\b")
 
 SHOWN = "Olvasd be a kódot a képernyőmről a táblagéppel! Három percig jó."
 WAIT = "Most még nem tudok új kódot mutatni. Várj egy kicsit, aztán kérj újat!"
@@ -54,8 +56,8 @@ def _wanted(conn, text):
     if unable in ("off", "unverified"):
         return None
     words = humor.request_words(text)
-    # "Válaszd le!" alone means the tablets only as the answer to the news.
-    if _REMOVE.fullmatch(words) or _REMOVE_IT.fullmatch(words) and ("nem " in words or (getattr(conn, "board_telling", None) or ("",))[0] == conn.sentence_id):
+    # "Válaszd le!" alone means the tablets only as the answer to the news, or when a stranger is meant.
+    if _REMOVE.fullmatch(words) or _REMOVE_IT.fullmatch(words) and (_STRANGER.search(words) or (getattr(conn, "board_telling", None) or ("",))[0] == conn.sentence_id):
         return "remove"
     if unable:
         return None

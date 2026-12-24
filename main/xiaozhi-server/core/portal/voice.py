@@ -11,7 +11,7 @@ import uuid
 
 from core.kids import routines
 from core.ota import consent
-from core.utils import follow_up, humor, private_speech, turn_record
+from core.utils import follow_up, humor, private_speech, spoken_history, turn_record
 
 QUIET = 1.5       # seconds of silence before a notice, so that it does not speak into a first sentence
 WISH_TTL = 30
@@ -32,7 +32,7 @@ _AGAIN = re.compile(_LEAD + rf"(?:{_SAY} a belepo ?szamot|a belepo ?szamot {_SAY
 _REPEAT = re.compile(_LEAD + rf"(?:{_SAY}(?: a szamot)?|a szamot {_SAY}|meg egyszer)" + _TAIL)  # only straight after the number
 # Said in a hurry, often as the answer to NOTICES. The model cannot do it, so more forms than elsewhere.
 _PUT = r"(?:leptess(?:el)?|lepj|jelentkeztess(?:el)?)"
-_DENIED = r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|vagyunk|leptunk be|leptem be)|(?:voltunk|voltam) (?:mi|en)|ismer(?:em|juk)(?: ot)?) )*"
+_DENIED = r"(?:(?:de|jaj|nem|ez|az|(?:mi|en) (?:voltunk|voltam|vagyunk|leptunk be|leptem be)|(?:voltunk|voltam) (?:mi|en)|ismer(?:em|juk)(?: ot)?|tud(?:om|juk) ki (?:volt|ez|az)) )*"
 _HURRY = r"(?: (?:most|azonnal|rogton|gyorsan|(?:legy|legyen|legyel) sziv(?:es|esen)|legyszives|legyszi|kerlek|koszonom|koszi))*"
 _OUT = re.compile(_DENIED + _LEAD + rf"(?:{_PUT} ki (?:onnan )?mindenkit|mindenkit {_PUT} ki)(?: {_PAGE}rol| onnan)?" + _HURRY)
 
@@ -112,9 +112,11 @@ def _state(conn, key):
 
 def heard(conn, key, told):
     """Call it with every frame, before tell(). Once a notice was heard to its end, `await told(notices)` writes that down."""
-    sid, notices = getattr(conn, f"{key}_telling", None) or (None, ())
+    sid, notices, sentence = getattr(conn, f"{key}_telling", None) or (None, (), "")
     if notices and (getattr(conn, "heard_reply", None) or ("",))[0] == sid:
-        setattr(conn, f"{key}_telling", (sid, ()))
+        setattr(conn, f"{key}_telling", (sid, (), ""))
+        if not spoken_history.contains(conn.heard_reply[1], sentence):  # The voice service failed, so nobody heard all of it.
+            return
         said = _state(conn, key)
         said.update(dict.fromkeys(notices, TIMES))
         setattr(conn, f"{key}_task", asyncio.create_task(_told(told, notices, said)))
@@ -143,9 +145,10 @@ async def tell(conn, have_voice, key, notices, sentence):
 
     def begins(sid):
         _own_turn(conn, sid)
-        setattr(conn, f"{key}_telling", (sid, notices))
+        setattr(conn, f"{key}_telling", (sid, notices, text))
 
-    await follow_up.speak(conn, sentence(notices), begins)
+    text = sentence(notices)
+    await follow_up.speak(conn, text, begins)
 
 
 async def _told(told, notices, said):

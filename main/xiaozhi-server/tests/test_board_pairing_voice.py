@@ -28,15 +28,17 @@ WISH = ["Kérek kódot a táblához!", "Csatlakoztasd a táblát!", "Csatlakozta
         "Mutasd meg a QR-kódot még egyszer!", "Mutasd a kódot a táblához!", "Mutasd a tábla kódját!", "Kérek egy QR-kódot!", "Kérünk egy új kódot a táblagéphez!", "Kérek új kódot!",
         "Kérek egy új kódot, köszi!", "QR-kódot kérek!", "Kódot kérek a táblához!", "A táblához kérek egy kódot.", "Csatlakoztasd a táblagépünket!", "Csatlakoztass egy új táblát!",
         "Szeretném csatlakoztatni a táblát.", "Szeretnék csatlakoztatni egy tabletet!", "A tabletet szeretném csatlakoztatni.", "Csatlakoztatni szeretném a tabletemet.", "Csatlakozz a tablethez!",
-        "Párosítsd a tabletet!", "Akkor csatlakoztassuk a táblát most!"]
+        "Párosítsd a tabletet!", "Akkor csatlakoztassuk a táblát most!", "Új kódot kérek!", "Adj új kódot!"]
 REMOVE = ["Válaszd le a táblákat!", "Válassz le minden táblát!", "Válaszd le a táblát!", "Kapcsold le a táblákat!", "Mikrobi, válaszd le a táblákat, kérlek!", "Válassza le a táblákat!",
           "Válaszd le az összes táblát!", "A táblákat válaszd le!", "Válaszd le a tableteket!", "Válaszd le mindenkit a tábláról!", "Nem mi voltunk, válaszd le!", "Nem mi voltunk! Válaszd le a táblákat!",
-          "Jaj, nem én voltam, válaszd le gyorsan!", "Nem, válaszd le a táblát most azonnal!", "Nem ismerem, válaszd le mindet!", "Nem mi voltunk, válassz le mindenkit!"]
+          "Jaj, nem én voltam, válaszd le gyorsan!", "Nem, válaszd le a táblát most azonnal!", "Nem ismerem, válaszd le mindet!", "Nem mi voltunk, válassz le mindenkit!",
+          "Válaszd le a csatlakoztatott táblákat!", "Válasszátok le a táblákat!", "Válaszd le mindegyik táblát!", "Nem tudom, ki volt. Válaszd le a táblákat!",
+          "Leválasztanád a táblákat?"]
 ORDINARY = ["Mutasd a táblán a cicát!", "Mutasd a cicát a táblán!", "Mutasd a tábláról a cicát!", "Mutasd!", "Mit mutatsz a táblán?", "Ne mutasd a táblán!", "Mutasd a kódot!", "Kérek kódot!",
             "Kérek egy új mesét!", "Kérek egy táblát!", "Kérjük a táblát!", "Kérek egy tábla csokit!", "Mi az a QR-kód?", "Rajzolj egy QR-kódot a táblára!", "Ne csatlakoztasd a táblát!",
             "Csatlakoztasd a hangszórót!", "Csatlakoztasd a táblát az internethez!", "Apa azt mondta: „Csatlakoztasd a táblát!”", "Táblás játék", "A tábla közepe", "Nyisd ki a táblát!",
             "Töröld le a táblát!", "Ne válaszd le a táblákat!", "Válaszd le!", "Válaszd le mindet!", "Kapcsold le a villanyt!", "Kapcsold le!", "Válaszd ki a táblákat!", "Nem mi voltunk.",
-            "Nem mi voltunk, kapcsold le!", "Hogy kell leválasztani a táblát?", "A király azt mondta: válaszd le a táblákat!", "Léptess ki mindenkit!", ""]
+            "Nem mi voltunk, kapcsold le!", "Nem jó, válaszd le azt!", "Nem, válaszd le!", "Adj kódot!", "Hogy kell leválasztani a táblát?", "A király azt mondta: válaszd le a táblákat!", "Léptess ki mindenkit!", ""]
 SHOWN = "Olvasd be a kódot a képernyőmről"
 
 
@@ -287,6 +289,25 @@ async def test_announced_in_quiet_and_once(home):  # noqa: F811
         assert speak.await_args.args[1] == voice.SEVERAL
     for c in (conn, other):
         c.stop_event.set()
+
+
+@run
+async def test_news_that_nobody_heard_comes_again(home):  # noqa: F811
+    conn = await connect(home)
+    engine = conn.tts.engines["azure"]
+    async with server(home) as client:
+        await paired(home, client)
+        engine.mode = "error"
+        await silence(conn)
+        await conn.played()
+        await frame(conn)
+        assert "Válaszd le a táblákat" not in conn.shown and [r["told"] for r in stored(home).values()] == [False]
+        engine.mode = "ok"
+        await silence(conn)
+        await conn.played(2)
+        await written(conn)
+        assert "Válaszd le a táblákat" in conn.shown and [r["told"] for r in stored(home).values()] == [True]
+    conn.stop_event.set()
 
 
 @run
