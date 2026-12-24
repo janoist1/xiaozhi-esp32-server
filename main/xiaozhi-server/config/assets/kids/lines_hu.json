@@ -217,6 +217,10 @@
    "Kezdj te, úgy izgalmasabb! X-et kapsz, nekem marad az O. Az első helyet kérheted így: B2, vagy így: középre.",
    "Az O az enyém, az X a tiéd, és tiéd a kezdés is. Minden mezőnek neve van, a középsőé például B2."
   ],
+  "ttt.start.small": [
+   "Te vagy az X, én az O, és te kezdesz. Hová tegyem az X-et? Mondhatod például így: középre!",
+   "Tiéd az X, enyém az O, és te lépsz először! Hová tegyem? Lehet például középre, vagy fent balra."
+  ],
   "ttt.start.robot": [
    "Most én kezdek! Enyém az O, tiéd az X.",
    "Ezúttal enyém az első lépés, O-val vagyok. Te leszel az X.",
@@ -228,6 +232,10 @@
    "Most te teszel. Hová kerüljön az X? Mondjuk {place}?",
    "Rajtad a sor! Mondhatod így: {cell}, vagy egyszerűen így: {place}.",
    "Hová tegyem az X-edet? Úgy mondd, mint egy címet: {cell} vagy {other}."
+  ],
+  "ttt.turn.teach.small": [
+   "Te jössz! Hová tegyem az X-et? Mondjuk {place}?",
+   "Most te teszel. Mondd meg, hová tegyem, például {place}, vagy {that}!"
   ],
   "ttt.turn": [
    "Te jössz!",
@@ -243,6 +251,9 @@
    "Én {cell} teszek.",
    "{cell} teszek.",
    "Akkor én {cell} teszek."
+  ],
+  "ttt.put.small": [
+   "Én {cell} teszek."
   ],
   "ttt.block": [
    "Hohó, ezt észrevettem!",
@@ -266,10 +277,18 @@
    "Oda már tettél egy X-et, {cell} a tiéd. Melyik legyen helyette?",
    "{cell} már megvan neked, ott áll az X-ed! Hová tegyük a következőt?"
   ],
+  "ttt.taken.yours.small": [
+   "Oda már tettél egy X-et. Válassz egy üres helyet!",
+   "Ott már van egy X-ed! Hová tegyük a következőt?"
+  ],
   "ttt.taken.mine": [
    "{cell} már az enyém, ott van egy O. Keress egy üres mezőt!",
    "Oda már én tettem egy O-t, {cell} foglalt. Melyik legyen helyette?",
    "Hoppá, {cell} már az enyém! Válassz egy olyat, ami még üres."
+  ],
+  "ttt.taken.mine.small": [
+   "Oda már én tettem egy O-t. Válassz egy üres helyet!",
+   "Hoppá, ott már az én O-m van! Melyik legyen helyette?"
   ],
   "ttt.won": [
    "Három X egy sorban, te nyertél!",
@@ -299,6 +318,10 @@
    "Minden mezőnek van neve, a középsőé B2. Melyikre tegyem az X-et?",
    "Egy betű és egy szám kell nekem, mondjuk {cell}. Te melyiket választod?",
    "Hová tegyem az X-et? Mondhatod úgy is, hogy {place}.",
+   "Úgy találok oda, ha megmondod, hol van, például {place}."
+  ],
+  "ttt.remind.small": [
+   "Hová tegyem az X-et? Mondhatod így: {place}.",
    "Úgy találok oda, ha megmondod, hol van, például {place}."
   ],
   "word.miss": [

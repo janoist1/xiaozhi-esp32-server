@@ -97,7 +97,7 @@ def _examples(game):
     if isinstance(game, TicTacToe):
         free = [i for i, cell in enumerate(game.cells) if not cell] or [4]
         one, two = random.sample(free, 2) if len(free) > 1 else free * 2
-        return dict(cell=cell_name(one), other=cell_name(two), place=_SPOTS[one])
+        return dict(cell=cell_name(one), other=cell_name(two), place=_SPOTS[one], that=_SPOTS[two])
     if isinstance(game, Memory):
         left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
         one, two = random.sample(left, 2) if len(left) > 1 else (*left, *left) if left else (1, 2)
@@ -155,8 +155,17 @@ def cell_name(index):
     return "ABC"[index % 3] + str(index // 3 + 1)
 
 
-def _on(index):
-    return cell_name(index) + ("-ra" if index // 3 == 2 else "-re")
+def _small(game):
+    """A child who does not know the letters: the robot names the cells only in words. Older ones hear both."""
+    return (game.band or {}).get("id") == "4-6"
+
+
+def _line(game, key):
+    return f"{key}.small" if _small(game) else key
+
+
+def _on(game, index):
+    return _SPOTS[index] if _small(game) else cell_name(index) + ("-ra" if index // 3 == 2 else "-re")
 
 
 def winner(cells):
@@ -281,7 +290,7 @@ def _place_move(game, text, rng):
             return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
         return None
     if game.cells[index]:
-        return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken.yours" if game.cells[index] == CHILD else "ttt.taken.mine", cell=cell_name(index)), replace(game, unclear=0))
+        return humor.RiddleMove("game_unclear", game.lines.say(_line(game, "ttt.taken.yours" if game.cells[index] == CHILD else "ttt.taken.mine"), cell=cell_name(index)), replace(game, unclear=0))
     cells = _put(game.cells, index, CHILD)
     if winner(cells):
         return _finish(game, "game_won", "ttt.won", cells=cells)
@@ -289,13 +298,13 @@ def _place_move(game, text, rng):
         return _finish(game, "game_draw", "ttt.draw", cells=cells)
     mine = reply(cells, game.band, rng)
     stopped = winner(_put(cells, mine, CHILD)) == CHILD
-    cells, said = _put(cells, mine, ROBOT), game.lines.say("ttt.put", cell=_on(mine))
+    cells, said = _put(cells, mine, ROBOT), game.lines.say(_line(game, "ttt.put"), cell=_on(game, mine))
     if winner(cells):
         return _finish(game, "game_lost", "ttt.lost", said, cells=cells)
     if all(cells):
         return _finish(game, "game_draw", "ttt.draw", said, cells=cells)
     game = replace(game, cells=cells, unclear=0)
-    return humor.RiddleMove("game_move", _join(said, game.lines.say("ttt.block") if stopped else "", _cue(game, "ttt.turn.teach", "ttt.turn", "ttt.remind")), game)
+    return humor.RiddleMove("game_move", _join(said, game.lines.say("ttt.block") if stopped else "", _cue(game, _line(game, "ttt.turn.teach"), "ttt.turn", _line(game, "ttt.remind"))), game)
 
 
 def _finish(game, action, key, said="", *, cells):
@@ -308,8 +317,8 @@ def _listed(names):
 
 def _where_tictactoe(game):
     parts = [f"{owner}: {_listed(held)}." for owner, who in (("A te jeleid", CHILD), ("Az enyéim", ROBOT))
-             if (held := [cell_name(i) for i, c in enumerate(game.cells) if c == who])]
-    return " ".join([*parts, game.lines.say("ttt.remind", **_examples(game))])
+             if (held := [_SPOTS[i] if _small(game) else cell_name(i) for i, c in enumerate(game.cells) if c == who])]
+    return " ".join([*parts, game.lines.say(_line(game, "ttt.remind"), **_examples(game))])
 
 
 # --- Memory ------------------------------------------------------------------------------------------------------------
@@ -633,9 +642,9 @@ def start(conn, wanted, viewer, *, rng=random):
         if wanted.robot_first:
             first = reply(cells, band, rng)
             game = replace(game, cells=_put(cells, first, ROBOT))
-            text = _join(lines.say("ttt.start.robot"), lines.say("ttt.put", cell=_on(first)), _cue(game, "ttt.turn.teach", "ttt.turn", "ttt.remind"))
+            text = _join(lines.say("ttt.start.robot"), lines.say(_line(game, "ttt.put"), cell=_on(game, first)), _cue(game, _line(game, "ttt.turn.teach"), "ttt.turn", _line(game, "ttt.remind")))
         else:
-            text = lines.say("ttt.start")
+            text = lines.say(_line(game, "ttt.start"))
     elif kind == MEMORY:
         cards = rng.sample(list(PICTURES), _PAIRS.get(band["id"], 6)) * 2
         rng.shuffle(cards)
@@ -691,7 +700,7 @@ def reminder(game):
         return languages.reminder(game)
     if isinstance(game, WordGame):
         return lambda: _word_reminder(game)
-    key = "ttt.remind" if game.kind == TICTACTOE else "memory.first.teach" if len(game.shown) == 1 else "memory.remind"
+    key = _line(game, "ttt.remind") if game.kind == TICTACTOE else "memory.first.teach" if len(game.shown) == 1 else "memory.remind"
     return lambda: game.lines.say(key, **_examples(game))
 
 

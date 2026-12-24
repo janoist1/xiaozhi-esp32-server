@@ -26,8 +26,8 @@ SNAIL = next(r for r in humor._catalog("riddles") if r["id"] == "r0001")
 SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}, "who.hello": {"name"}, "memory.start": {"count", "pairs"}, "memory.won": {"tries"}, "memory.range": {"count"},
          "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
-SLOTS |= {"ttt.half.corner": {"one", "other"}, "group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
-EXAMPLES = {"ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
+SLOTS |= {"ttt.put.small": {"cell"}, "ttt.half.corner": {"one", "other"}, "group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
+EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
 
 def has(text, key):
@@ -857,6 +857,19 @@ def test_a_taken_cell_says_whose_mark_is_there():
     for text, key in (("Középre!", "ttt.taken.yours"), ("A1", "ttt.taken.mine")):
         move = humor.current_move(player(game), text)
         assert move.action == "game_unclear" and has(move.text, key) and move.game.cells == game.cells
+
+
+def test_small_children_hear_the_places_only_in_words():
+    letters = re.compile(r"\b[ABC][123]\b|betű|szám")
+    for _ in range(20):
+        game, _commit = games.start(NS(), games.Request(band=SMALL, wanted="tictactoe", robot_first=True), True)
+        texts = [game.text]
+        for text in ("Középre!", "Fent balra!", "Lent jobbra!", "Lent balra!"):
+            game = humor.current_move(player(replace(game.game, over=False)), text) or game
+            texts.append(game.text)
+        texts += [games.reminder(replace(game.game, over=False))(), games._where_tictactoe(game.game)]
+        assert not any(letters.search(text) for text in texts), texts
+    assert not letters.search(" ".join(line for key, options in lines.catalog().items() if key.startswith("ttt.") and key.endswith(".small") for line in options))
 
 
 def test_the_board_games_praise_everybody_alike():
