@@ -182,6 +182,9 @@ def test_a_tale_or_half_an_answer_is_not_said_again(here):
 
 # --- A whole turn --------------------------------------------------------------------------------------------------------
 
+SLOW = object()
+
+
 @pytest.fixture
 def house(talk, robot):  # noqa: F811
     real, _, say = talk
@@ -191,6 +194,8 @@ def house(talk, robot):  # noqa: F811
     async def run(conn, data, speaker=None, **_):
         calls.append((data["name"], json.loads(data["arguments"])))
         found = answers[data["name"]]
+        if found is SLOW:
+            await asyncio.Event().wait()
         if isinstance(found, Exception):
             raise found
         if isinstance(found, ActionResponse):
@@ -224,7 +229,17 @@ def test_the_model_tells_a_failure(house, failure):
     real, say, calls, answers = house
     answers.update({direct.STATUS: STATUS, direct.VOLUME: failure})
     say("Hangosabban!", "Ez most nem sikerült.")
-    assert told(real) == "Ez most nem sikerült." and real.said == [] and real.dialogue.dialogue[-2].content == direct.FAILED
+    assert told(real) == "Ez most nem sikerült." and real.said == [] and real.dialogue.dialogue[-2].content.startswith(direct.FAILED)
+    ends = type(real).chat.__globals__["turn_record"].tool_end.call_args_list
+    assert [call.args[4] for call in ends] == [False, True]  # The record of the turn shows the failure.
+
+
+def test_a_tool_that_takes_too_long_is_a_failure_of_a_direct_request(house):
+    real, say, calls, answers = house
+    answers[direct.STATUS] = SLOW
+    with patch.dict(real.config, tool_call_timeout=0):
+        say("Hangosabban!", "Ez most nem sikerült.")
+    assert told(real) == "Ez most nem sikerült." and real.said == [] and direct.VOLUME not in dict(calls)
 
 
 def test_the_model_tells_a_failure_in_its_own_turn_too(house):

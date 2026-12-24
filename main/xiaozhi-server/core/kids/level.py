@@ -33,7 +33,8 @@ def _of_another(before, found):
     from core.kids import first_names, listener
 
     said = re.split(r"\b(?:de|mert|hogy|es)\b", before)[-1]
-    others = [word for word in said.split() if word == "o" or listener._OTHER.fullmatch(word) or word not in listener._NO_NAMES and first_names.is_name(word)]
+    others = [word for word in said.split() if word == "o" or listener._OTHER.fullmatch(word) 
+              or any(name not in listener._NO_NAMES and first_names.is_name(name) for name in (word, re.sub(r"n[ae]k$", "", word)))]
     if _STATES.fullmatch(found) and not _OWN_WORDS.search(found):
         return bool(others) and not re.search(r"\b(?:szerint|vagyok|en)\b", said)
     return any(re.search(r"n[ae]k$", word) for word in others)

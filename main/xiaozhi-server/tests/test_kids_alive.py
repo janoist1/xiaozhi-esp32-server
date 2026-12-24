@@ -2523,13 +2523,13 @@ def test_the_name_of_the_own_pet_stands_in_any_form():
         assert humor.judge_guess(player(_riddle("r0016")), said).action != "correct", said
 
 
-@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!"])
+@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!", "Marcinak ne ovisat!", "Annának ne ovisat!"])
 def test_a_remark_about_somebody_else_is_no_wish(text):
     assert not level.not_small(text)
 
 
 @pytest.mark.parametrize("text", ["A tesóm nem ovis, és én sem vagyok az, ne ovisat!", "A tesóm ovis de nekem ne ovisat!", "Apa szerint ez túl ovis!", "A tesóm azt mondta, nem vagyok ovis!",
-                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis"])
+                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis", "Ennek a robotnak mondom, hogy ne ovisat!"])
 def test_a_wish_beside_somebody_else_still_counts(text):
     assert level.not_small(text)
 

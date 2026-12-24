@@ -281,7 +281,7 @@ def responses(conn, query, depth, sid, functions):
         elif running(conn, sid):
             steps, result = conn._direct[1], _result(conn)
             try:
-                step = None if result is None or result == FAILED else steps.send(result)
+                step = None if result is None or str(result).startswith(FAILED) else steps.send(result)
             except StopIteration:
                 step = None
         else:
