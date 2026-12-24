@@ -38,6 +38,13 @@ CHESS_URL=http://127.0.0.1:8391 tools/scenarios/run.sh chess_first_moves
 CHESS_URL=http://127.0.0.1:8391 python -m pytest tests/test_chess_service.py   # the recorded answers of the unit tests against the real service
 ```
 
+One whole game with the real model; the child's moves come from the chess service and are said in changing Hungarian forms. After each reply the spoken
+move is compared with the stored game. `--child` and `--robot` are levels, `--talk` mixes in other sentences, `--black` gives the child the black pieces:
+
+```bash
+CHESS_URL=http://127.0.0.1:8391 tools/scenarios/chess_game.sh --child 4 --robot 1 --talk
+```
+
 Without `CHESS_URL` a run of all scenarios leaves them out and says so. All other scenarios run without chess, as the live robot does.
 
 ## Staying like the live robot

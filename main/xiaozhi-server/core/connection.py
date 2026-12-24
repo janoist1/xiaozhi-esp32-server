@@ -1597,23 +1597,28 @@ class ConnectionHandler:
             if step.reviews:
                 more = chess.ending(self, step)
             elif step.remark:
-                kind = chess.judged(self, step)
-                more = self._chess_remark(step, kind, query, sid) if chess.remarkable(step, kind) else ""
+                if chess.may_remark(self, step):
+                    kind = chess.judged(self, step)
+                    more = self._chess_remark(step, kind, query, sid) if chess.remarkable(self, step, kind) else ""
         except Exception as exc:
             self.logger.bind(tag=TAG).warning(f"Chess: nothing added to the move ({type(exc).__name__})")
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):
                 return True
             if more := voiceid.output(self, more):
+                if step.remark:
+                    chess.remarked(self, step, more)
                 self.tts.store_tts_text(sid, f"{text} {more}")
                 self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=more, sentence_id=sid)
             if not inside:
                 self.tts.tts_text_queue.put(TTSMessageDTO(sentence_id=sid, sentence_type=SentenceType.LAST, content_type=ContentType.ACTION))
+        if step.remark and (getattr(self, "chess_judged", None) or ((),))[0] != step.after.moves:
+            chess.judged(self, step)  # For the talk about the game. The child does not wait for it.
         return True
 
     def _chess_remark(self, step, kind, query, sid):
         """One sentence of the model beside the robot's move, or "" when it is late, fails, calls a tool or says too much."""
-        self.chess_note = (sid, chess.note(step, kind))
+        self.chess_note = (sid, chess.note(self, step, kind))
         history = copy.copy(self.dialogue)
         history.dialogue = [*self.dialogue.dialogue, Message(role="user", content=humor._transcript(query) or "(lépés)")]
         functions = llm_request.tools(self, sid)

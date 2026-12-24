@@ -1,0 +1,155 @@
+"""One whole game of chess with the real model, by the words of a child. How-to: ai-robot/docs/SCENARIO_TESTS.md
+
+  CHESS_URL=http://127.0.0.1:8391 tools/scenarios/chess_game.sh --child 4 --robot 1 --moves 60 --talk
+
+The child's moves come from the chess service, at the level of --child, and are said in Hungarian in changing forms. After every reply the spoken move of
+the robot is compared with the stored game: what a child hears must be what happened. The rules are the service's; nothing here decides about them."""
+import argparse
+import asyncio
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from datetime import datetime
+
+import requests
+
+from . import HERE
+from .fakes import MODEL, Gateway, Services
+from .scenario import Player
+
+NAMES = {"p": "gyalog", "n": "huszár", "b": "futó", "r": "bástya", "q": "vezér", "k": "király"}
+WITH = {"p": "gyaloggal", "n": "huszárral", "b": "futóval", "r": "bástyával", "q": "vezérrel", "k": "királlyal"}
+OBJECT = {"p": "gyalogot", "n": "huszárt", "b": "futót", "r": "bástyát", "q": "vezért", "k": "királyt"}
+FILES = dict(a="a", b="bé", c="cé", d="dé", e="é", f="ef", g="gé", h="há")
+RANKS = ("", "egy", "kettő", "három", "négy", "öt", "hat", "hét", "nyolc")
+ONTO = ("", "egyre", "kettőre", "háromra", "négyre", "ötre", "hatra", "hétre", "nyolcra")
+OFF = ("", "egyről", "kettőről", "háromról", "négyről", "ötről", "hatról", "hétről", "nyolcról")
+TALK = {3: "Te szereted a palacsintát?", 6: "Várj, gondolkodom!", 9: "Szerinted jól állok?", 13: "Ma hóembert építettünk a Petivel.", 18: "Hol tartunk?", 24: "Félek, hogy elveszítem a vezéremet."}
+
+
+def ask(url, what, **body):
+    reply = requests.post(f"{url}/{what}", json=body, timeout=30)
+    reply.raise_for_status()
+    return reply.json()
+
+
+def said(move, number):
+    """The move in one of the forms that a child may use."""
+    name, (file, rank) = NAMES[move["piece"]], move["to"]
+    if move["castle"]:
+        return "Kis sánc!" if move["castle"] == "short" else "Nagy sánc!"
+    if move["captures"] and number % 2:
+        return f"A {name} üti a {OBJECT[move['captures']]}!"
+    forms = (f"{name.capitalize()} {FILES[file]} {RANKS[int(rank)]}.", f"{WITH[move['piece']].capitalize()} {FILES[file]} {ONTO[int(rank)]} lépek.",
+             f"{name.capitalize()} {move['to']}.", f"Akkor a {name} menjen {file} {ONTO[int(rank)]}!")
+    return forms[number % len(forms)]
+
+
+def whole(move):
+    """The move so that nothing is left to ask, except what a pawn becomes."""
+    (a, b), (c, d) = move["from"], move["to"]
+    return f"{NAMES[move['piece']].capitalize()} {FILES[a]} {OFF[int(b)]} {FILES[c]} {ONTO[int(d)]}."
+
+
+class Game(Player):
+    def __init__(self, args, folder, services):
+        super().__init__(dict(name="chess_game", seed={"chess": True}, steps=[{"say": ""}]), folder, services, speed=20)
+        self.args, self.url, self.problems, self.asked, self.end = args, os.environ["CHESS_URL"], [], 0, ""
+
+    def stored(self):
+        found = [json.loads(p.read_text(encoding="utf-8")) for p in self.sandbox.folder.rglob("chess.json")]
+        return next(iter(found[0].values())) if found and found[0] else {"moves": "", "state": "", "level": 0, "result": ""}
+
+    async def child(self, text):
+        turn = await self._say(text)
+        self.result.turns.append((turn, [], []))
+        await asyncio.sleep(0.2)  # The file is written after the speech.
+        return turn, self.stored()
+
+    def compare(self, turn, before, after, move):
+        """The robot's spoken move against the stored one."""
+        mine = after[len(before) + 1:]
+        if after[len(before)] != move["uci"]:
+            self.problems.append(f"{turn.said!r}: meant {move['uci']}, stored {after[len(before)]}")
+        if mine:
+            legal = ask(self.url, "position", moves=after[:-1])["legal"]
+            made = next(m for m in legal if m["uci"] == mine[0])
+            right = "áncol" in turn.reply if made["castle"] else f" {made['to']}-r" in turn.reply and WITH[made["piece"]] in turn.reply.lower()
+            if not right:
+                self.problems.append(f"{turn.reply!r}: stored {mine[0]}")
+        extra = re.findall(r"\b[a-h][1-8]-r[ae]\b", turn.reply)
+        if len(extra) > 1 and not self.end and "vagy" not in turn.reply and not self.stored()["result"]:
+            self.problems.append(f"{turn.reply!r}: more than one square")
+
+    async def _steps(self):
+        turn, state = await self.child("Sakkozzunk, én leszek a fekete!" if self.args.black else "Sakkozzunk!")
+        for _ in range(1, self.args.robot):
+            turn, state = await self.child("Játssz erősebben!")
+        if state["level"] != self.args.robot:
+            self.problems.append(f"the robot plays at level {state['level']}")
+        number = 0
+        while state["state"] == "open" and number < self.args.moves:
+            before, number = state["moves"].split(), number + 1
+            if self.args.talk and number in TALK:
+                turn, state = await self.child(TALK[number])
+                if state["moves"].split() != before:
+                    self.problems.append(f"{TALK[number]!r} changed the game")
+                    continue
+            known = ask(self.url, "position", moves=before)
+            uci = ask(self.url, "move", moves=before, level=self.args.child)["uci"]
+            move = next(m for m in known["legal"] if m["uci"] == uci)
+            turn, state = await self.child(said(move, number))
+            for answer in (whole(move), f"{OBJECT[move['promotion'] or 'q'].capitalize()} kérek!"):
+                if state["moves"].split() == before:
+                    self.asked += 1
+                    turn, state = await self.child(answer)
+            after = state["moves"].split()
+            if len(after) <= len(before):
+                self.problems.append(f"move {number}, {turn.said!r}: not made")
+                break
+            self.compare(turn, before, after, move)
+        self.end = f"{state['state']}, {state['result'] or 'no result'}, {len(state['moves'].split())} half moves"
+        if state["state"] == "over":
+            await self.child("Köszönöm, most nem játszom többet.")
+        (self.folder / "moves.txt").write_text(state["moves"], encoding="utf-8")
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--child", type=int, default=4)
+    parser.add_argument("--robot", type=int, default=1)
+    parser.add_argument("--black", action="store_true", help="the child has the black pieces")
+    parser.add_argument("--moves", type=int, default=60)
+    parser.add_argument("--talk", action="store_true")
+    args = parser.parse_args()
+    folder = HERE.parents[1] / "tmp" / "scenarios" / datetime.now().strftime(f"%Y%m%d-%H%M%S-chess-{args.child}-{args.robot}")
+    folder.mkdir(parents=True)
+    gateway = Gateway(MODEL, parallel=1)
+    services, started = Services(gateway), time.monotonic()
+    try:
+        await gateway.start(folder)
+        await services.start()
+        game = Game(args, folder, services)
+        result = await game.play()
+    finally:
+        await gateway.stop()
+        if services.runner:
+            await services.stop()
+    late = "closing transport" in result.error  # The server hangs up on a remark that takes too long.
+    problems = game.problems + ([result.error] if result.error and not late else [])
+    if not problems:
+        shutil.rmtree(folder / "chess_game" / "sandbox")
+    times = sorted(t.first_s for t, _, _ in result.turns if t.first_s is not None)
+    print(f"{'FAIL' if problems else 'PASS'}: {game.end}. {len(result.turns)} exchanges, {game.asked} asked back, {result.calls} model calls, {time.monotonic() - started:.0f} s; "
+          f"first sentence {times[len(times) // 2]:.2f} s in the middle, {times[-1]:.1f} s at most" if times else f"FAIL: {problems}")
+    for problem in problems:
+        print("  ", problem)
+    print(folder / "chess_game" / "transcript.md")
+    return bool(problems)
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

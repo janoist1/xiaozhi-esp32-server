@@ -6,6 +6,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
@@ -38,6 +39,7 @@ def table(talk, service, tmp_path, monkeypatch):  # noqa: F811
     real, b, say = talk
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(chess, "store", chess.Store())
+    monkeypatch.setattr(chess, "_REST", 4)  # The recorded games are short.
     monkeypatch.setattr("time.sleep", lambda s: None)
     importlib.import_module("plugins_func.functions.chess")
     real.config["chess"] = {"url": service.url}
@@ -111,19 +113,19 @@ def test_a_demo_gets_no_chess():
 
 def test_a_whole_game_with_a_move_taken_back_a_reconnect_and_the_review(table):
     begin(table, "e7e5", "b8c6", "g8f6")
-    assert "e ötre" in table("Gyalog e négy!") and moves(table) == "e2e4 e7e5"
+    assert "e5-re" in table("Gyalog e négy!") and moves(table) == "e2e4 e7e5"
     assert not table.real.llm.response_with_functions.called and borders(table.real) == ["FIRST", "LAST"]
     table.service.plays[:0] = ["e7e5"]
     assert has(table("Visszavonom!"), "chess.undo.two") and moves(table) == ""
-    assert "Gyaloggal e ötre" in table("e 4")
-    assert table("Vezér há öt.").startswith("Huszárral c hatra")
+    assert "Gyaloggal e5-re" in table("e 4")
+    assert table("Vezér há öt.").startswith("Huszárral c6-ra")
     again(table)
     assert moves(table) == "e2e4 e7e5 d1h5 b8c6" and stored(table)["moves"] == moves(table)
-    assert table("Futóval cé négyre lépek", "-").startswith("Huszárral f hatra")
+    assert table("Futóval cé négyre lépek", "-").startswith("Huszárral f6-ra")
     table.service.kinds = {"h5f7": "best", "g8f6": "blunder"}
     table.service.turning = [5]
     end = table("A vezér üti a gyalogot ef hétre.")
-    assert has(end, "chess.won") and "vezérrel f hétre léptél" in end and "huszárral f hatra léptem" in end and has(end, "chess.stronger") and has(end, "game.again")
+    assert has(end, "chess.won") and "vezérrel f7-re léptél" in end and "huszárral f6-ra léptem" in end and has(end, "chess.stronger") and has(end, "game.again")
     assert borders(table.real) == ["FIRST", "LAST"] and stored(table)["state"] == "over" and stored(table)["result"] == "won"
     assert patience.situation(table.real) == "yes_no"
     table.service.plays[:] = []
@@ -133,9 +135,9 @@ def test_a_whole_game_with_a_move_taken_back_a_reconnect_and_the_review(table):
 def test_the_robot_begins_and_wins(table):
     table.service.plays[:] = ["e2e4", "g1f3"]
     said = table("Sakkozzunk, én leszek a fekete!")
-    assert has(said, "chess.start.black") and "Gyaloggal e négyre" in said and moves(table) == "e2e4"
+    assert has(said, "chess.start.black") and "Gyaloggal e4-re" in said and moves(table) == "e2e4"
     assert has(table("Vedd vissza!"), "chess.undo.none") and moves(table) == "e2e4"
-    assert "Huszárral f háromra" in table("e öt") and moves(table) == "e2e4 e7e5 g1f3"
+    assert "Huszárral f3-ra" in table("e öt") and moves(table) == "e2e4 e7e5 g1f3"
     assert has(table("vissza"), "chess.undo.two") and moves(table) == "e2e4"
 
 
@@ -143,7 +145,7 @@ def test_losing_stays_kind_and_one_half_move_is_taken_back_after_the_end(table):
     begin(table, "e7e5", "d8h4")
     table("f három")
     end = table("gé négy")
-    assert "Vezérrel h négyre" in end and has(end, "chess.lost") and not has(end, "chess.stronger")
+    assert "Vezérrel h4-re" in end and has(end, "chess.lost") and not has(end, "chess.stronger")
     assert has(table("Visszavonom az utolsó lépésem!"), "chess.undo.two") and moves(table) == "f2f3 e7e5" and not table.real.active_riddle.over
     table.service.plays[:] = ["e7e5", "b8c6", "g8f6"]
     table("Kezdjünk új sakkjátszmát!")
@@ -198,13 +200,29 @@ def test_castling(table, said, uci, back, robot_):
         assert has(table(said), "chess.which.castle")
         said = "a rövidre"
     assert has(table(said, "-"), f"chess.castle.{robot_}") and moves(table) == f"{BOTH} {uci} {back}"
+    assert has(table("Hol tartunk?"), f"chess.last.castle.{robot_}")
+
+
+def test_a_piece_that_cannot_move_is_not_asked_where_it_goes(table):
+    begin(table)
+    assert has(table("Bástya!"), "chess.bad.stuck") and moves(table) == ""
+    assert has(table("Huszár!"), "chess.where")
+
+
+def test_in_check_a_piece_that_cannot_help_hears_why(table):
+    begin(table)
+    checked = {**position("e2e4 e7e5".split()), "check": True}
+    checked["legal"] = [m for m in checked["legal"] if m["piece"] == "k"]
+    with patch.object(chess, "_position", return_value=checked):
+        assert has(table("Bástya!"), "chess.bad.check")
 
 
 @pytest.mark.parametrize("said", ["en passant", "gyalog üti", "menet közben ütöm", "e öt d hat"])
 def test_en_passant(table, said):
     play_to(table, "e2e4 a7a6 e4e5 d7d5")
     table.service.plays[:] = ["c7d6"]
-    assert "leütöm a gyalogodat, és d hatra lépek" in table(said, "-")
+    assert "leütöm a gyalogodat, és d6-ra lépek" in table(said, "-")
+    assert "Legutóbb gyaloggal c7-ről leütöttem a gyalogodat, és d6-ra léptem." in table("Hol tartunk?")
 
 
 PROMOTES = "a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6"
@@ -241,7 +259,7 @@ def test_two_knights_fit(table):
     play_to(table, "d2d4 d7d5 g1f3 g8f6")
     table.service.plays[:] = ["b8c6"]
     said = table("Huszár dé kettő")
-    assert has(said, "chess.which.from") and "b egyről vagy f háromról" in said
+    assert has(said, "chess.which.from") and "b1-ről vagy f3-ról" in said
     table("A bé egyes.", "-")
     assert moves(table) == "d2d4 d7d5 g1f3 g8f6 b1d2 b8c6"
 
@@ -249,7 +267,7 @@ def test_two_knights_fit(table):
 def test_two_pawns_can_take(table):
     play_to(table, "c2c4 d7d5 e2e4 a7a6")
     table.service.plays[:] = ["e7e6"]
-    assert "c négyről vagy e négyről" in table("A gyalog üti!")
+    assert "c4-ről vagy e4-ről" in table("A gyalog üti!")
     table("az e", "-")
     assert moves(table) == "c2c4 d7d5 e2e4 a7a6 e4d5 e7e6"
 
@@ -299,7 +317,7 @@ def test_long_silence_ends_nothing(table):
         assert table.real.active_riddle is None and stored(table)["state"] == "open"
         assert table.real.func_handler and "chess_move" not in names(table.real)
         said = table("Folytassuk a sakkot!")
-        assert has(said, "chess.resume") and "gyaloggal e ötre léptem" in said and moves(table) == "e2e4 e7e5"
+        assert has(said, "chess.resume") and "gyaloggal e5-re léptem" in said and moves(table) == "e2e4 e7e5"
         table("vezér h5")
         assert moves(table) == "e2e4 e7e5 d1h5 b8c6"
 
@@ -367,7 +385,7 @@ def test_the_service_goes_away_and_comes_back(table, what):
     assert has(table("e4"), "chess.away") and stored(table)["moves"] == before == moves(table)
     assert borders(table.real) == ["FIRST", "LAST"]
     table.service.down.clear()
-    assert "e ötre" in table("e4")
+    assert "e5-re" in table("e4")
 
 
 def test_the_last_question_fails_after_the_robot_has_chosen(table):
@@ -381,7 +399,7 @@ def test_the_last_question_fails_after_the_robot_has_chosen(table):
     table.service.before = third
     assert has(table("e4"), "chess.away") and moves(table) == ""
     table.service.before = None
-    assert "e ötre" in table("e4") and moves(table) == "e2e4 e7e5"
+    assert "e5-re" in table("e4") and moves(table) == "e2e4 e7e5"
 
 
 def test_an_illegal_answer_of_the_service_is_not_played(table):
@@ -402,7 +420,7 @@ def test_a_turn_that_is_cut_off_changes_nothing_or_everything(table):
     table("e4", heard=False)  # Moved, but the button came before the first sound.
     assert moves(table) == "e2e4 e7e5"
     said = table("e4")
-    assert has(said, "chess.unheard") and "gyaloggal e ötre léptem" in said and moves(table) == "e2e4 e7e5"
+    assert has(said, "chess.unheard") and "gyaloggal e5-re léptem" in said and moves(table) == "e2e4 e7e5"
     table("vezér h5")
     assert moves(table) == "e2e4 e7e5 d1h5 b8c6"
 
@@ -456,7 +474,7 @@ def test_a_wake_word_keeps_the_game(table):
 def test_a_badly_heard_move_comes_through_the_model(table):
     begin(table, "e7e5", "b8c6")
     said = table("Izé, szóval a királynőt tenném az é négy, vagyis a gyalogot oda, hogy e négy!", [("chess_move", dict(move="gyalog e4"))])
-    assert "e ötre" in said and moves(table) == "e2e4 e7e5" and table.real.llm.response_with_functions.call_count == 1 and borders(table.real) == ["FIRST", "LAST"]
+    assert "e5-re" in said and moves(table) == "e2e4 e7e5" and table.real.llm.response_with_functions.call_count == 1 and borders(table.real) == ["FIRST", "LAST"]
     table("Mit javasolsz, mit lépjek?", [("chess_move", dict(move="vezér h5"))], "Nézd meg a futódat!")
     assert moves(table) == "e2e4 e7e5"  # Not a word of it was the child's.
     table("Hát azt hiszem, hogy a vezérem menjen oda há ötre légyszi.", [("start_mode", dict(kind="move", topic="vezér h öt"))])
@@ -477,6 +495,20 @@ def test_the_tools(table):
     assert has(table("Elfáradtam, menjünk inkább ki az udvarra!", [("chess_stop", {})]), "chess.stop") and real.active_riddle is None
 
 
+def test_remarks_are_rare_and_each_knows_the_earlier_ones():
+    conn, moves_ = NS(), tuple(f"m{n}" for n in range(60))
+
+    def step(count):
+        return chess.Step("Futóval d3-ra lépek.", None, chess.Match(moves=moves_[:count]), dict(san=["e4", "Bd3"]), remark=True)
+    assert not chess.may_remark(conn, step(6)) and chess.may_remark(conn, step(8))
+    assert chess.remarkable(conn, step(8), "mistake") and not chess.remarkable(conn, step(8), "good") and chess.remarkable(conn, step(14), "good")
+    chess.remarked(conn, step(8), "Olajoznom kell a lovam!")
+    assert not chess.may_remark(conn, step(14)) and chess.may_remark(conn, step(16)) and not chess.remarkable(conn, step(20), "good")
+    assert "Olajoznom" in chess.note(conn, step(16), "good")
+    new_game = replace(step(16), after=chess.Match(moves=("other", *moves_[1:16])))
+    assert "Olajoznom" not in chess.note(conn, new_game, "good") and chess.may_remark(conn, new_game)
+
+
 def test_a_remark_only_when_it_is_worth_it_and_never_a_move(table):
     begin(table, "e7e5", "b8c6")
     table.service.kinds = {"e2e4": "good", "d1h5": "mistake"}
@@ -487,7 +519,7 @@ def test_a_remark_only_when_it_is_worth_it_and_never_a_move(table):
     assert not [m for m in table.real.dialogue.dialogue if m.role == "assistant"]
 
 
-@pytest.mark.parametrize("answer", ["-", "Legközelebb lépj e négyre!", "Vigyázz, mert leütöm!", "Mit szólsz hozzá?", [("chess_undo", {})], "x" * 200])
+@pytest.mark.parametrize("answer", ["-", "Legközelebb lépj e négyre!", "Legközelebb lépj e4-re!", "Vigyázz, mert leütöm!", "Mit szólsz hozzá?", [("chess_undo", {})], "x" * 200])
 def test_a_remark_that_says_too_much_is_dropped(table, answer):
     begin(table, "e7e5", "b8c6")
     table.service.kinds = {"d1h5": "mistake"}
@@ -531,15 +563,24 @@ def test_quiet_means_quiet(table):
     assert not [a for a in table.service.asked if a[0] in ("judge", "review")]
 
 
-def test_little_ones_hear_no_better_move(table):
+def test_little_ones_hear_nothing_of_their_mistake(table):
     match = chess.Match(moves=tuple("e2e4 e7e5 d1h5 b8c6".split()), state="over", result="lost")
     rows = [dict(uci=u, san=s, kind=k, best=dict(uci="g1f3", san="Nf3")) for u, s, k in (
         ("e2e4", "e4", "best"), ("e7e5", "e5", "good"), ("d1h5", "Qh5", "mistake"), ("b8c6", "Nc6", "good"))]
     with patch.object(chess, "_little", return_value=False):
         said = chess._reviewed(table.real, match, dict(moves=rows, turning_points=[2]))
-    assert "gyaloggal e négyre léptél" in said and "vezérrel h ötre léptél" in said and "huszárral f háromra lépni" in said
+    assert "gyaloggal e4-re léptél" in said and "vezérrel h5-re léptél" in said and "huszárral f3-ra lépni" in said
     with patch.object(chess, "_little", return_value=True):
-        assert "lépni" not in chess._reviewed(table.real, match, dict(moves=rows, turning_points=[2]))
+        said = chess._reviewed(table.real, match, dict(moves=rows, turning_points=[2]))
+    assert "gyaloggal e4-re léptél" in said and "h5" not in said and "lépni" not in said
+
+
+def test_no_praise_for_a_piece_given_away_or_the_move_before_the_mate(table):
+    match = chess.Match(moves=tuple("e2e4 e7e5 b1c3 g8f6 a2a3 f6e4 c3e4 d8h4".split()), state="over", result="lost")
+    rows = [dict(uci=u, san=s, kind="best" if n in (2, 0, 6) else "good", best=None) for n, (u, s) in enumerate(zip(match.moves, ("e4", "e5", "Nc3", "Nf6", "a3", "Nxe4", "Nxe4", "Qh4#")))]
+    assert "huszárral c3-ra léptél" in chess._reviewed(table.real, match, dict(moves=rows, turning_points=[]))
+    rows[2]["uci"], rows[3]["uci"] = "b1c3", "b4c3"
+    assert "gyaloggal e4-re léptél" in chess._reviewed(table.real, match, dict(moves=rows, turning_points=[]))
 
 
 # --- The recogniser, the board and the early start -----------------------------------------------------------------------

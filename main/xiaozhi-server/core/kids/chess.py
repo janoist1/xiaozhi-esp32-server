@@ -356,7 +356,7 @@ def start(conn, match, *, colour="", step=0, mode="", fresh=False, wanted_level=
         new = replace(new, moves=(first["uci"],), heard=False)
         text, known = f'{_say(conn, "chess.start.black")} {_mine(conn, first, known["legal"])}', service.position(url(conn), new.moves)
     if teach:
-        text = f'{text} {_say(conn, "chess.teach")}'
+        text = f'{text} {_say(conn, "chess.teach.white" if new.colour == "w" else "chess.teach.black")}'
     return Step(text, match, new, known, begins=True)
 
 
@@ -365,12 +365,13 @@ def _resume(conn, match):
     return Step(f'{_say(conn, "chess.resume")} {_where(conn, match, known)}', match, replace(match, state=OPEN, asked="", options=(), heard=False, moved=time.time()), known, begins=True)
 
 
-def _where(conn, match, known):
+def _where(conn, match, known, then="chess.turn"):
     if not match.moves:
         return _say(conn, "chess.first")
-    last = said_moves.past(match.moves[-1], known["san"][-1])
+    before = service.position(url(conn), match.moves[:-1])["legal"]
+    last = _mine(conn, next(m for m in before if m["uci"] == match.moves[-1]), before, "chess.last")
     check = f' {_say(conn, "chess.check")}' if known["check"] else ""
-    return f'{_say(conn, "chess.last", move=said_moves.told(last, "me"))}{check} {_say(conn, "chess.turn")}'
+    return f'{last}{check} {_say(conn, then)}'
 
 
 def _after_end(conn, game, text):
@@ -493,11 +494,15 @@ def _move(conn, match, said, text, *, base):
     """What these words about a move lead to. base: the stored match that it changes."""
     known = _position(conn, match)
     if not match.heard and match.moves:  # The child could not know it.
-        return Step(f'{_say(conn, "chess.unheard")} {_where(conn, match, known)}', base, replace(match, moved=time.time()), known)
+        return Step(f'{_say(conn, "chess.unheard")} {_where(conn, match, known, "chess.unheard.again")}', base, replace(match, moved=time.time()), known)
     if not said.complete:
         piece = said.piece or said.later
         if piece and not any(m["piece"] == piece for m in _own(known, match)):
             return _refused(conn, match, base, known, "chess.bad.none", piece=said_moves.sentence(said_moves.YOUR[piece]))
+        if piece and not any(m["piece"] == piece for m in known["legal"]):
+            if known["check"]:
+                return _refused(conn, match, base, known, "chess.bad.check")
+            return _refused(conn, match, base, known, "chess.bad.stuck", piece=said_moves.NAMES[piece])
         if piece:
             return Step(_say(conn, "chess.where", piece=said_moves.NAMES[piece]), base, replace(match, asked=piece, options=(), moved=time.time()), known)
         return Step(_say(conn, "chess.where.any"), base, replace(match, moved=time.time()), known)
@@ -540,7 +545,8 @@ def _refused(conn, match, base, known, key, **slots):
 
 def _impossible(conn, match, base, known, said):
     """Why not, as far as the answer of the service shows it."""
-    own, piece = _own(known, match), said.piece or said.later
+    own = _own(known, match)
+    piece = said.piece or (said.later if any(p["piece"] == said.later for p in own) else "")  # "E nyolc, vezér": what the pawn should become.
     if said.castle:
         return _refused(conn, match, base, known, "chess.bad.castle")
     if piece and not any(p["piece"] == piece for p in own):
@@ -576,18 +582,20 @@ def _which(conn, match, base, known, found):
     return Step(text, base, replace(match, **ask, moved=time.time()), known)
 
 
-def _mine(conn, move, legal):
-    """The robot's own move, always from the service's answer."""
+def _mine(conn, move, legal, lines_="chess"):
+    """The robot's own move, always from the service's answer. lines_: "chess.last" tells of it afterwards."""
     if move["castle"]:
-        return _say(conn, f'chess.castle.{move["castle"]}')
-    slots = dict(piece=said_moves.sentence(said_moves.WITH[move["piece"]]), to=said_moves.onto(move["to"]))
+        return _say(conn, f'{lines_}.castle.{move["castle"]}')
+    piece = said_moves.WITH[move["piece"]]
+    slots = dict(piece=said_moves.sentence(piece) if lines_ == "chess" else piece, to=said_moves.onto(move["to"]))
     if said_moves.unclear_from(move, legal):
         slots["piece"] += " " + said_moves.off(move["from"])
     if move["captures"]:
         slots["victim"] = said_moves.YOURS[move["captures"]]
     if move["promotion"]:
-        return _say(conn, "chess.promotes.takes" if move["captures"] else "chess.promotes", into=said_moves.INTO[move["promotion"]], **slots)
-    return _say(conn, "chess.passing" if move["en_passant"] else "chess.takes" if move["captures"] else "chess.move", **{k: v for k, v in slots.items() if k != "victim" or not move["en_passant"]})
+        return _say(conn, lines_ + (".promotes.takes" if move["captures"] else ".promotes"), into=said_moves.INTO[move["promotion"]], **slots)
+    kind = "passing" if move["en_passant"] else "takes" if move["captures"] else "move"
+    return _say(conn, f"{lines_}.{kind}", **{k: v for k, v in slots.items() if k != "victim" or not move["en_passant"]})
 
 
 def _play(conn, base, move):
@@ -692,16 +700,39 @@ def judged(conn, step):
     return kind
 
 
-def remarkable(step, kind):
-    """Whether a sentence of the model is worth the time: not after every move."""
+_REST, _LONG_REST = 8, 14  # half moves between two such sentences: after an event, and without one
+
+
+def _remarks(conn, moves_):
+    """[(number of half moves, sentence)]: what was added in this game, as far as this connection knows."""
+    return [(at, text) for key, at, text in getattr(conn, "chess_remarks", ()) if moves_[:at] == key]
+
+
+def may_remark(conn, step):
+    """Whether enough of the game has passed in silence. A playmate who praises every move is tiresome, and the child waits for the sentence."""
+    said, now = _remarks(conn, step.after.moves), len(step.after.moves)
+    return step.remark and now - (said[-1][0] if said else 0) >= _REST
+
+
+def remarkable(conn, step, kind):
+    """Whether this move is worth a sentence of the model."""
+    said, now = _remarks(conn, step.after.moves), len(step.after.moves)
     move = step.position["san"][-1] + step.position["san"][-2]
-    return kind in ("mistake", "blunder") or "x" in move or "+" in move or len(step.after.moves) // 2 % 3 == 0
+    return kind in ("mistake", "blunder") or "x" in move or "+" in move or now - (said[-1][0] if said else 0) >= _LONG_REST
 
 
-def note(step, kind):
+def remarked(conn, step, text):
+    moves_ = step.after.moves
+    conn.chess_remarks = [*getattr(conn, "chess_remarks", ()), (moves_, len(moves_), text)][-5:]
+
+
+def note(conn, step, kind):
     """What the model is told when it may add a sentence to the robot's move."""
+    said = [text for _, text in _remarks(conn, step.after.moves)]
     return ("The server has just spoken your move, in these words (data): " + _data(step.text) + f" The child's move before it was: {kind or 'not judged'}; they thought for {step.thought} s.\n"
-            "Add one short, natural sentence as a kind playmate: about the mood of the game, the child's courage, care or idea. After a mistake encourage without naming it. "
+            "Add one short, natural sentence as a playmate: a funny or curious thought about this very moment of the game, or about yourself as a player. "
+            "General praise (\"bátran játszol\", \"izgalmas parti\") is empty: leave it out. After a mistake be warm without naming it. "
+            + (f"You have already added these (data): {_data(said)}. Another idea, other words, another beginning. " if said else "") +
             "Never say or suggest a move, a square, a threat or a rule, do not judge, teach or hurry, do not ask anything, call no tool. "
             "Their words in this turn were only the move: do not answer them. If nothing fits, answer only \"-\".")
 
@@ -721,7 +752,7 @@ def ending(conn, step):
     except (service.Unavailable, service.Illegal) as exc:
         log.warning("Chess: no review (%s)", type(exc).__name__)
         if wished:
-            found = _say(conn, "chess.away")
+            found = _say(conn, "chess.away.review")
     if match.state != OVER:
         return f'{found} {_say(conn, "chess.turn")}'
     stronger = _say(conn, "chess.stronger") if match.result == "won" and match.level < LEVELS[-1] else ""
@@ -729,19 +760,23 @@ def ending(conn, step):
 
 
 def _reviewed(conn, match, found):
-    """One good move of the child and one turning point, in words. Little ones hear no better move."""
+    """One good move of the child and one turning point, in words. Little ones hear nothing of their own mistakes."""
     past = [said_moves.past(m["uci"], m["san"]) for m in found["moves"]]
     mine = [i for i in range(len(past)) if "wb"[i % 2] == match.colour]
-    good = [i for i in mine if found["moves"][i]["kind"] == "best"] or [i for i in mine if found["moves"][i]["kind"] == "good"]
+    # In a lost position every move may count as the best one: no praise for a piece that was taken at once, or right before the mate.
+    kept_ = [i for i in mine if i + 1 == len(past) or past[i + 1]["to"] != past[i]["to"] and "#" not in found["moves"][i + 1]["san"]]
+    good = [i for i in kept_ if found["moves"][i]["kind"] == "best"] or [i for i in kept_ if found["moves"][i]["kind"] == "good"]
     strong = [i for i in good if re.search(r"[x+#]", found["moves"][i]["san"])] or good
     said = [_say(conn, "chess.review.good", move=said_moves.told(past[strong[-1]], "you")) if strong else _say(conn, "chess.review.nice")]
     turning = [i for i in found["turning_points"] if isinstance(i, int) and 0 <= i < len(past) and i != (strong or [None])[-1]]
     if turning:
         at = next((i for i in turning if (i in mine) == (match.result != "won")), turning[0])
-        if at in mine:
+        if at in mine and _little(conn):  # They would hear only that they spoiled it.
+            pass
+        elif at in mine:
             said.append(_say(conn, "chess.review.turn", move=said_moves.told(past[at], "you")))
             best = found["moves"][at].get("best")
-            if best and best["uci"] != found["moves"][at]["uci"] and not _little(conn):
+            if best and best["uci"] != found["moves"][at]["uci"]:
                 said.append(_say(conn, "chess.review.better", move=said_moves.told(said_moves.past(best["uci"], best["san"]), "to")))
         else:
             said.append(_say(conn, "chess.review.mine", move=said_moves.told(past[at], "me")))
@@ -863,7 +898,7 @@ _RULES = (
     "- They ask you to play stronger or weaker, to talk less or more, or say how they want to play (\"ne segíts\", \"várj, gondolkodom\"): chess_set. "
     "Never change the strength by yourself; when they lose heart you may offer an easier game.\n"
     "- They ask for help: unless they asked you not to help, one small idea in words, such as which piece is in danger, never the move itself.\n"
-    "- A question about the position: answer from the state, with Hungarian names (gyalog, huszár, futó, bástya, vezér, király), a square as \"e négy\".\n"
+    "- A question about the position: answer from the state, with Hungarian names (gyalog, huszár, futó, bástya, vezér, király), a square as \"e4\".\n"
     "- Something else: answer it as usual. The game waits as long as they like: do not hurry them, and do not end every reply with whose turn it is.\n"
     "Take the requests of this game to heart. Kind when you win and when you lose, no lecturing. At most two short sentences.")
 

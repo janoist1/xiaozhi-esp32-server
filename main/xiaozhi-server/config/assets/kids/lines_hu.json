@@ -865,14 +865,17 @@
   ],
   "chess.start.white": [
    "Jó, sakkozzunk! Tiéd a fehér, te kezdesz.",
-   "Benne vagyok! Te vagy a fehérrel, te lépsz először."
+   "Benne vagyok! Te leszel a fehér, te lépsz először."
   ],
   "chess.start.black": [
    "Jó, sakkozzunk! Tiéd a fekete, én kezdek.",
-   "Benne vagyok! Te vagy a feketével, én lépek először."
+   "Benne vagyok! Te leszel a fekete, én lépek először."
   ],
-  "chess.teach": [
-   "Mondd a bábut és a mezőt, például így: gyalog e négy. Ha van sakktáblád, lépj azon is!"
+  "chess.teach.white": [
+   "Mondd a bábut és a mezőt, például így: gyalog e4. Ha van sakktáblád, lépd meg azon az én lépéseimet is!"
+  ],
+  "chess.teach.black": [
+   "Mondd a bábut és a mezőt, például így: gyalog e5. Ha van sakktáblád, lépd meg azon az én lépéseimet is!"
   ],
   "chess.unfinished": [
    "Van egy félbehagyott játszmánk. Folytassuk, vagy kezdjünk újat?"
@@ -888,12 +891,32 @@
    "Te jössz!",
    "Most te lépsz."
   ],
-  "chess.last": [
-   "Legutóbb {move}.",
-   "Az előbb {move}."
+  "chess.last.move": [
+   "Legutóbb {piece} {to} léptem."
+  ],
+  "chess.last.takes": [
+   "Legutóbb {piece} leütöttem a {victim}, és {to} léptem."
+  ],
+  "chess.last.passing": [
+   "Legutóbb {piece} menet közben leütöttem a gyalogodat, és {to} léptem."
+  ],
+  "chess.last.promotes": [
+   "Legutóbb {piece} {to} léptem, és a gyalogom {into} változott."
+  ],
+  "chess.last.promotes.takes": [
+   "Legutóbb {piece} leütöttem a {victim}, {to} léptem, és a gyalogom {into} változott."
+  ],
+  "chess.last.castle.short": [
+   "Legutóbb a rövid oldalra sáncoltam."
+  ],
+  "chess.last.castle.long": [
+   "Legutóbb a hosszú oldalra sáncoltam."
   ],
   "chess.unheard": [
    "Várj, még nem mondtam el, mit léptem!"
+  ],
+  "chess.unheard.again": [
+   "Most mondd újra, mit lépsz!"
   ],
   "chess.move": [
    "{piece} {to} lépek.",
@@ -903,7 +926,7 @@
    "{piece} leütöm a {victim}, és {to} lépek."
   ],
   "chess.passing": [
-   "{piece} menet közben ütöm a gyalogodat, és {to} lépek."
+   "{piece} menet közben leütöm a gyalogodat, és {to} lépek."
   ],
   "chess.promotes": [
    "{piece} {to} lépek, és a gyalogom {into} változik."
@@ -912,10 +935,10 @@
    "{piece} leütöm a {victim}, {to} lépek, és a gyalogom {into} változik."
   ],
   "chess.castle.short": [
-   "Sáncolok a rövid oldalra."
+   "Rövid oldalra sáncolok."
   ],
   "chess.castle.long": [
-   "Sáncolok a hosszú oldalra."
+   "Hosszú oldalra sáncolok."
   ],
   "chess.check": [
    "Sakk!",
@@ -949,6 +972,9 @@
   "chess.bad.any": [
    "Most {to} nem lehet lépni. Mit lépsz helyette?"
   ],
+  "chess.bad.stuck": [
+   "A {piece} most sehova sem tud lépni. Mivel lépsz helyette?"
+  ],
   "chess.bad.own": [
    "Ott a saját {piece} áll, oda nem léphetsz. Mit lépsz helyette?"
   ],
@@ -968,7 +994,7 @@
    "Rendben, visszavettük a lépésedet. Te jössz!"
   ],
   "chess.undo.two": [
-   "Rendben, visszavettük a te lépésedet is, meg az enyémet is. Te jössz!"
+   "Rendben, visszavettük a te lépésedet és az enyémet is. Te jössz!"
   ],
   "chess.undo.none": [
    "Még nincs mit visszavenni. Te jössz!"
@@ -982,7 +1008,7 @@
    "Matt, ezt most én nyertem. Szépen küzdöttél!"
   ],
   "chess.draw.stalemate": [
-   "Ez patt: nincs több szabályos lépés, de sakk sincs. Döntetlen, egyikünk sem vesztett!"
+   "Ez patt: aki következik, nem tud szabályosan lépni, de nincs sakkban. Döntetlen, egyikünk sem vesztett!"
   ],
   "chess.draw.repetition": [
    "Háromszor volt ugyanez az állás, így ez döntetlen. Szép játszma volt!"
@@ -991,23 +1017,23 @@
    "Ötven lépés óta nem volt ütés, és gyalog sem lépett, így ez döntetlen. Szép játszma volt!"
   ],
   "chess.draw.material": [
-   "Ennyi bábuval már egyikünk sem tud mattot adni, így ez döntetlen. Szép játszma volt!"
+   "Ilyen kevés bábuval már egyikünk sem tud mattot adni, így ez döntetlen. Szép játszma volt!"
   ],
   "chess.resigned": [
-   "Rendben, itt megállunk. Köszönöm a játékot, jó volt veled!"
+   "Rendben, itt megállunk. Köszönöm a játékot, jó volt veled játszani!"
   ],
   "chess.stronger": [
-   "Ha legközelebb erősebb ellenfelet szeretnél, mondd azt: játssz erősebben!"
+   "Ha legközelebb erősebb ellenfelet szeretnél, mondd azt a játék elején: játssz erősebben!"
   ],
   "chess.review": [
    "Nézzük csak!",
    "Jó, nézzük meg!"
   ],
   "chess.review.good": [
-   "Nagyon jó lépésed volt, amikor {move}."
+   "Nagyon jó lépés volt, amikor {move}."
   ],
   "chess.review.nice": [
-   "Szépen, nyugodtan játszottál."
+   "Örülök, hogy velem játszol!"
   ],
   "chess.review.turn": [
    "Ott fordult nagyot a játszma, amikor {move}."
@@ -1031,7 +1057,7 @@
    "Már most is a legerősebb szinten játszom."
   ],
   "chess.level.bottom": [
-   "Már most is a legkönnyebb szinten játszom."
+   "Ennél könnyebben nem tudok játszani, de bármikor visszavehetsz egy lépést. Csak mondd: visszavonom!"
   ],
   "chess.quiet": [
    "Rendben, csak a lépéseimet mondom."
@@ -1043,10 +1069,13 @@
    "Rendben, nem segítek."
   ],
   "chess.stop": [
-   "Rendben, megőrzöm a játszmát. Ha folytatnád, mondd azt: folytassuk a sakkot!"
+   "Rendben, megőrzöm a játszmát. Ha folytatni szeretnéd, mondd azt: folytassuk a sakkot!"
   ],
   "chess.away": [
    "Most nem érem el a sakktáblámat, de a játszmánk megmaradt. Próbáljuk meg kicsit később!"
+  ],
+  "chess.away.review": [
+   "Most nem tudom átnézni a játszmát."
   ],
   "chess.away.start": [
    "Most nem érem el a sakktáblámat. Próbáljuk meg kicsit később!"

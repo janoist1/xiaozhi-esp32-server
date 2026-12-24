@@ -225,16 +225,15 @@ WITH = {PAWN: "gyaloggal", KNIGHT: "huszárral", BISHOP: "futóval", ROOK: "bás
 YOUR = {PAWN: "gyalogod", KNIGHT: "huszárod", BISHOP: "futód", ROOK: "bástyád", QUEEN: "vezéred", KING: "királyod"}
 YOURS = {PAWN: "gyalogodat", KNIGHT: "huszárodat", BISHOP: "futódat", ROOK: "bástyádat", QUEEN: "vezéredet", KING: "királyodat"}
 INTO = {KNIGHT: "huszárrá", BISHOP: "futóvá", ROOK: "bástyává", QUEEN: "vezérré"}
-_ONTO = ("", "egyre", "kettőre", "háromra", "négyre", "ötre", "hatra", "hétre", "nyolcra")
-_OFF = ("", "egyről", "kettőről", "háromról", "négyről", "ötről", "hatról", "hétről", "nyolcról")
+_LOW = "368"  # három, hat and nyolc take -ra and -ról
 
 
-def onto(name):
-    return f"{name[0]} {_ONTO[int(name[1])]}"
+def onto(name):  # hu_normalize lets the voice say "á hatra".
+    return f"{name}-{'ra' if name[1] in _LOW else 're'}"
 
 
 def off(name):
-    return f"{name[0]} {_OFF[int(name[1])]}"
+    return f"{name}-{'ról' if name[1] in _LOW else 'ről'}"
 
 
 def sentence(words):
@@ -257,6 +256,6 @@ def past(uci, san):
 
 
 def told(move, who):
-    """ "huszárral f háromra léptél" (who: you), "... léptem" (me), "... lépni" (to)."""
+    """ "huszárral f3-ra léptél" (who: you), "... léptem" (me), "... lépni" (to)."""
     steps, castles = {"you": ("léptél", "sáncoltál"), "me": ("léptem", "sáncoltam"), "to": ("lépni", "sáncolni")}[who]
     return castles if move["castle"] else f"{WITH[move['piece']]} {onto(move['to'])} {steps}"

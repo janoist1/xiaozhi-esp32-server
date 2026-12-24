@@ -240,6 +240,12 @@ def _line(match):
     return (_LETTERS[prefix.upper()] + " " if prefix else "") + words
 
 
+def squares(text):
+    """A square of a chess board as it is spoken: "a6-ra" -> "á hatra". Only small letters. Every voice needs it: "a hatra" would be "to the six"."""
+    return re.sub(r"\b([a-h])([1-8])" + _SUFFIX + r"(?![\w-])",
+                  lambda m: f"{_LETTERS[m.group(1).upper()]} {attach(number_words(int(m.group(2))), m.group('suf') or '')}", text)
+
+
 def normalize(text):
     if not text:
         return text
@@ -261,6 +267,7 @@ def normalize(text):
     # Lines: M2, M3-as, 7E, 100E, 9A (one capital letter glued to the number)
     s = re.sub(r"\b(?P<pre>M)?(?P<n>\d{1,3})(?P<let>[A-Z])?" + _SUFFIX + r"\b",
                lambda m: _line(m) if (m.group("pre") or m.group("let")) else m.group(0), s)
+    s = squares(s)
     # Units glued to or right after a number: 5km, 50 %, 3 °C, 1 500 Ft
     s = re.sub(r"(?<=\d)\s?(°C|°|%|€|Ft|HUF|EUR|km|cm|mm|dkg|kg|ml|dl|mp|kW|GB|MB)(-[a-záéíóöőúüű]+)?(?![\w])",
                lambda m: " " + attach(_UNITS[m.group(1)], (m.group(2) or "-")[1:]), s)
