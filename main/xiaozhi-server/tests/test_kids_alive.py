@@ -1586,11 +1586,13 @@ def test_the_model_finds_the_wish_beside_a_wrong_answer(talk):  # noqa: F811
         "Nem a csiga! Másikat!", "Talán a csiga? Nem tudom, másikat!", "Csiga? Másikat!", "Csiga vagy béka! Másikat!", "Csiga! Béka! Másikat!", "Csiga! Mégse! Másikat!",
         "Kérek egy másikat, csigásat!", "Kérek egy másikat a csigáról!", "Csiga! Elég!", "Csiga! Hagyjuk abba!", "Csiga! Másikat! Elég!", "Csiga! Másikat ne!", "Csiga! Nem kérek másikat!",
         "Csiga! Fáj a hasam, másikat!", "Uncsi! Másikat!", "Unalmas, másikat!", "Zsuzsi! Másikat!", "Köszi! Másikat!", "Szuper, következő!", "Rossz! Másikat!", "Hülye! Következő!",
-        "Fáradt! Másikat!", "béka kérek még egyet", "unalmas kérek még egyet", "Zsuzsi kérek még egyet", "Vicces! Másikat!", "Anya, másikat!", "Hopp, következő!", "Nehéz! Másikat!", "Egy csigásat, másikat!")),
+        "Fáradt! Másikat!", "béka kérek még egyet", "unalmas kérek még egyet", "Zsuzsi kérek még egyet", "Vicces! Másikat!", "Anya, másikat!", "Hopp, következő!", "Nehéz! Másikat!", "Egy csigásat, másikat!",
+        "A hasam! Másikat!", "A pisi! Másikat!", "A fenébe! Másikat!", "A francba! Következő!", "A bátyám! Másikat!", "Csiga! Vicc volt! Másikat!", "Csiga! Elestem! Másikat!")),
     *((question(), said) for said in (
         "Nem nyolc! Másikat!", "Nyolc? Másikat!", "Hat vagy nyolc! Másikat!", "Hat! Nyolc! Másikat!", "Nyolc! Mégse! Másikat!", "Kérek egy másikat, nyolcasat!", "Kérek még nyolcat!",
         "Nyolc! Elég!", "Nyolc! Kérek nyolc kérdést!", "nyolc másikat", "nyolc nehezebbet", "hat következő", "Hát, következő!", "Hát következő!", "Hat... nem tudom, következő!",
-        "még egy nyolcas kérdést kérek", "Jó, következő!", "nyolc meg egy másikat kérek", "Nyolc! Nem kérek többet!"))])
+        "még egy nyolcas kérdést kérek", "Jó, következő!", "nyolc meg egy másikat kérek", "Nyolc! Nem kérek többet!", "Nyolc vagyok, nehezebbet!", "nyolc vagyok kérek egy találós kérdést",
+        "Nyolc vagyok, kvízezzünk!", "Én nyolc vagyok, játsszunk memóriát!"))])
 def test_what_is_not_certain_beside_a_plain_wish_keeps_its_path(talk, game, said):  # noqa: F811
     real = alone(talk, game, said, "Rendben!")
     text = " ".join(real.said)
@@ -1612,6 +1614,14 @@ def test_the_answer_of_somebody_new_beside_a_wish_begins_their_score(talk):  # n
 def test_a_right_answer_beside_a_plain_wish_for_a_tale_is_said_first(talk):  # noqa: F811
     real = alone(talk, riddle(), "Csiga! Mesélj egy mesét!", "Egyszer volt...")
     assert real.active_riddle is None and has(real.kids_story.lead, "riddle.right") and SNAIL["explanation"] in real.kids_story.lead
+
+
+@pytest.mark.parametrize("game, said", [(riddle(), "Csiga! Elestem! Mesélj egy mesét!"), (riddle(), "Csiga! Fáj a hasam! Mesélj egy mesét!"), (riddle(), "Csiga! Vicc volt! Mesélj egy mesét!"),
+                                        (question(), "Nyolc! Segítség! Mesélj egy mesét!"), (question(), "Nyolc vagyok, mesélj egy mesét!")])
+def test_an_age_or_trouble_before_a_tale_gets_no_verdict(talk, game, said):  # noqa: F811
+    real = alone(talk, game, said, "Egyszer volt...")
+    text = " ".join([*real.said, getattr(getattr(real, "kids_story", None), "lead", "") or ""])
+    assert not any(has(text, key) for key in ("quiz.right", "riddle.right", "quiz.out")) and SNAIL["explanation"] not in text and LEGS["explanation"] not in text
 
 
 def test_a_cell_can_be_named_in_words():

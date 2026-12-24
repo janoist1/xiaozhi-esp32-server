@@ -221,7 +221,19 @@ def _is_guess(game, said):
     words = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
     if game.talked or listener._called(words, ()) or quiz.asks_else(fold(said)) or humor.route_riddle(game, said).action != "wrong":
         return False
-    return bool(re.match(r"a \w", said.strip().lower())) or bool(humor._ANSWER_TALK.search(fold(said))) or " ".join(map(fold, words)) in humor.riddle_answers()
+    return bool(humor._ANSWER_TALK.search(fold(said))) or " ".join(map(fold, words)) in humor.riddle_answers()
+
+
+_NO_ANSWER = re.compile(r"\b(?:vicc\w*|segitseg\w*)\b")
+
+
+def _not_judged(said):
+    """Whether an answer among these parts must wait: "Nyolc vagyok, mesélj!" tells an age, and "Csiga! Elestem!" needs comfort before praise."""
+    from core.kids import listener
+
+    folded = [fold(one) for one in said]
+    ages = any(re.search(r"\bvagy(?:ok|unk)\b", one) and re.search(rf"\b{listener._NUMBER}\b", one) for one in folded)
+    return ages or any(_NO_ANSWER.search(one) or humor._FEELING.search(one) or _TROUBLE.search(one) for one in folded)
 
 
 def _without_marks(game, said):
@@ -252,9 +264,10 @@ def with_wish(game, text):
     text = humor.without_hesitation(text) or text
     if "?" in text or humor._QUOTES.search(text) or quiz.TAKES_BACK.search(text.lower()):
         return None
+    whole = [one for one, _ in parts(text, ".,;:!…")]
     text = listener.request_only(text, marks=True) or text
     said = [one for one, _ in parts(quiz.together(game, text) if isinstance(game, quiz.Quiz) else text, ".,;:!…")]
-    if any(map(doubts, said)):
+    if any(map(doubts, said)) or _not_judged(whole):
         return None
     if len(said) == 1:
         said = _without_marks(game, said[0]) or ()
@@ -295,7 +308,7 @@ def wrong_beside(game, text, answer=""):
 def _answer_before(game, text, answer):
     text = humor.without_hesitation(text) or text
     said = parts(quiz.together(game, text) if isinstance(game, quiz.Quiz) else text, ".,;:!?…")
-    if quiz.TAKES_BACK.search(text.lower()) or any(doubts(one) for one, _ in said):
+    if quiz.TAKES_BACK.search(text.lower()) or any(doubts(one) for one, _ in said) or _not_judged([one for one, _ in said]):
         return ""
     moves = [(one, mark, _move(game, one)) for one, mark in said]
     at = next((i for i, (_, _, step) in enumerate(moves) if step is not None), None)
