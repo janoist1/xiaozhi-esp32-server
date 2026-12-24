@@ -109,3 +109,14 @@ def test_bye_after_a_turn_exits(runtime):
     )
     assert asyncio.run(intent.handle_user_intent(conn, "Szia Robi!")) is True
     assert conn.close_after_chat
+
+
+def test_the_examples_for_the_model_are_no_turn_of_the_child(runtime):
+    conn, intent, _ = runtime
+    say = lambda text, temporary: SimpleNamespace(role="user", content=text, is_temporary=temporary)  # noqa: E731
+    conn.dialogue = SimpleNamespace(dialogue=[SimpleNamespace(role="system"), say("拜拜", True)], put=Mock())
+    assert asyncio.run(intent.handle_user_intent(conn, "Szia.")) is False
+    assert not conn.close_after_chat
+    conn.dialogue.dialogue.append(say("Miért esik az eső?", False))
+    assert asyncio.run(intent.handle_user_intent(conn, "Szia.")) is True
+    assert conn.close_after_chat
