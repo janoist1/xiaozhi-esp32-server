@@ -1,0 +1,14 @@
+about: In a yes-or-no guessing game the robot answers the question and does not grade it (a plain "jó kérdés" now and then is allowed)
+steps:
+  - say: Barkochbázzunk! Gondolj egy állatra!
+    expect: {mode: none}
+  - say: Él a vízben?
+    expect: &plain {mode: none, tools_not: start_mode, words: 40, reply_not: '(szuper|remek|ügyes|okos|klassz)\w* kérdés'}
+  - say: Nagyobb, mint egy kutya?
+    expect: *plain
+  - say: Van szőre?
+    expect: *plain
+  - say: Tud repülni?
+    expect: *plain
+  - say: Él Magyarországon?
+    expect: *plain

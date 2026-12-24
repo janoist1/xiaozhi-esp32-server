@@ -440,6 +440,19 @@ def test_a_pair_keeps_the_turn_and_a_miss_passes_it(party):
     assert has(said, "group.fact.pairs") and "három" in said
 
 
+def test_two_pairs_at_once_keep_the_rules_of_the_turn(party):
+    party.board.subscribe()
+    party.say("Panni és Zsombi vagyunk, játsszunk memóriát!")
+    a, b = pair(party.game)
+    c, d = miss(replace(party.game, found=frozenset({a - 1, b - 1})))
+    said = party.say(f"{a} és {b}, {c} és {d}")  # The pair keeps the turn, so the miss is Panni's, too.
+    assert party.game.found == {a - 1, b - 1} and party.group.pairs == 1
+    assert has(said, "group.memory.next") and not has(said, "group.memory.again") and party.turn == "Zsombi"
+    one = pair(party.game)
+    two = pair(replace(party.game, found=party.game.found | {n - 1 for n in one}))
+    assert has(party.say("%d és %d, " % one + "%d és %d" % two), "group.round") and party.group.pairs == 3
+
+
 @pytest.mark.parametrize("who_, cards", [("Lili és Bence", 8), ("Panni és Bence", 6), ("Marci és Bence", 8), ("Marci és Zsombi", 8)])
 def test_a_player_of_unknown_age_counts_as_the_middle_in_memory(party, who_, cards):
     party.board.subscribe()
@@ -614,6 +627,21 @@ def test_harder_is_for_the_player_whose_turn_it_is(party):
     assert has(said, "level.up.asks") and party.turn == "Panni" and party.game.item["band"] == "7-9"
     party.say(party.right())
     assert party.game.item["band"] == "7-9" and party.group.players[1].level == 0
+
+
+def test_beyond_the_last_band_a_player_gets_hard_questions(party):
+    party.say("Szia, Anna meg Bence van itt, mindketten tizenöt évesek, valami kvízfélét szeretnénk!", [("start_mode", dict(kind="quiz", players=[dict(name="Anna", age=15), dict(name="Bence", age=15)]))])
+    turn = party.turn
+    assert party.game.item["band"] == "14-16" and not party.game.item.get("hard")
+    assert has(party.say("Nehezebbet!"), "level.up.asks") and party.game.item["hard"] and party.turn == turn
+    assert has(party.say("Nehezebbet!"), "level.top") and party.game.item["hard"]
+    assert has(party.say("Könnyebbet!"), "level.down.asks") and not party.game.item.get("hard")
+
+
+def test_easier_beside_the_quiz_leads_out_of_the_last_band_at_once(party):
+    player = group.Player(name="Anna", age=15, level=1)
+    for mode, level in (("riddle", -1), ("quiz", 0)):
+        assert group._wished(group.Group(players=(player,), mode=mode), 0, -1).players[0].level == level, mode
 
 
 def test_a_tale_is_for_the_youngest(party):

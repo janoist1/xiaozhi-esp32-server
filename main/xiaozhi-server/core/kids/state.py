@@ -97,7 +97,8 @@ def _language(game):
 
 def _tictactoe(game):
     held = lambda who: [games.cell_name(i) for i, cell in enumerate(game.cells) if cell == who]  # noqa: E731
-    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell); a child who says it in words (\"fent középre\" is B1) needs no letters, so never ask for them", dict(
+    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell); a child who says it in words (\"fent középre\" is B1) needs no letters, so never ask for them" + (
+        "; say the cells to this child only in words" if games._small(game) else ""), dict(
         X=held(games.CHILD), O=held(games.ROBOT), empty=held(None))
 
 
@@ -109,7 +110,7 @@ def _memory(game):
                  pictures_seen_so_far=pictures(game.seen - game.found))  # Their places are for the child to remember.
     if waiting:
         state["open_card"] = dict(number=waiting[0] + 1, picture=games.PICTURES[game.cards[waiting[0]]])
-    return "memory: cards lie face down, two equal pictures make a pair", ("one more number" if waiting else "two card numbers, such as \"kettő és öt\""), state
+    return "memory: cards lie face down, two equal pictures make a pair", ("one more number" if waiting else "two card numbers, such as \"kettő és öt\"; two pairs said at once are one move: \"egy és négy, kettő és hét\""), state
 
 
 def _word(game):

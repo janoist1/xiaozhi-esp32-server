@@ -155,7 +155,8 @@ def _begin(conn, wanted, text, speaker, counted=None):
         if not game:
             return _next_round(conn, services, text, speaker)
         said = wanted.topic or wanted.answer
-        step = humor.current_move(conn, said) if passed_on.supported(game, said, text) else None
+        still = replace(game, talked=False) if getattr(game, "offered", None) else None  # The half place said before counts in this turn, too.
+        step = humor.current_move(conn, said, still) if passed_on.supported(game, said, text) else None
         if step and not step.text:
             step = humor.judge_guess(conn, said)
         return modes.Plan(step) if step and step.text else None

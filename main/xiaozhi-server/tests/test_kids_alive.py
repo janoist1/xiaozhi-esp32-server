@@ -26,8 +26,8 @@ SNAIL = next(r for r in humor._catalog("riddles") if r["id"] == "r0001")
 SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}, "who.hello": {"name"}, "memory.start": {"count", "pairs"}, "memory.won": {"tries"}, "memory.range": {"count"},
          "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
-SLOTS |= {"group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
-EXAMPLES = {"ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
+SLOTS |= {"ttt.put.small": {"cell"}, "ttt.half.corner": {"one", "other"}, "group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
+EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
 
 def has(text, key):
@@ -857,6 +857,21 @@ def test_a_taken_cell_says_whose_mark_is_there():
     for text, key in (("Középre!", "ttt.taken.yours"), ("A1", "ttt.taken.mine")):
         move = humor.current_move(player(game), text)
         assert move.action == "game_unclear" and has(move.text, key) and move.game.cells == game.cells
+
+
+def test_small_children_hear_the_places_only_in_words():
+    letters = re.compile(r"\b[ABC][123]\b|betű|szám")
+    for n in range(40):
+        known = dict(band=kids.band_for(8), age_unknown=True) if n % 2 else dict(band=SMALL)
+        game, _commit = games.start(NS(), games.Request(**known, wanted="tictactoe", robot_first=True), True)
+        assert "only in words" in state.block(player(replace(game.game, last_move=time.monotonic())))
+        texts = [game.text]
+        for text in ("Középre!", "Fent balra!", "Lent jobbra!", "Lent balra!"):
+            game = humor.current_move(player(replace(game.game, over=False)), text) or game
+            texts.append(game.text)
+        texts += [games.reminder(replace(game.game, over=False))(), games._where_tictactoe(game.game)]
+        assert not any(letters.search(text) for text in texts), texts
+    assert not letters.search(" ".join(line for key, options in lines.catalog().items() if key.startswith("ttt.") and key.endswith(".small") for line in options))
 
 
 def test_the_board_games_praise_everybody_alike():
@@ -1737,3 +1752,146 @@ def test_an_open_riddle_is_not_dropped(text):
 def test_one_more_round_in_other_words(text):
     for game in (question(solved=True), memory(over=True), tictactoe(over=True)):
         assert humor.current_move(player(game), text).action in ("quiz", "game"), text
+
+
+# --- Two pairs of cards in one breath ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", ["Egy-négy a nap, kettő-öt a labda!", "Egy és négy, kettő és öt!", "Egy meg négy! Aztán kettő meg öt!", "Egy és négy, utána kettő és öt.",
+                                  "Egy és négy aztán kettő és öt", "1-4 és 2-5", "14, 25", "Az egyes és a négyes. A kettes és az ötös."])
+def test_two_pairs_in_one_breath_are_played_one_after_the_other(text):
+    both = humor.current_move(player(memory()), text)
+    assert both.action == "game_move" and both.game.found == {0, 3, 1, 4} and both.game.tries == 2, text
+    assert both.text.count("alma") == both.text.count("kutya") == 2 and has(both.text, "memory.pair") and has(both.text, "memory.streak"), both.text
+    assert not has(both.text.partition("A kettes")[0], "memory.last") and not has(both.text.partition("A kettes")[0], "memory.done")
+    second = humor.current_move(player(memory("🍎🐶🌞🍎🌞🐶")), text)
+    assert second.game.found == {0, 3} and second.game.shown == (1, 4) and has(second.text, "memory.miss.teach"), text
+    first = humor.current_move(player(memory("🍎🐶🌞🐶🍎🌞")), text)
+    assert first.game.shown == (0, 3) and not first.game.found and first.game.tries == 1 and first.game.seen == {0, 3}, text
+    assert "ötös" not in first.text
+
+
+def test_the_second_pair_can_end_the_game():
+    won = humor.current_move(player(memory(found=frozenset({2, 5}))), "Egy és négy, kettő és öt!")
+    assert won.action == "game_won" and won.game.over
+
+
+@pytest.mark.parametrize("text", ["Egy, négy, kettő, öt", "Egy, négy, öt", "Egy és négy, aztán kettő", "Egy és négy, kettő és öt, három és hat", "Egy és négy, inkább kettő és öt!", "Egy és négy? Kettő és öt?",
+                                  "Egy és négy... legyen kettő és öt!", "Egy és négy! Én kettő és öt!", "Egy és négy, vagy kettő és öt", "Egy és négy, négy és öt", "Egy és négy, kettő és kilenc"])
+def test_what_is_not_clearly_two_pairs_opens_nothing(text):
+    move = humor.current_move(player(memory()), text)
+    assert move.action in ("game_unclear", "game_talk") and not move.game.shown and not move.game.found, text
+
+
+def test_two_pairs_open_nothing_beside_an_open_or_a_found_card():
+    for game in (memory(shown=(2,)), memory(found=frozenset({1, 4}))):
+        move = humor.current_move(player(game), "Egy és négy, kettő és öt!")
+        assert move.action == "game_unclear" and (move.game.shown, move.game.found) == (game.shown, game.found)
+
+
+def test_the_model_may_pass_on_two_pairs_but_not_an_alternative():
+    both = "egy és négy, kettő és öt"
+    assert "two pairs" in state.block(player(memory(last_move=time.monotonic()))) and "two pairs" not in state.block(player(memory(shown=(0,))))
+    assert passed_on.supported(memory(), both, "Hű, várj csak, egy és négy az alma, kettő és öt meg a kutya, én emlékszem!")
+    for said in ("Egy és négy, vagy inkább kettő és öt, nem is tudom!", "Egy és négy, nem, kettő és öt!", "Egy és négy! Ne, kettő és öt!", "Egy és négy, mégis kettő és öt!", "Egy és négy. Vagyis kettő és öt."):
+        assert not passed_on.supported(memory(), both, said), said
+
+
+# --- A place said in two halves ---------------------------------------------------------------------------------------------
+
+def halves(first, *then, game=None):
+    """The last move after these sentences, each of them a turn that the server or the model answers."""
+    real = player(game or tictactoe())
+    for text in (first, *then):
+        move = humor.current_move(real, text)
+        real.active_riddle = move.game
+    return move
+
+
+@pytest.mark.parametrize("first, line, then, cell", [
+    ("Oda alulra! A sarokba!", "corner", "Jobbra!", "C3"), ("Alulra!", "row", "Jobbra!", "C3"), ("Ott fent!", "row", "Középre!", "B1"), ("Az alsó sorba!", "row", "Hát, a közepére!", "B3"),
+    ("A jobb oldalra!", "column", "Középre!", "C2"), ("Balra!", "column", "Lent!", "A3"), ("A jobb sarokba!", "corner", "A felsőbe!", "C1"), ("Fent!", "row", "Balra! Nyerek!", "A1"),
+    ("Fent!", "row", "B2!", "B2"), ("Fent!", "row", "Lent jobbra!", "C3")])
+def test_a_place_may_come_in_two_halves(first, line, then, cell):
+    asked = halves(first)
+    assert asked.action == "game_unclear" and has(asked.text, f"ttt.half.{line}") and asked.game.cells == (None,) * 9
+    move = halves(first, then)
+    assert move.action == "game_move" and move.game.cells.count("X") == 1 and move.game.cells[games.place(cell)] == "X" and move.game.offered is None
+
+
+@pytest.mark.parametrize("then", [("Képzeld, van egy kutyám!", "Jobbra!"), ("Öö...", "Jobbra!"), ("Nem alulra!", "Jobbra!"), ("Nem! Jobbra!",), ("Inkább jobbra!",), ("Inkább középre!",), ("Alulra!",),
+                                  ("Jobbra vagy balra!",), ("Fent!",), ("Mi a helyzet?", "Jobbra!"), ("Az X mellé!", "Jobbra!"),
+                                  ("Mégse! Jobbra!",), ("Bocs, tévedtem, jobbra!",), ("Rosszul mondtam! Jobbra!",)])
+def test_half_a_place_is_forgotten(then):
+    move = halves("Alulra!", *then)
+    assert move.action in ("game_unclear", "game_talk") and move.game.cells == (None,) * 9, then
+
+
+@pytest.mark.parametrize("first, then, cells", [("Alulra!", "Meggondoltam magam, középre!", "B2"), ("Balra!", "Tévedtem! Fent!", None)])
+def test_after_a_half_was_taken_back_only_the_new_words_count(first, then, cells):
+    marks = halves(first, then).game.cells
+    assert marks.count("X") == bool(cells) and (not cells or marks[games.place(cells)] == "X")
+
+
+def test_after_a_corner_the_middle_is_no_answer():
+    assert halves("Alulra, a sarokba!", "Középre!").action == "game_talk"
+
+
+def test_half_a_place_is_forgotten_after_a_move():
+    game = halves("Alulra!", "B2!", game=tictactoe(cells=(None,) * 9)).game
+    assert humor.current_move(player(game), "Jobbra!").game.cells == game.cells
+
+
+@pytest.mark.parametrize("text", ["Az jobb!", "Jobb lesz így!", "Fel!", "Fent van a macska a fán!", "Nem alulra!", "Alulra vagy fentre!", "A bal oldalon van a kutyám.", "Alulra, fáj a hasam!"])
+def test_no_half_is_heard_where_none_is_certain(text):
+    assert halves(text).action == "game_talk" and halves(text).game.offered is None
+
+
+def test_a_full_row_is_not_asked_about():
+    assert halves("Alulra!", game=tictactoe(cells=(None, None, None, None, None, None, "X", "O", "X"))).action == "game_talk"
+
+
+def test_the_model_may_pass_on_the_other_half(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    for sentence, topic, cell in (("Jobbra, ahol a süni lakik!", "jobbra", "C3"), ("Jobbra, ahol a süni lakik!", "C3", "C3"), ("Középre, ahol a süni lakik!", "középre", "B3"),
+                                  ("Nem alulra! Jobbra, ahol a süni lakik!", "C3", None), ("Ahol a süni lakik!", "C3", None)):
+        real.active_riddle = tictactoe(last_move=time.monotonic())
+        say("Alulra!")
+        play(real)
+        assert real.active_riddle.offered == ("row", 2, False)
+        say(sentence, [("start_mode", dict(kind="move", topic=topic))], "Hová tegyem?")
+        play(real)
+        cells = real.active_riddle.cells
+        assert cells.count("X") == bool(cell) and (not cell or cells[games.place(cell)] == "X"), (sentence, topic)
+
+
+@pytest.mark.parametrize("before, sentence, topic, cell", [
+    ("Fent... ott, ahol a kutyám alszik. Nem, fent!", "ablak felé! Ott, a másik... jobb!", "C1", "C1"), ("Fent, ahol a süni lakik!", "Jobbra, oda, ahol az ablak!", "fent jobbra", "C1"),
+    ("Fent, ahol a süni lakik!", "Lent jobbra, ahol az ablak!", "C1", None), ("Fent, ahol a süni lakik!", "Jobbra, ahol az ablak!", "C3", None),
+    ("Fent, ahol a süni lakik!", "Nem fent! Jobbra, ahol az ablak!", "C1", None), ("Nem fent van a süni!", "Jobbra, ahol az ablak!", "C1", None),
+    ("Fent vagy lent lakik a süni?", "Jobbra, ahol az ablak!", "C1", None), ("Fent, ahol a süni lakik!", "Nézd, ott az ablak!", "C1", None),
+    ("Ma jobb napom van!", "Fent, ahol az ablak!", "C1", None), ("Le kell mennem vacsorázni!", "Jobbra, ahol az ablak!", "C3", None), ("A jobb oldalon, tudod, ahol a süni lakik!", "Fent, ahol az ablak!", "C1", "C1"),
+    ("Balra, ahol a süni lakik!", "Két kutyám van!", "A2", None),
+    ("Fent, ahol a süni lakik!", "Középre, ahol az ablak!", "középre", "B2")])
+def test_the_model_may_join_two_halves_said_in_two_turns(talk, before, sentence, topic, cell):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    real.active_riddle = tictactoe(last_move=time.monotonic())
+    say(before, "Melyik oldalra?")
+    say(sentence, [("start_mode", dict(kind="move", topic=topic))], "Hová tegyem?")
+    play(real)
+    cells = real.active_riddle.cells
+    assert cells.count("X") == bool(cell) and (not cell or cells[games.place(cell)] == "X")
+
+
+def test_the_model_joins_no_half_from_two_turns_ago_or_before_a_move(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    for between in ("Képzeld, van egy kutyám!", "A2!", "Nem!"):
+        real.active_riddle = tictactoe(last_move=time.monotonic(), cells=(None,) * 9)
+        say("Fent, ahol a süni lakik!", "Melyik oldalra?")
+        say(between, "De jó!")
+        play(real)
+        before = real.active_riddle.cells
+        say("Jobbra, ahol az ablak!", [("start_mode", dict(kind="move", topic="C1"))], "Hová tegyem?")
+        assert real.active_riddle.cells == before, between

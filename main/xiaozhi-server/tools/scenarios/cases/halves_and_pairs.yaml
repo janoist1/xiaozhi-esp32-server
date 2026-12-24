@@ -1,0 +1,21 @@
+about: A place said in two halves and two pairs of cards said in one breath need no repetition
+owner: kids-modes
+board: true
+steps:
+  - say: Játsszunk amőbát!
+    expect: {mode: game, item: tictactoe}
+  - say: Oda alulra! A sarokba!
+    expect: {mode: game, model_calls: 0, reply: A bal vagy a jobb sarokba}
+  - say: Jobbra!
+    expect: {mode: game, model_calls: 0, reply: teszek, board_has: X}
+  - say: Játsszunk új amőbát!
+  - say: Fent, ott, ahol a kutyám alszik!
+    expect: {tools_not: board_show, reply: bal|jobb|oldal}
+  - say: Ablak felé! Ott, a másik... jobb!
+    expect: {mode: game, reply: teszek|A1|C1}
+  - say: Játsszunk inkább memóriát!
+    expect: {mode: game, item: memory}
+  - say: Egy-négy, kettő-hét!  # The second pair is turned up only after a match, and the cards are shuffled.
+    expect: {mode: game, model_calls: 0, reply: Az egyes .+ A négyes}
+  - say: Hű, várj csak, én emlékszem ám, három és öt, aztán meg hat és nyolc, azok lesznek!
+    expect: {mode: game, reply: A hármas .+ Az ötös}

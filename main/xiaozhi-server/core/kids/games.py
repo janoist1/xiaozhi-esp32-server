@@ -5,6 +5,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from core import kids
 from core.kids import library, played, quiz, remarks, wish
@@ -96,7 +97,7 @@ def _examples(game):
     if isinstance(game, TicTacToe):
         free = [i for i, cell in enumerate(game.cells) if not cell] or [4]
         one, two = random.sample(free, 2) if len(free) > 1 else free * 2
-        return dict(cell=cell_name(one), other=cell_name(two), place=_SPOTS[one])
+        return dict(cell=cell_name(one), other=cell_name(two), place=_SPOTS[one], that=_SPOTS[two])
     if isinstance(game, Memory):
         left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
         one, two = random.sample(left, 2) if len(left) > 1 else (*left, *left) if left else (1, 2)
@@ -140,6 +141,8 @@ _PLACE_FILLERS = frozenset(
 class TicTacToe(Live):
     cells: tuple = (None,) * 9
     robot_first: bool = False
+    offered: tuple | None = field(default=None, compare=False)  # ("row" or "col", its index, whether a corner): the half in our question about the other half, until the next turn
+    heard: tuple = field(default=(), compare=False)  # such halves in the last two sentences that went to the model, the older one first; None for none
 
     kind = TICTACTOE
 
@@ -152,8 +155,17 @@ def cell_name(index):
     return "ABC"[index % 3] + str(index // 3 + 1)
 
 
-def _on(index):
-    return cell_name(index) + ("-ra" if index // 3 == 2 else "-re")
+def _small(game):
+    """A child who may not know the letters, also one whose age nobody has told: the robot names the cells only in words. Older ones hear both."""
+    return game.age_unknown or (game.band or {}).get("id") == "4-6"
+
+
+def _line(game, key):
+    return f"{key}.small" if _small(game) else key
+
+
+def _on(game, index):
+    return _SPOTS[index] if _small(game) else cell_name(index) + ("-ra" if index // 3 == 2 else "-re")
 
 
 def winner(cells):
@@ -186,6 +198,49 @@ def place(text):
     return next(iter(found)) if len(found) == 1 and _PLACE_FILLERS.issuperset(rest) else None
 
 
+def _directions(text):
+    """The directions in a sentence that says nothing else, as {("row" or "col", index)}, the middle as (None, 1), else None."""
+    said = set()
+    for word in fold(text).split():
+        if side := _SIDE.get(word) or _SIDE.get(re.sub(r"(?:ra|re|ba|be|t)$", "", word)):
+            said.add(side)
+        elif _MIDDLE.fullmatch(word):
+            said.add((None, 1))
+        elif word not in _PLACE_FILLERS:
+            return None
+    return said
+
+
+def place_in(game, text):
+    """place(), or the cell that the missing half completes after our question: "Alulra!" "Balra, középre vagy jobbra tegyem?" "Jobbra!"."""
+    said = game.offered and _directions(text)
+    if not said or len(said) > 1:
+        return place(text)
+    (held, line, corner), (axis, index) = game.offered, *said
+    if axis == held or axis is None and corner or "inkabb" in fold(text).split():
+        return None
+    return line * 3 + index if held == "row" else line + index * 3
+
+
+def _ask_other_half(game, text):
+    """Our question when only a row or a side was said: "Oda alulra! A sarokba!". None when it is not certain, or was asked just now."""
+    words, said = fold(text).split(), _directions(text)
+    if not said or len(said) > 1 or (None, 1) in said:
+        return None
+    (axis, line), noun = *said, any(re.match(r"oldal|resz|sar[ok]|sor|szel", word) for word in words)
+    if not noun and {"jobb", "fel", "le"}.intersection(words) or game.offered and game.offered[:2] == (axis, line):  # "Az jobb!" only likes something.
+        return None
+    corner = any(word.startswith("sarok") for word in words)
+    if all(game.cells[line * 3 + i if axis == "row" else line + i * 3] for i in ((0, 2) if corner else (0, 1, 2))):
+        return None
+    if corner:
+        one, other = ("A bal", "a jobb") if axis == "row" else ("A felső", "az alsó")
+        ask = game.lines.say("ttt.half.corner", one=one, other=other)
+    else:
+        ask = game.lines.say("ttt.half.row" if axis == "row" else "ttt.half.column")
+    return humor.RiddleMove("game_unclear", ask, replace(game, unclear=0, offered=(axis, line, corner)))
+
+
 def reply(cells, band, rng=random):
     """The robot's cell. Small children meet a careless opponent, older ones one that can still be beaten."""
     free = [i for i, c in enumerate(cells) if not c]
@@ -204,9 +259,9 @@ def _put(cells, index, who):
     return (*cells[:index], who, *cells[index + 1:])
 
 
-def _place_beside(text):
+def _place_beside(text, read=place):
     """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
-    return _beside(text, place, lambda part: _CELL.search(part) or not _SIDE.keys().isdisjoint(part.split()))
+    return _beside(text, read, lambda part: _CELL.search(part) or not _SIDE.keys().isdisjoint(part.split()))
 
 
 def _beside(text, read, moves):
@@ -223,15 +278,21 @@ def _beside(text, read, moves):
 
 def _place_move(game, text, rng):
     counts = quiz.left_of(text)
-    index = place(counts)
+    if counts != text:
+        game = replace(game, offered=None)  # "Alulra!" "Mégse! Jobbra!": the half is taken back, too.
+    read = partial(place_in, game)
+    index = read(counts)
     if index is None:
-        index = _place_beside(counts)
+        index = _place_beside(counts, read)
+    asks, game = index is None and _ask_other_half(game, counts), replace(game, offered=None, heard=())
+    if asks:
+        return asks
     if index is None:
         if counts != text and _CELL.search(fold(text)) and not _CELL.search(fold(counts)):  # "B2! Mégse!"
             return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
         return None
     if game.cells[index]:
-        return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken.yours" if game.cells[index] == CHILD else "ttt.taken.mine", cell=cell_name(index)), replace(game, unclear=0))
+        return humor.RiddleMove("game_unclear", game.lines.say(_line(game, "ttt.taken.yours" if game.cells[index] == CHILD else "ttt.taken.mine"), cell=cell_name(index)), replace(game, unclear=0))
     cells = _put(game.cells, index, CHILD)
     if winner(cells):
         return _finish(game, "game_won", "ttt.won", cells=cells)
@@ -239,13 +300,13 @@ def _place_move(game, text, rng):
         return _finish(game, "game_draw", "ttt.draw", cells=cells)
     mine = reply(cells, game.band, rng)
     stopped = winner(_put(cells, mine, CHILD)) == CHILD
-    cells, said = _put(cells, mine, ROBOT), game.lines.say("ttt.put", cell=_on(mine))
+    cells, said = _put(cells, mine, ROBOT), game.lines.say(_line(game, "ttt.put"), cell=_on(game, mine))
     if winner(cells):
         return _finish(game, "game_lost", "ttt.lost", said, cells=cells)
     if all(cells):
         return _finish(game, "game_draw", "ttt.draw", said, cells=cells)
     game = replace(game, cells=cells, unclear=0)
-    return humor.RiddleMove("game_move", _join(said, game.lines.say("ttt.block") if stopped else "", _cue(game, "ttt.turn.teach", "ttt.turn", "ttt.remind")), game)
+    return humor.RiddleMove("game_move", _join(said, game.lines.say("ttt.block") if stopped else "", _cue(game, _line(game, "ttt.turn.teach"), "ttt.turn", _line(game, "ttt.remind"))), game)
 
 
 def _finish(game, action, key, said="", *, cells):
@@ -258,8 +319,8 @@ def _listed(names):
 
 def _where_tictactoe(game):
     parts = [f"{owner}: {_listed(held)}." for owner, who in (("A te jeleid", CHILD), ("Az enyéim", ROBOT))
-             if (held := [cell_name(i) for i, c in enumerate(game.cells) if c == who])]
-    return " ".join([*parts, game.lines.say("ttt.remind", **_examples(game))])
+             if (held := [_SPOTS[i].replace("középre", "középen") if _small(game) else cell_name(i) for i, c in enumerate(game.cells) if c == who])]
+    return " ".join([*parts, game.lines.say(_line(game, "ttt.remind"), **_examples(game))])
 
 
 # --- Memory ------------------------------------------------------------------------------------------------------------
@@ -354,6 +415,22 @@ def _card_or_picture(game, text):
     return found
 
 
+# "Egy és négy, inkább kettő és hét", "Egy és négy! Én kettő és hét!": the second pair takes the place of the first or is somebody else's.
+_WAVERS = frozenset("inkabb vagy talan legyen jo en".split())
+_BETWEEN_PAIRS = (r"[.!]+", r"[.,;:!]+", r"\b(?:aztán|azután|utána|majd)\b", r"\b(?:és|meg)\b")
+
+
+def _two_pairs(text, numbers, read):
+    """The cards of "Egy-négy az alma, kettő-hét a labda!" as two pairs, when the sentence itself falls into them, else None."""
+    if len(numbers) != 4 or len(set(numbers)) != 4 or re.search(r"\?|…|\.\.", text):
+        return None
+    for between in _BETWEEN_PAIRS:
+        parts = [(part, cards) for part in re.split(between, text.lower()) if (cards := read(part))]
+        if [len(cards) for _, cards in parts] == [2, 2] and [*parts[0][1], *parts[1][1]] == list(numbers):
+            return None if _WAVERS.intersection(fold(parts[1][0]).split()) else [tuple(n - 1 for n in cards) for _, cards in parts]
+    return None
+
+
 _AGREES = frozenset("igen jo azt az oke ok persze rendben legyen nezzuk mehet johet".split())
 
 
@@ -384,6 +461,12 @@ def _open_cards(game, text):
     unclear = lambda key, **slots: humor.RiddleMove("game_unclear", say(key, **slots), replace(game, unclear=0))  # noqa: E731
     if any(not 1 <= n <= len(game.cards) for n in numbers):
         return unclear("memory.range", count=len(game.cards))
+    if not waiting and (pairs := _two_pairs(text, numbers, lambda said: read(said) or _card_or_picture(game, said))) and game.found.isdisjoint(sum(pairs, ())):
+        first = _turn_up(game, pairs[0], going_on=True)
+        if not first.game.found > game.found:  # They have to see these cards before they choose again.
+            return first
+        second = _turn_up(first.game, pairs[1])
+        return replace(second, text=_join(first.text, second.text))
     opened = tuple(dict.fromkeys((*waiting, *(n - 1 for n in numbers))))  # A card named again is no further card: "Három! Az a három!"
     if len(opened) > 2:
         return unclear("memory.first.teach" if waiting else "memory.many")
@@ -391,13 +474,23 @@ def _open_cards(game, text):
         return unclear("memory.taken")
     # Only the open card, or "kettő és kettő" in one breath.
     twice = len(opened) == 1 and (waiting or any(len(cards_said(part, len(game.cards)) or ()) > 1 for part in re.split(r"[.,!?;:…]+", text)))
-    named = [f"{_CARDS[i + 1]} {PICTURES[game.cards[i]]}" for i in opened]
-    said = " ".join(s[:1].upper() + s[1:] + "." for s in named[len(waiting):])
+    said = _named_cards(game, opened[len(waiting):])
     if twice:  # Named once, it is open now and waits for another one.
         return humor.RiddleMove("game_unclear", _join(said, say("memory.same")), replace(game, shown=opened, unclear=0))
     if len(opened) == 1:
         return humor.RiddleMove("game_move", _join(said, _cue(game, "memory.first.teach", "memory.first", "memory.first.teach")),
                                 replace(game, shown=opened, unclear=0))
+    return _turn_up(game, opened, waiting)
+
+
+def _named_cards(game, cards):
+    named = [f"{_CARDS[i + 1]} {PICTURES[game.cards[i]]}" for i in cards]
+    return " ".join(s[:1].upper() + s[1:] + "." for s in named)
+
+
+def _turn_up(game, opened, waiting=(), going_on=False):
+    """The move with two cards. going_on: the next pair is turned up in the same breath, so nothing is said about what is left."""
+    say, said = game.lines.say, _named_cards(game, opened[len(waiting):])
     before, game = game, replace(game, tries=game.tries + 1, unclear=0, seen=game.seen | set(opened))
     if game.cards[opened[0]] != game.cards[opened[1]]:
         return humor.RiddleMove("game_move", _join(said, _miss(before, opened)), replace(game, shown=opened, streak=0))
@@ -408,6 +501,8 @@ def _open_cards(game, text):
         return humor.RiddleMove("game_won", _join(said, won, say("game.again")), replace(game, over=True))
     recalled = before.seen.issuperset(opened[len(waiting):])  # Both cards of one move, or the one said to an open card.
     praise = say("memory.streak" if game.streak > 1 else "memory.recall" if recalled else "memory.pair")
+    if going_on:
+        return humor.RiddleMove("game_move", _join(said, praise), game)
     first = not before.found
     ahead = say("memory.last") if left == 1 else f"Még {quiz.count(left)} pár van hátra." if not first and random.random() < 0.3 else ""
     return humor.RiddleMove("game_move", _join(said, praise, say("memory.done") if first else "", ahead), game)
@@ -549,9 +644,9 @@ def start(conn, wanted, viewer, *, rng=random):
         if wanted.robot_first:
             first = reply(cells, band, rng)
             game = replace(game, cells=_put(cells, first, ROBOT))
-            text = _join(lines.say("ttt.start.robot"), lines.say("ttt.put", cell=_on(first)), _cue(game, "ttt.turn.teach", "ttt.turn", "ttt.remind"))
+            text = _join(lines.say("ttt.start.robot"), lines.say(_line(game, "ttt.put"), cell=_on(game, first)), _cue(game, _line(game, "ttt.turn.teach"), "ttt.turn", _line(game, "ttt.remind")))
         else:
-            text = lines.say("ttt.start")
+            text = lines.say(_line(game, "ttt.start"))
     elif kind == MEMORY:
         cards = rng.sample(list(PICTURES), _PAIRS.get(band["id"], 6)) * 2
         rng.shuffle(cards)
@@ -607,7 +702,7 @@ def reminder(game):
         return languages.reminder(game)
     if isinstance(game, WordGame):
         return lambda: _word_reminder(game)
-    key = "ttt.remind" if game.kind == TICTACTOE else "memory.first.teach" if len(game.shown) == 1 else "memory.remind"
+    key = _line(game, "ttt.remind") if game.kind == TICTACTOE else "memory.first.teach" if len(game.shown) == 1 else "memory.remind"
     return lambda: game.lines.say(key, **_examples(game))
 
 
@@ -649,8 +744,7 @@ def route(game, transcript, *, rng=random):
     step = _place_move(game, text, rng) if isinstance(game, TicTacToe) else _open_cards(game, text)
     if step:
         return step
-    if isinstance(game, Memory):
-        game = replace(game, offered=None)
+    game = replace(game, offered=None)
     if humor._REPEAT.fullmatch(words) or _WHERE.fullmatch(words):
         return move("game_repeat", _where_tictactoe(game) if isinstance(game, TicTacToe) else _where_memory(game), game)
     if humor._waits(words):

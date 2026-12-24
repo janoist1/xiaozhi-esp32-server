@@ -1,0 +1,9 @@
+about: At fifteen "nehezebbet" brings a hard question, not the words that there is none
+owner: kids-modes
+steps:
+  - say: Tizenöt éves vagyok, kérek egy kvízt!
+    expect: {mode: quiz, model_calls: 0}
+  - say: Ez túl könnyű, nehezebbet kérek!
+    expect: {mode: quiz, reply_not: Ennél nehezebbet nem}
+  - say: Még nehezebbet!
+    expect: {mode: quiz}

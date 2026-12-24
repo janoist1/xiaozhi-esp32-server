@@ -70,7 +70,7 @@ def _move(game, said):
     from core.kids import games
 
     if isinstance(game, games.TicTacToe):
-        return games.place(said)
+        return games.place_in(game, said)
     if isinstance(game, games.Memory):
         return tuple(games.cards_said(said, len(game.cards)) or games._card_or_picture(game, said) or ()) or None
     if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
@@ -175,6 +175,11 @@ def doubts(said):
     """Whether these words deny something or do not know it."""
     words = fold(said)
     return bool(humor._UNSURE.search(words) or _DENIES.search(words) and not _HARD.search(words))
+
+
+def replaces(said):
+    """Whether these words take back or change what was said before: "Nem alulra! Jobbra!", "Inkább jobbra!"."""
+    return doubts(said) or bool(quiz.TAKES_BACK.search(said.lower()) or {"inkabb", "hanem", "megis"}.intersection(fold(said).split()))
 
 
 def right_beside(game, text):

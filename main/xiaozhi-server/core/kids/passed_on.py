@@ -3,7 +3,7 @@ for a child who only said "Unom ezt."."""
 import re
 from difflib import SequenceMatcher
 
-from core.kids import first_names, games, languages, listener as who, quiz
+from core.kids import first_names, games, languages, listener as who, quiz, remarks
 from core.utils import humor
 from core.utils.stop_phrases import fold
 
@@ -32,6 +32,7 @@ def supported(game, move, sentence):
     if _GIVES_UP.fullmatch(fold(move)):
         said = fold(_BARE_NO.sub(" ", sentence))
         return bool(_GIVES_UP.search(said)) and not _HOLDS_ON.search(said)
+    taken_back = remarks.replaces(sentence)
     sentence = _left(quiz.left_of(sentence))
     asked = game if isinstance(game, quiz.Quiz) else game.asked if isinstance(game, languages.Round) else None
     if not asked or not any("mint" in option for option in asked.options):
@@ -44,9 +45,14 @@ def supported(game, move, sentence):
                 sentence = re.sub(rf"\b(?:nem|ne|se|sem|mégsem?) (?:is )?(?:az? )?(?:(?:{parts})\b\s*)+", " nem ", sentence)
     whole, sentence = sentence, _without(_DENIED, sentence, move)
     words = fold(sentence).split()
-    if isinstance(game, games.TicTacToe) and (cell := games.place(move)) is not None:
-        return _cell_said(cell, words, "á" in re.findall(r"\w+", sentence))
+    if isinstance(game, games.TicTacToe) and (cell := games.place_in(game, move)) is not None:
+        # "Fent, ahol a kutyám alszik!" "Melyik oldalra?" "Ablak felé... jobb!", passed on as C1.
+        held = game.offered or next(iter(game.heard), None) if not taken_back else None
+        letter_a = "á" in re.findall(r"\w+", sentence)
+        return _cell_said(cell, words, letter_a) or bool(held) and _cell_said(cell, words, letter_a, held)
     if isinstance(game, games.Memory) and (numbers := games.cards_said(move, len(game.cards))):
+        if len(set(numbers)) > 2 and (taken_back or {"vagy", "vagyis"}.intersection(words)):
+            return False  # One pair or the other: they have to say which.
         return set(numbers) <= {n for word in words for n in games.card_numbers(word, len(game.cards))}
     secret = game.riddle.item if isinstance(game, games.WordGame) else game.item if isinstance(game, humor.Riddle) else None
     if secret and humor._HINT.fullmatch(humor.request_words(move)):  # "Ez nehéz" asks for one, too, but an answer must be judged.
@@ -77,6 +83,16 @@ def supported(game, move, sentence):
     if not content:
         return set(fold(move).split()) <= set(words) - humor._QUESTION
     return _named(content if asked else content[-1:], words) or len(content) > 1 and _joined("".join(content), words)  # "Piros biciklim" is not "piros alma".
+
+
+def half_said(sentence):
+    """("row" or "col", index) when the sentence names one direction and no other, else None: "Nem, fent, ahol a kutyám alszik!"."""
+    left = _left(quiz.left_of(sentence.lower()))
+    words = fold(left).split()
+    if not any(re.match(r"oldal|resz|sar[ok]|sor|szel", word) for word in words):
+        words = [word for word in words if word not in ("jobb", "fel", "le")]  # "Ma jobb napom van!"
+    sides = {side for word in words if (side := games._SIDE.get(word) or games._SIDE.get(re.sub(r"(?:ra|re|ba|be|t)$", "", word)))}
+    return sides.pop() if len(sides) == 1 and not remarks.replaces(left) and not any(map(games._MIDDLE.fullmatch, words)) else None
 
 
 def _forms(item):
@@ -161,8 +177,8 @@ def _joined(wanted, words):
     return any(SequenceMatcher(None, wanted, said).ratio() >= 0.8 for said in (*words, *map("".join, zip(words, words[1:]))))
 
 
-def _cell_said(cell, words, letter_a):
-    """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre"."""
+def _cell_said(cell, words, letter_a, held=None):
+    """The column and the row in any form: "bé... kettő", "A1-re", "a jobb felsőbe", "középre". held: the half said a turn before (TicTacToe.offered)."""
     words = games.by_the_middle(" ".join(words)).split()
     if {"fole", "folott", "ala", "alatt", "melle", "mellett"}.intersection(words):
         return False  # "B2 fölé", "az X alá": the model has to ask which one is meant.
@@ -170,12 +186,15 @@ def _cell_said(cell, words, letter_a):
         return True
     columns, rows = set(), set()
     for word in words:
-        if word in games._COLUMN and (word != "a" or letter_a):  # else the article
+        if not held and word in games._COLUMN and (word != "a" or letter_a):  # else the article
             columns.add(games._COLUMN[word])
         stem = re.sub(r"(?:ra|re|ba|be|t)$", "", word)
-        rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
+        if not held:  # "Balra!" "Két kutyám van!": only a direction completes the other half.
+            rows |= {games._ROW[form] for form in (word, stem) if form in games._ROW}
         if side := games._SIDE.get(word) or games._SIDE.get(stem):
             (columns if side[0] == "col" else rows).add(side[1])
+    if held and not (lines := rows if held[0] == "row" else columns):
+        lines.add(held[1])
     if any(map(games._MIDDLE.fullmatch, words)):  # "Fent középen": the middle is what the other word leaves open.
         both = bool(columns) == bool(rows)
         columns, rows = columns | {1} if both or not columns else columns, rows | {1} if both or not rows else rows

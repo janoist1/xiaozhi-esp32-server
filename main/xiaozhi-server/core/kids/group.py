@@ -843,8 +843,11 @@ def _own_wish(conn, group, text):
 
 def _wished(group, index, step):
     player = group.players[index]
+    if step < 0 and player.listener.hard and group.mode != "quiz":
+        step -= 1  # As in modes._wished.
     harder = replace(player, level=player.level + step)
-    return group.updated(index, level=harder.level) if harder.listener.band != player.listener.band else group
+    real = harder.listener.band != player.listener.band or group.mode == "quiz" and harder.listener.hard != player.listener.hard
+    return group.updated(index, level=harder.level) if real else group
 
 
 # --- Judged moves --------------------------------------------------------------------------------------------------------
@@ -995,8 +998,8 @@ def _memory(conn, group, plan, game):
     if not isinstance(after, games.Memory) or after.tries == game.tries:
         return replace(plan, group=group)
     text = move.text
-    if len(after.found) > len(game.found):
-        group = replace(group, pairs=group.pairs + 1)
+    group = replace(group, pairs=group.pairs + (len(after.found) - len(game.found)) // 2)
+    if not after.shown:  # Two different cards stay up; after a pair and a miss in one breath the turn is over, too.
         if after.over:
             text = _join(_without(text, after, after=("game.again",)), say("group.round"))
             group = replace(group, done=True, asked=MORE)
@@ -1062,9 +1065,9 @@ def enter(conn, services, move, mode, text, counted=None):
         group = replace(group, mode=mode, request=request, finished=0)
     index = _youngest(group, request) if request == games.MEMORY else _next(group) if group.done else group.turn
     chosen, wish = group.plays(index, request), modes._wish(text)
-    wished, note = modes._wished(conn, chosen, wish, asks=request != games.MEMORY, played=same and group.started and level.compares(text))
+    wished, note = modes._wished(conn, chosen, wish, asks=request != games.MEMORY, played=same and group.started and level.compares(text), quizzed=mode == "quiz")
     if wished.level != chosen.level:
-        group = _harder(group, index, request, wish)
+        group = _harder(group, index, request, wished.level - chosen.level if chosen.hard else wish)
     return _go(conn, services, group, note=note, named=not running)
 
 
