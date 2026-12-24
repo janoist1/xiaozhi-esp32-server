@@ -381,7 +381,8 @@ def instruction(plan):
                      "Tell that story now, starting right away.")
     rules += ["Every step must follow from the one before, and what you say about the real world must be true. Add no new ending to a "
               "traditional tale and do not explain its lesson.",
-              f"Length: at most {band['story_words']} words in all, dialogue included. Plan few scenes, so that the whole tale fits."]
+              f"Length: at most {band['story_words']} words in all, dialogue included. Plan few scenes, so that the whole tale fits. "
+              f"If they asked for a short one, at most {band['story_words'] // 2}."]
     return "\n".join(rules + ["</story>"])
 
 

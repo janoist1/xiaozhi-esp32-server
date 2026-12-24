@@ -768,6 +768,7 @@ def test_prepared_tale(conn, checked):
     assert plan.outline["origin"] == "szekely"
     modes.begin_story(conn, plan, "x")
     text = modes.instruction(conn.kids_story)
+    assert f"If they asked for a short one, at most {conn.kids_story.listener.band['story_words'] // 2}." in text
     assert plan.outline["seed"] in text and "Székelyföld" in text
     assert ask(conn, "Mesélj egy mesét a sárkányról!").outline is None
     seen = {ask(conn, "Mesélj egy mesét!").outline["id"] for _ in tales}
