@@ -47,6 +47,10 @@ except ImportError:
     phrase_learning = None
 
 LEARNED_PHRASE_LIMIT = 50
+# How far (s) the voice may reach past the text before the text counts as late, see _late(). Silero hears a voice up to 0.4 s late.
+BEHIND_PARTIAL = 0.5
+BEHIND_FINAL = 1.0  # Azure closes a sentence after 0.6 s of silence, so what it wrote reaches that much further.
+WORDLESS = 0.4  # this much voice without any text yet
 STALE_MARGIN = 0.5  # s; text that is not fresh ends a turn this long after its wait at the earliest
 
 DEFAULT_PHRASES = (
@@ -171,7 +175,10 @@ class _Turn:
     reserved_bytes: int = 0
     last_voice: float = 0.0
     speech_end: float = 0.0
+    voiced: float = 0.0  # s with a voice in it
+    speaking: bool = False  # the robot was speaking when it began
     decision: float = 0.0
+    ahead: float = 0.0  # s that the voice reached past the text at the decision
     kind: str = ""
     wait_ms: int = 0
     situation: str = ""
@@ -414,6 +421,7 @@ class ASRProvider(ASRProviderBase):
                 return
             self._turn = turn = _Turn(conn, started=now, owner=owner)
             turn.result.private = self.isolated
+            turn.speaking = getattr(conn, "client_is_speaking", False) is True
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
                 try:
@@ -429,6 +437,7 @@ class ASRProvider(ASRProviderBase):
         turn.audio_bytes += sum(map(len, frames))
         if audio_have_voice:
             turn.last_voice = now
+            turn.voiced += len(pcm_frame) / 32000
             turn.speech_end = turn.audio_bytes / 32000
             # Silero latches this flag, even if speech resumes during a long wait.
             conn.client_voice_stop = False
@@ -475,6 +484,7 @@ class ASRProvider(ASRProviderBase):
             with result.lock:
                 failed, text, covered, last_event = result.failed, result.text(), result.covered, result.last_event
                 final = bool(result.finals) and not result.partial
+                late = self._late(turn)
             if failed:
                 if await self._finish_blind(turn):
                     return
@@ -485,13 +495,23 @@ class ASRProvider(ASRProviderBase):
             self._watch_early(turn, text, final, kind)
             silence = time.monotonic() - turn.last_voice
             # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
-            # after the speech ended – the VAD hears noisy robot-mic tails longer than the words)
+            # after the speech ended – the VAD hears noisy robot-mic tails longer than the words) and is not late
             now = time.monotonic()
-            fresh = covered >= turn.speech_end - self.tolerance or (
+            fresh = covered >= turn.speech_end - self.tolerance or not late and (
                 now - last_event >= self.stable and now - turn.last_voice >= self.stable)
             if silence >= wait_ms / 1000 and (fresh or silence >= max(self.max_wait, wait_ms / 1000 + STALE_MARGIN)):
                 await self._finish(turn, kind, wait_ms)
                 return
+
+    @staticmethod
+    def _late(turn):
+        """Whether words are probably still on their way: the voice reaches clearly further than the text. Under the result's lock."""
+        result = turn.result
+        if result.partial:
+            return turn.speech_end - result.covered > BEHIND_PARTIAL
+        if result.finals:
+            return turn.speech_end - result.covered > BEHIND_FINAL
+        return result.status == "Empty" and turn.voiced >= WORDLESS
 
     def _watch_early(self, turn, text, final, kind):
         try:
@@ -585,6 +605,7 @@ class ASRProvider(ASRProviderBase):
         turn.finishing = True
         turn.decision = time.monotonic()
         turn.kind, turn.wait_ms = kind, wait_ms
+        turn.ahead = max(0.0, turn.speech_end - turn.result.covered)
         result = turn.result
         conn = turn.conn
         try:
@@ -690,6 +711,8 @@ class ASRProvider(ASRProviderBase):
 
         now = time.monotonic()
         since_previous = turn.started - self._last_end
+        # Words right behind words while the robot was still silent: the second half of a turn that was cut, and no echo.
+        second_half = self._last_word_end == self._last_end and not turn.speaking and turn.voiced >= WORDLESS
         self._last_end = now
         has_words = any(ch.isalnum() for ch in fixed or "")
         if has_words and turn.early is not None and (line := turn.early.line(turn_repair.whole(conn, fixed), now)):
@@ -698,9 +721,9 @@ class ASRProvider(ASRProviderBase):
             f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
             f"speech_from={offset or 0:.1f}s status={status if has_words else 'Empty'} "
             f"eot={turn.kind}/{turn.wait_ms}ms situation={turn.situation or '-'} "
-            f"silence={turn.decision - turn.last_voice:.2f}s: {text}"
+            f"silence={turn.decision - turn.last_voice:.2f}s ahead={turn.ahead:.1f}s: {text}"
         )
-        if not has_words and not result.failed and clip >= self.retry_min_clip and since_previous > self.echo_guard:
+        if not has_words and not result.failed and clip >= self.retry_min_clip and (since_previous > self.echo_guard or second_half):
             # Azure streaming sometimes returns nothing for real speech (seen live: the user then asked "Nem
             # hallasz?"). One REST retry on the same audio; the echo guard keeps the robot's own voice / the tail of
             # the previous turn out (those come < 2 s after a turn).
