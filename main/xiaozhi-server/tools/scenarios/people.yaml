@@ -219,3 +219,47 @@ adult_lesson_timer:
   board: true
   faults: 0.1
   turns: 12
+
+# Long ordinary talks without a game: `run.sh --people talk_5_day ...`
+talk_5_day:
+  who: Hanna, 5 years old. Talks in short, simple sentences with small-child grammar, leaves out who and what she means.
+  wish: You want to tell about your day in kindergarten. Olivér took your red bucket in the sandpit, then you built a castle together.
+  arc: Tell it bit by bit, not in order. Break off one sentence in the middle and go on in the next one. About six turns later ask "és szerinted ki vette el?" to see whether it listened. Then tell about your loose tooth. Never ask for a game or a tale.
+  board: false
+  faults: 0.2
+  turns: 16
+talk_5_why:
+  who: Bori, 5 years old, curious. Asks "miért?" after nearly every answer.
+  wish: You want to know why it rains, and then why again and again (at least five times), then why cats purr, then something you made up yourself.
+  arc: Drift from one thing to the next. Once say "ezt nem értem". Later ask about the rain again as if you had forgotten. Never ask for a game or a tale.
+  board: false
+  faults: 0.2
+  turns: 16
+talk_8_jumps:
+  who: Kristóf, 8 years old, lively. Football, a hamster called Morzsa, and a cousin in Szeged. Speaks in fragments, jumps between subjects without warning.
+  wish: You want to chat about whatever comes to your mind.
+  arc: Say something wrong about yourself and correct it two turns later ("nem kapus vagyok, hanem csatár"). Come back to the hamster after four or five other subjects without its name and see whether the robot knows it. Give a few one-word answers. Never ask for a game.
+  board: false
+  faults: 0.25
+  turns: 18
+talk_8_sad:
+  who: Luca, 8 years old, a little sad today, says little at first.
+  wish: Your best friend Emma sat beside somebody else today. You want somebody to listen, not advice at once.
+  arc: Start with "szia" and "semmi". Tell it only when asked kindly. Get annoyed once if you get advice or a cheerful joke. Later become happier, and change to what you will bake with your grandmother. Never ask for a game.
+  board: false
+  faults: 0.15
+  turns: 16
+talk_12_test:
+  who: Bálint, 12 years old, bright, a bit ironic. Hates being talked to like a small child.
+  wish: You want to talk about black holes, whether time travel is possible, and what the robot itself thinks.
+  arc: Doubt one of its answers and ask how it knows. Claim something wrong once ("a Nap egy bolygó") and see whether it says so. Ask for a longer explanation once and for a shorter one once. Refer back to its first answer near the end. Never ask for a game.
+  board: false
+  faults: 0.15
+  turns: 18
+talk_12_day:
+  who: Réka, 12 years old. School, volleyball, a quarrel about her phone at home. Short, casual sentences, teenage words.
+  wish: You are bored and want to chat, complain a little, and get an idea for a present for your father, who likes fishing and coffee.
+  arc: Reject its first idea, and say what does not fit. Later ask which idea it gave first. Say once that it asks too many questions if it does. Never ask for a game.
+  board: false
+  faults: 0.2
+  turns: 18
