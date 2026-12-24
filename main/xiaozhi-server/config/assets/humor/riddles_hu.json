@@ -6464,10 +6464,12 @@
    "accept": [
     "mosósulyok",
     "mosófa",
-    "sulykoló"
+    "sulykoló",
+    "sulykolófa",
+    "mosólapicka"
    ],
    "hints": [
-    "Lapos, nyeles fa eszköz volt.",
+    "Lapos, nyeles faeszköz volt.",
     "A neve olyan, mintha nagyon súlyos lenne."
    ],
    "explanation": "A sulyokkal a patakban ütögették ki a piszkot a vizes ruhából, amíg nem volt mosógép.",

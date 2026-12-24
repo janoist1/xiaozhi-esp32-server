@@ -254,7 +254,7 @@
   ],
   "ttt.taken.yours": [
    "{cell} már a tiéd, ott van az X-ed. Válassz egy üres mezőt!",
-   "Oda már tettél egy X-et, {cell} a tiéd. Melyik legyen a következő?",
+   "Oda már tettél egy X-et, {cell} a tiéd. Melyik legyen helyette?",
    "{cell} már megvan neked, ott áll az X-ed! Hová tegyük a következőt?"
   ],
   "ttt.taken.mine": [
