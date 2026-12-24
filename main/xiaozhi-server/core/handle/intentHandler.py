@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from core.connection import ConnectionHandler
 from core import voiceid
+from core.board import voice as board_voice  # ai-robot
 from core.portal import voice as portal_voice  # ai-robot
 from core.utils import humor, turn_record  # ai-robot: local turn observation
 from core.utils.dialogue import Message
@@ -34,6 +35,8 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
         pass
 
     if await portal_voice.handle(conn, text, speaker):  # ai-robot: signing in to the family portal
+        return True
+    if await board_voice.handle(conn, text, speaker):  # ai-robot: a QR code for the board, or removing the paired tablets
         return True
 
     # Match Hungarian before remove_punctuation_and_length removes word boundaries.

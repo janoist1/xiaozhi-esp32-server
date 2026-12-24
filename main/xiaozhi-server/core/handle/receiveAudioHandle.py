@@ -17,6 +17,7 @@ from core.handle.sendAudioHandle import send_stt_message, SentenceType
 from core.kids import board_offer, routines  # ai-robot
 from core.utils import follow_up  # ai-robot
 from core.utils import barge_in  # ai-robot
+from core.board import voice as board_voice  # ai-robot
 from core.portal import voice as portal_voice  # ai-robot
 
 TAG = __name__
@@ -59,6 +60,7 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     await routines.check(conn, have_voice)  # ai-robot: timers and timed steps
     await board_offer.check(conn, have_voice)  # ai-robot: what waits for the board
     await portal_voice.check(conn, have_voice)  # ai-robot: the sign-in number or a notice
+    await board_voice.check(conn, have_voice)  # ai-robot: a tablet has joined
     # 接收音频
     if not consent.stale(conn, turn):
         await conn.asr.receive_audio(conn, pcm_frame, have_voice)

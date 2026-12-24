@@ -18,7 +18,7 @@ Both admin endpoints use the selected `scope`. Tokens in `data/admin/board.json`
 
 ## Pairing by QR code (off by default)
 
-The robot shows a QR code, a tablet scans it and stays connected to this robot's read-only board. The private link keeps working beside it. The code on the server is ready, but nothing asks for a QR code yet: the voice command and the spoken announcement follow.
+The robot shows a QR code, a tablet scans it and stays connected to this robot's read-only board. The private link keeps working beside it. The robot needs its own device key and firmware that announces `mikrobi_board_qr`.
 
 ```yaml
 board:
@@ -32,7 +32,15 @@ It also needs a household list. If anything is missing there are no routes and n
 
 - Public: page `/tabla`, state `/tabla/api/state`, `POST /tabla/pair`, WebSocket `/tabla/live`. The code is 10 characters after `#`, works once within 3 minutes, and ends with the robot's connection. Only its hash is kept, in memory.
 - Private: with the feature on, each row of `/api/boards` has a `paired` list. POST `/api/boards/unpair` takes `{"device":…,"id":…}`, `/api/boards/unpair-all` takes `{"device":…}`. Both close the open boards at once, also when the file cannot be written; then the answer is an error and the server tries again every second.
-- `data/admin/board_pairings.json` keeps per browser the hash of its key, the assignment, a coarse name and two days. Keep `board_pairings.generations.json` alongside it: an older file, or one without its counter, brings nobody back. Five browsers per robot; one unused for 30 days gives way to a new one, and 90 days without use end a pairing.
+- `data/admin/board_pairings.json` keeps per browser the hash of its key, the assignment, a coarse name, two days, and whether the robot has announced it. Keep `board_pairings.generations.json` alongside it: an older file, or one without its counter, brings nobody back. Five browsers per robot; one unused for 30 days gives way to a new one, and 90 days without use end a pairing.
+
+At the robot (`core/board/voice.py`) the server understands these whole sentences itself, without the model, and leaves an open game, tale or lesson as it is:
+
+- **A code:** "Mutasd a táblán!", "Kérek kódot a táblához!", "Csatlakoztasd a táblát!", "Mutasd a QR-kódot!". With an open board "Mutasd a táblán!" is about a drawing and goes to the model. The server keeps the conversation open while the code lives. On firmware without the feature these sentences work as before.
+- **The news:** "Csatlakozott egy új tábla. Ha nem ti voltatok, mondd: Válaszd le a táblákat!" comes in a quiet moment. It is stored together with the new browser and comes again, at the latest in the next conversation, until it was heard to its end.
+- **Removing:** "Válaszd le a táblákat!" removes all paired browsers at once and cancels a shown code. It asks nothing back, needs no special firmware, and leaves the private link alone.
+
+The text of a code goes to the robot only in its `board_qr` message, never to the model, the voice, the history or a log.
 
 Scene and replay data stay in memory. A drawing is stored only when somebody asks for it ("Tedd el a rajzot!"): the `board_keep` tool writes its draw operation to `data/drawings/`, 50 per household, and comes with the `board_show` grant. It finds, shows and deletes them too. Before a deletion the server asks in fixed words of its own, with the child, the day and the title ("Bence tegnapi rajzának ez a címe: Cica a kertben. Biztosan töröljem?"). It deletes only when that question was heard to its end as the last thing the robot said, and the very next sentence is a clear yes within a minute. A question worded by the model never counts. The server carries out such a yes itself, before any game, lesson or model call, and says what really happened: deleted, already gone, or not possible now. Any other answer goes to the model as usual. For `board_show`, tool logs, reports and saved turn history retain only operation counts, known operation types and outcomes alongside normal call metadata. For `board_keep` the saved turn history holds the whole call and its result, so also the title, date and child's name of a drawing, like `family_memory`. They stay there after the drawing is deleted. The log has its arguments only at DEBUG level, and only the action at INFO. Spoken explanations and user messages follow the usual conversation history settings.
 
