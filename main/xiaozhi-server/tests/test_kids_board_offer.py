@@ -646,6 +646,22 @@ def test_a_lesson_offers_in_its_second_reply(home):
     assert board_offer.instruction(real, "four") == ""
 
 
+@pytest.mark.parametrize("quiz_first", [False, True])
+def test_the_turn_after_an_offer_knows_what_was_offered(home, monkeypatch, quiz_first):
+    monkeypatch.setitem(lines.catalog(), "board.offer.tale", lines.catalog()["board.offer.tale"][:1])
+    noted = lambda: "You have just offered the board" in json.dumps(home.real.llm.response_with_functions.call_args[0][1], ensure_ascii=False)  # noqa: E731
+    if quiz_first:
+        home.quiz()
+        assert has(home.solve(), "board.offer")
+    else:
+        home.say("Mesélj egy mesét!", f'Volt egyszer egy róka. Vége. {lines.catalog()["board.offer.tale"][0]}')
+    assert home.stored["robot"]["offered"]
+    home.say("De milyen tábla?", "Egy oldal képekkel.")
+    assert noted()
+    home.say("És miért kék az ég?", "Mert szórja a fényt.")
+    assert not noted()
+
+
 @pytest.mark.parametrize("request_, hour, offers", [
     ("Mesélj egy mesét!", 12, True), ("Mesélj egy mesét!", 18, True), ("Mesélj egy mesét!", 19, False), ("Mesélj egy mesét!", 5, False), ("Kérek egy esti mesét!", 12, False),
     ("Mesélj valamit elalváshoz!", 12, False), ("Mesélj egyet alvás előtt!", 12, False), ("Mesélj egy mesét!", "evening routine", False), ("Mesélj egy mesét!", "no pictures", False)])

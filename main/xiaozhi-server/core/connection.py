@@ -1929,6 +1929,8 @@ class ConnectionHandler:
                 kids_modes.with_story(self, messages)
                 if offered := board_offer.instruction(self, current_sentence_id):
                     board.with_instruction(messages, offered)
+            if offered := board_offer.just_offered(self):
+                board.with_instruction(messages, offered)
             if "start_mode" in advertised_tools and (waiting := kids_entry.waiting(self)):
                 board.with_instruction(messages, waiting)
             if not getattr(self, "story_active", False) and (varied := variety.note(self.dialogue.dialogue, getattr(self, "told_own_name", False))):

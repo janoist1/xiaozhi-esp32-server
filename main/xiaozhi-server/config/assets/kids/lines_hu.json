@@ -746,10 +746,10 @@
    "Mutatni is tudok, van hozzá egy tábla. Elég ennyi: mutasd a táblán!"
   ],
   "board.offer.tale": [
-   "Legközelebb képeket is mutathatok a meséhez, csak ennyi kell: kérjük a táblát!",
-   "A következő meséhez képeket is tudok mutatni a táblán. Elég előtte szólni: jöhet a tábla!",
+   "Legközelebb képeket is mutathatok a meséhez a táblán, tableten vagy telefonon. Csak ennyit kell mondani: kérjük a táblát!",
+   "A következő meséhez képeket is tudok mutatni a táblán, ha van nálatok tablet vagy telefon. Elég előtte szólni: jöhet a tábla!",
    "Van egy táblánk is, tableten vagy telefonon, azon képek is jöhetnek a meséhez. Legközelebb így lehet kérni: mutasd a táblán!",
-   "Ha legközelebb képeket is néznénk mese közben, elég ennyi: jöhet a tábla!"
+   "Ha legközelebb képeket is néznénk mese közben a táblán, tableten vagy telefonon, elég ennyi: jöhet a tábla!"
   ],
   "board.open": [
    "Nyissuk meg a táblát tableten, telefonon vagy számítógépen!",
