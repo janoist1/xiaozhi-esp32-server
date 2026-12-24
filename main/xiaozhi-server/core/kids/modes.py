@@ -5,13 +5,14 @@ import re
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import board_offer, boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state
+from core.kids import board_offer, boards, games, group, languages, level, library, lines, listener as who, played, quiz, routines, state, wish
 from core.utils import humor, story_mode, turn_record
 from core.utils.exit_phrases import _words
+from core.utils.stop_phrases import fold
 
 log = logging.getLogger(__name__)
 _TALE_WORDS = frozenset("meset meseket nepmeset mondat legendat mitoszt balladat tortenetet sztorit esti mondj mondanal mondana kerek kerunk olvass "
-                        "johet legyen egyik masik masikat ujat".split())
+                        "johet legyen egyik masik masikat ujat es".split())
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,7 @@ class Plan:
     waits: bool = False  # ordinary talk: what was asked for before our question can still begin
     note: str = ""  # said before the next item: that it is harder or easier now
     group: object = field(default=None, repr=False)  # the group.Group after this turn, None: as it was
+    answered: object = field(default=None, repr=False)  # the judged move of a right answer beside this wish
     unwish: bool = False  # nothing waits for the board any more
 
     @property
@@ -47,7 +49,7 @@ def pick_tale(conn, listener, text):
     """A prepared outline when the child leaves the choice to us, or only names a people or region ("magyar népmesét")."""
     if listener.adult:
         return None, None
-    rest = [w for w in _words(humor._transcript(text)).split() if w not in story_mode.NOTHING and w not in _TALE_WORDS]
+    rest = [w for w in _words(humor._transcript(text)).split() if w not in story_mode.NOTHING | _TALE_WORDS | wish.SMALL | wish.ASK and not wish.TALE.fullmatch(w)]
     pool = [t for t in library.active("tale") if t["band"] == listener.band["id"]]
     if rest:
         pool = [t for t in pool if all(_from(t, word) for word in rest)]
@@ -111,10 +113,14 @@ def _route(conn, query, speaker, move, asked):
                 quiz.requested(text) or quiz.requested(who.request_only(text))):
             move = humor.RiddleMove("quiz")
         elif move.action == "game_talk" or move.action == "ordinary" and not (playing and not playing.expired):
-            if humor.requested_tool(who.request_only(text)) == "get_riddle":
-                move = humor.RiddleMove("get_riddle")
-        if move.action == "ordinary" and not asked and (wish := board_offer.waiting(conn)) and isinstance(wish.what, games.Request) and level.wanted(text) and quiz.goes_on(text):
-            move = humor.RiddleMove("game", game=games.Request(wanted=wish.what.wanted, robot_first=wish.what.robot_first))  # "Nehezebbet!", for the game that waits.
+            if tool := humor.requested_tool(text) or humor.requested_tool(who.request_only(text)):
+                move = humor.RiddleMove(tool)
+                plan = replace(plan, move=move)
+        if move.action == "ordinary" and not asked and not story and (named := _named(conn, text)):
+            move = humor.RiddleMove("game", game=games.Request(wanted=named)) if named in games.NAMES else humor.RiddleMove(named)
+            plan = replace(plan, move=move)
+        if move.action == "ordinary" and not asked and (wanted := board_offer.waiting(conn)) and isinstance(wanted.what, games.Request) and level.wanted(text) and quiz.goes_on(text):
+            move = humor.RiddleMove("game", game=games.Request(wanted=wanted.what.wanted, robot_first=wanted.what.robot_first))  # "Nehezebbet!", for the game that waits.
         if move.action == "ordinary" and not asked and not story and (done := state.wants_next(conn, text)):
             move = humor.RiddleMove("quiz") if isinstance(done, quiz.Quiz) else humor.RiddleMove("game", game=games.again(done))
         if move.action in ("ordinary", "wrong", "unclear", "quiz_unclear", "game_talk"):
@@ -146,6 +152,13 @@ def _route(conn, query, speaker, move, asked):
     except Exception as exc:
         log.warning("Age lookup skipped (%s)", type(exc).__name__)
         return plan  # Never cost the child the riddle or the tale.
+
+
+def _named(conn, text):
+    """The mode of a bare name ("Memóriát!"), when nothing else is open and the last question allows it. Never of a yes to an offer of the model: the
+    history would still end with its offer, and the model would start the mode again after its end."""
+    words = "" if "?" in text else humor.request_words(who.request_only(text) or text)
+    return kind if (kind := wish.bare(words)) and languages.fits(conn, kind) else None
 
 
 _TURN_TAKING = re.compile(r"\b(?:en|is|de|most|engem|minket|nekem|kerdezz(?:el)?|mondj|valamit?|nagyon|konny\w+|nehez\w*|jovok|jojjek|kovetkezem|szeretnek|akarok|jatszani)\b")
@@ -181,9 +194,9 @@ def resume(conn, services, asked, reply):
     return Plan(start, listener, lead=reply.lead, note=note)
 
 
-def enter(conn, services, move, mode, listener, text):
+def enter(conn, services, move, mode, listener, text, counted=None):
     """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
-    if found := group.enter(conn, services, move, mode, text):
+    if found := group.enter(conn, services, move, mode, text, counted):
         return found
     game = move.game.wanted if mode == "game" else ""
     listener = group.listener(conn, listener, text, game)

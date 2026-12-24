@@ -143,8 +143,12 @@ Scenarios: `group_*`.
 
 Two ways lead to the same mode:
 
-1. **Plain requests** ("Játsszunk amőbát!") are recognised by the server, without the model (`modes.route`). Do not grow its word lists for new wordings.
-2. **Everything else** reaches the model ("Egy amőbát.", "amővel", "Az angol"), which has one tool, `start_mode`: kind, and language, topic or minutes if
+1. **Plain requests** ("Játsszunk amőbát!", "kérek egy amövert", "szia robi mondjál egy viccet") are recognised by the server, without the model
+   (`modes.route`). One rule for all games, the quiz, riddles, jokes and tales (`core/kids/wish.py`): the stem of the mode's name, a wish, and only small
+   words beside them; any other word leaves the sentence to the model. A bare name ("Memóriát!", "Matekot!") counts
+   only when nothing is open and the very last thing the robot said allows it, the server's own replies included (`spoken_history.last_reply`). A yes to an
+   offer of the model ("Kvízezni szeretnél?" - "Igen, azt!") is for the model: otherwise its history ends with the offer, and it starts the mode again later. Do not grow the lists for single wordings.
+2. **Everything else** reaches the model ("Az angol", "Gondolj egy szóra!"), which has one tool, `start_mode`: kind, and language, topic or minutes if
    the child said them. `connection._handle_function_result` starts the mode in the same turn through `modes.enter`,
    the code of the first way, so questions, board and rules are the same. Costs one model call at the start and none after that.
 
@@ -208,8 +212,10 @@ robot offers another round.
   A move among other words ("Jó, akkor B2! Az a legjobb.") comes back from the model as `start_mode` kind `move` with the move alone; the server judges
   it like any other, and the model does not learn the result. It must be in the child's own sentence, also when slightly misheard
   (`core/kids/passed_on.py`), so the model cannot solve anything for the child. A refused move takes the tool away for the rest of the turn.
-  After a turn of the model a bare "igen" or "nem" goes to the model again, since it answers its question. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
-  or another mode replaces the open game. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
+  With a question beside it, also in a language round, the model speaks the result together with an answer (`state.answers_remark`).
+  A reason beside the answer ("A tibeti, mert tanultuk!") changes nothing, so the server judges it (`remarks.without_reason`).
+  After a turn of the model a bare "igen" or "nem" goes to the model again, since it answers its question. The server must not answer it: its replies in a game are not in the history, so a second "Unom." would look like a repeated one and end the game. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
+  or another mode replaces the open game. A right answer beside that wish (the argument `answer`; `topic` is only a subject) is confirmed first and counts like any other. It must stand on its own in the sentence (`remarks.right_beside`); after a doubt, a second guess or a mere mention nothing is confirmed. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
 - **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
   few words after two drawings in a row. Not for tales.
 - **Waiting for the model:** the eyes think as soon as a turn goes to the model (`core/utils/thinking_look.py`), until the reply's own emotion, its

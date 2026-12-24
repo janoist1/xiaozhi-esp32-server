@@ -1,0 +1,13 @@
+about: A yes starts what the robot has offered, and a later one does not start again what the child has ended
+owner: kids-modes
+board: true
+steps:
+  - say: Nyolc éves vagyok.
+  - say: "Kérlek, most csak ennyit kérdezz tőlem: Amőbázni szeretnél?"
+    expect: {mode: none, reply: 'Amőbázni szeretnél\?'}
+  - say: Igen, azt!
+    expect: {mode: game, item: tictactoe}
+  - say: Kilépek.
+    expect: {model_calls: 0}
+  - say: Jó.
+    expect: {mode: none, reply: \w}

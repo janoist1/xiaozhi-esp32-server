@@ -153,7 +153,7 @@
   "memory.streak": [
    "Megint egy pár!",
    "Nahát, itt egy újabb pár!",
-   "Hű, megint egy pár, de ügyes vagy!",
+   "Hű, megint egy pár, szép sorozat!",
    "Ez is egy pár, belejöttél!",
    "Nézd, még egy pár!",
    "Ez is egy pár, egyre több megvan!"
@@ -168,11 +168,11 @@
   ],
   "memory.won": [
    "Megvan az összes pár! Pontosan {tries} próbálkozás kellett hozzá.",
-   "Kész, minden kártya megfordult! Összesen {tries} próbálkozás volt, és végig szépen figyeltél.",
+   "Kész, minden kártya megfordult! Összesen {tries} próbálkozás volt.",
    "Minden kép megtalálta a párját! Számoltam ám, {tries} próbálkozás kellett hozzá.",
    "Ez volt az utolsó pár, mindet megtaláltad! Nálam {tries} próbálkozás jött ki.",
    "Hurrá, minden kártya megfordult, nincs több rejtett pár! Ehhez {tries} próbálkozás kellett, meg jó sok figyelem.",
-   "Sikerült, minden pár előkerült! Ehhez {tries} próbálkozás kellett, és végig kitartottál."
+   "Sikerült, minden pár előkerült! Ehhez {tries} próbálkozás kellett."
   ],
   "memory.won.quick": [
    "Máris megvan mind! Alig kellett próbálkoznod, úgy megjegyezted a képeket.",
@@ -212,9 +212,9 @@
    "Ugyanazt nem tudom kétszer felfordítani. Adj mellé egy másikat!"
   ],
   "ttt.start": [
-   "Te vagy az X, én az O, és te kezdesz. Mondj egy betűt és egy számot, például azt, hogy B2!",
+   "Te vagy az X, én az O, és te kezdesz. Hová tegyem az X-et? Mondhatod így: középre, vagy így: B2!",
    "Tiéd az X, enyém az O, és te lépsz először! Hová tegyem? A tábla közepe például B2.",
-   "Kezdj te, úgy izgalmasabb! X-et kapsz, nekem marad az O, a mezőt pedig így kérd: B2.",
+   "Kezdj te, úgy izgalmasabb! X-et kapsz, nekem marad az O. Az első helyet kérheted így: B2, vagy így: középre.",
    "Az O az enyém, az X a tiéd, és tiéd a kezdés is. Minden mezőnek neve van, a középsőé például B2."
   ],
   "ttt.start.robot": [
@@ -225,8 +225,8 @@
   ],
   "ttt.turn.teach": [
    "Te jössz! Mondd a mező betűjét és számát, például azt, hogy {cell}!",
-   "Most te teszel. Hová kerüljön az X, mondjuk {on}?",
-   "Rajtad a sor! Elég egy betű meg egy szám, ilyesmi: {cell}.",
+   "Most te teszel. Hová kerüljön az X? Mondjuk {place}?",
+   "Rajtad a sor! Mondhatod így: {cell}, vagy egyszerűen így: {place}.",
    "Hová tegyem az X-edet? Úgy mondd, mint egy címet: {cell} vagy {other}."
   ],
   "ttt.turn": [
@@ -252,11 +252,15 @@
    "Bocsi, ezt el kellett állnom!",
    "Figyelek ám, jó terv volt!"
   ],
-  "ttt.taken": [
-   "Sajnos {cell} már foglalt. Keress egy üres mezőt!",
-   "Ott már ül valaki, {cell} foglalt. Melyik legyen helyette?",
-   "Hoppá, {cell} már nem üres. Hová tegyem inkább?",
-   "Oda már nem férek be, {cell} foglalt! Válassz egy olyat, ami még üres."
+  "ttt.taken.yours": [
+   "{cell} már a tiéd, ott van az X-ed. Válassz egy üres mezőt!",
+   "Oda már tettél egy X-et, {cell} a tiéd. Melyik legyen helyette?",
+   "{cell} már megvan neked, ott áll az X-ed! Hová tegyük a következőt?"
+  ],
+  "ttt.taken.mine": [
+   "{cell} már az enyém, ott van egy O. Keress egy üres mezőt!",
+   "Oda már én tettem egy O-t, {cell} foglalt. Melyik legyen helyette?",
+   "Hoppá, {cell} már az enyém! Válassz egy olyat, ami még üres."
   ],
   "ttt.won": [
    "Három X egy sorban, te nyertél!",
@@ -285,8 +289,8 @@
    "Mondj egy betűt A-tól C-ig, meg egy számot egytől háromig! Például azt, hogy {cell}.",
    "Minden mezőnek van neve, a középsőé B2. Melyikre tegyem az X-et?",
    "Egy betű és egy szám kell nekem, mondjuk {cell}. Te melyiket választod?",
-   "Hová tegyem az X-et? A sarkok neve például A1, A3, C1 és C3.",
-   "Úgy találok oda, ha megmondod a mező nevét, például {cell}."
+   "Hová tegyem az X-et? Mondhatod úgy is, hogy {place}.",
+   "Úgy találok oda, ha megmondod, hol van, például {place}."
   ],
   "word.miss": [
    "Nem erre gondoltam.",
@@ -512,7 +516,7 @@
   ],
   "memory.recall": [
    "Ez egy pár, erre jól emlékeztél!",
-   "Ez egy pár, ügyesen megjegyezted!",
+   "Ez egy pár, jól megjegyezted!",
    "Ez egy pár, és te tudtad, hol van!",
    "Ez egy pár, nem felejtetted el, hol van!"
   ],

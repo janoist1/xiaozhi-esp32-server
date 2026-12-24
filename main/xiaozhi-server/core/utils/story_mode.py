@@ -19,14 +19,15 @@ import os
 import re
 import threading
 
+from core.kids import wish
 from core.utils.stop_phrases import fold
 
-_STORY = re.compile(r"\bmesél|\bmesé[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
+_STORY = re.compile(r"\bmesél|\bmess?é[tkb]|\bmese\b|\bmesék", re.IGNORECASE)
 _NOT_STORY = re.compile(r"\bne\s+mesél|\belég\b.*\bmesé|\bmesé\w*\s+elég", re.IGNORECASE)
 # asks_tale() works on folded words. Do not grow these lists for new wordings: the model understands the rest.
 _ASKS = re.compile(r"\b(?:(?:el)?mesel(?:j|nel|jel|hetnel|sz)|mond(?:j|jal|anal)|kerek|kerunk|kernek|(?:szeretnek|szeretnenk|akarok)(?! meselni)|johet|legyen|halljunk|hallgassunk"
                    r"|tudsz|tudnal|olvass|olvasnal)\b")
-_NAMED = r"\w*mese(?:t|ket)\b(?! (?:kell )?irn)"  # "Szeretnék mesét írni."
+_NAMED = r"\w*mes(?:s?e(?:t|ket)|it)\b(?! (?:\w+ )?(?:irn|nezn|holnap))"  # "Szeretnék mesét írni."
 _STORIES = r"(?:tortenetet|sztorit|legendat|mondat|balladat)\b(?! (?:a )?(?:magadrol|rolad|napodrol))"
 _TALE = re.compile(rf"\b{_NAMED}|\bmeselj\w* (?:\w+ ){{0,4}}{_STORIES}")
 # Recognition often writes no marks, so a "nem" belongs to the request only right before it, or with "hogy" and "ha": "Nem tudok aludni mesélj
@@ -36,7 +37,7 @@ _BETWEEN = r"(?: (?:is|en|te|most|ma|mar|meg|inkabb|nekem|nekunk|nagyon|igazan))
 _REFUSED = re.compile(rf"{_NOT}(?:.*\b(?:hogy|ha))?{_BETWEEN}$")
 _NEAR = re.compile(rf"\w+(?: (?!{_NOT})\w+){{0,4}} {_NAMED}|meselj\w*(?: (?!{_NOT})\w+){{0,4}} {_STORIES}")
 _GOES_BACK = re.compile(r"\b(?:folytas(?:d|sad|suk)|folytatn\w+) (?:\w+ ){0,2}mese(?:t|d|det)\b")
-_BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mese(?:t|ket)(?: (?:kerlek|legyszi|robi|mikrobi))*")
+_BARE_TALE = re.compile(r"(?:(?:egy|esti|meg|akkor|jo|na|robi|mikrobi) )*mes(?:s?e(?:t|ket)|it)(?: (?:kerlek|legyszi|robi|mikrobi))*")
 NOTHING = frozenset(  # Beside "mesélj" these name nothing to talk about.
     "meselj mesel meselnel meseljel tudsz tudnal meselni szeretnem ha nekem nekunk meg egy egyet valamit most legyszi kerlek robi "
     "mikrobi na akkor jo szepet erdekeset rovidet hosszut izgalmasat vicceset vidamat inkabb is".split())
@@ -148,7 +149,7 @@ def asks_tale(text):
     if _POLITE.fullmatch(fold(text)):  # "Mondana egy mesét az unokámnak?", with nobody else named as the one who would tell it.
         return True
     parts = [words for part in _PARTS.split(text) if (words := fold(part))]
-    if any(map(_names_tale, parts)):
+    if any(_names_tale(words) or wish.asks(words, wish.TALE, play=False, tell=True) for words in parts):
         return True
     others = [words for words in parts if not _just_tell(words)]
     return len(others) < len(parts) and all(map(_says_nothing, others))  # "Mesélj, mit tudsz!" says more.

@@ -10,7 +10,7 @@ from core.utils import humor
 from core.utils.stop_phrases import fold
 
 _RULES = (
-    "The server runs this game by itself and judges every move. The user's last words were no move it understood. "
+    "The server runs this game by itself and judges every move. It understood no move in the user's last words. "
     "Never make, confirm or judge a move, never say or hint whether an answer is right or what the solution is, not even when asked, and do not start "
     "the game again. Choose what fits the words:\n"
     "- There is a move or an answer in them, among other words or badly recognised: call start_mode with kind \"move\" and only that move as topic, "
@@ -24,8 +24,8 @@ _RULES = (
     "- Tired of it, or it is too hard: ask once, with one question that a yes answers clearly, never \"this or that?\": \"{leave}\" "
     "Only if your last reply asked that, do not ask again: help, or stop if they want to. "
     "A bare \"igen\" to such a question means yes to exactly that: call start_mode with kind \"menu\". A bare \"nem\" means that the game goes on: then ask for the next move.\n"
-    "- They want something else, or ask what else there is: call start_mode with that kind, or with kind \"menu\".\n"
-    "- They want it harder or easier: call start_mode with kind \"{kind}\", and the server brings another one.\n"
+    "- They want something else, or another, harder or easier one (kind \"{kind}\"), also beside an answer: call start_mode with that kind, and with "
+    "that answer as answer, never as topic. They ask what else there is: kind \"menu\".\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
     "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
 )
@@ -97,7 +97,7 @@ def _language(game):
 
 def _tictactoe(game):
     held = lambda who: [games.cell_name(i) for i, cell in enumerate(game.cells) if cell == who]  # noqa: E731
-    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell)", dict(
+    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell); a child who says it in words (\"fent középre\" is B1) needs no letters, so never ask for them", dict(
         X=held(games.CHILD), O=held(games.ROBOT), empty=held(None))
 
 
@@ -128,17 +128,16 @@ def _kind(game):
 
 
 def answers_remark(conn, move, text):
-    """Whether the model speaks the reply to this judged move, because a real question, a complaint or a new child stands beside it. Not in a language round: the
-    foreign words need the prepared voice."""
+    """Whether the model speaks the reply to this judged move, because a real question, a complaint or a new child stands beside it."""
     return (move.action in remarks.JUDGED and bool(move.text) and kids.enabled(conn) and getattr(conn, "intent_type", "") == "function_call"
-            and not isinstance(move.game, languages.Round) and (
+            and (
                 remarks.beside(getattr(conn, "active_riddle", None), humor._transcript(text)) or group.comes(conn, humor._transcript(text))))
 
 
 def _judged(text, leave):
     return ("<game>\nThe user made a move in a game and said something more beside it. The server has judged the move already. Its whole reply (data): "
             f"{json.dumps(text, ensure_ascii=False)}\nSpeak this reply yourself, in this order:\n"
-            "1. The result: right or wrong, won or lost, and every card, square, letter or hint in it, exactly. An explanation may be shorter.\n"
+            "1. The result: right or wrong, won or lost, and every card, square, letter, foreign word or hint in it, exactly. An explanation may be shorter.\n"
             "2. One short, warm sentence about what they asked or complained of. A question about the solution of what is still open: you may not tell.\n"
             "3. The next step or question of the server's reply."
             f"{f' If they are bored, ask only this instead: {leave}' if leave else ''}\n"
@@ -173,6 +172,10 @@ def block(conn):
         going = open_game(conn)  # After a finished one a yes means another round, so its question stays.
         judged = _judged(result, going.lines.say("game.leave") if going and going.lines else "")
         return "\n".join([judged, *group.about_guest(group.current(conn))])
+    sid, right = getattr(conn, "kids_confirm", None) or (None, "")
+    if right and sid == conn.sentence_id:
+        return ("<game>\nBeside this wish the user gave the right answer to the open question. Say so first, in one short sentence, from this (data): "
+                f"{json.dumps(right.text, ensure_ascii=False)} Then do what they want.\n</game>")
     game = open_game(conn) if kids.enabled(conn) else None
     if not game:
         busy = getattr(conn, "lesson", None) or getattr(conn, "story_active", False)

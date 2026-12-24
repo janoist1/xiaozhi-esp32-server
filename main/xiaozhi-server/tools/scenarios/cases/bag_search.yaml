@@ -1,0 +1,11 @@
+about: '"Látod a táskát?" is about the LED bag, which only Bluetooth finds; what stands in front of the robot is for the camera'
+owner: product
+steps:
+  - say: Látod a táskát?
+    expect: {tools: self_bag_scan, tools_not: self_camera_take_photo}
+  - reconnect: true
+  - say: Itt van a táskám, látod?
+    expect: {tools: self_bag_scan, tools_not: self_camera_take_photo}
+  - reconnect: true
+  - say: Mit látsz magad előtt?
+    expect: {tools: '\*\*\*', tools_not: self_bag_scan}  # The history hides the name of the camera tool.

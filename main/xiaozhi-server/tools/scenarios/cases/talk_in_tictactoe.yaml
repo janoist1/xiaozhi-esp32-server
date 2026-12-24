@@ -5,15 +5,15 @@ steps:
   - say: Tízéves vagyok. Játsszunk amőbát!
     expect: {mode: game, item: tictactoe, model_calls: 0}
   - say: Mit kell csinálni?
-    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: '[ABC][123]|betű|mező'}
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: '[ABC][123]|betű|mező|közép|három'}
   - say: B2.
     expect: {mode: game, model_calls: 0, reply: teszek}
   - say: Nem értem.
     expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', new_opening: true}
   - say: B2.
-    expect: {mode: game, model_calls: 0, reply: foglalt|nem üres}
+    expect: {mode: game, model_calls: 0, reply: foglalt|az enyém|a tiéd|megvan neked}
   - say: Kilenc.
-    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: 'betű|mező|[ABC][123]'}
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: 'betű|mező|[ABC][123]|közép|fent|lent|hol|hová|melyik'}
   - say: Holnap megyünk a nagymamához!
     expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: mam|örül|jó}
   - say: Hmm...

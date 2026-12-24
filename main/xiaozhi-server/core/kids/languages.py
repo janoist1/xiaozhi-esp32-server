@@ -10,10 +10,10 @@ from dataclasses import dataclass, field, replace
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import games, library, listener as who, played, quiz
+from core.kids import games, library, listener as who, played, quiz, wish
 from core.kids.lines import of as lines_of
 from core.learning import phrases
-from core.utils import humor
+from core.utils import humor, spoken_history
 from core.utils.stop_phrases import fold
 from plugins_func.functions import family_core
 
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 KIND = "language"
 _ASK_LANGUAGE = "Angolul vagy németül tanuljunk?"
 _REVERSED = ("10-13", "14-16")  # These also pick the foreign word by position.
-_NAMES = {"en": re.compile(r"\b(?:angol(?:ul|t|ra|oz\w*)?|englisch|english)\b"), "de": re.compile(r"\b(?:nemet(?:ul|et|re|ez\w*)?|deutsch)\b")}
+_NAMES = {"en": re.compile(r"\b(?:angol(?:ul|t|ra|os(?:at)?|oz\w*)?|englisch|english)\b"), "de": re.compile(r"\b(?:nemet(?:ul|et|re|ez\w*)?|deutsch)\b")}
 _ANY = re.compile(r"\b(?:(?:idegen ?)?nyelv(?:et|eket|ul)|idegen szavakat)\b")
 _ASK = frozenset("tanuljunk tanulni tanulhatnank tanulhatunk tanulnal tanits tanitanal gyakoroljunk gyakorolni jatsszunk kerek kerunk johet angolozzunk "
                  "nemetezzunk angolozni nemetezni".split())
@@ -75,7 +75,7 @@ def _named(words):
 
 def requested(text):
     """"language:en" for "tanuljunk angolul", "language" when none is named, None for anything else, also for homework."""
-    words = humor.request_words(humor._transcript(text))
+    words = wish.short(humor.request_words(humor._transcript(text)))
     lang, rest = _named(words)
     if not lang:
         rest, count = _ANY.subn(" ", words)
@@ -100,20 +100,39 @@ def _switch(text):
     return lang if lang and set(rest.split()) <= _FILLERS else ""
 
 
-_BARE = re.compile(r"\b(?:angolul|nemetul)\b")
-_OPEN_QUESTION = re.compile(r"\b(?:mit (?:szeretnel|csinaljunk|jatsszunk|tanuljunk)|mihez van kedved|miben segit\w*|tanuljunk)\b")
+_BARE = re.compile(r"\b(?:angolul|nemetul)\b|\blegyen (?:\w+ ){0,2}angol(?:os)?\b")  # "legyen német" sounds like "nemet".
+_OPEN_QUESTION = re.compile(  # The whole question: not "Mit szeretnél a születésnapodra?".
+    r"(?:(?:na|jo|szia|akkor|most|es|szoval|hat|ma) )*(?:mit (?:szeretnel|szeretnetek|csinaljunk|jatsszunk|tanuljunk)(?: (?:most|ma|inkabb|velem|egyutt|jatszani|csinalni|tanulni))*"
+    r"|mihez (?:van|lenne) (?:most |ma )?kedved(?: most| ma)?|miben segit\w*(?: (?:most|ma|neked))*|(?:(?:angolul|nemetul|vagy) ){1,3}tanuljunk)")
 
 
 def bare(conn, text):
     """"language:en" for "Angolul!" or "Angolul szeretnék!", when nothing is open that it could belong to; else the model decides."""
     lang = "" if "?" in text or not _BARE.search(fold(text)) else _switch(text)
-    waiting = (getattr(conn, name, None) for name in ("active_riddle", "kids_question"))
-    if not lang or getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or any(one and not one.expired for one in waiting):
-        return None
-    messages = getattr(getattr(conn, "dialogue", None), "dialogue", ())
-    last = next((m.content for m in reversed(messages) if m.role == "assistant" and isinstance(m.content, str) and m.content), "")
-    asked = re.findall(r"[^.!?…]*\?", last)
-    return f"{KIND}:{lang}" if not asked or _OPEN_QUESTION.search(fold(asked[-1])) else None
+    return f"{KIND}:{lang}" if lang and fits(conn) else None
+
+
+def idle(conn):
+    """Whether nothing is open that a word or two could belong to. A finished game has only offered another round."""
+    from core.kids import state
+
+    game, question = (getattr(conn, name, None) for name in ("active_riddle", "kids_question"))
+    return not (getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or game and not game.expired and not state.finished(game)
+                or question and not question.expired)
+
+
+def fits(conn, kind=""):
+    """Whether the bare name of a mode is a wish now: as the first words, or after a question that leaves the choice open or names the mode.
+    After anything else ("Mit játszottatok az oviban?", "Mesélj, mi volt ma!") it may be an answer."""
+    if not idle(conn) or (said := spoken_history.last_reply(conn)) is None:
+        return False
+    if not said:  # A new connection. The conversation may go on from before.
+        messages = getattr(getattr(conn, "dialogue", None), "dialogue", ())
+        said = next((m.content for m in reversed(messages) if m.role == "assistant" and isinstance(m.content, str) and m.content
+                     and not getattr(m, "is_temporary", False)), "")
+    if not (asked := re.findall(r"[^.!?…]*\?", said)):
+        return not said or not getattr(conn, "turn_count", 0)  # A greeting.
+    return bool(_OPEN_QUESTION.fullmatch(last := fold(asked[-1]))) or bool(kind) and wish.names(last, kind)
 
 
 def is_request(wanted):

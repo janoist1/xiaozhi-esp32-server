@@ -246,6 +246,8 @@ def overheard(conn, services, text, speaker):
 
 
 _HELLO = r"(?:szia|sziasztok|szervusz|hello|hali|hallo|jo (?:reggelt|napot|estet)|robi|mikrobi|en)"
+# The recogniser often leaves out the marks: "szia robi mondj egy viccet", "hét éves vagyok és kérek egy mesét".
+_LEAD = re.compile(rf"^(?:(?:szia|sziasztok|szervusz|hell[oó]|hal+[ií]|hall[oó]|j[oó] (?:reggelt|napot|est[eé]t)|mikrobi|robi)\s+)*(?:(?:\w+ )?\w+ [eé]ves vagyok(?: [eé]s)?\s+)?", re.I)
 _INTRODUCTION = re.compile(rf"(?:{_HELLO} )*(?:{_HELLO}|(?!nem )(?:\w+ )?\w+ vagyok|(?:az? )?(?:en )?nevem (?:\w+ )?\w+|(?:\w+ )?\w+n[ae]k hivnak)")
 
 
@@ -254,9 +256,10 @@ def request_only(text, marks=False):
     says nothing about anybody. marks: with the signs behind the parts, as they were."""
     if found := _whom(text, kids.names()):
         return found[1]
-    parts = [(part.strip(), sign) for part, sign in re.findall(r"([^,.!?;]+)([,.!?;]*)", text) if part.strip()]
+    said = [(part.strip(), sign) for part, sign in re.findall(r"([^,.!?;]+)([,.!?;]*)", text) if part.strip()]
+    parts = [(part if _INTRODUCTION.fullmatch(_words(part)) else _LEAD.sub("", part) or part, sign) for part, sign in said]
     rest = [(part, sign) for part, sign in parts if find_age(part) is None and find_grade(part) is None and not _INTRODUCTION.fullmatch(_words(part))]
-    if len(rest) == len(parts):
+    if rest == said:
         return ""
     return " ".join(part + sign for part, sign in rest) if marks else ", ".join(part for part, _ in rest)
 
@@ -650,7 +653,7 @@ def age_in(text, name=""):
     """The (age, grade) of the speaker, or of the named child, in a sentence that says more: "Hat, de a húgom négy.". Behind words about
     somebody or something else ("Van egy kutyám, hét éves.") only the first person counts, and of two ages none."""
     found, elsewhere = set(), False
-    for part in filter(str.strip, re.split(r"[.,!?;:]+", text)):
+    for part in filter(str.strip, re.split(r"[.,!?;:]+|\b(?:de|és(?! fél))\b", text, flags=re.I)):
         words = _words(part)
         said, own = understood(re.sub(r"^\s*(?:hanem|de|és|vagy)\b", "", part, flags=re.I)), _FIRST_PERSON.search(words)
         if _OTHER.search(words) or not said and not own:

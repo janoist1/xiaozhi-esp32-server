@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import library, played, quiz, remarks
+from core.kids import library, played, quiz, remarks, wish
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -19,14 +19,7 @@ ANOTHER_TIME = "Rendben, akkor máskor játszunk."
 IDLE_SECONDS = 300
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.
 
-_NAMED = {
-    WORD: re.compile(r"\b(?:szo ?kitalalo\w*|szo ?talalo\w*|akasztofa\w*|talald ki a szot)\b"),
-    MEMORY: re.compile(r"\b(?:memoria\w*|memory\w*|parkereso\w*)\b"),
-    TICTACTOE: re.compile(r"\b(?:amoba\w*|ti[ck]k? ?ta[ck]k? ?to[e]?\w*|iksz ?ot?)\b"),
-}
-_ASK = frozenset("jatsszunk jatszunk jatszhatnank jatszhatunk jatszani jatszanal kerek kerunk johet legyen inditsd inditsunk kezdjunk".split())
-_ASK_FILLERS = _ASK | frozenset("a az egy egyet meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk "
-                                "jatek jatekot jatekkal kicsit masik uj valami valamit lehetne lehet is ujra tudsz tudunk".split())
+_NAMED = {kind: wish.NAMES[kind] for kind in (WORD, MEMORY, TICTACTOE)}
 _ONCE_MORE = frozenset("jatsszunk jatszunk jatszanek jatszom jatszok kezdjuk kezdhetjuk ujra megint egyszer kor kort uj menet jatekhoz nekifutunk nekifussunk fussunk "
                        "futunk neki gyerunk szivesen veled".split())
 _MENU = re.compile(r"(?:(?:na|jo|gyere|akkor|hat|most|unatkozom) )*(?:jatsszunk|jatszunk|jatszhatnank|(?:szeretnek|akarok) jatszani)"
@@ -85,12 +78,7 @@ class Offer(Live):
 def requested(text):
     """The game asked for in a plain request: "játsszunk amőbát", "memóriát kérek"."""
     words = humor.request_words(humor._transcript(text))
-    for kind, name in _NAMED.items():
-        rest, count = name.subn(" ", words, count=1)
-        rest = set(rest.split())
-        if count and rest & _ASK and rest <= _ASK_FILLERS:
-            return kind
-    return None
+    return next((kind for kind, name in _NAMED.items() if wish.asks(words, name)), None)
 
 
 def menu_requested(text):
@@ -108,7 +96,7 @@ def _examples(game):
     if isinstance(game, TicTacToe):
         free = [i for i, cell in enumerate(game.cells) if not cell] or [4]
         one, two = random.sample(free, 2) if len(free) > 1 else free * 2
-        return dict(cell=cell_name(one), other=cell_name(two), on=_on(one))
+        return dict(cell=cell_name(one), other=cell_name(two), place=_SPOTS[one])
     if isinstance(game, Memory):
         left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
         one, two = random.sample(left, 2) if len(left) > 1 else (*left, *left) if left else (1, 2)
@@ -137,12 +125,15 @@ _COLUMN = {"a": 0, "b": 1, "be": 1, "p": 1, "pe": 1, "c": 2, "ce": 2, "sz": 2, "
 _CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|pe?|ce?|sze?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
-         "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2)}
+         "font": ("row", 0), "folul": ("row", 0), "legfelul": ("row", 0), "legfelso": ("row", 0), "fonn": ("row", 0), "fenn": ("row", 0),
+         "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2),
+         "legalul": ("row", 2), "legalso": ("row", 2), "lenn": ("row", 2)}
+_BY_THE_MIDDLE = re.compile(r"\b(kozep\w*) (?:(fole|folott)|(?:ala|alatt))\b")  # Above or below anything else is for the model.
 _MIDDLE = re.compile(r"kozep\w*")
 _PLACE_FILLERS = frozenset(
     "a az en akkor most na jo hat legyen mezo mezore mezobe mezot sarok sarokba sarokra szelen szelere oldalon oldalra reszre szerintem teszek "
     "teszem tennek tennem tedd rakok rakom raknek raknam rakd kerem kerek iksz ikszet ikszem x ot oda ide megyek lepek johet jojjon es inkabb robi mikrobi "
-    "kerlek valasztom valasztok ra re be ba talan ugye".split())
+    "kerlek ott szele szelso sor sorba sorban valasztom valasztok ra re be ba talan ugye".split())
 
 
 @dataclass(frozen=True)
@@ -151,6 +142,10 @@ class TicTacToe(Live):
     robot_first: bool = False
 
     kind = TICTACTOE
+
+
+# The cells in words, for those who do not know the letters. place() understands each of them.
+_SPOTS = ("fent balra", "fent középre", "fent jobbra", "középen balra", "középre", "középen jobbra", "lent balra", "lent középre", "lent jobbra")
 
 
 def cell_name(index):
@@ -165,9 +160,14 @@ def winner(cells):
     return next((cells[a] for a, b, c in _LINES if cells[a] and cells[a] == cells[b] == cells[c]), None)
 
 
+def by_the_middle(words):
+    """ "a közepe fölé" as "a közepe fent"."""
+    return _BY_THE_MIDDLE.sub(lambda m: f"{m[1]} {'fent' if m[2] else 'lent'}", words)
+
+
 def place(text):
     """The one cell named in the sentence, or None."""
-    words = re.sub(r"\b(te(?:dd|gyed|szem|szek)|rak(?:d|om|ok)) be egy\b", r"\1", fold(text))  # "Tedd be egy sarokba" names no B1.
+    words = re.sub(r"\b(te(?:dd|gyed|szem|szek)|rak(?:d|om|ok)) be egy\b", r"\1", by_the_middle(fold(text)))  # "Tedd be egy sarokba" names no B1.
     found = {_COLUMN[m[1]] + 3 * _ROW[m[2]] for m in _CELL.finditer(words)}
     rest = _CELL.sub(" ", words).split()
     if not found:
@@ -179,7 +179,7 @@ def place(text):
             elif not _MIDDLE.fullmatch(word):
                 rest.append(word)
         middle = bool(_MIDDLE.search(words))
-        if len(dict(sides)) != len(set(sides)) or not (len(sides) == 2 or (middle and len(sides) < 2)):
+        if len(dict(sides)) != len(set(sides)) or not (len(set(sides)) == 2 or middle):
             return None
         spot = dict(sides)
         found = {spot.get("col", 1) + 3 * spot.get("row", 1)}
@@ -206,7 +206,7 @@ def _put(cells, index, who):
 
 def _place_beside(text):
     """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
-    return _beside(text, place, lambda part: _CELL.search(part))
+    return _beside(text, place, lambda part: _CELL.search(part) or not _SIDE.keys().isdisjoint(part.split()))
 
 
 def _beside(text, read, moves):
@@ -231,7 +231,7 @@ def _place_move(game, text, rng):
             return humor.RiddleMove("game_unclear", reminder(game)(), replace(game, unclear=0))
         return None
     if game.cells[index]:
-        return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken", cell=cell_name(index)), replace(game, unclear=0))
+        return humor.RiddleMove("game_unclear", game.lines.say("ttt.taken.yours" if game.cells[index] == CHILD else "ttt.taken.mine", cell=cell_name(index)), replace(game, unclear=0))
     cells = _put(game.cells, index, CHILD)
     if winner(cells):
         return _finish(game, "game_won", "ttt.won", cells=cells)
@@ -320,6 +320,9 @@ def card_numbers(word, count):
 _PICTURE_FILLERS = _CARD_FILLERS | frozenset("masik masikat azt akarom kell hol nem tudom hat oke igen ugyanolyan ugyanolyat ilyet ilyen kep kepet robot".split()) - {"hol"}
 
 
+_COUNTED_PICTURES = re.compile(rf"\b(?:egy|k[eé]t)\s+(?={'|'.join(name.rstrip('aó') for name in PICTURES.values())})")  # "két autó" names no card 2.
+
+
 def _card_or_picture(game, text):
     """The cards of "a békát meg az ötöst": a picture stands for a card that was open before. None in the place of a picture whose card nobody has
     seen. The whole is None when the sentence is about something else."""
@@ -328,7 +331,7 @@ def _card_or_picture(game, text):
         return None
     waiting = game.shown if len(game.shown) == 1 else ()
     said, pictures = [], {fold(name): sign for sign, name in PICTURES.items()}
-    for word in fold(text).split():
+    for word in fold(_COUNTED_PICTURES.sub(" ", text)).split():
         sign = next((sign for name, sign in pictures.items() if word == name or word.startswith(name) and word[len(name):] in quiz._ENDINGS), None)
         if sign:
             said.append(sign)
@@ -339,6 +342,8 @@ def _card_or_picture(game, text):
     if not any(isinstance(one, str) for one in said):
         return None
     used = {*waiting, *(one - 1 for one in said if isinstance(one, int))}
+    if len(used) > 1:  # "Kettő meg hat, békák!": the numbers are the move, the pictures only say what is there.
+        return [one for one in said if isinstance(one, int)]
     found = []
     for one in said:
         if isinstance(one, str):
@@ -379,12 +384,13 @@ def _open_cards(game, text):
     unclear = lambda key, **slots: humor.RiddleMove("game_unclear", say(key, **slots), replace(game, unclear=0))  # noqa: E731
     if any(not 1 <= n <= len(game.cards) for n in numbers):
         return unclear("memory.range", count=len(game.cards))
-    if len(numbers) + len(waiting) > 2:
+    opened = tuple(dict.fromkeys((*waiting, *(n - 1 for n in numbers))))  # A card named again is no further card: "Három! Az a három!"
+    if len(opened) > 2:
         return unclear("memory.first.teach" if waiting else "memory.many")
-    opened = (*waiting, *(n - 1 for n in numbers))
     if any(i in game.found for i in opened):
         return unclear("memory.taken")
-    twice, opened = len(set(opened)) != len(opened), tuple(dict.fromkeys(opened))
+    # Only the open card, or "kettő és kettő" in one breath.
+    twice = len(opened) == 1 and (waiting or any(len(cards_said(part, len(game.cards)) or ()) > 1 for part in re.split(r"[.,!?;:…]+", text)))
     named = [f"{_CARDS[i + 1]} {PICTURES[game.cards[i]]}" for i in opened]
     said = " ".join(s[:1].upper() + s[1:] + "." for s in named[len(waiting):])
     if twice:  # Named once, it is open now and waits for another one.

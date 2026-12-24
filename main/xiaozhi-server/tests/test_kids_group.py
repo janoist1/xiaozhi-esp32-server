@@ -1363,3 +1363,14 @@ def test_any_other_alone_means_nothing_for_the_group(party, before, text):
     *((text, False) for text in NOT_ALONE)])
 def test_alone_counts_only_with_a_wish_in_its_clause(text, means):
     assert group.alone(text) is means
+
+
+@pytest.mark.parametrize("kind, wish", [("quiz", "Adj egy nehezebbet, légyszi, robi, na!"), ("riddle", "Na most valami találósat, robi, légyszi!")])
+def test_an_answer_beside_a_wish_counts_and_passes_the_turn(party, kind, wish):
+    party.say("Panni és Zsombi vagyunk, kvízezzünk!")
+    first, answer = party.turn, party.game.item["answer"]
+    said = party.say(f"{answer}! {wish}", [("start_mode", dict(kind=kind, answer=answer))])
+    assert party.turn != first and party.turn in said and first in said
+    assert next(player.streak for player in party.group.players if player.name == first) == 1
+    if kind == "quiz":
+        assert (party.group.finished, party.game.asked, party.game.right) == (1, 2, 1)

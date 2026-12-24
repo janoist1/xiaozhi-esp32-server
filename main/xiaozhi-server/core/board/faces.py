@@ -223,7 +223,7 @@ def _drawn(op):
     parts, back = [tidy(part) for part in op["parts"]], op.get("back")
     if not (parts and isinstance(back, str) and _valid(parts)):
         return dict(op, parts=parts)
-    parts = arranged(parts, back)
+    parts = arranged(poses.tucked(parts, set(CHARACTERS), back), back)
     return dict(op, parts=parts, back=poses.backdrop(back, parts))
 
 

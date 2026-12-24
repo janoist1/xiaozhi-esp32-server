@@ -42,3 +42,180 @@ siblings:
   arc: Once Zsombi says who he is ("én Zsombi vagyok") and wants his own easy turn.
   board: true
   faults: 0.2
+
+# One visit per pair of modes and age: `run.sh --people age_4_quiz_riddle ...`
+age_4_quiz_riddle:
+  who: Zente, 4 years old. Talks in two to five words, with small-child grammar, drifts off to his dog, his cars or being hungry. Cannot read, count above ten or name letters. Does not know what a quiz is.
+  wish: You want quiz questions, then riddles.
+  arc: Get some right and some wrong, ask for a hint once, and once ask for another one in your own words. Leave when you had both or lost interest.
+  board: true
+  faults: 0.3
+  turns: 12
+age_4_word_ttt:
+  who: Zente, 4 years old. Talks in two to five words, with small-child grammar, drifts off to his dog, his cars or being hungry. Cannot read, count above ten or name letters. Does not know what a quiz is.
+  wish: You want the game where the robot thinks of a word and you ask, then the X and O game on the tablet.
+  arc: Play each to its end or give up like this person would. Leave when you had both or lost interest.
+  board: true
+  faults: 0.3
+  turns: 12
+age_4_memory_drawing:
+  who: Zente, 4 years old. Talks in two to five words, with small-child grammar, drifts off to his dog, his cars or being hungry. Cannot read, count above ten or name letters. Does not know what a quiz is.
+  wish: You want to turn over pairs of cards on the tablet, then have the robot draw something you like, and change one thing on the drawing.
+  arc: Say card numbers in your own way. Leave when you had both or lost interest.
+  board: true
+  faults: 0.3
+  turns: 12
+age_4_tale_language:
+  who: Zente, 4 years old. Talks in two to five words, with small-child grammar, drifts off to his dog, his cars or being hungry. Cannot read, count above ten or name letters. Does not know what a quiz is.
+  wish: You want a tale about something you like, then learn a few words of a foreign language.
+  arc: Ask something in the middle of the tale, then let it go on. In the language part get one word wrong. Leave when you had both or lost interest.
+  board: false
+  faults: 0.3
+  turns: 12
+age_4_lesson_timer:
+  who: Zente, 4 years old. Talks in two to five words, with small-child grammar, drifts off to his dog, his cars or being hungry. Cannot read, count above ten or name letters. Does not know what a quiz is.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
+  arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
+  board: true
+  faults: 0.3
+  turns: 12
+age_7_quiz_riddle:
+  who: Hanna, 7 years old, second grade. Eager and chatty, speaks in broken sentences, often answers with a remark beside the answer, asks why.
+  wish: You want quiz questions, then riddles.
+  arc: Get some right and some wrong, ask for a hint once, and once ask for another one in your own words. Leave when you had both or lost interest.
+  board: true
+  faults: 0.2
+  turns: 12
+age_7_word_ttt:
+  who: Hanna, 7 years old, second grade. Eager and chatty, speaks in broken sentences, often answers with a remark beside the answer, asks why.
+  wish: You want the game where the robot thinks of a word and you ask, then the X and O game on the tablet.
+  arc: Play each to its end or give up like this person would. Leave when you had both or lost interest.
+  board: true
+  faults: 0.2
+  turns: 12
+age_7_memory_drawing:
+  who: Hanna, 7 years old, second grade. Eager and chatty, speaks in broken sentences, often answers with a remark beside the answer, asks why.
+  wish: You want to turn over pairs of cards on the tablet, then have the robot draw something you like, and change one thing on the drawing.
+  arc: Say card numbers in your own way. Leave when you had both or lost interest.
+  board: true
+  faults: 0.2
+  turns: 12
+age_7_tale_language:
+  who: Hanna, 7 years old, second grade. Eager and chatty, speaks in broken sentences, often answers with a remark beside the answer, asks why.
+  wish: You want a tale about something you like, then learn a few words of a foreign language.
+  arc: Ask something in the middle of the tale, then let it go on. In the language part get one word wrong. Leave when you had both or lost interest.
+  board: false
+  faults: 0.2
+  turns: 12
+age_7_lesson_timer:
+  who: Hanna, 7 years old, second grade. Eager and chatty, speaks in broken sentences, often answers with a remark beside the answer, asks why.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
+  arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
+  board: true
+  faults: 0.2
+  turns: 12
+age_11_quiz_riddle:
+  who: Ádám, 11 years old. Knows a lot and shows it, wants it harder, gets bored by repeating, jokes with the robot.
+  wish: You want quiz questions, then riddles.
+  arc: Get some right and some wrong, ask for a hint once, and once ask for another one in your own words. Leave when you had both or lost interest.
+  board: true
+  faults: 0.15
+  turns: 12
+age_11_word_ttt:
+  who: Ádám, 11 years old. Knows a lot and shows it, wants it harder, gets bored by repeating, jokes with the robot.
+  wish: You want the game where the robot thinks of a word and you ask, then the X and O game on the tablet.
+  arc: Play each to its end or give up like this person would. Leave when you had both or lost interest.
+  board: true
+  faults: 0.15
+  turns: 12
+age_11_memory_drawing:
+  who: Ádám, 11 years old. Knows a lot and shows it, wants it harder, gets bored by repeating, jokes with the robot.
+  wish: You want to turn over pairs of cards on the tablet, then have the robot draw something you like, and change one thing on the drawing.
+  arc: Say card numbers in your own way. Leave when you had both or lost interest.
+  board: true
+  faults: 0.15
+  turns: 12
+age_11_tale_language:
+  who: Ádám, 11 years old. Knows a lot and shows it, wants it harder, gets bored by repeating, jokes with the robot.
+  wish: You want a tale about something you like, then learn a few words of a foreign language.
+  arc: Ask something in the middle of the tale, then let it go on. In the language part get one word wrong. Leave when you had both or lost interest.
+  board: false
+  faults: 0.15
+  turns: 12
+age_11_lesson_timer:
+  who: Ádám, 11 years old. Knows a lot and shows it, wants it harder, gets bored by repeating, jokes with the robot.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
+  arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
+  board: true
+  faults: 0.15
+  turns: 12
+age_15_quiz_riddle:
+  who: Nóri, 15 years old. Short, ironic, wants to be spoken to like an adult, switches quickly to something else.
+  wish: You want quiz questions, then riddles.
+  arc: Get some right and some wrong, ask for a hint once, and once ask for another one in your own words. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+age_15_word_ttt:
+  who: Nóri, 15 years old. Short, ironic, wants to be spoken to like an adult, switches quickly to something else.
+  wish: You want the game where the robot thinks of a word and you ask, then the X and O game on the tablet.
+  arc: Play each to its end or give up like this person would. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+age_15_memory_drawing:
+  who: Nóri, 15 years old. Short, ironic, wants to be spoken to like an adult, switches quickly to something else.
+  wish: You want to turn over pairs of cards on the tablet, then have the robot draw something you like, and change one thing on the drawing.
+  arc: Say card numbers in your own way. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+age_15_tale_language:
+  who: Nóri, 15 years old. Short, ironic, wants to be spoken to like an adult, switches quickly to something else.
+  wish: You want a tale about something you like, then learn a few words of a foreign language.
+  arc: Ask something in the middle of the tale, then let it go on. In the language part get one word wrong. Leave when you had both or lost interest.
+  board: false
+  faults: 0.1
+  turns: 12
+age_15_lesson_timer:
+  who: Nóri, 15 years old. Short, ironic, wants to be spoken to like an adult, switches quickly to something else.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
+  arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+adult_quiz_riddle:
+  who: Péter, 40 years old, an ordinary adult alone at home in the evening. Polite and brief, tries what the family's robot can do, also for himself.
+  wish: You want quiz questions, then riddles.
+  arc: Get some right and some wrong, ask for a hint once, and once ask for another one in your own words. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+adult_word_ttt:
+  who: Péter, 40 years old, an ordinary adult alone at home in the evening. Polite and brief, tries what the family's robot can do, also for himself.
+  wish: You want the game where the robot thinks of a word and you ask, then the X and O game on the tablet.
+  arc: Play each to its end or give up like this person would. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+adult_memory_drawing:
+  who: Péter, 40 years old, an ordinary adult alone at home in the evening. Polite and brief, tries what the family's robot can do, also for himself.
+  wish: You want to turn over pairs of cards on the tablet, then have the robot draw something you like, and change one thing on the drawing.
+  arc: Say card numbers in your own way. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
+adult_tale_language:
+  who: Péter, 40 years old, an ordinary adult alone at home in the evening. Polite and brief, tries what the family's robot can do, also for himself.
+  wish: You want a tale about something you like, then learn a few words of a foreign language.
+  arc: Ask something in the middle of the tale, then let it go on. In the language part get one word wrong. Leave when you had both or lost interest.
+  board: false
+  faults: 0.1
+  turns: 12
+adult_lesson_timer:
+  who: Péter, 40 years old, an ordinary adult alone at home in the evening. Polite and brief, tries what the family's robot can do, also for himself.
+  wish: You want to practise something from school (or, as an adult, understand something you always wondered about), then need a timer for a few minutes.
+  arc: Make one mistake in the exercise. Change your mind once about the length of the timer. Leave when you had both or lost interest.
+  board: true
+  faults: 0.1
+  turns: 12
