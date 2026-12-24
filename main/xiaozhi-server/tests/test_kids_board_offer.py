@@ -642,8 +642,10 @@ def test_a_lesson_offers_in_its_second_reply(home):
     offer = next(line for line in lines.catalog()["board.offer"] if line in board_offer.instruction(real, "three"))
     home.voice(f"Ügyes vagy! {offer} Mennyi 5-ször 5?")
     assert home.stored["robot"]["offered"] == ["2027-03-09"]
-    real.lesson.turns, real.sentence_id = 4, "four"
-    assert board_offer.instruction(real, "four") == ""
+    real.lesson.turns, real.sentence_id, real.previous_sentence_id = 4, "four", "three"
+    assert board_offer.instruction(real, "four") == board_offer._JUST_OFFERED  # "Milyen tábla?"
+    real.lesson.turns, real.sentence_id, real.previous_sentence_id = 5, "five", "four"
+    assert board_offer.instruction(real, "five") == ""
 
 
 @pytest.mark.parametrize("request_, hour, offers", [

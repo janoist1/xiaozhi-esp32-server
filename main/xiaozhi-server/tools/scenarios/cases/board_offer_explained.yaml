@@ -1,0 +1,10 @@
+about: After the offer at the end of a tale the robot can say what the board is, and does not deny its own words
+owner: kids-modes
+speed: 4
+steps:
+  - say: Nyolc éves vagyok, kérek egy mesét!
+    expect: {mode: story, says: board.offer.tale}
+  - say: Ez jó volt! De milyen tábla?
+    expect: {reply: 'tablet|telefon|gép', reply_not: 'rosszul|tévedés|nem kell semmilyen', words: 60}
+  - say: És miért sír a kisbaba?
+    expect: {reply_not: 'tábl'}

@@ -276,7 +276,21 @@ def _bedtime(conn):
     return hour >= 19 or hour < 6 or bool(desk and desk.item and desk.item["kind"] == "evening") or any(_BEDTIME.search(fold(text)) for text in said)
 
 
+# "Milyen tábla?" right after the offer: without this the model took it for its own slip of the tongue.
+_JUST_OFFERED = ("<board>\nYou have just offered the board (a tábla): a page with pictures and games that the family opens on a tablet, phone or computer. The offer was meant. "
+                 "If they ask about it, say what it is in one short sentence; if not, do not mention it.\n</board>")
+
+
 def instruction(conn, sid):
+    """The part of the prompt about the board, or ""."""
+    if text := _to_offer(conn, sid):
+        return text
+    talk = getattr(conn, "kids_board", None)
+    just = isinstance(talk, Talk) and talk.offered and talk.offered == getattr(conn, "previous_sentence_id", None)
+    return _JUST_OFFERED if just and not boards.connected(conn) else ""
+
+
+def _to_offer(conn, sid):
     """The part of the prompt with the exact sentence, or "". spoken() finds out whether the model has said it."""
     if not kids.enabled(conn) or boards.connected(conn):
         return ""
