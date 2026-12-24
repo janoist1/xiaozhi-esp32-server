@@ -642,10 +642,24 @@ def test_a_lesson_offers_in_its_second_reply(home):
     offer = next(line for line in lines.catalog()["board.offer"] if line in board_offer.instruction(real, "three"))
     home.voice(f"Ügyes vagy! {offer} Mennyi 5-ször 5?")
     assert home.stored["robot"]["offered"] == ["2027-03-09"]
-    real.lesson.turns, real.sentence_id, real.previous_sentence_id = 4, "four", "three"
-    assert board_offer.instruction(real, "four") == board_offer._JUST_OFFERED  # "Milyen tábla?"
-    real.lesson.turns, real.sentence_id, real.previous_sentence_id = 5, "five", "four"
-    assert board_offer.instruction(real, "five") == ""
+    real.lesson.turns, real.sentence_id = 4, "four"
+    assert board_offer.instruction(real, "four") == ""
+
+
+@pytest.mark.parametrize("quiz_first", [False, True])
+def test_the_turn_after_an_offer_knows_what_was_offered(home, monkeypatch, quiz_first):
+    monkeypatch.setitem(lines.catalog(), "board.offer.tale", lines.catalog()["board.offer.tale"][:1])
+    noted = lambda: "You have just offered the board" in json.dumps(home.real.llm.response_with_functions.call_args[0][1], ensure_ascii=False)  # noqa: E731
+    if quiz_first:
+        home.quiz()
+        assert has(home.solve(), "board.offer")
+    else:
+        home.say("Mesélj egy mesét!", f'Volt egyszer egy róka. Vége. {lines.catalog()["board.offer.tale"][0]}')
+    assert home.stored["robot"]["offered"]
+    home.say("De milyen tábla?", "Egy oldal képekkel.")
+    assert noted()
+    home.say("És miért kék az ég?", "Mert szórja a fényt.")
+    assert not noted()
 
 
 @pytest.mark.parametrize("request_, hour, offers", [

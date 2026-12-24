@@ -278,19 +278,17 @@ def _bedtime(conn):
 
 # "Milyen tábla?" right after the offer: without this the model took it for its own slip of the tongue.
 _JUST_OFFERED = ("<board>\nYou have just offered the board (a tábla): a page with pictures and games that the family opens on a tablet, phone or computer. The offer was meant. "
-                 "If they ask about it, say what it is in one short sentence; if not, do not mention it.\n</board>")
+                 "If they ask about it, say what it is in one short sentence; if they want it or ask how, tell them to say: kérjük a táblát. If neither, do not mention it.\n</board>")
 
 
-def instruction(conn, sid):
-    """The part of the prompt about the board, or ""."""
-    if text := _to_offer(conn, sid):
-        return text
+def just_offered(conn):
+    """The part of the prompt in the turn after an offer that was heard, also beside a game, or ""."""
     talk = getattr(conn, "kids_board", None)
     just = isinstance(talk, Talk) and talk.offered and talk.offered == getattr(conn, "previous_sentence_id", None)
     return _JUST_OFFERED if just and not boards.connected(conn) else ""
 
 
-def _to_offer(conn, sid):
+def instruction(conn, sid):
     """The part of the prompt with the exact sentence, or "". spoken() finds out whether the model has said it."""
     if not kids.enabled(conn) or boards.connected(conn):
         return ""

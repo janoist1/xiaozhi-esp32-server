@@ -6,5 +6,7 @@ steps:
     expect: {mode: story, says: board.offer.tale}
   - say: Ez jó volt! De milyen tábla?
     expect: {reply: 'tablet|telefon|gép', reply_not: 'rosszul|tévedés|nem kell semmilyen', words: 60}
+  - say: És hogyan kell megnyitni?
+    expect: {words: 60, reply: 'tábl'}
   - say: És miért sír a kisbaba?
     expect: {reply_not: 'tábl'}
