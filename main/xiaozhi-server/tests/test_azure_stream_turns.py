@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 ASR = Path(__file__).resolve().parents[1] / "core" / "providers" / "asr"
+from core import turn_repair, turn_stats, voiceid  # noqa: F401 (load_stream() hides core.utils, which they need)
 from tests.ai_robot_paths import load_module
 
 phrases = load_module("asr_phrases", "phrases")
