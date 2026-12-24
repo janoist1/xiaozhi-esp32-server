@@ -150,6 +150,22 @@ def test_harder_during_a_board_game_with_an_unknown_age(talk):
     assert real.kids_question.mode == "quiz" and "Kivel játszom?" in shown(b)
 
 
+@pytest.mark.parametrize("request_, where", [
+    ("Kérek egy kvízt!", "core.kids.quiz.start"), ("Játsszunk szókitalálót!", "core.kids.games.start"), ("Mondj egy találós kérdést!", "get_riddle"),
+    ("Mondj egy viccet!", "tell_joke")])
+def test_a_mode_that_cannot_start_says_so(talk, monkeypatch, request_, where):
+    real, _, say = talk
+    real.kids_asked = True
+    with monkeypatch.context() as broken:
+        fails = Mock(side_effect=OSError("disk"))
+        broken.setattr(where, fails) if "." in where else broken.setitem(type(real)._reply_humor.__globals__, where, fails)
+        say(request_)
+    assert real.said == [entry.FAILED] and borders(real) == ["FIRST", "LAST"] and real.active_riddle is None
+    say("Kérek egy kvízt!")  # The next turn is as usual.
+    play(real)
+    assert isinstance(real.active_riddle, quiz.Quiz)
+
+
 def test_the_model_leaves_a_waiting_question_for_a_board_game(talk):
     real, b, say = talk
     b.subscribe()

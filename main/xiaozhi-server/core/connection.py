@@ -1496,24 +1496,31 @@ class ConnectionHandler:
         if not inside:
             turn_timing.begin_reply(self, sid)
         text, commit = move.text, None
-        if move.action in humor.HUMOR_TOOLS:
-            if not allowed(self, "server_plugin", move.action):
-                return True
-            starter = tell_joke if joke else get_riddle
-            level = {} if joke or not plan.listener else {"_band": plan.listener.band}
-            reply = starter(self, _speaker=speaker, **level)
-            text, commit = reply.response, reply.commit
+        try:
+            if move.action in humor.HUMOR_TOOLS:
+                if not allowed(self, "server_plugin", move.action):
+                    return True
+                starter = tell_joke if joke else get_riddle
+                level = {} if joke or not plan.listener else {"_band": plan.listener.band}
+                reply = starter(self, _speaker=speaker, **level)
+                text, commit = reply.response, reply.commit
 
-        elif move.action == "quiz":
-            band, hard = (plan.listener.band, plan.listener.hard) if plan.listener else (self.kids_quiz_band, self.kids_quiz_hard)
-            started = next((game for game in (getattr(plan.answered, "game", None), previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
-            changed = plan.group == kids_group.ALONE or not plan.answered and plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
-            text, commit = kids_quiz.start(self, band, None if changed else started, hard=hard)
-            self.kids_quiz_band, self.kids_quiz_hard = band, hard
+            elif move.action == "quiz":
+                band, hard = (plan.listener.band, plan.listener.hard) if plan.listener else (self.kids_quiz_band, self.kids_quiz_hard)
+                started = next((game for game in (getattr(plan.answered, "game", None), previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
+                changed = plan.group == kids_group.ALONE or not plan.answered and plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
+                text, commit = kids_quiz.start(self, band, None if changed else started, hard=hard)
+                self.kids_quiz_band, self.kids_quiz_hard = band, hard
 
-        elif move.action == "game":
-            move, commit = kids_games.start(self, move.game, kids_boards.connected(self))
-            text = move.text
+            elif move.action == "game":
+                move, commit = kids_games.start(self, move.game, kids_boards.connected(self))
+                text = move.text
+        except Exception as exc:
+            if inside:
+                raise  # chat() ends the turn of the model.
+            # Unsaid, this would end with the worker, and the child would hear nothing.
+            self.logger.bind(tag=TAG).warning(f"Mode not started ({type(exc).__name__})")
+            text, commit, move = kids_entry.FAILED, None, humor.RiddleMove(move.action)
 
         viewer = not joke and kids_boards.connected(self)
         text, made = (text, None) if joke else board_offer.reply(self, sid, move, commit, text, viewer, before=previous)
