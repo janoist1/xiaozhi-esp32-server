@@ -96,7 +96,7 @@ def _examples(game):
     if isinstance(game, TicTacToe):
         free = [i for i, cell in enumerate(game.cells) if not cell] or [4]
         one, two = random.sample(free, 2) if len(free) > 1 else free * 2
-        return dict(cell=cell_name(one), other=cell_name(two), on=_on(one))
+        return dict(cell=cell_name(one), other=cell_name(two), on=_on(one), place=_SPOTS[one])
     if isinstance(game, Memory):
         left = [i + 1 for i in range(len(game.cards)) if i not in game.found]
         one, two = random.sample(left, 2) if len(left) > 1 else (*left, *left) if left else (1, 2)
@@ -125,12 +125,14 @@ _COLUMN = {"a": 0, "b": 1, "be": 1, "p": 1, "pe": 1, "c": 2, "ce": 2, "sz": 2, "
 _CELL = re.compile(r"(?:^| )(a(?! ?(?:egyes|kettes|harmas))|be?|pe?|ce?|sze?) ?(1|2|3|egyes|egy|elso|ketto|kettes|ket|harom|harmas)(?: ?(?:re|ra|be|ba|ben|ban|on|en|at|et|t))?(?= |$)")
 _ROW = {"1": 0, "egy": 0, "egyes": 0, "elso": 0, "2": 1, "ketto": 1, "kettes": 1, "ket": 1, "3": 2, "harom": 2, "harmas": 2}
 _SIDE = {"bal": ("col", 0), "jobb": ("col", 2), "felso": ("row", 0), "fent": ("row", 0), "fel": ("row", 0), "felul": ("row", 0), "folso": ("row", 0),
-         "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2)}
+         "font": ("row", 0), "folul": ("row", 0), "legfelul": ("row", 0), "legfelso": ("row", 0), "fole": ("row", 0), "folott": ("row", 0),
+         "also": ("row", 2), "lent": ("row", 2), "alul": ("row", 2), "le": ("row", 2),
+         "legalul": ("row", 2), "legalso": ("row", 2), "ala": ("row", 2), "alatt": ("row", 2)}  # "fole", "ala": of the middle
 _MIDDLE = re.compile(r"kozep\w*")
 _PLACE_FILLERS = frozenset(
     "a az en akkor most na jo hat legyen mezo mezore mezobe mezot sarok sarokba sarokra szelen szelere oldalon oldalra reszre szerintem teszek "
     "teszem tennek tennem tedd rakok rakom raknek raknam rakd kerem kerek iksz ikszet ikszem x ot oda ide megyek lepek johet jojjon es inkabb robi mikrobi "
-    "kerlek valasztom valasztok ra re be ba talan ugye".split())
+    "kerlek ott szele szelso valasztom valasztok ra re be ba talan ugye".split())
 
 
 @dataclass(frozen=True)
@@ -139,6 +141,10 @@ class TicTacToe(Live):
     robot_first: bool = False
 
     kind = TICTACTOE
+
+
+# The cells in words, for those who do not know the letters. place() understands each of them.
+_SPOTS = ("fent balra", "fent középre", "fent jobbra", "középen balra", "középre", "középen jobbra", "lent balra", "lent középre", "lent jobbra")
 
 
 def cell_name(index):
@@ -194,7 +200,7 @@ def _put(cells, index, who):
 
 def _place_beside(text):
     """The cell in "C1! Nehogy már te nyerj!": said clearly, once, beside a short remark that asks, denies and wishes nothing."""
-    return _beside(text, place, lambda part: _CELL.search(part))
+    return _beside(text, place, lambda part: _CELL.search(part) or not _SIDE.keys().isdisjoint(part.split()))
 
 
 def _beside(text, read, moves):

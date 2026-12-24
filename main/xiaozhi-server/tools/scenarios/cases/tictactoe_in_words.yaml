@@ -1,0 +1,11 @@
+about: a child who knows no letters names the squares of tic-tac-toe in words
+board: true
+steps:
+  - say: Játsszunk amőbát!
+    expect: {mode: game}
+  - say: Középre!
+    expect: {mode: game, model_calls: 0}
+  - say: Nem tudom a betűket! A közepe fölé kérem!
+    expect: {mode: game, reply_not: 'betű(je|jét|t)'}
+  - say: Akkor ott lent, balra!
+    expect: {mode: game}

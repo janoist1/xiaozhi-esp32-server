@@ -97,7 +97,7 @@ def _language(game):
 
 def _tictactoe(game):
     held = lambda who: [games.cell_name(i) for i, cell in enumerate(game.cells) if cell == who]  # noqa: E731
-    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell)", dict(
+    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell); a child who says it in words (\"fent középre\" is B1) needs no letters, so never ask for them", dict(
         X=held(games.CHILD), O=held(games.ROBOT), empty=held(None))
 
 

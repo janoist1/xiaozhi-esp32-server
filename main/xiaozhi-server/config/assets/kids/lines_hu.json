@@ -214,7 +214,7 @@
   "ttt.start": [
    "Te vagy az X, én az O, és te kezdesz. Mondj egy betűt és egy számot, például azt, hogy B2!",
    "Tiéd az X, enyém az O, és te lépsz először! Hová tegyem? A tábla közepe például B2.",
-   "Kezdj te, úgy izgalmasabb! X-et kapsz, nekem marad az O, a mezőt pedig így kérd: B2.",
+   "Kezdj te, úgy izgalmasabb! X-et kapsz, nekem marad az O. Kérheted így: B2, vagy így: középre.",
    "Az O az enyém, az X a tiéd, és tiéd a kezdés is. Minden mezőnek neve van, a középsőé például B2."
   ],
   "ttt.start.robot": [
@@ -226,7 +226,7 @@
   "ttt.turn.teach": [
    "Te jössz! Mondd a mező betűjét és számát, például azt, hogy {cell}!",
    "Most te teszel. Hová kerüljön az X, mondjuk {on}?",
-   "Rajtad a sor! Elég egy betű meg egy szám, ilyesmi: {cell}.",
+   "Rajtad a sor! Mondhatod így: {cell}, vagy így: {place}.",
    "Hová tegyem az X-edet? Úgy mondd, mint egy címet: {cell} vagy {other}."
   ],
   "ttt.turn": [
@@ -289,7 +289,7 @@
    "Mondj egy betűt A-tól C-ig, meg egy számot egytől háromig! Például azt, hogy {cell}.",
    "Minden mezőnek van neve, a középsőé B2. Melyikre tegyem az X-et?",
    "Egy betű és egy szám kell nekem, mondjuk {cell}. Te melyiket választod?",
-   "Hová tegyem az X-et? A sarkok neve például A1, A3, C1 és C3.",
+   "Hová tegyem az X-et? Szavakkal is mondhatod, például így: {place}.",
    "Úgy találok oda, ha megmondod a mező nevét, például {cell}."
   ],
   "word.miss": [

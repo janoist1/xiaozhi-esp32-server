@@ -27,7 +27,7 @@ SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}
          "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
 SLOTS |= {"group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
-EXAMPLES = {"ttt.turn.teach": {"cell", "other", "on"}, "ttt.remind": {"cell"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
+EXAMPLES = {"ttt.turn.teach": {"cell", "other", "on", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
 
 
 def has(text, key):
@@ -1518,6 +1518,16 @@ def test_a_right_answer_beside_a_wish_counts(talk):  # noqa: F811
     real = beside(talk, game, "Nyolc! Adj egy nehezebbet, légyszi!", kind="quiz", answer="nyolc")
     play(real)
     assert (real.active_riddle.asked, real.active_riddle.right, real.active_riddle.streak) == (4, 2, 2)
+
+
+def test_a_cell_can_be_named_in_words():
+    assert [games.place(spot) for spot in games._SPOTS] == list(range(9))
+    for said, cell in (("A közepe fölé kérem!", "B1"), ("Ott fönt, középen!", "B1"), ("A középső alá!", "B3"), ("Fönt a sarokba, balra!", "A1")):
+        assert humor.current_move(player(tictactoe()), said).game.cells[games.place(cell)] == "X", said
+        assert passed_on.supported(tictactoe(), cell, said), said
+    assert passed_on.supported(tictactoe(), "B1", "Nem tudom a betűket! Ott fent, középen!")  # The model passes this one on.
+    for said in ("A közepe mellé!", "Ott fent!", "Fölé!", "A ház fölött, középen lakunk.", "Nem középre, fölé!", "Nem a közepe fölé!", "Fent középen van egy pók."):
+        assert humor.current_move(player(tictactoe()), said).action not in ("game_move", "game_won"), said
 
 
 def test_a_careful_guess_is_an_answer():
