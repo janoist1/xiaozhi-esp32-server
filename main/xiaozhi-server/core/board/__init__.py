@@ -53,8 +53,9 @@ def _continues(old, parts):
 
 
 class Viewer:
-    def __init__(self, generation):
+    def __init__(self, generation, pairing=None):
         self.generation = generation
+        self.pairing = pairing  # The public id of a paired browser. None: it came with the private link.
         self.queue = asyncio.Queue(maxsize=8)
         self.closed = asyncio.Event()
         self.ack = 0
@@ -122,8 +123,8 @@ class Board:
         self.resumes.append(now)
         return True
 
-    def subscribe(self):
-        viewer = Viewer(self.generation)
+    def subscribe(self, pairing=None):
+        viewer = Viewer(self.generation, pairing)
         self.revoked = False
         self.viewers.add(viewer)
         return viewer
@@ -137,12 +138,19 @@ class Board:
         self.generation = next(self._generations)
         self.revoked = True
 
-    def revoke(self):
-        self.fence()
-        for viewer in tuple(self.viewers):
+    def _dismiss(self, viewers):
+        for viewer in viewers:
             viewer.close_code = 4001  # Drop the old scene immediately.
             viewer.discard()
             self.disconnect(viewer)
+
+    def revoke(self):
+        self.fence()
+        self._dismiss(tuple(self.viewers))
+
+    def unpair(self, pairing):
+        """Close the sockets of one paired browser. Everybody else stays."""
+        self._dismiss([viewer for viewer in self.viewers if viewer.pairing == pairing])
 
     def redraw(self, turn, ops, *, held=None, keep=False):
         """A new drawing replaces the board, whatever the model remembered to clear. An update of the drawing on the board keeps it, and

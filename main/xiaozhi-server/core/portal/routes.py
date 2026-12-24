@@ -49,29 +49,37 @@ def browser_name(agent):
     return f"{kind}, {next((name for pattern, name in names if re.search(pattern, agent)), 'böngésző')}"
 
 
-async def read_body(request, base):
-    if (request.headers.getall("Origin", []) != [base]
-            or request.headers.getall("X-Mikrobi-Portal", []) != ["1"]):
+async def read_json(request, base, limit, wait):
+    if request.headers.getall("Origin", []) != [base]:
         raise web.HTTPForbidden()
     if (request.content_type != "application/json" or len(request.headers.getall("Content-Type")) != 1
             or "Content-Encoding" in request.headers):
         raise web.HTTPUnsupportedMediaType()
-    if (request.content_length or 0) > BODY_LIMIT:
-        raise web.HTTPRequestEntityTooLarge(max_size=BODY_LIMIT, actual_size=request.content_length)
+    if (request.content_length or 0) > limit:
+        raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=request.content_length)
     raw = bytearray()
 
     async def read():
         while chunk := await request.content.readany():
-            if len(raw) + len(chunk) > BODY_LIMIT:
-                raise web.HTTPRequestEntityTooLarge(max_size=BODY_LIMIT, actual_size=len(raw) + len(chunk))
+            if len(raw) + len(chunk) > limit:
+                raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=len(raw) + len(chunk))
             raw.extend(chunk)
 
     try:
-        await asyncio.wait_for(read(), BODY_WAIT)
+        await asyncio.wait_for(read(), wait)
     except asyncio.TimeoutError:
         raise web.HTTPRequestTimeout()
     body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
-    if not isinstance(body, dict) or SELECTORS.intersection(body):
+    if not isinstance(body, dict):
+        raise ValueError()
+    return body
+
+
+async def read_body(request, base):
+    if request.headers.getall("X-Mikrobi-Portal", []) != ["1"]:
+        raise web.HTTPForbidden()
+    body = await read_json(request, base, BODY_LIMIT, BODY_WAIT)
+    if SELECTORS.intersection(body):
         raise ValueError()
     return body
 

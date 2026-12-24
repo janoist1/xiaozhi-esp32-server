@@ -19,8 +19,8 @@ class Limiter:
             tries.popleft()
         return tries[0] + WINDOW - now if len(tries) >= most else 0
 
-    def wait(self, address):
-        """0 and the try counts, or the seconds until the next one."""
+    def wait(self, address, count=True):
+        """0 and the try counts, or the seconds until the next one. count=False only looks."""
         now, address = time.monotonic(), ip_address(address or "::")
         limits = [(address, PER_SOURCE)]
         if address.version == 6:  # One customer has a /64 or more. The /48 goes first, so that a refused one adds no row.
@@ -28,6 +28,8 @@ class Limiter:
         for key, most in limits:
             if wait := self._wait(key, most, now):
                 return wait
+        if not count:
+            return 0
         for key, _ in limits:
             self.tries.setdefault(key, deque()).append(now)
             self.tries.move_to_end(key)

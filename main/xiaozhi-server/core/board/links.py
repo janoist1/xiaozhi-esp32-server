@@ -24,6 +24,24 @@ def current_binding(scopes, device):
     return assignment(scope) if scope else None
 
 
+def durable_json(path, data):
+    """On the disk when it returns, so that a file written after it is never the only one to survive a power cut."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as out:
+        try:
+            json.dump(data, out)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(out.name, path)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 class Links:
     def __init__(self, path="data/admin/board.json"):
         self.path = Path(path)
@@ -106,24 +124,10 @@ class Links:
     def _persist(self, updated):
         # Commit the counters independently before replacing the bearer file.
         # A failed or rolled-back board.json then contains only stale generations.
-        path = self._generation_path
-        path.parent.mkdir(parents=True, exist_ok=True)
         if self._broken:
             atomic_json(self.path, {})  # Never pair old rows with rebuilt counters.
         try:
-            with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as out:
-                try:
-                    json.dump(self._generations, out)
-                    out.flush()
-                    os.fsync(out.fileno())
-                    os.replace(out.name, path)
-                finally:
-                    Path(out.name).unlink(missing_ok=True)
-            directory = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            durable_json(self._generation_path, self._generations)
         except OSError:
             atomic_json(self.path, self._tokens)  # Still try to remove revoked rows.
             raise

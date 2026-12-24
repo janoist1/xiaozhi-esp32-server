@@ -138,13 +138,15 @@ async def close(request, ws, code):
             request.transport.abort()
 
 
-async def live(request, device, binding):
+async def live(request, device, binding, *, check=None, pairing=None):
+    """check: looks a paired browser up again. Without it the link in the address counts."""
     async def subscribe():
         # Do not yield between validating the upgraded socket and subscribing.
-        if await links.resolve(request.match_info["token"], request.app[SCOPES]) != (device, binding):
+        found = check() if check else links.resolve(request.match_info["token"], request.app[SCOPES])
+        if await found != (device, binding):
             return None
         board = hub.board(device, binding)
-        return board, board.subscribe()
+        return board, board.subscribe(pairing)
 
     def discard_late_result(task):
         if not task.cancelled() and task.exception() is None and task.result():
