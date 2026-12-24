@@ -182,7 +182,7 @@ def test_untagged_stt_history_and_tagged_dialogue(setup):
     chat.llm.response.return_value = iter(["Szia!"])
     conn.chat = chat.chat
     asyncio.run(receive.startToChat(conn, "Szia", speaker=turn))
-    send.assert_awaited_once_with(conn, "Szia")
+    send.assert_awaited_once_with(conn, "Szia", start=True)
     args, kwargs = conn.executor.submit.call_args
     chat.sentence_id = conn.sentence_id
     args[0](args[1], **kwargs)
@@ -420,7 +420,7 @@ def test_real_asr_base_preserves_pause_job_and_raw_text(setup, stream, event):
         assert conn.client_abort and conn.sentence_id == "announcement"
         conn.clear_queues.assert_called()
         svc.voice.engine.submit.assert_not_called()
-        chat.assert_awaited_once_with(conn, "Szia", speaker=None)
+        chat.assert_awaited_once_with(conn, "Szia", speaker=None, spoken=True)
         return
     svc.voice.engine.submit.assert_called_once()
     if event in ("abort", "listen", "detect"):

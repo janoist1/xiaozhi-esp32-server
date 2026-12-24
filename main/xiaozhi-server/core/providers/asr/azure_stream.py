@@ -272,6 +272,7 @@ def _stop(recognizer):
 
 class ASRProvider(ASRProviderBase):
     preroll_ms = 1800  # searched for the beginning of the speech, see speech_lead_in
+    repair = adapt = False
 
     def __init__(self, config: dict, delete_audio_file: bool):
         super().__init__()
