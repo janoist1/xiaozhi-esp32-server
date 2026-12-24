@@ -41,7 +41,7 @@ WAITS = {
     "vocative": 2000,
 }
 
-LIMITS = (300, 6000)  # ms, for a configured wait
+LIMITS = (300, 8000)  # ms, for a configured wait. The admin page has its own (core/turn_settings.py).
 
 
 def tuned(wanted) -> Tuple[dict, list]:

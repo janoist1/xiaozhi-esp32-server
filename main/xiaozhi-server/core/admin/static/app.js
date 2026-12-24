@@ -13,7 +13,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Robot", robotPage], ["Előzmények", historyPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Beszédvég", turnEndPage], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
   ["Tábla", boards], ["Rajzok", drawings], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -982,6 +982,60 @@ async function modelSettings(view) {
       statusLine.textContent = "Ellenőrzés…";
       return change("model", "PUT", {model: choice.value});
     }, "primary"))));
+}
+
+// How long Robi waits for the rest of a sentence. One setting for the server; the numbers below belong to the chosen household.
+async function turnEndPage(view) {
+  const data = await api("turn-end");
+  if (!data.available) return view.append(small("Ennél a szervernél a beszéd végét nem ez a rendszer dönti el, itt nincs mit beállítani."));
+  const mp = value => value.toLocaleString("hu-HU") + " mp";
+  view.append(small("Ennyi csend után veszi úgy Robi, hogy a gyerek befejezte. Minden robotra érvényes, a következő mondattól; újraindítás nem kell."));
+  const fields = [], switches = [];
+  for (const group of data.groups) {
+    const list = el("div", "waits");
+    for (const item of group.rows) {
+      const box = input("number", String(item.value), {min: item.min, max: item.max, step: "0.1", inputMode: "decimal"});
+      const reset = button("Alap", () => { box.value = String(item.default); });
+      reset.setAttribute("aria-label", item.label + ": alapérték vissza");
+      fields.push([item, box]);
+      list.append(el("div", "wait", el("label", "", el("strong", "", item.label), box),
+        reset, small(item.note + " Alap: " + mp(item.default) + (item.changed ? " · módosítva" : ""))));
+    }
+    view.append(card(title(group.title), list));
+  }
+  const options = card(title("Kísérleti kapcsolók"));
+  for (const item of data.switches) {
+    const box = input("checkbox", "on", {checked: item.value});
+    switches.push([item, box]);
+    options.append(el("label", "", box, item.label), small(item.note + " Alap: " + (item.default ? "be" : "ki") + "."));
+  }
+  const save = () => {
+    const body = {}, waits = {};
+    for (const [item, box] of fields) {
+      if (box.value === "") throw new Error("„" + item.label + "”: adj meg egy számot.");
+      const value = Number(box.value);
+      if (value !== item.value) waits[item.name] = value === item.default ? null : value;
+    }
+    if (Object.keys(waits).length) body.waits = waits;
+    for (const [item, box] of switches)
+      if (box.checked !== item.value) body[item.name] = box.checked === item.default ? null : box.checked;
+    if (!Object.keys(body).length) throw new Error("Nincs változás.");
+    return change("turn-end", "PUT", body);
+  };
+  view.append(options, row(button("Mentés", save, "primary"),
+    remove("Minden vissza alapra", "Minden várakozás és kapcsoló visszaáll az alapértékre. Mehet?", "turn-end", {})));
+  const stats = await api("turn-stats");
+  if (!view.isConnected) return;
+  const edges = stats.edges.map(mp), spans = ["< " + edges[0], ...edges.slice(1).map((edge, i) => edges[i] + " – " + edge), "> " + edges.at(-1)];
+  const numbers = card(title("Számok ebben a háztartásban"),
+    small("Csak számok, szöveg és hang nélkül" + (stats.since ? ", " + when(new Date(stats.since * 1000).toISOString()) + " óta (UTC)" : "") +
+      ". „Folytatta”: Robi túl hamar vette befejezettnek. „Sürgette”: „hahó, ott vagy?” várakozás közben. A folytatások nagy része csak bekapcsolt „" + data.switches[0].label + "” mellett látszik."));
+  if (stats.rows.length) {
+    numbers.append(el("table", "", el("tr", "", ...["Helyzet", "Mondat", "Fordulók", "Folytatta", "Összefűzve", "Sürgette", ...spans.map(s => "Szünet " + s)].map(h => el("th", "", h))),
+      ...stats.rows.map(r => el("tr", "", ...[r.situation, r.kind, r.turns, r.cut, r.joined, r.slow, ...r.pauses].map(v => el("td", "", String(v)))))),
+      row(remove("Számok nullázása", "Ennek a háztartásnak a számai törlődnek, és nem hozhatók vissza. Mehet?", "turn-stats", {})));
+  } else numbers.append(empty());
+  view.append(numbers);
 }
 
 // What an owner looks for first: how the robot speaks and which model thinks for it.

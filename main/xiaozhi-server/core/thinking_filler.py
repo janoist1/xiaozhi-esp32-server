@@ -20,7 +20,7 @@ import re
 import threading
 import time
 
-from core import direct
+from core import direct, turn_settings
 from core.kids import lines, modes, state
 from core.utils import humor, spoken_history, thinking_look, turn_record  # ai-robot: local turn observation
 from core.utils.stop_phrases import fold
@@ -31,8 +31,7 @@ from plugins_func.register import Action, ActionResponse
 TAG = __name__
 logger = setup_logging()
 
-DELAY_S = 4.0  # When nobody knows the end of the speech.
-SINCE_SPEECH_S = 4.5  # The child has heard nothing since then. The end of the turn alone takes 0.6-4.5 s of it (turn_end.WAITS).
+DELAY_S = 4.0  # When nobody knows the end of the speech. Else turn_settings.filler_s() counts: 4.5 s without a sound, of which the end of the turn alone takes 0.6-4.5 s.
 DONE_S = 1.0  # After a finished action, for the model's own sentence.
 SLOW_S = 2.0  # A tool that runs for less may be done by the time the phrase is heard.
 LEAST_S = 2.5  # But most replies begin within two seconds of the end of the turn, and the phrase should stay rare.
@@ -114,7 +113,7 @@ def _delay(conn):
     since = time.monotonic() - end if isinstance(end, (int, float)) else None
     if since is None or not 0 <= since < 10:  # The mark of an older turn: this one was not spoken.
         return DELAY_S
-    return max(LEAST_S, SINCE_SPEECH_S - since)
+    return max(LEAST_S, turn_settings.filler_s() - since)
 
 
 def _start(conn, st, delay):

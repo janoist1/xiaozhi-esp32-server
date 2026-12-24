@@ -7,9 +7,9 @@ from pathlib import Path
 
 from aiohttp import web
 
-from core import households
+from core import households, turn_settings, turn_stats
 from core.device_scope import private_logs
-from core.admin import audio, diagnostics, kids, model, tts, voices
+from core.admin import audio, diagnostics, kids, model, tts, turn_end, voices
 from core.admin.services import DrawingGone, Services, household_name
 from core.providers.tts.engines import EngineError
 from core.utils import llm_select, turn_record
@@ -25,8 +25,8 @@ TTS_PREVIEW_TIMEOUT = 20.0
 
 
 async def selected_service(request, legacy, scopes):
-    # The language model is one setting of the server, whichever robot is selected on the page.
-    if not request.path.startswith("/api/") or request.path == "/api/model":
+    # The language model and the end of a turn are settings of the server, whichever robot is selected on the page.
+    if not request.path.startswith("/api/") or request.path in ("/api/model", "/api/turn-end"):
         return legacy
     query = request.query
     if any(len(query.getall(k, [])) > 1 for k in ("scope", "device", "device_id", "household", "session_id")):
@@ -393,6 +393,30 @@ def create_app(services, scopes=None, *, ota=None):
         log.info("Language model changed to %s", wanted)
         return web.json_response(await asyncio.to_thread(model.view, config))
 
+    async def turn_end_settings(request):
+        config = scopes.config if scopes else services.config
+        if request.method != "GET":
+            if not (await asyncio.to_thread(turn_end.view, config))["available"]:
+                raise ValueError("Not used")
+            if request.method == "DELETE":
+                await asyncio.to_thread(turn_settings.reset)
+            elif wrong := turn_end.problem(request[BODY]):
+                return web.json_response({"error": wrong}, status=400)
+            else:
+                await asyncio.to_thread(turn_end.store, request[BODY])
+            log.info("Turn end settings changed: %s", turn_settings.chosen())
+        return web.json_response(await asyncio.to_thread(turn_end.view, config))
+
+    async def turn_end_numbers(request):
+        house = turn_end.household(request[SERVICE])
+        if request.method == "DELETE":
+            await asyncio.to_thread(turn_stats.reset, house)
+        return web.json_response(await asyncio.to_thread(turn_end.stats, house))
+
+    for method in ("GET", "PUT", "DELETE"):
+        app.router.add_route(method, "/api/turn-end", turn_end_settings)
+    for method in ("GET", "DELETE"):
+        app.router.add_route(method, "/api/turn-stats", turn_end_numbers)
     for method in ("GET", "PUT"):
         app.router.add_route(method, "/api/model", language_model)
     for method in ("GET", "PUT", "DELETE"):

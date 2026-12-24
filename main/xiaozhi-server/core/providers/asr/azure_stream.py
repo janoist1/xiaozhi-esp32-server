@@ -18,7 +18,7 @@ from itertools import islice
 
 import numpy as np
 
-from core import turn_repair, turn_stats, voiceid
+from core import turn_repair, turn_settings, turn_stats, voiceid
 from core.ota import consent
 from config.logger import setup_logging
 from core.providers.asr.azure import (
@@ -302,13 +302,12 @@ class ASRProvider(ASRProviderBase):
         self.segmentation_ms = config.get("segmentation_silence_ms", 600)
         self.strategy = config.get("segmentation_strategy")
         self.params = dict(config.get("turn_end") or {})
-        self.waits, wrong = tuned(self.params.get("waits"))
+        wrong = turn_settings.defaults(self.params)[1]
         if wrong:
             logger.warning(f"turn_end.waits, defaults used instead: {'; '.join(wrong)}")
+        self._settle()
         if changed := {name: ms for name, ms in self.waits.items() if ms != WAITS[name]}:
-            logger.info(f"turn_end.waits from the configuration: {changed}")
-        self.repair = self.params.get("repair") is True
-        self.adapt = self.params.get("adapt") is True
+            logger.info(f"turn_end.waits from the configuration or the admin page: {changed}")
         self.patience, self._clean = 1.0, 0  # longer waits for somebody who was cut off, see _learn()
         self._last_judged = None  # (situation, kind, when the voice ended) of the last turn with words
         self.cutoffs = 0  # turns that began right after another one: it was probably ended too early
@@ -419,6 +418,7 @@ class ASRProvider(ASRProviderBase):
             # far "igen" that Silero misses is still heard.
             if not audio_have_voice and not (owner and owner.reply):
                 return
+            self._settle()
             self._turn = turn = _Turn(conn, started=now, owner=owner)
             turn.result.private = self.isolated
             turn.speaking = getattr(conn, "client_is_speaking", False) is True
@@ -576,6 +576,11 @@ class ASRProvider(ASRProviderBase):
                 asyncio.get_running_loop().run_in_executor(None, _save_stats)
         except Exception as exc:  # Counting must never cost a turn.
             logger.warning(f"turn_end: not counted ({type(exc).__name__})")
+
+    def _settle(self):
+        """What the owner has set counts from the next turn on (core/turn_settings.py)."""
+        settings = turn_settings.effective(self.params)
+        self.waits, self.repair, self.adapt = settings["waits"], settings["repair"], settings["adapt"]
 
     async def _send_stop_request(self):
         if self._turn:

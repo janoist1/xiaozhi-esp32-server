@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 ASR = Path(__file__).resolve().parents[1] / "core" / "providers" / "asr"
+from core import turn_repair, turn_settings, turn_stats, voiceid  # noqa: F401 (load_stream() hides core.utils, which they need)
 from tests.ai_robot_paths import load_module
 
 phrases = load_module("asr_phrases", "phrases")
@@ -55,6 +56,7 @@ def load_stream():
                                  NoMatchReason=SimpleNamespace(InitialSilenceTimeout="InitialSilenceTimeout"))
     stream.time = Mock()
     stream.turn_stats = Mock()  # Its file.
+    stream.turn_settings = SimpleNamespace(defaults=turn_settings.defaults, effective=lambda params: turn_settings.defaults(params)[0])  # Its file, too.
     stream._Turn.normalize = lambda self, frame: frame
     return stream
 

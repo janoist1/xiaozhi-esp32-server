@@ -63,9 +63,20 @@ The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`,
 
 `core/early_start.py` watches when the model could already start: on Azure's final piece, after 0.4 s of silence, when the sentence is whole. It calls no model. The log line says how many starts were possible, whether the last one was kept and how much earlier it was, for example `early start (not made): 1 possible, the last one kept, 1.16 s earlier`. "Not plain talk" names what would have stopped it, such as an open game.
 
+## The settings page
+
+Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the start of the waiting phrase, and the switches `repair` and `adapt`. Parents and demo users have no such page or route. Code: `core/turn_settings.py` (what counts), `core/admin/turn_end.py` (labels, messages), `/api/turn-end` and `/api/turn-stats`.
+
+- **What counts, first to last:** the page (`data/admin/turn_end.json`), `turn_end` of the recogniser in the configuration, the code. The page keeps only what was changed there, so everything else still follows the configuration. "Default" on the page is the value without the page.
+- **When:** from the next turn, without a restart. A turn that has begun ends by the old values.
+- **Limits:** 0.4-8 s for a wait, 2.5-15 s for the waiting phrase. A value outside is refused with a message, and nothing of that change is kept. A damaged file counts as empty.
+- **The waiting phrase** counts from the last word, but it never comes sooner than 2.5 s after the end of the turn. After a question that was not spoken it comes after 4 s, whatever is set.
+- **How the end is decided** has one way today, these rules. A second one would be one more field beside the switches.
+- **The numbers** (below) are those of the household chosen on the page, and can be set to zero there.
+
 ## Repair: the child goes on while the robot thinks (off by default)
 
-`repair: true` under `ASR.AzureStreamASR.turn_end`. Code: `core/turn_repair.py`.
+`repair: true` under `ASR.AzureStreamASR.turn_end`, or the switch on the settings page. Code: `core/turn_repair.py`.
 
 The robot closes its microphone on the message "tts start", not on the first sound. Without the repair the server sends it right after the recognition, so a child who goes on is not heard while the model works. With it the message waits for the first sound (the reply, a waiting phrase or the end of the turn), and until then the robot listens.
 
@@ -82,7 +93,7 @@ Prices: the status line says "listening" while the robot thinks, and a press of 
 
 ## More time for somebody who was cut off (off by default)
 
-`adapt: true`. After a cut-off the waits of ordinary, telling and unfinished sentences grow by x1.3 for this connection, up to x1.8 and 6 s. After three clean turns they go back one step. They are never shorter than the rules say; commands, right answers, moves and thinking time do not change.
+`adapt: true`, or the switch on the settings page. After a cut-off the waits of ordinary, telling and unfinished sentences grow by x1.3 for this connection, up to x1.8 and 6 s. After three clean turns they go back one step. They are never shorter than the rules say; commands, right answers, moves and thinking time do not change.
 
 ## The numbers
 
