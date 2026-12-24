@@ -442,3 +442,14 @@ def test_tool_reporting_failure_finishes_turn(board_turn, failure):
     assert segments(conn) == [("first", None), ("middle", conn.config["system_error_response"]), ("last", None)]
     assert history(conn) == ["user"]
     assert "private-data" not in str(conn.logger.mock_calls)
+
+
+@pytest.mark.parametrize("parts, said", [([], True), ([("🙂", None)], True), ([("Szia!", None)], False), ([(None, [tool()])], False)])
+def test_an_answer_without_a_word_is_not_silence(turn, parts, said):
+    module, conn = turn
+    conn.tts.get_tts_text = Mock(return_value=None)
+    conn.llm.response_with_functions.return_value = iter(parts)
+    asyncio.run(chat(conn))
+    spoken = [getattr(m, "content_detail", None) for m in conn.tts.tts_text_queue.queue]
+    assert (module.FALLBACK in spoken) is said
+    assert queued(conn)[-1] == ("parent", "last")
