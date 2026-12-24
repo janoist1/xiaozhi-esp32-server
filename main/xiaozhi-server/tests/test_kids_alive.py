@@ -955,6 +955,15 @@ def test_the_note_names_openings_and_repeated_drawings():
     assert len(variety.note(drawn * 3)) < 480
 
 
+def test_the_note_suggests_no_opening_that_was_just_used():
+    def suggested(*texts):
+        return variety.note([m for text in texts for m in drawing(text)] + [message("user", "Rajzolj cicát!")]).partition("in a row")[2]
+
+    assert '"Tessék!" or "Íme!"' in suggested("Máris rajzolok egyet!", "Jön a cica!")
+    assert "Tessék" not in suggested("Jön a cica!", "Tessék!") and "Íme!" in suggested("Jön a cica!", "Tessék!")
+    assert "Íme" not in (told := suggested("Tessék, itt a ház!", "Íme!")) and "Tessék" not in told and "at most a few words, or one remark" in told
+
+
 # --- The timer -----------------------------------------------------------------------------------------------------------
 
 @pytest.fixture

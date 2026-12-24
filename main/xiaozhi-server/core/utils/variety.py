@@ -4,6 +4,7 @@ import re
 
 _REPLIES = 4
 _OPENING = 3  # words
+_BESIDE_DRAWING = ("Tessék!", "Íme!")  # Not "Kész is van!": after it the model often drew first and spoke only in a second call, over a second later.
 
 
 def _content(message):
@@ -19,6 +20,10 @@ def _drew(turn):
             if called.get("name") == "board_show" and '"draw"' in str(called.get("arguments", "")).replace("\\", ""):
                 return True
     return False
+
+
+def _first(text):
+    return next(iter(re.findall(r"\w+", text.casefold())), "")
 
 
 def introduces(text):
@@ -52,6 +57,8 @@ def note(dialogue, met=False):
             break
         rounds += 1
     if rounds >= 2:
-        text += (f" You have just made {rounds} drawings in a row. If this is one more, say at most a few words, such as \"Tessék!\" or \"Kész is van!\", "
+        used = set(map(_first, openings))
+        fresh = " or ".join(f'"{words}"' for words in _BESIDE_DRAWING if _first(words) not in used)
+        text += (f" You have just made {rounds} drawings in a row. If this is one more, say at most a few words, {f'such as {fresh}, ' if fresh else ''}"
                  "or one remark about the picture; no announcement.")
     return f"{text} {once}".strip()
