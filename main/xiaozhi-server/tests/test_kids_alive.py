@@ -1464,6 +1464,23 @@ def test_a_cry_beside_a_move_is_never_swallowed(game, said, move, cry):
         assert passed_on.supported(game(), move, text) and remarks.beside(game(), text), text  # The model may pass the move on, and then it speaks the result.
 
 
+@pytest.mark.parametrize("text", ["{} jaj a lábam", "jaj a lábam {}", "{} au a kezem", "aú a kezem {}", "{} juj térdem", "{} aj az ujjam", "Jaj, a lábam {}."])
+@pytest.mark.parametrize("game, said, move", MOVES_IN_WORDS)
+def test_a_cry_before_a_part_of_the_body_needs_no_punctuation(game, said, move, text):
+    assert remarks.beside(game(), text.format(said.lower()))  # The model comforts first, also when it passes the move on.
+
+
+HEART = asked("Melyik szerved pumpálja a vért?", "a szíved", "a tüdőd", "a gyomrod")
+HAIR = next(r for r in humor._catalog("riddles") if humor._answers(r, "haj"))
+
+
+@pytest.mark.parametrize("game, text", [
+    (question(), "jaj nyolc"), (question(), "nyolc jaj"), (question(), "jaj de jó nyolc"), (question(), "Tudom a kezem"), (HEART, "a szívem"), (HEART, "jaj a szívem"),
+    (HEART, "jaj a gyomrom"), (humor.Riddle(HAIR, time.monotonic()), "jaj a hajam"), (riddle(), "jaj tudom a hasam"), (riddle(), "jaj csiga"), (word(), "jaj kacsa")])
+def test_a_cry_or_a_part_of_the_body_alone_is_no_trouble(game, text):
+    assert not remarks.beside(game, text)
+
+
 def test_a_word_of_the_question_in_the_first_person_is_about_the_child():
     for text in ("Nyolc! A lábam!", "A lábam! Nyolc!"):
         assert humor.current_move(player(question()), text).action == "game_talk", text
