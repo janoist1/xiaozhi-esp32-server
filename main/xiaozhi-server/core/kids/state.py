@@ -155,7 +155,8 @@ def _offer(game, just_asked):
     return (f"<game>\nA round ({kind}) is finished, and the server has just asked whether they want another one.\n"
             "- They ask something or begin to tell something, also beside a yes: answer that first, briefly, or let them finish, then ask whether to go on.\n"
             f"- Otherwise, a yes or a wish to go on: call start_mode with kind \"{kind}\" at once and say nothing yourself. Only the server can ask the next "
-            "question: never announce or promise one.\n- Tired of it, or something else wanted: do that, or offer something else.\n</game>")
+            "question: never announce or promise one." + (" It has no topics: say so honestly if they name one.\n" if isinstance(game, quiz.Quiz) else "\n") +
+            "- Tired of it, or something else wanted: do that, or offer something else.\n</game>")
 
 
 def _describe(game):
