@@ -8,6 +8,11 @@ steps:
     expect: {mode: game, model_calls: 0, reply: A bal vagy a jobb sarokba}
   - say: Jobbra!
     expect: {mode: game, model_calls: 0, reply: teszek, board_has: X}
+  - say: Játsszunk új amőbát!
+  - say: Fent, ott, ahol a kutyám alszik!
+    expect: {tools_not: board_show, reply: bal|jobb|oldal}
+  - say: Ablak felé! Ott, a másik... jobb!
+    expect: {mode: game, reply: teszek|A1|C1}
   - say: Játsszunk inkább memóriát!
     expect: {mode: game, item: memory}
   - say: Egy-négy, kettő-hét!  # The second pair is turned up only after a match, and the cards are shuffled.

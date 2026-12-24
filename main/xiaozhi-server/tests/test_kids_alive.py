@@ -1841,3 +1841,33 @@ def test_the_model_may_pass_on_the_other_half(talk):  # noqa: F811
         play(real)
         cells = real.active_riddle.cells
         assert cells.count("X") == bool(cell) and (not cell or cells[games.place(cell)] == "X"), (sentence, topic)
+
+
+@pytest.mark.parametrize("before, sentence, topic, cell", [
+    ("Fent... ott, ahol a kutyám alszik. Nem, fent!", "ablak felé! Ott, a másik... jobb!", "C1", "C1"), ("Fent, ahol a süni lakik!", "Jobbra, oda, ahol az ablak!", "fent jobbra", "C1"),
+    ("Fent, ahol a süni lakik!", "Lent jobbra, ahol az ablak!", "C1", None), ("Fent, ahol a süni lakik!", "Jobbra, ahol az ablak!", "C3", None),
+    ("Fent, ahol a süni lakik!", "Nem fent! Jobbra, ahol az ablak!", "C1", None), ("Nem fent van a süni!", "Jobbra, ahol az ablak!", "C1", None),
+    ("Fent vagy lent lakik a süni?", "Jobbra, ahol az ablak!", "C1", None), ("Fent, ahol a süni lakik!", "Nézd, ott az ablak!", "C1", None),
+    ("Fent, ahol a süni lakik!", "Középre, ahol az ablak!", "középre", "B2")])
+def test_the_model_may_join_two_halves_said_in_two_turns(talk, before, sentence, topic, cell):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    real.active_riddle = tictactoe(last_move=time.monotonic())
+    say(before, "Melyik oldalra?")
+    say(sentence, [("start_mode", dict(kind="move", topic=topic))], "Hová tegyem?")
+    play(real)
+    cells = real.active_riddle.cells
+    assert cells.count("X") == bool(cell) and (not cell or cells[games.place(cell)] == "X")
+
+
+def test_the_model_joins_no_half_from_two_turns_ago_or_before_a_move(talk):  # noqa: F811
+    real, b, say = talk
+    b.subscribe()
+    for between in ("Képzeld, van egy kutyám!", "A2!"):
+        real.active_riddle = tictactoe(last_move=time.monotonic(), cells=(None,) * 9)
+        say("Fent, ahol a süni lakik!", "Melyik oldalra?")
+        say(between, "De jó!")
+        play(real)
+        before = real.active_riddle.cells
+        say("Jobbra, ahol az ablak!", [("start_mode", dict(kind="move", topic="C1"))], "Hová tegyem?")
+        assert real.active_riddle.cells == before, between

@@ -178,8 +178,8 @@ def doubts(said):
 
 
 def replaces(said):
-    """Whether these words take back or change what was said before: "Nem alulra! Jobbra!", "Inkább a másik oldalra!"."""
-    return doubts(said) or bool(quiz.TAKES_BACK.search(said.lower()) or {"inkabb", "hanem", "megis", "masik"}.intersection(fold(said).split()))
+    """Whether these words take back or change what was said before: "Nem alulra! Jobbra!", "Inkább jobbra!"."""
+    return doubts(said) or bool(quiz.TAKES_BACK.search(said.lower()) or {"inkabb", "hanem", "megis"}.intersection(fold(said).split()))
 
 
 def right_beside(game, text):

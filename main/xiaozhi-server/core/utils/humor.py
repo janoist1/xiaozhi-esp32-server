@@ -710,7 +710,7 @@ def current_move(conn, text, game=None):
         return RiddleMove("ordinary")
     if not kids.enabled(conn):
         return _route(game, text, configured, numbers=False)
-    from core.kids import remarks, state
+    from core.kids import passed_on, remarks, state
 
     said = without_hesitation(_transcript(text))
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
@@ -729,6 +729,8 @@ def current_move(conn, text, game=None):
         move = _transcript(text).strip() and _still_thinking(open_) or RiddleMove("ordinary")
     if move.talk and getattr(conn, "intent_type", "") == "function_call":
         kept = game if isinstance(getattr(game, "offered", None), tuple) and not remarks.replaces(said) else open_  # The model may pass on the other half of a place.
+        if hasattr(kept, "heard"):
+            kept = replace(kept, heard=(game.heard[-1] if game.talked and game.heard else None, passed_on.half_said(said)))
         return RiddleMove("game_talk", "", replace(kept, talked=True, talked_at=time.monotonic()))
     return move
 

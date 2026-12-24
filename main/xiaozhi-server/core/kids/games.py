@@ -142,6 +142,7 @@ class TicTacToe(Live):
     cells: tuple = (None,) * 9
     robot_first: bool = False
     offered: tuple | None = field(default=None, compare=False)  # ("row" or "col", its index, whether a corner): the half in our question about the other half, until the next turn
+    heard: tuple = field(default=(), compare=False)  # such halves in the last two sentences that went to the model, the older one first; None for none
 
     kind = TICTACTOE
 
@@ -272,7 +273,7 @@ def _place_move(game, text, rng):
     index = read(counts)
     if index is None:
         index = _place_beside(counts, read)
-    asks, game = index is None and _ask_other_half(game, counts), replace(game, offered=None)
+    asks, game = index is None and _ask_other_half(game, counts), replace(game, offered=None, heard=())
     if asks:
         return asks
     if index is None:

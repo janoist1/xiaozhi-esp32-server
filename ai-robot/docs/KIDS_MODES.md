@@ -192,6 +192,7 @@ robot offers another round.
   the robot asks for it and offers word guessing meanwhile (see "Without an open board"). The robot always says its move, so a lost viewer does not break a running game.
 - Half a place in tic-tac-toe ("Oda alulra! A sarokba!") brings the server's own question about the other half, without the model. Only the next
   sentence can complete it ("Jobbra!"), also when the model passes that one on. A move, a denial, another topic or one more turn forgets it (`TicTacToe.offered`).
+  When both halves came among other words, the model may join them: it passes on the whole place, and the server checks both sentences (`TicTacToe.heard`).
 - Memory: two clear pairs in one breath ("Egy-négy az alma, kettő-hét a labda!") are played one after the other. When the first is no pair, only that
   one is, because the cards have to be seen. Four numbers that do not fall into two pairs still get "too many".
 - Tic-tac-toe strength: ages 4-6 random, 7-9 careful in about 60% of its moves, from 10 always wins or blocks when it can, yet a fork beats it.
