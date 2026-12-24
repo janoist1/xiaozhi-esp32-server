@@ -250,6 +250,8 @@ def _wished(conn, listener, step, asks, played=True, quizzed=False):
     hard questions beyond the last band."""
     if listener.adult or not step:
         return listener, ""
+    if step < 0 and listener.hard and not quizzed:
+        step -= 1  # Hard questions are only in the quiz: from there, one step alone would change nothing here.
     harder = listener.wished(step)
     if harder.band == listener.band and (harder.hard == listener.hard or step > 0 and not quizzed):
         return listener, lines.of(conn).say("level.top" if step > 0 else "level.bottom") if played else ""

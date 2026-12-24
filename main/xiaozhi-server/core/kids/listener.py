@@ -131,8 +131,8 @@ class Listener:
 
     @property
     def hard(self):
-        """Wished for harder than the last band."""
-        return not self.adult and not self.board and level.beyond(self._own, self.level)
+        """Whether harder than the last band was wished for. None for an adult, who gets any question."""
+        return None if self.adult else not self.board and level.beyond(self._own, self.level)
 
     @property
     def _own(self):

@@ -181,13 +181,18 @@ def test_beyond_the_last_band_the_quiz_has_hard_questions(conn):  # noqa: F811
     ask(conn, "Tizenegy éves vagyok.")
     assert [wish("Nehezebbet!").listener.hard for _ in range(3)] == [False, True, True]
     assert level_said(wish("Nehezebbet!", "riddle"), "level.top")
+    plan = wish("Könnyebbet!", "riddle")
+    assert level_said(plan, "level.down.asks") and plan.listener.band["id"] == "10-13"
+    ask(conn, "Negyven éves vagyok.")
+    assert ask(conn, "Kvízezzünk!").listener.hard is None
 
 
 def test_a_hard_quiz_draws_only_hard_questions(monkeypatch):
     items = [dict(item, hard=n < 2) for n, item in enumerate(quiz.pool(kids.band_for(15))[:8])]
     monkeypatch.setattr(quiz, "pool", lambda band: items)
     drawn = lambda hard: {quiz.start(SimpleNamespace(), kids.band_for(15), hard=hard)[1].item["id"] for _ in range(60)}  # noqa: E731
-    assert drawn(True) == {item["id"] for item in items[:2]} and len(drawn(False)) > 2
+    hard = {item["id"] for item in items[:2]}
+    assert drawn(True) == hard and not drawn(False) & hard and drawn(None) & hard and drawn(None) - hard
     items[:] = items[2:]
     assert drawn(True)  # None is left: any other one.
 

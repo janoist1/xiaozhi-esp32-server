@@ -616,6 +616,15 @@ def test_harder_is_for_the_player_whose_turn_it_is(party):
     assert party.game.item["band"] == "7-9" and party.group.players[1].level == 0
 
 
+def test_beyond_the_last_band_a_player_gets_hard_questions(party):
+    party.say("Szia, Anna meg Bence van itt, mindketten tizenöt évesek, valami kvízfélét szeretnénk!", [("start_mode", dict(kind="quiz", players=[dict(name="Anna", age=15), dict(name="Bence", age=15)]))])
+    turn = party.turn
+    assert party.game.item["band"] == "14-16" and not party.game.item.get("hard")
+    assert has(party.say("Nehezebbet!"), "level.up.asks") and party.game.item["hard"] and party.turn == turn
+    assert has(party.say("Nehezebbet!"), "level.top") and party.game.item["hard"]
+    assert has(party.say("Könnyebbet!"), "level.down.asks") and not party.game.item.get("hard")
+
+
 def test_a_tale_is_for_the_youngest(party):
     party.say("Marci és Panni vagyunk. Mesélj egy mesét!", "Egyszer volt, hol nem volt.")
     assert party.real.story_active and party.real.kids_story.listener.age == 5 and not party.real.kids_story.question

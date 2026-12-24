@@ -326,8 +326,7 @@ class ConnectionHandler:
         self._judged_preamble = None  # what the model had said before the move was judged
         self._refused_move = None  # the turn in which the model has to answer without start_mode
         self._mode_opening = None  # (turn, first words) of a mode that the model started
-        self.kids_quiz_hard = False
-        self.kids_quiz_band = self.kids_language = self.foreign_speech = None
+        self.kids_quiz_hard = self.kids_quiz_band = self.kids_language = self.foreign_speech = None
 
         # tts相关变量
         self.sentence_id = None
