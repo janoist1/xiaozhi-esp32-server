@@ -64,7 +64,7 @@ class Talk:
     async def answer(self, text, sid):
         conn, message = self.conn, Message(role="user", content=text)
         self.asked.append((round(self.now, 2), text))
-        if repair.replaced(conn, sid):
+        if not repair.starts(conn, sid):
             return
         repair.publish(conn, sid, message)
         if self.tool:
@@ -122,7 +122,7 @@ class Talk:
                 patch.object(receive, "handle_user_intent", AsyncMock(return_value=False)), patch.object(receive.follow_up, "check", nothing), \
                 patch.object(receive.routines, "check", nothing), patch.object(receive.board_offer, "check", nothing), patch.object(receive.portal_voice, "check", nothing), \
                 patch.object(receive, "no_voice_close_connect", nothing), patch.object(send, "sendAudio", lambda conn, audios: conn.websocket.send(audios)), \
-                patch.object(early_start, "plain", lambda conn, text: "" if self.plain is True or text not in self.plain else "routed"):
+                patch.object(early_start, "plain", lambda conn, text: "" if self.plain is True or text not in self.plain else self.plain[text] if isinstance(self.plain, dict) else "routed"):
             asyncio.run(self.play(until))
         return self
 
@@ -246,6 +246,79 @@ def test_waiting_words_are_not_the_story():
     assert not any(map(repair.impatient, ("", "Ott voltunk.", "Hallod, elestem!", "Hahó, elestem!", "Robi, mesélj!")))
 
 
+# --- Nothing is lost on the way (found in the review) ---------------------------------------------------------------------
+
+def with_rest(text, seconds=0.0):
+    async def rest(turn, frames):
+        for _ in range(round(seconds / TICK)):
+            await real_sleep(0)
+        return ("Success", text, text, 0, 0) if text else ("NoMatch", "", "", 0, 0)
+    return rest
+
+
+def test_words_that_come_only_from_rest_are_joined():
+    def fail(talk):
+        talk.asr._rest_recognize = with_rest(SECOND)
+        talk.asr._turn.result.failed = True
+        talk.conn.client_voice_stop = True
+    talk = Talk(FIRST, (3.6, 4.6, ""), at={4.8: fail}, reply=8).run(until=20)
+    assert talk.history == [("user", BOTH), ("assistant", "Hű!")]
+
+
+def test_words_that_come_only_when_the_stream_closes_are_joined():
+    talk = Talk(FIRST, (3.6, 4.2, ""), reply=8)
+    close = talk.asr._close_input
+
+    def closed(turn):
+        close(turn)
+        if talk.now > 4:
+            turn.result.update(NS(result=NS(text=SECOND, reason="Success", offset=0, duration=1e10, no_match_details=None)), True)
+    talk.asr._close_input = closed
+    assert talk.run(until=20).history == [("user", BOTH), ("assistant", "Hű!")]
+
+
+def lost_on_the_way(talk):
+    async def hand_over(conn, frames, real=talk.asr.handle_voice_stop):
+        if not talk.asked:
+            await real(conn, frames)
+    talk.asr.handle_voice_stop = hand_over
+
+
+def dropped(talk):
+    talk.at.append((4.4, lambda talk: (talk.conn.asr_audio.clear(), talk.asr.stop_ws_connection(), setattr(talk, "speech", (FIRST,)))))
+
+
+def broken(talk):
+    talk.conn.clear_queues = Mock(side_effect=[RuntimeError, *[None] * 9])
+    talk.speech = (FIRST, (3.6, 4.6, SECOND))
+
+
+@pytest.mark.parametrize("fault, answered", [(lost_on_the_way, FIRST[2]), (dropped, FIRST[2]), (broken, BOTH)])
+def test_a_cancelled_first_half_is_always_answered(fault, answered):
+    talk = Talk(FIRST, (3.6, 5.0, SECOND))
+    fault(talk)
+    talk.run(until=20)
+    assert talk.history == [("user", answered), ("assistant", "Hű!")] and len(talk.sounded) == 1
+
+
+def test_words_wrapped_with_a_speaker_are_joined():
+    conn = NS(_held_turn=repair.Held("A", None, sid="1", cancelled=True, expects="B"), logger=Mock())
+    with patch.object(repair, "_alone", return_value=False):
+        assert json.loads(repair.take(conn, '{"speaker": "X", "content": "B"}')) == dict(speaker="X", content="A B")
+
+
+def test_a_check_that_fails_loses_no_words():
+    conn = NS(_held_turn=repair.Held("A", None, sid="1", cancelled=True, expects="B"), logger=Mock())
+    with patch.dict(sys.modules, HANDLERS), patch.object(early_start, "plain", side_effect=RuntimeError):
+        assert repair.take(conn, "B") == "A B"
+
+
+def test_a_lesson_or_game_that_has_begun_is_not_joined():
+    for why in ("lesson", "game", "question"):
+        talk = Talk(FIRST, (3.6, 4.6, SECOND), at={3.0: lambda talk: setattr(talk, "plain", {FIRST[2]: why})}).run()
+        assert [text for _, text in talk.asked] == [FIRST[2], SECOND], why
+
+
 # --- More time for somebody who was cut off, and the numbers ---------------------------------------------------------------
 
 def test_the_waits_grow_after_a_cut_off_and_come_back():
@@ -289,6 +362,16 @@ def test_the_numbers(stats, tmp_path):
     stats.reset("home")
     stats.reset_cache()
     assert stats.read("home")["counts"] == {}
+
+
+def test_waiting_words_stand_between_no_two_halves(stats):
+    talk = Talk(FIRST, (3.4, 4.0, "Hahó, ott vagy?"), (7.4, 8.2, SECOND), reply=9)
+    talk.stream.turn_stats, talk.conn.scope = stats, NS(household="home", legacy=True)
+    talk.run(until=22)
+    rows = stats.read("home")["counts"]
+    assert sum(r["cut"] for r in rows.values()) == 1 and sum(r["turns"] for r in rows.values()) == 2
+    (cut,) = (r for r in rows.values() if r["cut"])
+    assert cut["pauses"] == [0, 0, 0, 0, 1]  # 6.4 s after the first half, not 3.4 s after the waiting words.
 
 
 def test_a_damaged_file_costs_nothing(stats, tmp_path):

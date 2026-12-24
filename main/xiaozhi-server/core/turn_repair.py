@@ -1,21 +1,25 @@
 """A turn that ended too early: the child goes on before the robot has made a sound. Then both halves are answered as one turn.
 
 The robot closes its microphone on "tts start", so that message waits for the first sound (held turn). Design: ai-robot/docs/TURN_END.md, "Repair".
-Everything here runs on the event loop, except joined(), published() and the reads in chat(). Between two awaits nothing else can change a held turn."""
+Everything here runs on the event loop, except the part for chat() at the end. Between two awaits nothing else can change a held turn."""
 import asyncio
+import json
 import re
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
 
 from core import board, voiceid
 from core.agent_policy import isolated
-from core.utils import thinking_look, turn_record
+from core.utils import spoken_history, thinking_look, turn_record
 from core.utils.stop_phrases import fold
 
 TAG = __name__
 
 NO_WORDS = 1.2  # s after a voice began: without a word by then it was noise, and the finished reply goes out
+RECOGNISING = 3.0  # s after the end of a voice for its words to come, also from REST
+NOBODY = 0.3  # s without a voice before a cancelled first half is answered alone
 QUIET = 0.5  # s without a voice and without a word: the same, sooner
 TICK = 0.04
 
@@ -43,6 +47,9 @@ class Held:
     went_on: bool = False
     cancelled: bool = False  # to be joined with what comes
     expects: str = None  # the second half, on its way to startToChat()
+    again: bool = False  # nothing came: the first half is asked again as it was
+    firsts: tuple = ()  # the held turns that this one was joined from
+    guard: object = None  # the task of _answer_anyway()
 
 
 def _of(conn):
@@ -56,7 +63,7 @@ def waiting(conn):
 
 
 def drop(conn):
-    """An abort, a wake word or a new listening: nothing is joined any more."""
+    """An abort or a wake word: nothing is joined any more. What startToChat() has just joined stays, it belongs to the new turn."""
     conn._held_turn = None
 
 
@@ -72,7 +79,7 @@ def _possible(conn, text):
 def begin(conn, text, speaker):
     """Before the reply is asked for. True: "tts start" waits for the first sound."""
     conn._held_turn = None
-    held = Held(text, speaker)
+    held = Held(text, speaker, firsts=getattr(conn, "_joined_turn", ()))
     try:
         if not _possible(conn, text):
             return False
@@ -84,6 +91,8 @@ def begin(conn, text, speaker):
 
 
 def own(conn, sid):
+    """The turn that startToChat() begins, held or not."""
+    conn._joined_sid = sid
     if (held := _of(conn)) is not None:
         held.sid = sid
 
@@ -96,7 +105,7 @@ def _hearing(conn, now):
     if words := turn.words():
         return not impatient(words)
     if turn.finishing:
-        return True
+        return now - turn.decision < RECOGNISING
     return now - turn.started < NO_WORDS and now - turn.last_voice < QUIET
 
 
@@ -140,26 +149,44 @@ async def may_run(conn, sid, name):
 
 # --- The second half -----------------------------------------------------------------------------------------------------
 
+def _began_something(conn, held):
+    """Whether the first half opened a game, a lesson or a question of ours. A tale only begins again with the whole request."""
+    from core import early_start
+
+    tale, conn.story_active = getattr(conn, "story_active", False), False
+    if early_start.plain(conn, held.text) in ("game", "lesson", "question"):
+        conn.story_active = tale
+        return True
+    return False
+
+
 async def heard(conn, words):
     """The recogniser has words of somebody who speaks while the robot thinks."""
     held = _of(conn)
     if not waiting(conn) or held.went_on or impatient(words):
         return
     held.went_on = True
-    if held.acted:
-        conn.logger.bind(tag=TAG).info("turn repair: the child goes on, but a tool has acted: two turns")
-        return
-    held.cancelled = True
-    conn.logger.bind(tag=TAG).info("turn repair: the child goes on, the reply is held back")
-    turn_record.flag(conn, held.sid, "repaired")
-    turn_record.finish(conn, aborted=True)
-    conn._spoken_aborted_sid = conn._replaced_sid = held.sid
-    conn.sentence_id = uuid.uuid4().hex  # Ends the worker: no tool and no sound of it begins any more.
-    voiceid.invalidate(conn)
-    board.hub.interrupt(conn)
-    conn.clear_queues()
-    conn.clearSpeakStatus()
-    await thinking_look.end(conn)
+    try:
+        if held.acted or _began_something(conn, held):
+            conn.logger.bind(tag=TAG).info("turn repair: the child goes on, but something has begun: two turns")
+            return
+        held.cancelled = True
+        held.guard = asyncio.create_task(_answer_anyway(conn, held))
+        conn.logger.bind(tag=TAG).info("turn repair: the child goes on, the reply is held back")
+        if not hasattr(conn, "_replaced_sids"):
+            conn._replaced_sids = deque(maxlen=8)
+        conn._replaced_sids.append(held.sid)
+        conn._spoken_aborted_sid = held.sid
+        conn.sentence_id = uuid.uuid4().hex  # Ends the worker: no tool and no sound of it begins any more.
+        turn_record.flag(conn, held.sid, "repaired")
+        turn_record.finish(conn, aborted=True)
+        voiceid.invalidate(conn)
+        board.hub.interrupt(conn)
+        conn.clear_queues()
+        conn.clearSpeakStatus()
+        await thinking_look.end(conn)
+    except Exception as exc:  # The recogniser goes on, and _answer_anyway() too.
+        conn.logger.bind(tag=TAG).warning(f"turn repair: not taken back cleanly ({type(exc).__name__})")
 
 
 def whole(conn, text):
@@ -174,11 +201,20 @@ def goes_on(conn):
     return held is not None and held.went_on
 
 
-def joining(conn, text):
+def _alone(conn, text):
+    """"Viszlát!", "Játsszunk kvízt!": this one stands by itself."""
     from core import early_start
 
+    try:
+        return early_start.plain(conn, text) != ""
+    except Exception as exc:  # Better joined than lost.
+        conn.logger.bind(tag=TAG).warning(f"turn repair: not judged ({type(exc).__name__})")
+        return False
+
+
+def joining(conn, text):
     held = _of(conn)
-    return held is not None and held.cancelled and not early_start.plain(conn, text)
+    return held is not None and held.cancelled and not _alone(conn, text)
 
 
 def expect(conn, text):
@@ -191,54 +227,82 @@ def expect(conn, text):
     return True
 
 
+def _content(text):
+    """(the words, the rest): a voiceprint provider wraps them as {"speaker": ..., "content": ...}."""
+    if text.lstrip().startswith("{"):
+        try:
+            if isinstance(rest := json.loads(text), dict) and isinstance(rest.get("content"), str):
+                return rest["content"], rest
+        except ValueError:
+            pass
+    return text, None
+
+
 def take(conn, text):
     """In startToChat(): the text to answer. Only what the recogniser has just handed over is joined."""
-    from core import early_start
-
-    held, conn._held_turn = _of(conn), None
-    if held is None or not held.cancelled or held.expects != text:
+    held, conn._held_turn, conn._joined_turn = _of(conn), None, ()
+    if held is None or held.opened:
         return text
-    if impatient(text):  # Its first word looked like more: "Ott ..." became "Ott vagy?".
-        text = ""
-    elif early_start.plain(conn, text):  # "Viszlát!", "Játsszunk kvízt!": this one stands by itself, and the first half stays in the history.
-        return text
-    conn._joined_turn = held
-    return f"{held.text} {text}".strip()
+    words, rest = _content(text)
+    if held.cancelled and held.expects == words:
+        if impatient(words) and not held.again:  # Its first word looked like more: "Ott ..." became "Ott vagy?".
+            words = ""
+        if held.again or not words or not _alone(conn, words):
+            conn._joined_turn = (*held.firsts, held)
+            words = words if held.again else f"{held.text} {words}".strip()
+            return json.dumps({**rest, "content": words}, ensure_ascii=False) if rest else words
+    # The first half stays in the history, but nobody heard its reply.
+    conn._spoken_aborted_sid = held.sid
+    if held.message is not None:
+        spoken_history.truncate(conn, held.sid)
+    return text
 
 
-async def without_words(conn):
-    """The second half brought no words after all: the first one is asked again."""
-    held = _of(conn)
-    if held is None or not held.cancelled or held.expects is not None or conn.stop_event.is_set() or getattr(conn, "client_abort", False):
-        return
+async def _answer_anyway(conn, held):
+    """A cancelled first half is always answered: with the second one, or alone when that brings no words, is dropped or fails on its way."""
+    idle = 0
+    while idle < NOBODY / TICK:
+        await asyncio.sleep(TICK)
+        if _of(conn) is not held or conn.stop_event.is_set():
+            return
+        idle = idle + 1 if getattr(conn.asr, "_turn", None) is None else 0
     from core.handle.receiveAudioHandle import startToChat
 
     conn.logger.bind(tag=TAG).info("turn repair: no words came, the first half is answered")
-    held.text, text = "", held.text
-    held.expects = text
-    await startToChat(conn, text, speaker=held.speaker, spoken=True)
+    held.again, held.expects = True, held.text
+    try:
+        await startToChat(conn, held.text, speaker=held.speaker, spoken=True)
+    except Exception as exc:
+        conn.logger.bind(tag=TAG).error(f"turn repair: the first half is lost ({type(exc).__name__})")
 
 
 # --- In chat(), on the worker --------------------------------------------------------------------------------------------
 
 def concerns(conn, sid):
     held = _of(conn)
-    return held is not None and held.sid == sid or replaced(conn, sid) or getattr(conn, "_joined_turn", None) is not None
+    return held is not None and held.sid == sid or replaced(conn, sid) or getattr(conn, "_joined_sid", None) == sid and bool(getattr(conn, "_joined_turn", ()))
 
 
 def replaced(conn, sid):
-    """Under the turn lock, before the user message goes into the history: this turn was cancelled to be joined."""
-    return getattr(conn, "_replaced_sid", None) == sid
+    """Under the turn lock, before anything of a turn is decided or kept: it was cancelled to be joined."""
+    return sid in getattr(conn, "_replaced_sids", ())
+
+
+def starts(conn, sid):
+    """Under the turn lock, first thing in a turn: what this one replaces leaves the history, with whatever its worker left. False: this one is replaced itself."""
+    if replaced(conn, sid):
+        return False
+    if getattr(conn, "_joined_sid", None) == sid and (firsts := getattr(conn, "_joined_turn", ())):
+        conn._joined_turn = ()
+        history = conn.dialogue.dialogue
+        at = next((i for i, m in enumerate(history) if any(m is first.message for first in firsts)), None)
+        if at is not None:
+            del history[at:]
+    return True
 
 
 def publish(conn, sid, message):
-    """Under the turn lock: put the user message into the history, in place of the first half and whatever its worker left."""
-    first, conn._joined_turn = getattr(conn, "_joined_turn", None), None
-    history = conn.dialogue.dialogue
-    if first is not None and first.message is not None:
-        at = next((i for i, m in enumerate(history) if m is first.message), None)
-        if at is not None:
-            del history[at:]
+    """Under the turn lock: put the user message into the history."""
     conn.dialogue.put(message)
     held = _of(conn)
     if held is not None and held.sid == sid:

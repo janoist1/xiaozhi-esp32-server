@@ -550,10 +550,13 @@ class ASRProvider(ASRProviderBase):
 
     def _learn(self, turn, text, cut):
         """A turn with words has ended. cut: it goes on with the one before, which was ended too early."""
-        before, self._last_judged = self._last_judged, (turn.situation, turn.kind, turn.last_voice)
-        waits = turn_repair.impatient(text)
+        before, waits = self._last_judged, turn_repair.impatient(text)
         cut = cut and not waits
-        if cut:
+        if not waits:
+            self._last_judged = (turn.situation, turn.kind, turn.last_voice)
+        if waits:
+            pass  # No turn of its own: neither a clean one nor a cut one.
+        elif cut:
             self._clean, self.patience = 0, min(MAX_PATIENCE, self.patience * PATIENCE_STEP)
         elif (clean := self._clean + 1) >= CLEAN_TURNS:
             self._clean, self.patience = 0, max(1.0, self.patience / PATIENCE_STEP)
@@ -639,8 +642,6 @@ class ASRProvider(ASRProviderBase):
                 conn.asr_audio.append(rest)
             if frames or turn.ota_reply:
                 await self._deliver(turn, frames)
-            if self.repair:
-                await turn_repair.without_words(conn)
         finally:
             self._release(turn)
             if self._turn is turn:
@@ -742,6 +743,8 @@ class ASRProvider(ASRProviderBase):
                 await self._send_not_understood(conn)
             return
 
+        if self.repair and not consent.stale(conn, turn.owner):
+            await turn_repair.heard(conn, fixed)  # The words may have come only now, from REST or when the stream was closed.
         # Use the start time, even if the words arrived only when we closed the stream.
         cut = turn.started - self._last_word_end < self.cutoff_window or turn_repair.goes_on(conn)
         self._learn(turn, fixed, cut)
@@ -749,7 +752,8 @@ class ASRProvider(ASRProviderBase):
             self.cutoffs += 1
             logger.info(f"turn_end: likely cut-off, {turn.started - self._last_word_end:.2f}s after the previous turn "
                         f"({self.cutoffs} on this connection)")
-        self._last_word_end = now
+        if not turn_repair.impatient(fixed):  # "Hahó, ott vagy?" does not come between the two halves.
+            self._last_word_end = now
         marks = getattr(conn, "turn_t", None)
         if isinstance(marks, dict):
             marks.update(speech_end=turn.last_voice, eot=turn.decision, asr_final=now)

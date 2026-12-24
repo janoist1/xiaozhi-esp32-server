@@ -1731,6 +1731,10 @@ class ConnectionHandler:
         # Finish routing before the ordinary chat entry check. Once story
         # handling starts, the next cancellation check follows the memory lookup.
         if depth == 0:
+            if turn_repair.concerns(self, current_sentence_id):
+                with self._turn_lock:
+                    if not turn_repair.starts(self, current_sentence_id):
+                        return True
             if self.drawing_to_delete and query:
                 if self.drawing_to_delete[0] == self.turn_count:
                     kids_group.asked_since(self)
@@ -1783,7 +1787,7 @@ class ConnectionHandler:
             with self._turn_lock if lesson_turn or turn_repair.concerns(self, current_sentence_id) else nullcontext():
                 if lesson_turn and not lesson.commit(self, lesson_turn, current_sentence_id, message):
                     return True
-                if turn_repair.replaced(self, current_sentence_id):
+                if turn_repair.replaced(self, current_sentence_id):  # Meanwhile, in the lesson hook.
                     return True
                 turn_repair.publish(self, current_sentence_id, message)
                 self.tts.tts_text_queue.put(

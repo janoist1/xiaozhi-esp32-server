@@ -336,7 +336,8 @@ def held(house):
 
     def hold(text, sid, *results):
         """One turn that was heard, up to the first sound."""
-        real._held_turn = repair.Held(text, None, sid=sid)
+        real._held_turn = repair.Held(text, None, firsts=getattr(real, "_joined_turn", ()))
+        repair.own(real, sid)
         real.sentence_id = sid
         real.llm.response_with_functions.side_effect = [iter([(result, None)]) if isinstance(result, str) else result for result in results]
 
@@ -358,17 +359,70 @@ def test_a_joined_turn_replaces_the_first_half_in_the_history(held):
     hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
     first = real._held_turn
     assert said(real)[len(before):] == [("user", "Képzeld tegnap."), ("assistant", "Mi volt tegnap?")]
-    first.cancelled, first.expects, real._replaced_sid = True, "Elestem.", "s2"
+    first.cancelled, first.expects, real._replaced_sids = True, "Elestem.", ["s2"]
     text = repair.take(real, "Elestem.")
     assert text == "Képzeld tegnap. Elestem."
     hold(text, "s3", "Jaj, fáj még?")
     assert said(real) == before + [("user", text), ("assistant", "Jaj, fáj még?")]
 
 
+def go_on(real, repair, text):
+    """The child goes on with text while the reply is held."""
+    async def run():
+        await repair.heard(real, text)
+        real._held_turn.guard.cancel() if real._held_turn.guard else None
+    with patch.object(type(real).chat.__globals__["board"].hub, "interrupt", create=True), patch.object(repair.voiceid, "invalidate"), patch.object(repair.thinking_look, "end", AsyncMock()):
+        asyncio.run(run())
+    repair.expect(real, text)
+    return repair.take(real, text)
+
+
+def test_a_joined_request_that_the_server_answers_touches_no_other_turn(held):
+    real, repair, hold, _, _ = held
+    hold("Mondj egy", "s2", "Mit mondjak?")
+    text = go_on(real, repair, "jó viccet most!")
+    assert text == "Mondj egy jó viccet most!"
+    hold(text, "s3", "x")
+    joke = said(real)
+    assert ("user", "Mondj egy") not in joke and not real._joined_turn
+    hold("Ezt nem értem.", "s4", "Elmagyarázom.")
+    assert said(real) == joke + [("user", "Ezt nem értem."), ("assistant", "Elmagyarázom.")]
+
+
+def test_two_joins_while_the_worker_between_them_is_late(held):
+    real, repair, hold, _, _ = held
+    before = said(real)
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    second = go_on(real, repair, "Elestem.")
+    real._held_turn = repair.Held(second, None, firsts=real._joined_turn)
+    repair.own(real, "s3")
+    real.sentence_id = "s3"  # Its worker has not begun.
+    third = go_on(real, repair, "És sírtam.")
+    hold(third, "s4", "Jaj!")
+    assert said(real) == before + [("user", "Képzeld tegnap. Elestem. És sírtam."), ("assistant", "Jaj!")]
+
+
+def test_a_tale_and_what_it_is_about_are_one_request(held):
+    real, repair, hold, _, _ = held
+    real.story_active = False
+    hold("Mesélj egy mesét!", "s2", "Hol volt, hol nem volt.")
+    real.story_active = True  # As the request for a tale leaves it.
+    assert go_on(real, repair, "A kis sárkányról!") == "Mesélj egy mesét! A kis sárkányról!"
+
+
+def test_an_answer_that_nobody_heard_is_not_in_the_history_as_said(held):
+    real, repair, hold, _, _ = held
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    for message in real.dialogue.dialogue:
+        message.tool_calls = getattr(message, "tool_calls", None)  # The harness's messages have none.
+    assert go_on(real, repair, "Viszlát!") == "Viszlát!"  # It stands by itself.
+    assert said(real)[-2:] == [("user", "Képzeld tegnap."), ("assistant", "[félbeszakítva]")]
+
+
 def test_a_cancelled_turn_that_comes_late_leaves_nothing(held):
     real, repair, hold, _, _ = held
     before = said(real)
-    real._replaced_sid = "s2"
+    real._replaced_sids = ["s2"]
     hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
     assert said(real) == before and not real.llm.response_with_functions.called
 
