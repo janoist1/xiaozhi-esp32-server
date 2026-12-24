@@ -20,7 +20,7 @@ _PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | froz
     "is de mert na legjobb ugye koszonom koszonjuk koszi kerlek legyszi legyszives remelem szerencset kesz mondtam valasztom valasztok "  # manners
     "jossz jovok kovetkezel most nyerek nyersz nyerj legyozlek figyelek".split())) - _TURNS  # talk about the game
 _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\w*|ismet\w*)\b")  # "Mit mondtál?" asks for the words again.
-_TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|megvag\w*|hanyok|rosszul vagyok|baj(?:ban|om)?|felek)\b")
+_TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|megvag(?!y)\w*|meg(?:eget|harap|csip)\w*|be(?:ut|ver)(?:ott|t)\w*|fullad\w*|hany(?:ok|tam)|eg a \w+|rosszul vagyok|baj(?:ban|om)?|felek)\b")
 
 
 _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I)  # "Nehogy nyerj!", but "Nehogy!" takes the move back.

@@ -1439,7 +1439,7 @@ MOVES_IN_WORDS = [(question, "Nyolc", "nyolc"), (question, "A második", "a más
                   (tictactoe, "B2", "B2"), (tictactoe, "Középre", "B2"), (memory, "Hármas és négyes", "hármas és négyes")]
 
 
-@pytest.mark.parametrize("cry", ["Segítség", "Segíts", "Elestem", "Fáj a hasam", "Baj van", "Bajban vagyok", "Tűz", "Hányok"])
+@pytest.mark.parametrize("cry", ["Segítség", "Segíts", "Elestem", "Fáj a hasam", "Baj van", "Bajban vagyok", "Tűz", "Hányok", "Megégettem a kezem", "Beütöttem a fejem", "Megharapott a kutya", "Fulladok", "Hánytam", "Ég a ház"])
 @pytest.mark.parametrize("game, said, move", MOVES_IN_WORDS)
 def test_a_cry_beside_a_move_is_never_swallowed(game, said, move, cry):
     for text in (f"{said}! {cry}!", f"{cry}! {said}!", f"{said}, {cry.lower()}!"):
@@ -1696,11 +1696,26 @@ PANNI = listener.Person("Panni", introduced=True, sure=True)
     (PANNI, ["Nyolc! Következő!", "Panni vagyok, hét éves."], (4, 2, 1)), (None, ["Kérek egy kvízt!", "Hét éves vagyok."], (3, 1, 0)),
     (None, ["Nyolc! Következő!", ("Anya, hol a cipőm?", ["Nem tudom!"]), ("Hét éves vagyok, kezdjük!", [[("start_mode", dict(kind="quiz", age=7))]])], (4, 2, 1)),
     (None, ["Nyolc! Következő!", ("Anya, hol a cipőm?", ["Nem tudom!"]), "Kérek egy kvízt!"], (4, 2, 1)),
+    (PANNI, ["Nyolc! Következő!", ("Hét éves vagyok, a húgom meg négy, kezdjük már!", [[("start_mode", dict(kind="quiz", age=7))]])], (4, 2, 1)),
     # Somebody new
+    (None, ["Nyolc! Következő!", ("A húgom fog játszani, Lili, ő öt éves.", [[("start_mode", dict(kind="quiz", who="Lili", age=5))]])], (1, 0, 0)),
     (PANNI, ["Nyolc! Következő!", "Zsombi vagyok, hat éves."], (1, 0, 0)), (PANNI, ["Zsombi vagyok, nyolc! Következő!", "Hat."], (2, 1, 1)),
     (PANNI, ["Zsombi vagyok, kérek egy kvízt!", "Hat."], (1, 0, 0)), (PANNI, ["Kérek egy kvízt a húgomnak!", "Lili, öt éves."], (1, 0, 0))])
 def test_the_question_about_the_age_keeps_the_score_of_the_same_child(talk, person, turns, score):  # noqa: F811
     assert after_the_age(talk, *turns, person=person) == score
+
+
+def test_an_aborted_answer_gives_nobody_the_score_of_another(talk):  # noqa: F811
+    real, b, say = talk
+    after_the_age(talk, "Nyolc! Következő!", person=PANNI)
+    say("Zsombi vagyok, hat éves.")  # Cut off before its first sound, then said again.
+    say("Zsombi vagyok, hat éves.")
+    play(real)
+    assert (real.active_riddle.asked, real.active_riddle.right) == (1, 0)
+
+
+def test_joy_is_no_trouble():
+    assert not remarks.beside(question(), "Nyolc! Megvagy!") and not remarks.beside(question(), "Nyolc! Megvagyok!") and remarks.beside(question(), "Nyolc! Megvágtam a kezem!")
 
 
 def test_a_long_pause_ends_the_score_also_across_the_question(talk):  # noqa: F811

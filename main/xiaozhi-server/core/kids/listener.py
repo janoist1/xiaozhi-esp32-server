@@ -565,7 +565,13 @@ def answers_for(conn, listener, asked):
     """Whether the listener is the one our question was about. A name that we asked for tells who has been playing all along."""
     if listener.person.other:
         return False
-    return not changes(conn, listener) or asked.step != AGE or listener.person.key == Person(asked.about).key
+    return asked.step != AGE or not listener.person.name or listener.person.key == Person(asked.about).key
+
+
+def tells_of_another(conn, services, text):
+    """Whether the sentence only tells of somebody else, who is going to play: "A húgom fog játszani, Lili, ő öt éves."."""
+    words = _words(text)
+    return bool(_OTHER.search(words)) and not _FIRST_PERSON.search(words) and not introduction(text, known_names(conn, services))
 
 
 def remember(conn, listener):
