@@ -13,7 +13,8 @@ _ASKS_OPEN = re.compile(  # Folded. "ki" may be a preverb and "mi" may be "we": 
     r"\b(?:ki(?:k|t|ket|nek|vel|rol|hez|tol|e|ert)?|mi(?:k|t|ket|nek|vel|rol|hez|tol|bol|be|ben|re|n|ert|kor|ota|lyen\w*|fele)?|hany\w*|mennyi\w*|mely\w*|mekkora\w*"
     r"|hol|hova|honnan|merre|merrol|meddig|hogyan)\b|^(?:(?:es|na|de|te) )*hogy\b|\bvagy (?=\w)")  # "Kék vagy zöld?", but "Fáradt vagy?"
 _UNFINISHED = re.compile(r"[?]|(?:[,…–—-]|\.\.)\s*$")
-_DOUBT = re.compile(r"\b(?:talan|lehet\w*|esetleg|hatha|varj\w*|jaj|de)\b")
+_DOUBT = re.compile(r"\b(?:talan|lehet\w*|esetleg|hatha|de)\b")
+_ANEW = re.compile(r"^.*\b(?:várj(?:ál|atok|unk)?|jaj)\b[\s,.!…–—-]*", re.I | re.S)  # "Nem... várj, a kutya!": only what comes after it is the answer.
 
 
 def _lesson(conn):
@@ -39,7 +40,7 @@ def situation(conn):
 
 
 def settled(conn, text):
-    """"answer": the right answer without any doubt, giving up, stop or a wish for help. "move": a complete move on the board. Else ""."""
+    """"answer": the right answer without any doubt, giving up, stop, a wish for help or a yes to our offer. "move": a complete move on the board. Else ""."""
     game = state.open_game(conn)
     if not game and not _lesson(conn):
         return ""
@@ -50,7 +51,10 @@ def settled(conn, text):
     if (any(pattern.fullmatch(words) for pattern in (humor._GIVE_UP, quiz._GIVE_UP, games._SURRENDER, humor._HINT))
             or humor._asks_help(text) or humor.ended(words)):
         return "answer"
-    if not game or remarks.replaces(text) or _DOUBT.search(fold(text)):
+    if game and _agrees(game, words):
+        return "answer"
+    text = _ANEW.sub("", text)
+    if not game or not text or remarks.replaces(text) or _DOUBT.search(fold(text)):
         return ""
     if isinstance(game, games.TicTacToe):
         return "move" if _whole_place(game, text) else ""
@@ -60,6 +64,14 @@ def settled(conn, text):
         picked = quiz.choice(asked, text)
         return "answer" if picked is not None and asked.options[picked] == asked.item["answer"] else ""
     return "answer" if humor._answers(getattr(game, "riddle", game).item, text) else ""
+
+
+def _agrees(game, words):
+    """A yes to our own offer in an open game: a hint, the solution, or a card to look at. A bare "nem" may go on."""
+    if isinstance(game, games.Memory):
+        return game.offered is not None and bool(words) and set(words.split()) <= games._AGREES
+    riddle = getattr(game, "riddle", game)
+    return bool(getattr(riddle, "asked_hint", False) or getattr(riddle, "asked_give_up", False)) and words in humor.OFFER_YES
 
 
 def _whole_place(game, text):

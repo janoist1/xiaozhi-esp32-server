@@ -120,7 +120,7 @@ def test_the_wait_of_a_situation(name):
 
 def test_thinking_aloud_in_a_riddle_stays_one_turn():
     turn = listen(connection(dog()), (0.2, 1, "Nem..."), (3, 3.5, "várj,"), (5.5, 6, "a kutya!"))
-    assert turn.text == "Nem... várj, a kutya!" and 2.5 <= turn.silence < 2.6
+    assert turn.text == "Nem... várj, a kutya!" and 0.6 <= turn.silence < 0.7
     turn = listen(connection(dog()), (0.2, 1, "Ööö..."), (5, 5.6, "a kutya."))
     assert turn.text == "Ööö... a kutya." and 0.6 <= turn.silence < 0.7
     turn = listen(connection(memory()), (0.2, 1, "tizen"), (3, 3.5, "kettő"))
@@ -239,3 +239,22 @@ def test_thinking_aloud_is_no_wrong_answer(kind, text):
         move = humor.current_move(conn, text)
         assert move.action in ("wait", "quiz_wait", "game_wait", "game_talk"), move.action
         assert getattr(getattr(move.game, "riddle", move.game), "misses", 0) == 0 and getattr(getattr(move.game, "asked", move.game), "gone", None) is None
+
+
+def test_a_yes_to_our_offer_in_a_game_ends_the_turn_early_and_a_bare_no_may_go_on():
+    for offer in (dict(asked_hint=True), dict(asked_give_up=True)):
+        waits(connection(dog(**offer)), "Igen.", 600)
+        waits(connection(dog(**offer)), "Nem.", 2500)
+    waits(connection(dog()), "Igen.", 2500)
+    waits(connection(replace(memory(), offered=2)), "Jó.", 600)
+    waits(connection(memory()), "Jó.", 2500)
+
+
+def test_what_comes_after_a_wait_is_the_answer():
+    waits(connection(dog()), "Nem, várj, a kutya!", 600)
+    waits(connection(dog()), "Jaj, a kutya!", 600)
+    waits(connection(dog()), "Nem, várj, a macska!", 2500)
+    waits(connection(dog()), "A kutya, várj!", 4500)
+    waits(connection(dog()), "Várj, talán a kutya", 2500)
+    waits(connection(dog()), "Várj, a kutya vagy a macska", 2500)
+    waits(connection(dog()), "Várj, nem a kutya", 2500)
