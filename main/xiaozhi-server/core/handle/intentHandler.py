@@ -79,7 +79,8 @@ def _has_user_turn(conn: "ConnectionHandler") -> bool:
     messages = getattr(conn.dialogue, "dialogue", None)
     if not isinstance(messages, list):
         return False
-    return any(getattr(m, "role", None) == "user" for m in messages)
+    # ai-robot: the examples for the model are temporary, nobody said them.
+    return any(getattr(m, "role", None) == "user" and not getattr(m, "is_temporary", False) for m in messages)
 
 
 async def check_direct_exit(conn: "ConnectionHandler", text, speaker=None):
