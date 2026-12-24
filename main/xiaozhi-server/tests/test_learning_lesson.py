@@ -127,7 +127,7 @@ def test_an_adult_is_never_asked_for_a_grade(conn, before, text):
         assert "Ask once which grade" in lesson.instruction(say(conn, before))
     told = lesson.instruction(say(conn, text))
     assert "never ask for a school grade" in told and "Begin at once" in told and "with an adult" in told
-    assert "School grade" not in told and "Ask once" not in told
+    assert "School grade" not in told and "Ask once" not in told and "Only if the lesson is for a child" in told
 
 
 def test_an_adult_known_by_relation_is_not_asked_for_a_grade(conn):
@@ -135,6 +135,16 @@ def test_an_adult_known_by_relation_is_not_asked_for_a_grade(conn):
     now = say(conn, "Tanuljunk törteket!", heard("Anna"))
     assert now.child == "Anna" and "never ask for a school grade" in lesson.instruction(now)
     assert now.age is None and "never ask for a school grade" in lesson.instruction(say(conn, "Hét."))  # An answer, not the seventh grade.
+
+
+def test_a_parent_gets_the_lesson_of_the_child(conn):
+    conn.services.family.remember(HOME, "Anna", "anya", None, "", "introduced")
+    say(conn, "Tanuljunk törteket!", heard("Anna"))
+    now = say(conn, "A lányom hatodikos.", heard("Anna"))
+    assert now.grade == 6 and "with a child" in lesson.instruction(now)
+    assert say(conn, "Hét.", heard("Anna")).grade == 6
+    conn.lesson = None
+    assert "never ask for a school grade" in lesson.instruction(say(conn, "Tanuljunk törteket!", heard("Anna")))  # Her own again.
 
 
 @pytest.mark.parametrize("text, asked", [("Tanuljunk törteket!", True), ("Bence vagyok, hétéves. Tanuljunk törteket!", False)])

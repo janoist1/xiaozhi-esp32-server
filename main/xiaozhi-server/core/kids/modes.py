@@ -35,6 +35,8 @@ class Plan:
     group: object = field(default=None, repr=False)  # the group.Group after this turn, None: as it was
     answered: object = field(default=None, repr=False)  # the judged move of a right answer beside this wish
     score: object = field(default=None, repr=False)  # the quiz.Quiz whose score goes on
+    topic: str = field(default="", repr=False)  # what the riddle shall be about
+    grown: bool = False  # it was said that nothing must be for little ones
     unwish: bool = False  # nothing waits for the board any more
 
     @property
@@ -75,6 +77,7 @@ def route(conn, query, speaker, move):
     plan = group.judged(conn, _route(conn, query, speaker, move, asked), query)
     if isinstance(query, str):
         plan = board_offer.refused(conn, plan, humor._transcript(query))
+        plan = replace(plan, grown=bool(level.not_small(humor._transcript(query))))
     if asked and plan.move.action == "ordinary" and not plan.listener and not who.moves_on(humor._transcript(query)):
         person = getattr(conn, "kids_person", None)
         return replace(plan, waits=True, overheard=None if person and person.other else plan.overheard)  # The one who asks is not the child.
@@ -199,7 +202,7 @@ def resume(conn, services, asked, reply):
         listener = _leveled(conn, listener)
     if reply.step:
         text, question = who.ask(conn, reply.step, listener, asked.mode, asked.request)
-        question = replace(question, wish=asked.wish, again=asked.again or question.step == asked.step, score=_score(conn, asked.mode, listener, asked))
+        question = replace(question, wish=asked.wish, topic=asked.topic, again=asked.again or question.step == asked.step, score=_score(conn, asked.mode, listener, asked))
         return Plan(move("ask_age", text), listener, question, lead=reply.lead)
     if asked.mode == "story":
         outline, remember = pick_tale(conn, listener, who.request_only(asked.request) or asked.request)
@@ -207,7 +210,7 @@ def resume(conn, services, asked, reply):
     listener, note = _wished(conn, listener, asked.wish, asks=asked.mode != "game" or languages.is_request(asked.request), played=False,
                              quizzed=asked.mode == "quiz")
     start = _start(conn, services, asked.request, listener) if asked.mode == "game" else move("get_riddle" if asked.mode == "riddle" else "quiz")
-    return Plan(start, listener, lead=reply.lead, note=note, score=_score(conn, asked.mode, listener, asked))
+    return Plan(start, listener, lead=reply.lead, note=note, score=_score(conn, asked.mode, listener, asked), topic=asked.topic)
 
 
 def _score(conn, mode, listener, asked):
@@ -220,23 +223,28 @@ def _score(conn, mode, listener, asked):
     return game if isinstance(game, quiz.Quiz) and not game.expired and not listener.person.other and not who.changes(conn, listener) else None
 
 
-def enter(conn, services, move, mode, listener, text, counted=None):
-    """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py)."""
+def enter(conn, services, move, mode, listener, text, counted=None, topic=""):
+    """The mode itself, or first the question about the age. Shared by plain requests and the model's start_mode (entry.py). topic: of a riddle."""
+    if mode == "riddle":
+        topic = topic or humor.topic_of(who.request_only(text) or text)
     if found := group.enter(conn, services, move, mode, text, counted):
-        return found
+        return replace(found, topic=topic)
     game = move.game.wanted if mode == "game" else ""
     listener = group.listener(conn, listener, text, game)
     wish, shared = _wish(text), game == games.MEMORY and listener.board  # the cards of a group
     waiting = getattr(conn, "kids_question", None)
     score = _score(conn, mode, listener, waiting if waiting and (not waiting.expired or getattr(conn, "kids_waits", False)) else None)
     if asked := who.question(conn, listener, mode, game or text):
-        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish, score=score))
+        return Plan(humor.RiddleMove("ask_age", asked[0]), listener, replace(asked[1], wish=wish, score=score, topic=topic))
     if mode != "story":
-        listener, note = _wished(conn, _leveled(conn, listener, game), wish, asks=mode != "game" or languages.is_request(game),
+        listener = _leveled(conn, listener, game)
+        if mode != "game":
+            listener = _grown(listener, text)
+        listener, note = _wished(conn, listener, wish, asks=mode != "game" or languages.is_request(game),
                                   played=level.compares(text) and _played(conn, mode, move, listener), quizzed=mode == "quiz")
         if mode == "game":
             move = _start(conn, services, game, listener, move.game.robot_first)
-        return Plan(move, listener, note=note, score=score, group=group.leveled(conn, listener) if note and shared else None)
+        return Plan(move, listener, note=note, score=score, group=group.leveled(conn, listener) if note and shared else None, topic=topic)
     outline, remember = pick_tale(conn, listener, who.request_only(text) or text)
     return Plan(move, listener, tale=True, outline=outline, remember=remember)
 
@@ -249,10 +257,26 @@ def _leveled(conn, listener, game=""):
     same = not who.changes(conn, listener)
     if game in games.UNASKED and not listener.known:
         return who.for_board(listener, same and getattr(conn, "kids_board_level", 0) or 0)
-    band, steps = same and getattr(conn, "kids_level", None) or (None, 0)
-    if steps and band == replace(listener, board=False).band["id"] and not listener.adult:
+    band, steps = (same or _tells_name(conn, listener)) and getattr(conn, "kids_level", None) or (None, 0)
+    if steps and band == _level_key(listener) and not listener.adult:
         listener = replace(listener, level=steps)
     return who.for_board(listener) if game in games.UNASKED else listener
+
+
+def _tells_name(conn, listener):
+    """Whether this is the name we have asked for, of somebody whose wish for a level came before it."""
+    asked, before = getattr(conn, "kids_question", None), getattr(conn, "kids_level", None)
+    return bool(asked and not asked.expired and before and not before[0] and who.answers_for(conn, listener, asked))
+
+
+def _level_key(listener):
+    """What a wished level belongs to: the band of the age, or "" while none is known, so that an age told later always wins."""
+    return replace(listener, level=0, board=False).band["id"] if listener.known else ""
+
+
+def _grown(listener, text):
+    """At least the level of 10-13 for somebody of unknown age who says "ne ovisat"."""
+    return replace(listener, level=max(listener.level, level.GROWN)) if not listener.known and level.not_small(text) else listener
 
 
 def _wish(text):
@@ -307,7 +331,9 @@ def settle(conn, plan):
     board_offer.settle(conn, plan)
     if listener := plan.listener or plan.overheard:
         if who.changes(conn, listener):  # Nothing of the one before is reused; a running round goes on.
-            conn.kids_language = conn.kids_level = None
+            conn.kids_language = None
+            if not _tells_name(conn, listener):
+                conn.kids_level = None
             conn.kids_board_level, conn.kids_warmed_up = 0, False
             playing = getattr(conn, "active_riddle", None)
             if isinstance(playing, quiz.Quiz):
@@ -316,8 +342,11 @@ def settle(conn, plan):
         if plan.note and listener.board and not listener.known:
             conn.kids_warmed_up = _warmed_up(conn, listener)
             conn.kids_board_level = listener.level
-        elif plan.note:
-            conn.kids_level = (replace(listener, level=0, board=False).band["id"], listener.level)
+        elif plan.note or listener.level and not (listener.known or listener.board or listener.person.group):  # "Ne ovisat!" is not commented on.
+            conn.kids_level = (_level_key(listener), listener.level)
+    key, steps = getattr(conn, "kids_level", None) or ("", 0)
+    if plan.grown and not key:
+        conn.kids_level = ("", max(steps, level.GROWN))
     if plan.move.action in ("game_won", "game_draw") and isinstance(plan.move.game, games.TicTacToe):
         conn.kids_warmed_up = True
     if getattr(conn, "kids_question", None) and plan.listener and plan.listener.known:

@@ -37,7 +37,7 @@
    "{name}, ez szép név! És hány éves vagy? Ettől függ, mit veszek elő neked.",
    "Helló, {name}! Elárulod, hány éves vagy? Úgy könnyebb jót választanom neked.",
    "Üdv nálam, {name}! Hány éves vagy? A korodhoz illőt szeretnék választani.",
-   "Akkor te vagy {name}! Mást választok egy kicsinek, és mást egy nagynak. Te hány éves vagy?",
+   "Akkor te vagy {name}! És hány éves vagy? Ahhoz választok majd.",
    "Szóval {name}, jól megjegyeztem! Még egy kérdés, hogy neked valót találjak: hány éves vagy?"
   ],
   "who.age.other": [
@@ -119,12 +119,12 @@
    "Valahogy nem passzolnak."
   ],
   "memory.miss.seen": [
-   "Az egyiknek a párját már láttuk, csak másik szám alatt.",
+   "Az egyiknek a párját már láttuk, csak más szám alatt.",
    "Várj csak, ez ismerős volt valahonnan!",
    "Az egyiknek a párja már járt nálunk.",
    "Hohó, ilyet már fordítottunk fel egyszer!",
    "Emlékszel? Volt már ilyen képünk!",
-   "Gondolj vissza, az egyikből már láttunk egy ugyanilyet!",
+   "Gondolj vissza, az egyikhez már láttunk egy ugyanilyet!",
    "Az egyik kép párját már felfordítottuk. Emlékszel, hol volt?",
    "Az egyik kép párját is láttuk már, keressük meg!"
   ],

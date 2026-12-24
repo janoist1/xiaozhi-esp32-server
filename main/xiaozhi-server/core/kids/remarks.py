@@ -23,11 +23,11 @@ _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\
 _TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|megvag(?!y)\w*|meg(?:eget|harap|csip)\w*|be(?:ut|ver)(?:ott|t)\w*|fullad\w*|hany(?:ok|tam)|eg a \w+|rosszul vagyok|baj(?:ban|om)?|felek)\b")
 
 _BODY = frozenset(  # What may hurt. A list, as "a kedvencem" and "a tippem" have the same ending. Without "szám", which is a number, too.
-    "labam labaim labujjam kezem kezeim ujjam ujjaim karom konyokom csuklom vallam terdem terdeim bokam talpam sarkam fejem homlokom arcom szemem szemeim fulem fuleim "
+    "labam labaim labujjam kisujjam kezem kezeim ujjam ujjaim karom konyokom csuklom vallam terdem terdeim bokam talpam sarkam fejem homlokom arcom szemem szemeim fulem fuleim "
     "orrom fogam fogaim nyelvem torkom nyakam hajam hatam derekam mellkasom szivem hasam pocakom gyomrom popsim fenekem".split())
 _OUCH = "jaj jajj jajaj aj ajaj au auu juj".split()
-_BESIDE_BODY = frozenset("a az en is most".split()).union(_OUCH)
-_OUCH_BODY = re.compile(rf"\b(?:{'|'.join(_OUCH)}) (?:az? )?({'|'.join(_BODY)})\b")
+_BESIDE_BODY = frozenset("a az en is most bal jobb".split()).union(_OUCH)
+_OUCH_BODY = re.compile(rf"\b(?:{'|'.join(_OUCH)}) (?:(?:az?|bal|jobb) )*({'|'.join(_BODY)})\b")
 
 
 _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I)  # "Nehogy nyerj!", but "Nehogy!" takes the move back.
@@ -368,6 +368,30 @@ def _help(game, said):
     return ALONE
 
 
+_OBJECTS = re.compile(r"\b(?:mi az hogy|hogy ?hogy|miert (?:nem?|rossz|mas)|de|dehogy ?nem|igenis|pedig|jo (?:valasz|megfejtes|megoldas|volt)|(?:az?|ez) jo|helyes|stimmel|csal(?:sz|tal))\b")
+
+
+def missed(game):
+    """The last answer that was wrong, or ""."""
+    if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        return asked.options[asked.gone] if asked.gone is not None else ""
+    return getattr(getattr(game, "riddle", game), "missed", "")
+
+
+def is_missed(game, said):
+    """Whether these words are that answer again and nothing else. After "A kutyám, Bodri" the solution "kutya" is not."""
+    riddle = getattr(game, "riddle", game)
+    if isinstance(riddle, humor.Riddle) and humor.names_answer(riddle.item, said):
+        return False
+    own, words = fold(missed(game)).split(), [word for word in fold(said).split() if word not in quiz._FILLERS]
+    return bool(words) and all(any(quiz._same(word, name) for name in own) for word in words)
+
+
+def objects(game, text):
+    """Whether they defend the answer that was wrong: "Mi az, hogy más? A burkol a jó válasz, nem?"."""
+    return bool(_OBJECTS.search(fold(text)) or re.search(r"\bnem\s*\?", text.lower())) and any(is_missed(game, word) for word in fold(text).split())
+
+
 def says_nothing(said):
     """Whether these words are only fillers, joy or manners."""
     return _rest(said, "", frozenset()) == ALONE
@@ -378,6 +402,8 @@ def beside(game, text):
     text = humor.without_hesitation(text) or text
     words = fold(text)
     cries = _CRY.search(words) and _help(game, parts(text, ".,;:!?…")) == OTHER  # "Nem tudom, segíts!" only wants a hint.
-    pieces = parts(text, ".,;:!?…") + parts(text)  # Whole sentences, too, for "Jaj, a lábam nyolc".
-    hurts = any(_hurt(game, one) for one, mark in pieces if "?" not in mark)
+    said = parts(text, ".,;:!?…")
+    sore = [one for one, mark in said if "?" not in mark and _hurt(game, one)]
+    hurts = (sore and any(one not in sore and _move(game, one) is not None for one, _ in said)  # Alone it may be a guess: "A hasam!"
+             or any(_OUCH_BODY.search(fold(one)) and _hurt(game, one) for one, mark in parts(text) if "?" not in mark))  # "Jaj, a lábam nyolc"
     return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(cries or hurts or humor._FEELING.search(words) or _TROUBLE.search(words))

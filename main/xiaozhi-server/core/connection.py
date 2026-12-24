@@ -1503,7 +1503,7 @@ class ConnectionHandler:
                 if not allowed(self, "server_plugin", move.action):
                     return True
                 starter = tell_joke if joke else get_riddle
-                level = {} if joke or not plan.listener else {"_band": plan.listener.band}
+                level = {} if joke or not plan.listener else {"_band": plan.listener.band, "topic": plan.topic}
                 reply = starter(self, _speaker=speaker, **level)
                 text, commit = reply.response, reply.commit
 

@@ -8,7 +8,7 @@ from functools import partial
 
 from core import kids
 from core.agent_policy import allowed
-from core.kids import board_offer, first_names, games, group, languages, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
+from core.kids import board_offer, first_names, games, group, languages, level, library, lines, listener as who, modes, passed_on, quiz, remarks, routines, state
 from core.learning import phrases
 from core.utils import humor, story_mode, turn_record
 from core.utils.stop_phrases import fold
@@ -20,9 +20,9 @@ _ROUTINES = {"morning_routine": "morning", "tooth_brushing": "teeth", "evening_r
 KINDS = (QUIZ, RIDDLE, *_GAMES, languages.KIND, TALE, LESSON, *_ROUTINES, TIMER, MENU, MOVE, STOP)
 LANGUAGES = {"english": "en", "german": "de"}
 STARTED = "Started. The server speaks and judges this mode by itself. Do not continue it from your head."
-JUDGED = "The server has judged the move and answered it. Say nothing about it."
-JUDGED_TALK = "The server has judged the move. Speak the reply now, as <game> says."
-NO_MOVE = "Not accepted: the game does not understand it as a move, or the user did not say it. Answer the user's own words now, without this tool."
+JUDGED = "The move counts and has its reply already. Say nothing about it."
+JUDGED_TALK = "The move is judged. Speak the reply now, as <game> says."
+NO_MOVE = "You heard no clear move there, or the user did not say it. Answer the user's own words now, as a playmate who may have misheard, without this tool."
 STOPPED = "The game is over, and the server has said goodbye to it."
 NOTHING_OPEN = "No game is open. Just answer, and do not say that a game is closed or has stopped."
 NO_TOPIC = ("Not started: quizzes have no topics, the questions are always mixed. Say honestly in a few words that you have no quiz about that, and ask "
@@ -172,15 +172,19 @@ def _begin(conn, wanted, text, speaker, counted=None):
         if not game:
             return _next_round(conn, services, text, speaker)
         said = wanted.topic or wanted.answer
+        if remarks.objects(game, text) and remarks.is_missed(game, said):
+            return None  # The model says why it does not fit (state.py).
         still = replace(game, talked=False) if getattr(game, "offered", None) else None  # The half place said before counts in this turn, too.
         step = humor.current_move(conn, said, still) if passed_on.supported(game, said, text) else None
         if step and not step.text:
             step = humor.judge_guess(conn, said)
         return modes.Plan(step) if step and step.text else None
     asked = getattr(conn, "kids_question", None)
-    if asked and getattr(conn, "kids_waits", False) and wanted.kind == _waiting_kind(asked):
+    if asked and wanted.kind == _waiting_kind(asked) and (getattr(conn, "kids_waits", False) or not asked.expired and any(who.age_in(text))):  # "Tizenöt. Jöhet a kvíz!"
         if wanted.kind == TALE and _names_topic(wanted.topic) and story_mode.mentions_telling(text):  # "Mesélj a farkasról!" instead of a name: that tale.
             asked = replace(asked, request=f"Kérek egy mesét! {_tale_words(wanted.topic)}")
+        if wanted.kind == RIDDLE and (topic := _riddle_topic(conn, wanted.topic, text)):
+            asked = replace(asked, topic=topic)
         reply = _reply(conn, services, asked, wanted, text)
         if asked.score and reply.listener.person.name and who.tells_of_another(conn, services, text):
             asked = replace(asked, score=None)
@@ -200,7 +204,7 @@ def _begin(conn, wanted, text, speaker, counted=None):
         request = f"Kérek egy mesét! {_tale_words(wanted.topic)}".strip()
         return enter(conn, services, move("ordinary"), "story", listener, request)
     if wanted.kind == RIDDLE:
-        return enter(conn, services, move("get_riddle"), "riddle", listener, text)
+        return enter(conn, services, move("get_riddle"), "riddle", listener, text, topic=_riddle_topic(conn, wanted.topic, text))
     if wanted.kind == QUIZ and _wants_topic(conn, wanted.topic, text):
         return None
     if wanted.kind == QUIZ:
@@ -237,8 +241,9 @@ _RATHER = re.compile(r"nagy(?:mam|pap|szul)|egyszarv")  # topics that begin like
 def _wants_topic(conn, topic, text):
     """Whether the child asked for a quiz about something. A topic the model adds by itself, or repeats after the child took mixed questions, is none."""
     said = fold(text).split()
+    small = {word[:4] for word in level.not_small(text).split()}
     named = [word for word, after in zip(said, said[1:]) if after.startswith("kviz") and word.endswith("s")]  # "űrös kvíz", "lovas kvíz"
-    stems = {word[:4] for word in fold(topic).split() if word[:4] not in _NO_TOPICS and len(word) > 2 or _RATHER.match(word)}
+    stems = {word[:4] for word in fold(topic).split() if word[:4] not in small.union(_NO_TOPICS) and len(word) > 2 or _RATHER.match(word)}
     if short := {word[:4] for word in fold(topic).split() for name in named if word[:2] == name[:2] and (name[:4] not in _NO_TOPICS or _RATHER.match(name))}:
         stems |= short
         said += short
@@ -249,6 +254,27 @@ def _wants_topic(conn, topic, text):
     if game := state.left(conn):
         conn.kids_left = (game, None)  # It still goes on after a yes, but this turn is about the topic.
     return True
+
+
+_NO_RIDDLE_TOPICS = (*_NO_TOPICS, "tala", "rejt", "fejt", "valo")
+
+
+def _riddle_topic(conn, topic, text):
+    """What the riddle shall be about, or "". A topic the child has not named counts only when there is such a riddle, "ne matekosat" never does, and
+    neither does the answer to the open riddle."""
+    game = state.open_game(conn)
+    if isinstance(game, humor.Riddle) and humor._answers(game.item, topic):
+        return ""
+    said, found = [fold(clause) for clause in re.split(r"[.,!?;:…]+", text)], []
+    for word in fold(topic).split():
+        if word in humor._GUESS_FILLERS | {"es"} or word[:4] in _NO_RIDDLE_TOPICS and not _RATHER.match(word):
+            continue
+        stem = re.escape(word[:4])
+        if any(re.search(rf"\b(?:ne|nem|se|sem|semmi)\b(?: \w+){{0,2}} {stem}", clause) for clause in said):
+            return ""
+        if any(re.search(rf"\b{stem}", clause) for clause in said) or humor.known_topic(word):
+            found.append(word)
+    return " ".join(found)
 
 
 def _reply(conn, services, asked, wanted, text):

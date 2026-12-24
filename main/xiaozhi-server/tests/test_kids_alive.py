@@ -567,6 +567,19 @@ def test_the_model_ends_the_game_with_the_servers_words(talk, ask):  # noqa: F81
     assert real.active_riddle is None and not real._pending_riddle
 
 
+def entry_text(name):
+    from core.kids import entry
+
+    return getattr(entry, name)
+
+
+def test_the_model_is_told_to_speak_as_a_playmate():
+    """"A száz forintot még nem küldtem be", "a játék most nem fogadta el": it repeated what it had read."""
+    for text in (entry_text("NO_MOVE"), entry_text("JUDGED"), entry_text("JUDGED_TALK"), state._RULES):
+        assert not re.search(r"server|the game (?:does|did)|Not accepted", text), text
+    assert "playmate" in entry_text("NO_MOVE") and "playmate" in state._RULES
+
+
 def test_the_model_passes_on_a_move_among_other_words(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
@@ -577,7 +590,7 @@ def test_the_model_passes_on_a_move_among_other_words(talk):  # noqa: F811
     play(real)
     assert real.active_riddle is game and '"X"' in shown(b)
     say("Hát, talán a sarok mellé?", [("start_mode", dict(kind="move", topic="valahová"))], "Melyik mezőre?")
-    assert real.active_riddle == game and real.said == [] and "Not accepted" in json.dumps([m.content for m in real.dialogue.dialogue if m.role == "tool"])
+    assert real.active_riddle == game and real.said == [] and entry_text("NO_MOVE") in [m.content for m in real.dialogue.dialogue if m.role == "tool"]
 
 
 def test_a_passed_on_answer_is_judged_and_its_result_kept_from_the_model(talk):  # noqa: F811
@@ -1499,7 +1512,7 @@ def test_a_cry_beside_an_answer_and_a_wish_gets_no_praise(cry):
 
 def test_the_answer_beside_a_cry_counts_when_the_model_passes_it_on(talk):  # noqa: F811
     real = alone(talk, question(asked=3, right=1), "Nyolc! Segítség!", [("start_mode", dict(kind="move", topic="nyolc"))], "Mi történt? Itt vagyok!")
-    assert real.said == [] and real.active_riddle.solved and real.active_riddle.right == 2 and "judged the move" in results(real)
+    assert real.said == [] and real.active_riddle.solved and real.active_riddle.right == 2 and entry_text("JUDGED_TALK") in results(real)
     real = alone(talk, question(asked=3, right=1), "Nyolc! Segítség!", "Mi történt? Itt vagyok!")
     assert real.said == [] and not real.active_riddle.solved and real.active_riddle.right == 1 and "comfort" in state.block(real)
 
@@ -1520,7 +1533,7 @@ def test_a_passed_on_move_beside_a_question_is_spoken_by_the_model(talk):  # noq
     real.active_riddle = replace(WHALE, last_move=time.monotonic())
     say("A kék bálna? Hol lakik?", [("start_mode", dict(kind="move", topic="a kék bálna"))], "Eltaláltad! Az óceánban.")
     assert real.active_riddle.solved and not real.active_riddle.talked and real.said == []
-    assert real._pending_board[0] == real.sentence_id and "judged the move" in results(real)
+    assert real._pending_board[0] == real.sentence_id and entry_text("JUDGED_TALK") in results(real)
     assert "judged the move already" in state.block(real)
     real.sentence_id = "later"
     assert "judged the move already" not in state.block(real)
@@ -1752,7 +1765,7 @@ def test_joy_is_no_trouble():
     assert not remarks.beside(question(), "Nyolc! Megvagy!") and not remarks.beside(question(), "Nyolc! Megvagyok!") and remarks.beside(question(), "Nyolc! Megvágtam a kezem!")
 
 
-@pytest.mark.parametrize("hurt", ["A lábam!", "Jaj, a kezem!", "A fejem!", "Jaj jaj, a hasam!", "Az ujjam!", "Aú, a térdem!", "Jaj a fogam!"])
+@pytest.mark.parametrize("hurt", ["A lábam!", "Jaj, a kezem!", "A fejem!", "Jaj jaj, a hasam!", "Az ujjam!", "Aú, a térdem!", "Jaj a fogam!", "A bal lábam!", "A kisujjam!"])
 def test_a_hurt_body_part_beside_an_answer_is_trouble(hurt):
     for text in (f"Nyolc! {hurt}", f"{hurt} Nyolc!"):
         assert remarks.beside(question(), text), text
@@ -1771,6 +1784,7 @@ def test_a_body_part_that_is_the_answer_is_no_trouble():
     for text in ("A szívem!", "A szívem! A szívem!", "A kezem!"):
         assert not remarks.beside(heart, text), text
     assert remarks.beside(heart, "A szív! A lábam!")
+    assert not remarks.beside(heart, "Tudom! A kezem!") and not remarks.beside(heart, "A hasam!")  # A wrong guess.
 
 
 def test_a_long_pause_ends_the_score_also_across_the_question(talk):  # noqa: F811
@@ -1831,6 +1845,272 @@ def test_a_level_wished_before_the_age_is_kept(talk):  # noqa: F811
     say("Hét éves vagyok.")
     play(real)
     assert real.active_riddle.item["band"] == "10-13" and real.kids_level == ("7-9", 1)
+
+
+WALL = next(r for r in humor._catalog("riddles") if r["id"] == "r0148")  # "a fal"
+OBJECTIONS = ["Mi az, hogy más? A burkol a jó válasz, nem?", "De hát a burkol a jó!", "Miért nem jó a burkol?", "Pedig a burkol helyes!", "Dehogynem, burkol!"]
+
+
+@pytest.mark.parametrize("text", OBJECTIONS)
+def test_an_objection_is_no_second_wrong_guess(talk, text):  # noqa: F811
+    real, b, say = talk
+    real.active_riddle = humor.Riddle(WALL, time.monotonic())
+    say("Zabál? Nem... várj, burkol! Az a szó a burkol.", [("start_mode", dict(kind="move", topic="burkol"))])
+    play(real)
+    assert real.active_riddle.misses == 1
+    say(text, [("start_mode", dict(kind="move", topic="burkol"))], "Aki burkol, az csempét rak, itt viszont arra rakják.")
+    assert real.active_riddle.misses == 1 and "arra rakják" in str(real.queued)
+    block = state.block(real)
+    assert "\"burkol\"" in block and "why" in block and "fal" not in re.findall(r"\w+", block)
+
+
+def test_the_solution_is_no_objection_though_the_wrong_answer_was_near(talk):  # noqa: F811
+    real, b, say = talk
+    dog = dict(WALL, question="Ki örül neked ennyire?", answer="a kutya", accept=["kutyus"])
+    real.active_riddle = replace(humor.Riddle(dog, time.monotonic()), missed="A kutyám, Bodri", misses=1)
+    say("A kutya! Az én kutyám! Hát kutya, nem?", [("start_mode", dict(kind="move", topic="kutya"))])
+    play(real)
+    assert not real.active_riddle
+
+
+def test_another_guess_beside_an_objection_is_judged():
+    game = humor.route_riddle(humor.Riddle(WALL, time.monotonic()), "burkol", sure=True).game
+    assert humor.judge_guess(player(game), "a fal").action == "correct"
+    assert remarks.objects(game, "Miért nem burkol? Akkor a fal!") and not remarks.is_missed(game, "a fal")
+    assert not remarks.objects(game, "Burkol!") and not remarks.objects(game, "De akkor a fal!") and not remarks.objects(humor.Riddle(WALL, 0), OBJECTIONS[0])
+
+
+@pytest.mark.parametrize("text", ["De hát a hat a jó!", "Mi az, hogy más? A hat a jó válasz, nem?", "Miért nem a hat?"])
+def test_an_objection_in_the_quiz_reaches_the_model(talk, text):  # noqa: F811
+    real, b, say = talk
+    real.active_riddle = question()
+    say("Hat!")
+    assert real.active_riddle.gone == 0
+    say(text, [("start_mode", dict(kind="move", topic="hat"))], "A rovaroknak van hat.")
+    assert "rovaroknak" in str(real.queued) and real.active_riddle.gone == 0
+    assert "\"hat\"" in state.block(real) and humor.current_move(player(question(gone=0)), "Miért nem a hat? Akkor nyolc!").action in ("quiz_right", "game_talk")
+
+
+def test_how_to_give_up_is_told_once_per_riddle():
+    game = humor.Riddle(WALL, time.monotonic())
+    first = humor.route_riddle(game, "burkol", sure=True)
+    second = humor.route_riddle(first.game, "zabál", sure=True)
+    assert has(first.text, "riddle.remind") and second.text in lines.catalog()["riddle.wrong"]
+    late = humor.route_riddle(replace(second.game, last_move=time.monotonic() - 60), "járólap", sure=True)
+    assert late.text in lines.catalog()["riddle.wrong"]
+    assert has(humor.route_riddle(replace(game, lines=first.game.lines), "burkol", sure=True).text, "riddle.remind")  # The next riddle.
+
+
+def test_no_reminder_right_after_the_one_for_unclear_words():
+    unclear = humor.route_riddle(humor.Riddle(WALL, time.monotonic()), "Brekeke zutty bumm trallala")
+    assert unclear.action == "unclear" and has(unclear.text, "riddle.remind")
+    assert humor.route_riddle(unclear.game, "burkol", sure=True).text in lines.catalog()["riddle.wrong"]
+
+
+PUMP = next(item for item in library.active("quiz") if item["id"] == "q022")  # "a szíved", beside "a tüdőd"
+
+
+@pytest.mark.parametrize("text", ["Tudom!", "Tudom már!", "Ezt tudom!", "Én tudom!", "Igen, tudom!", "Tudom, tudom!", "Nem tudom!"])
+def test_i_know_it_is_no_answer(text):
+    game = quiz.Quiz(PUMP, ("a tüdőd", "a gyomrod", "a szíved"), time.monotonic())
+    move = quiz.route(game, text)
+    assert quiz.choice(game, text) is None and quiz._choice(game, text) is None and move.action not in ("quiz_wrong", "quiz_right")
+
+
+def test_i_know_it_beside_an_answer():
+    game = quiz.Quiz(PUMP, ("a tüdőd", "a gyomrod", "a szíved"), time.monotonic())
+    for text, action in (("Tudom! A szíved!", "quiz_right"), ("Tudom, a szívem!", "quiz_right"), ("A tüdőm!", "quiz_wrong"), ("Tudom! A tüdőm!", "quiz_wrong"),
+                         ("Tudom! A tüdőd? Nem, várj, a szíved!", "quiz_right")):
+        assert quiz.route(game, text).action == action, text
+
+
+HONEST = "Erről most nincs találós kérdésem, mondok egy másikat."
+
+
+@pytest.fixture
+def fresh(monkeypatch, tmp_path):
+    """No riddle was told on this robot yet."""
+    monkeypatch.setattr(humor, "_identity", lambda conn, name="humor.json": ("robot", tmp_path / name))
+
+
+def solution(real):
+    return real.active_riddle.item["answer"]
+
+
+def test_a_riddle_about_what_was_named(talk, fresh):  # noqa: F811
+    real, b, say = talk
+    say("Négy éves vagyok! Egy találósat! De olyat, ami kutya!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    play(real)
+    assert solution(real) == "a kutya" and HONEST not in real.said[0]
+    say("Feladom!")
+    say("Még egy kutyásat!", [("start_mode", dict(kind="riddle", topic="kutyás"))])  # There is only one, and it was just told.
+    play(real)
+    assert solution(real) != "a kutya" and real.said[0].startswith(HONEST)
+
+
+def test_no_riddle_about_it_is_said_once_and_another_one_follows(talk, fresh):  # noqa: F811
+    real, b, say = talk
+    start(real, say, "Tíz éves vagyok. Mondj egy találós kérdést!")
+    say("Feladom!")
+    say("Egy kutyásat kérek!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    play(real)
+    assert real.said[0].startswith(HONEST) and real.said[0].endswith(real.active_riddle.item["question"])
+
+
+def test_the_topic_waits_behind_our_questions(talk, fresh):  # noqa: F811
+    real, b, say = talk
+    say("Olyan találósat, ami kutya!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    play(real)
+    say("Zente vagyok.")
+    play(real)
+    assert real.kids_question.step == listener.AGE
+    say("Négy.")
+    play(real)
+    assert solution(real) == "a kutya"
+
+
+@pytest.mark.parametrize("text", ["Mondj egy találós kérdést a macskáról!", "Szia Robi! Mondj egy találós kérdést a macskáról!"])
+def test_the_topic_of_a_plain_request(talk, fresh, text):  # noqa: F811
+    real, b, say = talk
+    real.kids_asked = True
+    say(text)
+    play(real)
+    assert solution(real) == "a macska" and not real.llm.response_with_functions.called
+
+
+@pytest.mark.parametrize("text, topic, wanted", [
+    ("Kutyásat!", "kutyás", "kutyas"), ("Olyat, ami ugat!", "kutya", "kutya"), ("Még egyet!", "általános tudás", ""), ("Egy nehezebbet!", "nehezebb", ""), ("Mondj egy jót!", "vicces", ""),
+    ("Mondj még egy találóst, de ne matekosat!", "ne matekos", ""), ("Csak ne kutyásat!", "kutya", ""), ("Ne kutyásat, macskásat!", "macska", "macska"),
+    ("A csiga! Mondj másikat!", "csiga", ""), ("Unikornisosat!", "unikornis", "unikornis"), ("Legyen valami a hóról!", "hó", "ho")])
+def test_which_topic_counts_for_a_riddle(text, topic, wanted):
+    from core.kids import entry
+
+    assert entry._riddle_topic(player(riddle()), topic, text) == wanted
+
+
+@pytest.mark.parametrize("text, topic", [("Mondj egy találós kérdést!", ""), ("Mondj egy vicces találós kérdést!", ""), ("Mondj egy állatos találós kérdést!", "allatos"),
+                                         ("Mondj egy találós kérdést valamiről!", ""), ("Mondj egy találós kérdést a sárkányokról!", "sarkanyok")])
+def test_the_topic_in_a_plain_request(text, topic):
+    assert humor.topic_of(text) == topic
+
+
+@pytest.mark.parametrize("topic, answers", [("kutya", {"a kutya"}), ("kutyás", {"a kutya"}), ("hal", None), ("tej", None)])
+def test_a_topic_is_no_mere_beginning_of_a_word(topic, answers):
+    found = [r for r in humor._catalog("riddles") if humor._is_about(r, topic)]
+    assert {r["answer"] for r in found} == answers if answers else all(
+        any(word in (topic, f"{topic}ak", f"{topic}as", f"{topic}es", f"{topic}et") for word in humor.fold(" ".join((r["answer"], *r["accept"], *r["topics"]))).split()) for r in found)
+    assert len([r for r in humor._catalog("riddles") if humor._is_about(r, "állatos")]) > 30
+
+
+NOT_SMALL = ["Szia. Kvízezz velem, de ne ilyen ovisat.", "Kvízezzünk, de ne babásat!", "Kvízt kérek, nem vagyok kisgyerek!", "Kvízezz velem, ne ilyen gyerekeset!", "kvízezz velem de ne legyen túl ovis"]
+
+
+@pytest.mark.parametrize("text", NOT_SMALL)
+def test_not_for_little_ones_lifts_an_unknown_age(talk, text):  # noqa: F811
+    real, b, say = talk
+    say(text, [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.kids_question
+    say("Titok!")
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+    say(real.active_riddle.item["answer"])
+    say("Igen, jöhet!")
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+    say("Mondj egy találós kérdést!")
+    play(real)
+    assert kids.fits(kids.band_for(10), real.active_riddle.item)
+    say("Nehezebbet!")
+    play(real)
+    assert kids.fits(kids.band_for(15), real.active_riddle.item)
+
+
+def test_a_known_age_wins_over_not_for_little_ones(talk):  # noqa: F811
+    real, b, say = talk
+    say(NOT_SMALL[0], [("start_mode", dict(kind="quiz"))])
+    play(real)
+    say("Öt éves vagyok.")
+    play(real)
+    assert real.active_riddle.item["band"] == "4-6"
+    say("Ne ilyen ovisat!", [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.active_riddle.item["band"] == "4-6"
+
+
+def test_an_age_told_later_wins_too(talk):  # noqa: F811
+    real, b, say = talk
+    say(NOT_SMALL[0], [("start_mode", dict(kind="quiz"))])
+    play(real)
+    say("Titok!")
+    play(real)
+    say("Hat éves vagyok, kérek egy kvízt!")
+    play(real)
+    assert real.active_riddle.item["band"] == "4-6"
+
+
+def test_not_for_little_ones_beside_the_answer_or_later(talk):  # noqa: F811
+    real, b, say = talk
+    say("Kvízezzünk!")
+    play(real)
+    say("Nem mondom meg, de ne ovisat!", [("start_mode", dict(kind="quiz", topic="nem ovis"))])
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+    real.kids_level = None
+    say("Ez túl könnyű, ne ilyen babásat!", [("start_mode", dict(kind="quiz", topic="ne babás"))])
+    play(real)
+    assert real.active_riddle.item["band"] == "10-13"
+
+
+def test_not_for_little_ones_is_kept_from_any_turn_until_an_age_is_known(talk):  # noqa: F811
+    real, b, say = talk
+    say("Na, mi újság?", "Semmi különös.")
+    say("Mesélj valamit, de nem vagyok ovis!", "Rendben.")
+    say("Most jöjjön egy találós kérdés.", [("start_mode", dict(kind="riddle"))])
+    play(real)
+    say("Nóri vagyok. Na de jöjjön a találós kérdés.", [("start_mode", dict(kind="riddle"))])  # The name we asked for is that of who has spoken all along.
+    play(real)
+    if not real.active_riddle:
+        say("Titok!")
+        play(real)
+    assert kids.fits(kids.band_for(10), real.active_riddle.item) and real.kids_level == ("", 2)
+    say("Zsombi vagyok, mondj egy találós kérdést!")  # Somebody else.
+    play(real)
+    assert real.kids_level is None
+
+
+@pytest.mark.parametrize("text", ["Na, robot, kvízkérdés jöhet? De ne ovis szintűt.", "Kvízezzünk, de ne babásat!", "Robot, kvízezzünk!"])
+def test_such_a_wish_opens_the_quiz_and_no_lesson(talk, text):  # noqa: F811
+    real, b, say = talk
+    say(text)
+    play(real)
+    assert real.kids_question.mode == "quiz" and not real.lesson and not real.llm.response_with_functions.called
+
+
+def test_an_age_beside_the_same_wish_answers_our_question(talk):  # noqa: F811
+    real, b, say = talk
+    say("Kvízezzünk!")
+    play(real)
+    say("Nóri.")
+    play(real)
+    assert real.kids_question.step == listener.AGE
+    say("Tizenöt. De ne kezdj el gügyögni, jó? Jöhet a kvíz.", [("start_mode", dict(kind="quiz"))])
+    play(real)
+    assert real.kids_person.age == 15 and real.active_riddle.item["band"] == "14-16"
+
+
+def test_a_quiz_about_robots_is_no_plain_one():
+    assert not quiz.requested("Kérek egy robot kvízt!")
+
+
+@pytest.mark.parametrize("text", ["Másikat, egy felnőtteset!", "Ez túl ovis!", "Nem vagyok ovis.", "Ne ovis szintűt!", "De ne ovisakat."])
+def test_more_words_against_little_ones(text):
+    assert level.not_small(text)
+
+
+@pytest.mark.parametrize("text", ["Ne gyerekeskedj!", "Ovisat kérek!", "Ne felnőtteset!", "Nem vagyok baba!", "Ez ovis volt?", "Ne nehezet, ovisat!", "A babásat kérem, ne a nehezet!", "Nem vagyok kicsi!"])
+def test_other_words_about_little_ones(text):
+    assert not level.not_small(text)
 
 
 def test_the_level_belongs_to_one_age():

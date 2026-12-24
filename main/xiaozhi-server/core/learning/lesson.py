@@ -133,7 +133,8 @@ def _update(lesson, text):
     age = None if grade else find_age(text)
     if age is None and lesson.grade is None and lesson.turns == 1:
         age = answered_age(text)
-    if grade and (lesson.grade is None or _OWN_GRADE.search(words) or starts(text)):
+    if grade and (lesson.grade is None or lesson.adult or _OWN_GRADE.search(words) or starts(text)):
+        lesson.other = lesson.other or lesson.adult  # A parent named the grade of the child, for this lesson only.
         lesson.grade, lesson.age, lesson.source, lesson.guess = grade, age_from_grade(grade), SAID, False
     elif age and (lesson.grade is None or lesson.guess or lesson.source not in (SAID, PROFILE)
                   or (lesson.source == SAID and abs(grade_for_age(age) - lesson.grade) > 1)):  # "Öt." was a mishearing
@@ -316,7 +317,7 @@ def instruction(lesson, board=False):
     who = f"Child: {_data(lesson.child)}. " if lesson.child else ""
     if lesson.adult:
         who = f"Adult: {_data(lesson.child)}. " if lesson.child else ""
-        grade = "A grown-up: never ask for a school grade or an age. Begin at once, at a level that fits the topic."
+        grade = "A grown-up: never ask for a school grade or an age. Begin at once, at a level that fits the topic. Only if the lesson is for a child: ask once for the child's grade."
     elif lesson.grade:
         grade = f"School grade: {lesson.grade} (about {lesson.grade + 6} years old)."
     elif lesson.grade == 0:
