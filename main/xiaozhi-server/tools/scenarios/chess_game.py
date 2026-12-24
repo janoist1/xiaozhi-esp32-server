@@ -91,6 +91,7 @@ class Game(Player):
 
     async def tap(self, move, before):
         """The child taps; the robot, awake, has to say its own move by itself."""
+        await asyncio.sleep(0.6)  # As the page does; the board takes two in a second.
         self.robot.turn = Turn(f"(tapped {move['uci']})")
         seen = next(op for op in self.viewer.items() if op["op"] == "chess")
         await self.viewer.tap(move["uci"], len(before), seen["pos"])
@@ -136,6 +137,8 @@ class Game(Player):
     async def sure(self, move, state, number):
         """The answer to "Biztosan ezt szeretnéd lépni?"."""
         self.sures += 1
+        if number <= self.args.taps:
+            await asyncio.sleep(1.6)  # A tap sooner than this is no answer to the question.
         if state["options"] != move["uci"] and state["options"] != [move["uci"]]:
             self.problems.append(f"asked about {state['options']}, meant {move['uci']}")
         before = state["moves"].split()

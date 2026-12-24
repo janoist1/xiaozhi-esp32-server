@@ -23,6 +23,7 @@ from core.log_privacy import private_logs
 
 log = logging.getLogger(__name__)
 
+NOTICED = 1.5  # s after "Biztosan ezt szeretnéd lépni?" in which a tap is no answer yet: nobody has taken in the question
 PAUSE = 0.7  # s the child's own move is seen before the robot's
 AGAIN = 0.3  # s until the board is asked again when it takes no more pictures in this second
 FRAMES = 60  # of the 120 frames of a board's session; then the game begins a new one, so that the rest stays for the conversation
@@ -39,7 +40,7 @@ _judges = ThreadPoolExecutor(2, thread_name_prefix="chess-judge")  # nobody wait
 _shares = WeakValueDictionary()  # (pool, household) -> Semaphore
 _robots = {}  # device -> its newest connection
 _tables = {}  # place -> Table
-_taps = set()  # places where a tap is being played
+_taps = {}  # place -> a mark of the tap that is being played there
 _looking = {}  # place -> Look
 _tasks = set()
 
@@ -105,9 +106,9 @@ def _may(conn):
 
 def _mark(match, position):
     """Of the picture that a tap answers: the number of moves alone may be the same after a move taken back and another one. "Biztosan ezt szeretnéd lépni?"
-    is another picture, too: a second tap confirms only when it was made after the question."""
+    is another picture, too, and so is the position after a "no": a second tap confirms only when it was made after the question."""
     asked = match.options[0] if match.asked == chess.SURE else ""
-    return hashlib.sha256(f'{position["fen"]} {asked}'.encode()).hexdigest()[:12]
+    return hashlib.sha256(f'{position["fen"]} {asked} {match.sure_at}'.encode()).hexdigest()[:12]
 
 
 def _op(match, position, *, taps=True, note=""):
@@ -315,27 +316,33 @@ def tapped(place, target, viewer, uci, n, pos, find):
             or not target.taps.allow()):
         _answer(target, viewer)
         return
-    _taps.add(place)
-    _keep(asyncio.get_running_loop().create_task(_tap(place, target, viewer, uci, n, pos, find)))
+    mark = _taps[place] = object()
+    _keep(asyncio.get_running_loop().create_task(_tap(place, target, viewer, uci, n, pos, find, mark)))
 
 
-async def _tap(place, target, viewer, uci, n, pos, find):
+def _free(place, mark):
+    """The next tap may come: from the moment on when the robot's answer is on the board, whatever is left to do for this one."""
+    if _taps.get(place) is mark:
+        del _taps[place]
+
+
+async def _tap(place, target, viewer, uci, n, pos, find, mark):
     loop, counts = asyncio.get_running_loop(), False
     try:
-        counts = await _in(_players, place, _play, place, target, viewer, uci, n, pos, find, loop)
+        counts = await _in(_players, place, _play, place, target, viewer, uci, n, pos, find, mark, loop)
     except service.Unavailable as exc:
         log.warning("Chess: the service did not answer (%s)", exc)
     except Exception as exc:
         log.warning("Chess: a tap failed (%s)", type(exc).__name__)
     finally:
-        _taps.discard(place)
+        _free(place, mark)
     if not counts:
         _refresh(place)
         _answer(target, viewer)
         look(place, find)
 
 
-def _play(place, target, viewer, uci, n, pos, find, loop):
+def _play(place, target, viewer, uci, n, pos, find, mark, loop):
     """Worker. Whether the tapped move has become part of the stored game."""
     def linked():
         return board.hub.boards.get(place[0]) is target and not target.revoked and viewer.generation == target.generation
@@ -350,7 +357,11 @@ def _play(place, target, viewer, uci, n, pos, find, loop):
         return False
     position = chess._position(owner, match)
     move = next((m for m in position["legal"] if m["uci"] == uci), None)
-    if move is None or _mark(match, position) != pos or position["turn"] != match.colour or not linked() or not chess.store.claim(key, match):
+    if move is None or _mark(match, position) != pos or position["turn"] != match.colour or not linked():
+        return False
+    if match.asked == chess.SURE and uci == match.options[0] and 0 <= time.time() - match.moved < NOTICED:
+        return False
+    if not chess.store.claim(key, match):
         return False
     try:
         step = chess._play(owner, match, move, lambda half, known: loop.call_soon_threadsafe(_half, place, half, known))
@@ -362,13 +373,16 @@ def _play(place, target, viewer, uci, n, pos, find, loop):
         chess.store.release(key)
     robot = _robot(place)
     asks = step.after.asked == chess.SURE  # Then the picture says so by itself.
+    loop.call_soon_threadsafe(_free, place, mark)
     loop.call_soon_threadsafe(_show, place, key, step.after, step.position, "" if robot or asks else step.text)
     chess.save(owner)
     if robot is not None and robot is owner:
         if step.teaches:  # The next tap does not wait for it, but the robot's words do.
             loop.call_soon_threadsafe(lambda: _keep(loop.create_task(_in(_workers, place, _teach, place, robot, step))))
             return True
-        _say(robot, step, chess.ending(robot, step) if step.reviews else "")
+        more = chess.ending(robot, step) if step.reviews else ""
+        if (now := chess.store.peek(key)) is None or now.moves == step.after.moves:  # Not over the words of a tap that came since.
+            _say(robot, step, more)
         if step.judged:
             _judges.submit(_judge, place, robot, step)
     return True

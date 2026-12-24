@@ -536,6 +536,11 @@ def spoken(monkeypatch):
     return said
 
 
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    monkeypatch.setattr(chess_board, "NOTICED", 0)
+
+
 async def hear(r, said, count):
     r.real._pending_riddle = r.real._history_turn = None
     for _ in range(200):
@@ -577,6 +582,54 @@ def test_a_second_tap_confirms(room, spoken):  # noqa: F811
         assert r.stored().moves == ("e2e4", "e7e5", "d1h5", "b8c6") and "arrows" not in page.chess and page.chess["note"] == ""
         said = await hear(r, spoken, 3)
         assert "c6-ra" in said and has(said, "chess.why.attacks")
+    room(body)
+
+
+def test_a_tap_right_after_the_question_is_no_answer(room, spoken, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chess_board, "NOTICED", 1)
+
+    async def body(r):
+        page = await start(r, "e7e5", "b8c6")
+        await r.say("Tanuló mód!")
+        r.service.risks = {"d1h5": QUEEN}
+        await r.say("e4")
+        await page.until(lambda op: op["n"] == 2)
+        unasked = page.chess["pos"]
+        await page.tap("d1h5")
+        await page.until(lambda op: op["note"])
+        free(r)
+        await page.tap("d1h5")
+        await page.next()  # The picture again.
+        assert r.stored().asked == "sure" and has(page.chess["note"], "chess.sure")
+        await pause(1.1)
+        free(r)
+        assert has(await r.say("Nem!"), "chess.sure.no")
+        await page.until(lambda op: not op["note"])
+        assert page.chess["pos"] != unasked
+        await page.tap("d1h5", pos=unasked)  # Made before the question, and late.
+        await page.next()
+        assert len(r.stored().moves) == 2
+        free(r)
+        await page.tap("d1h5")
+        await page.until(lambda op: op["n"] == 4)
+    room(body)
+
+
+def test_a_question_is_confirmed_by_a_tap_once_it_was_there_for_a_while(room, spoken, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chess_board, "NOTICED", 0.5)
+
+    async def body(r):
+        page = await start(r, "e7e5", "b8c6")
+        await r.say("Tanuló mód!")
+        r.service.risks = {"d1h5": QUEEN}
+        await r.say("e4")
+        await page.until(lambda op: op["n"] == 2)
+        await page.tap("d1h5")
+        await page.until(lambda op: op["note"])
+        await pause(0.6)
+        free(r)
+        await page.tap("d1h5")
+        await page.until(lambda op: op["n"] == 4)
     room(body)
 
 

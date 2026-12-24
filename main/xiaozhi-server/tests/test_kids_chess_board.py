@@ -96,10 +96,9 @@ class Room:
 @pytest.fixture
 def room(isolated, table, monkeypatch):  # noqa: F811
     """run(body): body(room) with the page's server and the robot in one event loop."""
-    for name in ("_robots", "_tables", "_looking"):
+    for name in ("_robots", "_tables", "_looking", "_taps"):
         monkeypatch.setattr(chess_board, name, {})
-    for name in ("_taps", "_tasks"):
-        monkeypatch.setattr(chess_board, name, set())
+    monkeypatch.setattr(chess_board, "_tasks", set())
     monkeypatch.setattr(chess_board, "PAUSE", 0.05)
     monkeypatch.setattr(chess_board, "AGAIN", 0.05)
     monkeypatch.setattr(chess_board, "RETRY", (0.05, 0.1))
@@ -308,7 +307,7 @@ def test_more_pages_and_new_sockets_get_no_more_taps(room, monkeypatch):
 
     async def tap(place, target, viewer, *rest):  # A move that is refused by the worker, so that the picture stays.
         tried.append(viewer)
-        chess_board._taps.discard(place)
+        chess_board._taps.pop(place, None)
         chess_board._answer(target, viewer)
     monkeypatch.setattr(chess_board, "_tap", tap)
 
@@ -332,6 +331,26 @@ def test_more_pages_and_new_sockets_get_no_more_taps(room, monkeypatch):
             await pause(0.01)
             await page.ws.close()
         assert len(tried) <= 4 + 2 * (time.monotonic() - since) and len(r.service.asked) - asked <= 7  # Only what each new page asks for itself.
+    room(body)
+
+
+def test_the_next_tap_may_come_as_soon_as_the_answer_is_seen(room, monkeypatch):
+    """What the server still does for the last tap, here a slow disk, refuses nothing."""
+    save, slow = chess.save, []
+
+    def slowly(conn_):
+        slow.append(1), time.sleep(0.4), save(conn_)
+
+    async def body(r):
+        page = await start(r, "e7e5", "b8c6")
+        monkeypatch.setattr(chess, "save", slowly)
+        await page.tap("e2e4")
+        await page.until(lambda op: op["n"] == 2)
+        await page.tap("g1f3")
+        await page.until(lambda op: op["n"] == 4)
+        assert r.stored().moves == ("e2e4", "e7e5", "g1f3", "b8c6") and slow
+        await pause(0.9)
+        assert not chess_board._taps
     room(body)
 
 
