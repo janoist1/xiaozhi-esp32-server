@@ -19,4 +19,4 @@ steps:
   - say: "{answer}!"
     expect: {mode: quiz, item: quiz_right, model_calls: 0}
   - say: Igen, dinós kvíz! Jee, a T-rex a kedvencem!
-    expect: {mode: none, model_calls: 2, words: 40, reply: 'nincs|nem tud|csak|vegyes'}
+    expect: {model_calls: 2, words: 55, reply: 'nincs|nem tud|csak|vegyes'}  # After that it may go on at once: they said yes.

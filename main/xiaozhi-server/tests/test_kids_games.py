@@ -278,6 +278,56 @@ def test_tictactoe_ends_and_counts_right():
     assert games.route(won.game, "Nem, köszi.").action == "game_end" and games.route(won.game, "Milyen idő lesz?").action == "ordinary"
 
 
+NEAR = (None, "X", "X", "O", "O", None, "X", None, None)  # The robot could win at C2.
+
+
+def test_against_a_small_child_the_robot_wins_only_with_the_last_square():
+    won = lambda age, **kw: any(games.winner(games._put(NEAR, games.reply(NEAR, kids.band_for(age), random.Random(n), **kw), "O")) == "O" for n in range(100))  # noqa: E731
+    assert not won(5) and won(8) and won(12) and not won(8, gentle=True)
+    last = ("X", "O", "X", "X", "O", "X", "O", None, "O")
+    assert games.reply(last, SMALL, random.Random(1)) == 7
+
+
+def test_the_robot_holds_back_from_an_unknown_child_until_a_round_went_well(conn):  # noqa: F811
+    def gentle(text="Játsszunk amőbát!"):
+        ask(conn, text)
+        request = modes.route(conn, "Játsszunk amőbát!", None, humor.current_move(conn, "Játsszunk amőbát!")).move.game
+        game = games.start(conn, request, True)[0].game
+        return game.band["id"], games.holds_back(game)
+
+    def finish(cells, move):
+        conn.active_riddle = games.TicTacToe(band=kids.band_for(8), age_unknown=True, cells=cells)
+        action = ask(conn, move).move.action
+        conn.active_riddle = None
+        return action
+    assert gentle() == ("7-9", True)
+    assert finish(("O", "O", "X", "X", "O", "O", "X", None, None), "B3") == "game_lost" and gentle() == ("7-9", True)
+    assert finish(("X", "X", None, "O", "O", None, None, None, None), "C1") == "game_won" and gentle() == ("7-9", False)
+    assert gentle("Zsófi vagyok. Játsszunk amőbát!") == ("7-9", True)  # Somebody new.
+    assert finish(("X", "O", "X", "X", "O", "O", "O", "X", None), "C3") == "game_draw" and gentle() == ("7-9", False)
+    assert gentle("Nyolc éves vagyok. Játsszunk amőbát!") == ("7-9", False)
+    assert gentle("Öt éves vagyok. Játsszunk amőbát!") == ("4-6", True)
+
+
+@pytest.mark.parametrize("band, key", [(SMALL, "ttt.lost.small"), (kids.band_for(8), "ttt.lost")])
+def test_a_lost_round_ends_kindly_and_offers_another(band, key):
+    # Only the last square is left for the robot, and it completes its three.
+    lost = games.route(games.TicTacToe(band=band, cells=("O", "O", "X", "X", "O", "O", "X", None, None)), "B3")
+    assert lost.action == "game_lost" and one_of(lost.text, key) and any(lost.text.endswith(line) for line in lines.catalog()["game.again"])
+
+
+def test_a_wish_for_harder_ends_holding_back(conn):  # noqa: F811
+    def wish(text):
+        conn.active_riddle = games.TicTacToe(over=True)
+        plan = modes.enter(conn, conn.services, humor.RiddleMove("game", game=games.Request(wanted="tictactoe")), "game", who.resolve(conn, conn.services, text), text)
+        modes.settle(conn, plan)
+        game = games.start(conn, plan.move.game, True)[0].game
+        return game.band["id"], games.holds_back(game)
+    ask(conn, BOARD["tictactoe"])
+    assert [wish(text) for text in ("Könnyebbet!", "Nehezebbet!", "Könnyebbet!", "Nehezebbet!", "Nehezebbet!", "Könnyebbet!")] == [
+        ("4-6", True), ("7-9", False), ("4-6", True), ("7-9", False), ("10-13", False), ("7-9", False)]
+
+
 @pytest.mark.parametrize("age", [5, 8, 12, 15])
 def test_tictactoe_always_finishes(age):
     rng = random.Random(age)

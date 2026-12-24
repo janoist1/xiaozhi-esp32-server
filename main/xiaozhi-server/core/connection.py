@@ -321,6 +321,7 @@ class ConnectionHandler:
         self.kids_left = None  # the finished game whose offer of another round got another answer
         self.kids_level = None  # (age band, steps) after "Nehezebbet!"
         self.kids_board_level = 0  # the steps in tic-tac-toe and memory while the age is unknown
+        self.kids_warmed_up = False  # tic-tac-toe with an unknown age: a round was won or drawn, or a harder one wished for
         self.kids_confirm = None  # (turn, the judged move) for a right answer beside a wish that the model carries out
         self.kids_judged = None  # (turn, the server's reply) of a move whose result the model speaks
         self._judged_begun = None  # the turn in which the model began to say it in a direct_answer
@@ -1508,8 +1509,8 @@ class ConnectionHandler:
 
             elif move.action == "quiz":
                 band, hard = (plan.listener.band, plan.listener.hard) if plan.listener else (self.kids_quiz_band, self.kids_quiz_hard)
-                started = next((game for game in (getattr(plan.answered, "game", None), previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
-                changed = plan.group == kids_group.ALONE or not plan.answered and plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
+                started = next((game for game in (getattr(plan.answered, "game", None), plan.score, previous, kids_state.left(self)) if isinstance(game, kids_quiz.Quiz)), None)
+                changed = plan.group == kids_group.ALONE or not (plan.answered or plan.score) and plan.listener and kids_listener.changes(self, plan.listener)  # Somebody new begins with a score of their own.
                 text, commit = kids_quiz.start(self, band, None if changed else started, hard=hard)
                 self.kids_quiz_band, self.kids_quiz_hard = band, hard
 

@@ -29,24 +29,24 @@
     },
     {
       "id": "10-13",
-      "story_words": 370,
+      "story_words": 300,
       "from": 10,
       "to": 13,
       "label": "Felső tagozatos",
       "language": "Természetes, élénk nyelv, gügyögés és kicsinyítő szavak nélkül. Pontos szakszavak röviden megmagyarázva.",
-      "story": "Rejtély, felfedezés, tudomány, történelem, sci-fi, csapatmunka. Valódi döntés és meglepő fordulat, nem szájbarágós tanulság. 30-40 mondat, legfeljebb 370 szó.",
+      "story": "Rejtély, felfedezés, tudomány, történelem, sci-fi, csapatmunka. Valódi döntés és meglepő fordulat, nem szájbarágós tanulság. 25-32 mondat, legfeljebb 300 szó.",
       "avoid": "Feszültség és veszteség előfordulhat tapintatosan. Ne legyen részletezett erőszak, szerelmi jelenet, ivás vagy drog.",
       "learning": "Az összefüggést is kérdezd, ne csak a végeredményt. Kösd olyan dologhoz, ami érdekelheti.",
       "riddles": [{"min_age": 10}, {"min_age": 7, "difficulty": [2, 3]}]
     },
     {
       "id": "14-16",
-      "story_words": 400,
+      "story_words": 320,
       "from": 14,
       "to": 16,
       "label": "Középiskolás",
       "language": "Beszélj vele egyenrangúan, tömören, finom humorral. Ne gyerekesen, ne erőltetett szlenggel, ne kioktatóan.",
-      "story": "Inkább novella, mint mese: hiteles szereplők, erkölcsi dilemma, sci-fi, krimi vagy irónia, elgondolkodtató vagy nyitva hagyott vég. 30-40 mondat, legfeljebb 400 szó.",
+      "story": "Inkább novella, mint mese: hiteles szereplők, erkölcsi dilemma, sci-fi, krimi vagy irónia, elgondolkodtató vagy nyitva hagyott vég. 25-35 mondat, legfeljebb 320 szó.",
       "avoid": "Komoly téma jöhet, de ne legyen részletezett erőszak, szexuális tartalom, önbántás leírása, és ne tűnjön vonzónak az ivás vagy a drog.",
       "learning": "Indokoltass, vitassatok meg több megoldást. Vizsgára készülőnek adj tömör összefoglalót és ellenőrző kérdést.",
       "riddles": [{"min_age": 14}, {"min_age": 10}, {"min_age": 7, "difficulty": [3]}]

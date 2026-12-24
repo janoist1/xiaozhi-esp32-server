@@ -307,6 +307,8 @@ def _choice(game, text):
     exact = [i for i, option in enumerate(game.options) if humor.sounds_like(option, text) or said and said == _names(option)]  # "piros, fehér, zöld": the order counts
     if exact:
         return exact[0]
+    if humor.may_wait(text):
+        return None  # "Pillanat!" is no "pillangó".
     if letter := _LETTER.fullmatch(words):
         word = letter[1] or letter[2]
         if len(word) <= 2:
