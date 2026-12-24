@@ -22,6 +22,13 @@ _PLAIN = (quiz._FILLERS | quiz._ASIDES | quiz._JOY | humor._GUESS_FILLERS | froz
 _ABOUT_SPEECH = re.compile(r"\b(?:mond\w*|jelent\w*|ert(?:em|ed)|hall\w*|kerdes\w*|ismet\w*)\b")  # "Mit mondtál?" asks for the words again.
 _TROUBLE = re.compile(r"\b(?:elest\w*|leest\w*|verz\w*|tuz|beszorult\w*|megutott\w*|megvag(?!y)\w*|meg(?:eget|harap|csip)\w*|be(?:ut|ver)(?:ott|t)\w*|fullad\w*|hany(?:ok|tam)|eg a \w+|rosszul vagyok|baj(?:ban|om)?|felek)\b")
 
+_BODY = frozenset(  # What may hurt. A list, as "a kedvencem" and "a tippem" have the same ending. Without "szám", which is a number, too.
+    "labam labaim labujjam kisujjam kezem kezeim ujjam ujjaim karom konyokom csuklom vallam terdem terdeim bokam talpam sarkam fejem homlokom arcom szemem szemeim fulem fuleim "
+    "orrom fogam fogaim nyelvem torkom nyakam hajam hatam derekam mellkasom szivem hasam pocakom gyomrom popsim fenekem".split())
+_OUCH = "jaj jajj jajaj aj ajaj au auu juj".split()
+_BESIDE_BODY = frozenset("a az en is most bal jobb".split()).union(_OUCH)
+_OUCH_BODY = re.compile(rf"\b(?:{'|'.join(_OUCH)}) (?:(?:az?|bal|jobb) )*({'|'.join(_BODY)})\b")
+
 
 _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I)  # "Nehogy nyerj!", but "Nehogy!" takes the move back.
 _LOST = re.compile(rf"(?:{humor._UNSURE.pattern}|\bnem jut (?:az )?eszembe(?: semmi)?)")
@@ -243,13 +250,26 @@ _CRY = re.compile(r"\b(?:segitseg|segits\w*)\b")  # "Kérek egy segítséget!" i
 _NO_ANSWER = re.compile(rf"\b(?:vicc\w*|segitseg\w*)\b|{_CRY.pattern}")
 
 
-def _not_judged(said):
+def _hurt(game, said):
+    """Whether these words are nothing but a part of the speaker's own body, "Jaj, a lábam!", or hold one right behind a cry: "nyolc jaj a lábam".
+    "A szívem!" may be an answer, so what the game names is none."""
+    words = [word for word in fold(said).split() if word not in _BESIDE_BODY]
+    hurt = words if len(words) == 1 and words[0] in _BODY else _OUCH_BODY.findall(fold(said))
+    asked = (game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None)) or getattr(game, "riddle", game)
+    if not hurt:
+        return False
+    names = {name for form in (*getattr(asked, "options", ()), asked.item.get("answer", ""), *asked.item.get("accept", ()))  # Board games have none.
+             for name in fold(form).split() if len(name) > 2}
+    return any(not any(name.startswith(word[:-2]) or word[:-2].startswith(name) for name in names) for word in hurt)
+
+
+def _not_judged(game, said):
     """Whether an answer among these parts must wait: "Nyolc vagyok, mesélj!" tells an age, and "Csiga! Elestem!" needs comfort before praise."""
     from core.kids import listener
 
     folded = [fold(one) for one in said]
     ages = any(re.search(r"\bvagy(?:ok|unk)\b", one) and re.search(rf"\b{listener._NUMBER}\b", one) for one in folded)
-    return ages or any(_NO_ANSWER.search(one) or humor._FEELING.search(one) or _TROUBLE.search(one) for one in folded)
+    return ages or any(_hurt(game, one) for one in said) or any(_NO_ANSWER.search(one) or humor._FEELING.search(one) or _TROUBLE.search(one) for one in folded)
 
 
 def _without_marks(game, said):
@@ -283,7 +303,7 @@ def with_wish(game, text):
     whole = [one for one, _ in parts(text, ".,;:!…")]
     text = listener.request_only(text, marks=True) or text
     said = [one for one, _ in parts(quiz.together(game, text) if isinstance(game, quiz.Quiz) else text, ".,;:!…")]
-    if any(map(doubts, said)) or _not_judged(whole):
+    if any(map(doubts, said)) or _not_judged(game, whole):
         return None
     if len(said) == 1:
         said = _without_marks(game, said[0]) or ()
@@ -324,7 +344,7 @@ def wrong_beside(game, text, answer=""):
 def _answer_before(game, text, answer):
     text = humor.without_hesitation(text) or text
     said = parts(quiz.together(game, text) if isinstance(game, quiz.Quiz) else text, ".,;:!?…")
-    if quiz.TAKES_BACK.search(text.lower()) or any(doubts(one) for one, _ in said) or _not_judged([one for one, _ in said]):
+    if quiz.TAKES_BACK.search(text.lower()) or any(doubts(one) for one, _ in said) or _not_judged(game, [one for one, _ in said]):
         return ""
     moves = [(one, mark, _move(game, one)) for one, mark in said]
     at = next((i for i, (_, _, step) in enumerate(moves) if step is not None), None)
@@ -348,6 +368,30 @@ def _help(game, said):
     return ALONE
 
 
+_OBJECTS = re.compile(r"\b(?:mi az hogy|hogy ?hogy|miert (?:nem?|rossz|mas)|de|dehogy ?nem|igenis|pedig|jo (?:valasz|megfejtes|megoldas|volt)|(?:az?|ez) jo|helyes|stimmel|csal(?:sz|tal))\b")
+
+
+def missed(game):
+    """The last answer that was wrong, or ""."""
+    if asked := game if isinstance(game, quiz.Quiz) else getattr(game, "asked", None):
+        return asked.options[asked.gone] if asked.gone is not None else ""
+    return getattr(getattr(game, "riddle", game), "missed", "")
+
+
+def is_missed(game, said):
+    """Whether these words are that answer again and nothing else. After "A kutyám, Bodri" the solution "kutya" is not."""
+    riddle = getattr(game, "riddle", game)
+    if isinstance(riddle, humor.Riddle) and humor.names_answer(riddle.item, said):
+        return False
+    own, words = fold(missed(game)).split(), [word for word in fold(said).split() if word not in quiz._FILLERS]
+    return bool(words) and all(any(quiz._same(word, name) for name in own) for word in words)
+
+
+def objects(game, text):
+    """Whether they defend the answer that was wrong: "Mi az, hogy más? A burkol a jó válasz, nem?"."""
+    return bool(_OBJECTS.search(fold(text)) or re.search(r"\bnem\s*\?", text.lower())) and any(is_missed(game, word) for word in fold(text).split())
+
+
 def says_nothing(said):
     """Whether these words are only fillers, joy or manners."""
     return _rest(said, "", frozenset()) == ALONE
@@ -358,4 +402,8 @@ def beside(game, text):
     text = humor.without_hesitation(text) or text
     words = fold(text)
     cries = _CRY.search(words) and _help(game, parts(text, ".,;:!?…")) == OTHER  # "Nem tudom, segíts!" only wants a hint.
-    return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(cries or humor._FEELING.search(words) or _TROUBLE.search(words))
+    said = parts(text, ".,;:!?…")
+    sore = [one for one, mark in said if "?" not in mark and _hurt(game, one)]
+    hurts = (sore and any(one not in sore and _move(game, one) is not None for one, _ in said)  # Alone it may be a guess: "A hasam!"
+             or any(_OUCH_BODY.search(fold(one)) and _hurt(game, one) for one, mark in parts(text) if "?" not in mark))  # "Jaj, a lábam nyolc"
+    return any(kind == ASKS for kind, _, _ in _parts(game, text)[0]) or bool(cries or hurts or humor._FEELING.search(words) or _TROUBLE.search(words))

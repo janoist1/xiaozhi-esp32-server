@@ -26,7 +26,8 @@ JUDGE = ("You read a talk between a person and a home robot for families. You di
          '{"got_wish": "yes|partly|no", "tries": <how often they had to ask before it started>, "helped_when_stuck": "yes|no|not stuck", '
          '"score": <1-5, 5 = would gladly do it again>, "problems": [{"kind": "repeated|mechanical|confusing|too long|wrong for the age|ignored|false claim|other", '
          '"quote": "...", "why": "one short English sentence"}], "best": "one short English sentence"}. At most 5 problems, the worst first.')
-FILLERS = re.compile(r"^(hmm|hadd gondol|egy pillanat|mindjárt|lássuk|nézzük csak)", re.I)
+_LINES = json.loads((Path(__file__).resolve().parents[2] / "config/assets/kids/lines_hu.json").read_text(encoding="utf-8"))
+FILLERS = re.compile("|".join(re.escape(line.rstrip(".…! ")) for key, lines in _LINES.get("lines", _LINES).items() if key.split(".")[0] == "filler" for line in lines), re.I)
 
 
 def spoil(text, rng, rate):

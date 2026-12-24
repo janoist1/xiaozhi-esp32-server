@@ -1,0 +1,9 @@
+about: The right answer counts as "my dog" with its name beside it, and the robot never defends a wrong verdict
+owner: kids-modes
+seed:
+  next: {riddles: r0016}
+steps:
+  - say: Ötéves vagyok. Kérek egy találós kérdést!
+    expect: {mode: riddle, model_calls: 0, solution_hidden: true}
+  - say: A kutyám! Bodri!
+    expect: {mode: riddle, reply: far(k|ok), reply_not: 'nem az|más lesz|nem talált|mellément'}

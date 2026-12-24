@@ -426,9 +426,10 @@ def test_a_tale_marks_its_pictures_in_the_text(live, size, direct):
         real.tts.tts_text_queue.queue.clear()
         await asyncio.to_thread(real.chat, "Mesélj egy mesét!")
         said, seen = "".join(getattr(m, "content_detail", None) or "" for m in list(real.tts.tts_text_queue.queue)), []
-        assert not re.search(r"[\[\]🐻🐝🍯]|Maci az erdőben|uzsonna", said) and "".join(said.split()).endswith("fusselvéle.")  # direct_answer loses some spaces, with or without markers.
+        assert not re.search(r"[\[\]🐻🐝🍯]|Maci az erdőben|uzsonna", said) and "".join(said.split()).endswith("fusselvéle.")
         kept = [c.args[0].content for c in real.dialogue.put.call_args_list if c.args[0].role == "assistant"]
         assert len(kept) == 1 and "véle" in kept[0] and not re.search(r"[\[\]🐻]|Maci az erdőben", kept[0])
+        assert not direct or said == kept[0]
         assert "erdőben" not in shown(b)  # Nothing was heard yet.
         with patch.object(boards, "publish", lambda conn, ops: seen.append((sentence, ops[-1]["text"]))):
             for n, sentence in enumerate(re.split(r"(?<=[.]) ?\s*", said)):

@@ -37,7 +37,7 @@
    "{name}, ez szép név! És hány éves vagy? Ettől függ, mit veszek elő neked.",
    "Helló, {name}! Elárulod, hány éves vagy? Úgy könnyebb jót választanom neked.",
    "Üdv nálam, {name}! Hány éves vagy? A korodhoz illőt szeretnék választani.",
-   "Akkor te vagy {name}! Mást választok egy kicsinek, és mást egy nagynak. Te hány éves vagy?",
+   "Akkor te vagy {name}! És hány éves vagy? Ahhoz választok majd.",
    "Szóval {name}, jól megjegyeztem! Még egy kérdés, hogy neked valót találjak: hány éves vagy?"
   ],
   "who.age.other": [
@@ -110,7 +110,7 @@
    "Huncutok ezek a kártyák!",
    "Most nem jött össze.",
    "Hm, ezek különböznek.",
-   "Jól elbújt a párjuk!",
+   "A párjukat még keressük.",
    "Egyik sem a másik párja.",
    "Ez most nem talált.",
    "Vissza velük, hadd aludjanak!",
@@ -119,14 +119,14 @@
    "Valahogy nem passzolnak."
   ],
   "memory.miss.seen": [
-   "Ennek a párját már láttuk valahol!",
+   "Az egyiknek a párját már láttuk, csak más szám alatt.",
    "Várj csak, ez ismerős volt valahonnan!",
    "Az egyiknek a párja már járt nálunk.",
    "Hohó, ilyet már fordítottunk fel egyszer!",
    "Emlékszel? Volt már ilyen képünk!",
-   "Mintha találkoztunk volna már a párjával!",
-   "Láttunk mi már ilyet ebben a játékban!",
-   "Egy ilyen kép korábban is felbukkant!"
+   "Gondolj vissza, az egyikhez már láttunk egy ugyanilyet!",
+   "Az egyik kép párját már felfordítottuk. Emlékszel, hol volt?",
+   "Az egyik kép párját is láttuk már, keressük meg!"
   ],
   "memory.miss.long": [
    "Makacs egy játék ez, de mi sem adjuk fel!",
@@ -745,14 +745,14 @@
    "Nézem a játékot...",
    "Nézzük csak, hol tartunk...",
    "Várj csak, nézem...",
-   "Hadd nézzem meg jobban..."
+   "Hmm, mi is van itt..."
   ],
   "filler.tale": [
    "Hmm, mesék, mesék...",
    "Lapozok egyet gondolatban...",
-   "Hadd gondolkozzam egy kicsit...",
+   "Várj csak egy kicsit...",
    "Hogy is van ez...",
-   "Jár az agyam..."
+   "Lássuk csak, lássuk..."
   ],
   "filler.draw": [
    "Elképzelem magamban...",
@@ -762,11 +762,11 @@
    "Milyen is lehet ez..."
   ],
   "filler.learn": [
-   "Ezt végiggondolom...",
-   "Nézzük csak szép sorban...",
-   "Átfutom magamban...",
+   "Hmm, várj csak...",
+   "Na, nézzük csak...",
+   "Gondolkodom egy kicsit...",
    "Egy kis fejtörés...",
-   "Ezt alaposan megnézem..."
+   "Hmm, csak egy pillanat..."
   ],
   "filler": [
    "Hmm, gondolkodom...",

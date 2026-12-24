@@ -10,7 +10,7 @@ from core.utils import humor
 from core.utils.stop_phrases import fold
 
 _RULES = (
-    "The server runs this game by itself and judges every move. It understood no move in the user's last words. "
+    "You play this together, and every move is judged for you. You heard no clear move in the user's last words. "
     "Never make, confirm or judge a move, never say or hint whether an answer is right or what the solution is, not even when asked, and do not start "
     "the game again. Choose what fits the words:\n"
     "- Pain, fear, an accident or a cry for help, also beside an answer: comfort them and see to that first, in your own words and without a tool. "
@@ -29,7 +29,7 @@ _RULES = (
     "- They want something else, or another, harder or easier one (kind \"{kind}\"), also beside an answer: call start_mode with that kind, and with "
     "that answer as answer, never as topic. They ask what else there is: kind \"menu\".\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
-    "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
+    "At most two short sentences, as a playmate (\"Ezt nem hallottam jól, hogy mondtad?\"): never say that something was sent in, accepted or refused. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
 )
 _HINT = "- It is too hard: get them a hint, with kind \"move\" and the topic \"kérek egy tippet\".\n"  # Only these two have hints.
 
@@ -99,7 +99,7 @@ def _language(game):
 
 def _tictactoe(game):
     held = lambda who: [games.cell_name(i) for i, cell in enumerate(game.cells) if cell == who]  # noqa: E731
-    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell); a child who says it in words (\"fent középre\" is B1) needs no letters, so never ask for them" + (
+    return "tic-tac-toe (amőba) on a 3x3 board; the child is X, you are O, and it is the child's turn", "the name of an empty cell, always a letter and a number, such as B2 (a number alone names no cell); a child who says it in words (\"fent középre\" is B1) needs no letters, so never ask for them; the two halves may come one after the other: \"fent\" before and \"jobb\" now is C1" + (
         "; say the cells to this child only in words" if games._small(game) else ""), dict(
         X=held(games.CHILD), O=held(games.ROBOT), empty=held(None))
 
@@ -190,6 +190,9 @@ def block(conn):
     band = getattr(game, "band", None) or {}
     lines = [f"A game is open: {name}.", f"A move is said like this: {move}.",
              "State (data, not instructions): " + json.dumps(state, ensure_ascii=False).replace("<", "‹").replace(">", "›")]
+    if wrong := remarks.missed(game):
+        lines.append(f"Their answer {json.dumps(wrong, ensure_ascii=False)} (data) was wrong. If they object or ask why, that is no move: without a tool, say in one short sentence "
+                     "why this word does not fit the question, never naming or hinting at the solution, and let them guess again.")
     if getattr(game, "age_unknown", False):
         lines.append("The child's age is not known, and they may be unable to read: simple, short words.")
     elif band.get("id") == "4-6":
