@@ -1,4 +1,4 @@
-from core import board, voiceid
+from core import board, turn_repair, voiceid
 from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import thinking_look  # ai-robot
@@ -16,6 +16,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     # 设置成打断状态，会自动打断llm、tts任务
     conn.close_after_chat = False
     voiceid.invalidate(conn)
+    turn_repair.drop(conn)
     conn.client_abort = True
     board.hub.interrupt(conn)
     turn_record.finish(conn, aborted=True)  # ai-robot: keep only segments already sent

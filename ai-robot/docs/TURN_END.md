@@ -58,6 +58,29 @@ The names are the keys of `WAITS` in `turn_end.py`: `talk`, `telling`, `yes_no`,
 
 `core/early_start.py` watches when the model could already start: on Azure's final piece, after 0.4 s of silence, when the sentence is whole. It calls no model. The log line says how many starts were possible, whether the last one was kept and how much earlier it was, for example `early start (not made): 1 possible, the last one kept, 1.16 s earlier`. "Not plain talk" names what would have stopped it, such as an open game.
 
+## Repair: the child goes on while the robot thinks (off by default)
+
+`repair: true` under `ASR.AzureStreamASR.turn_end`. Code: `core/turn_repair.py`.
+
+The robot closes its microphone on the message "tts start", not on the first sound. Without the repair the server sends it right after the recognition, so a child who goes on is not heard while the model works. With it the message waits for the first sound (the reply, a waiting phrase or the end of the turn), and until then the robot listens.
+
+- **Words come before the first sound:** the first turn is cancelled, its message leaves the history, and both halves are asked as one text. This can happen several times in a row.
+- **Only plain talk is held.** A game, a lesson, a tale, an open question and a command are answered as ever.
+- **A tool that may act** (everything except a short list of tools that only read) waits while a voice is heard. Once one has run, nothing is joined: the first half stays in the history with its result, its unsaid reply is dropped, and the second half is the next turn. Nothing runs twice.
+- **Noise** holds the finished reply for 1.2 s at most, usually 0.5 s after the noise ends.
+- **"Hahó, ott vagy?"** and the robot's name alone are no second half. The reply goes on.
+- **A second half that stands by itself** ("Viszlát!", "Játsszunk kvízt!") is not joined.
+
+Prices: the status line says "listening" while the robot thinks, and a press of the button in that time closes the conversation instead of stopping the reply (firmware 2.6.41).
+
+## More time for somebody who was cut off (off by default)
+
+`adapt: true`. After a cut-off the waits of ordinary, telling and unfinished sentences grow by x1.3 for this connection, up to x1.8 and 6 s. After three clean turns they go back one step. They are never shorter than the rules say; commands, right answers, moves and thinking time do not change.
+
+## The numbers
+
+`data/admin/turn_stats.json` counts per household, situation and kind: turns, cut-offs, joined ones, how long the child had been silent before it went on, and "hahó" while waiting. No text, no sound, no names; demo users are not counted. Without the repair most cut-offs are not heard and so not counted. Code: `core/turn_stats.py`.
+
 ## Late text
 
 Azure is about 0.7 s behind the sound. So a silence alone does not end the turn: the text must also reach the end of the speech, or Azure must have been quiet for 0.45 s. If neither happens (noise in the room), the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s.

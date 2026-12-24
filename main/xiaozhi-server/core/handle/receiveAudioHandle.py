@@ -18,6 +18,7 @@ from core.kids import board_offer, routines  # ai-robot
 from core.log_privacy import error_place  # ai-robot
 from core.utils import follow_up  # ai-robot
 from core.utils import barge_in  # ai-robot
+from core import turn_repair  # ai-robot
 from core.portal import voice as portal_voice  # ai-robot
 
 TAG = __name__
@@ -51,7 +52,7 @@ async def handleAudioMessage(conn: "ConnectionHandler", pcm_frame):
     if barge_in.intercept(conn, pcm_frame, have_voice):
         return
     # 服务端AEC功能需要实时触发打断
-    if conn.client_aec and have_voice:
+    if conn.client_aec and have_voice and not turn_repair.waiting(conn):
         if conn.client_is_speaking and conn.client_listen_mode != "manual":
             await handleAbortMessage(conn)
     # 设备长时间空闲检测，用于say goodbye
@@ -71,11 +72,12 @@ async def resume_vad_detection(conn: "ConnectionHandler"):
     conn.just_woken_up = False
 
 
-async def startToChat(conn: "ConnectionHandler", text, speaker=None):
-    """speaker: 本轮声纹身份快照，随调用链传递。"""
+async def startToChat(conn: "ConnectionHandler", text, speaker=None, spoken=False):
+    """speaker: 本轮声纹身份快照，随调用链传递。spoken: heard by the recogniser, so the child may still go on (core/turn_repair.py)."""
     owner = consent.watch(conn)
     if consent.blocked(conn):
         return
+    text = turn_repair.take(conn, text)
     voiceid.new_user_turn(conn)  # Includes questions from listen/detect.
     follow_up.cancel(conn)  # ai-robot: a new turn replaces any pending follow-up question
     # 检查输入是否是JSON格式（包含说话人信息）
@@ -135,7 +137,8 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None):
         return
 
     # 意图未被处理，继续常规聊天流程，使用实际文本内容
-    await send_stt_message(conn, actual_text)
+    held = spoken and turn_repair.begin(conn, actual_text, speaker)
+    await send_stt_message(conn, actual_text, start=not held)
     if consent.stale(conn, owner):
         return
 
@@ -143,6 +146,8 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None):
     # Publish the new owner before clearing abort or scheduling the worker.
     sentence_id = uuid.uuid4().hex
     conn.sentence_id = sentence_id
+    if held:
+        turn_repair.own(conn, sentence_id)
     turn_record.begin(conn, sentence_id, actual_text, speaker=speaker)  # ai-robot: capture before scheduling
     conn.client_abort = False
     conn.executor.submit(

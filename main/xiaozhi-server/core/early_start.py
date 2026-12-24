@@ -2,7 +2,7 @@
 
 The start is the recogniser's final piece: a partial still lacks the capital and the full stop, so its request would never equal the real one.
 Design: a wait that is long for the child's sake must not be felt as a slow robot (ai-robot/docs/TURN_END.md)."""
-from core import voiceid
+from core import turn_repair, voiceid
 from core.agent_policy import isolated
 from core.utils import humor
 from core.utils.exit_phrases import is_exit_phrase
@@ -22,7 +22,7 @@ def plain(conn, text):
         ("mode", lambda: isolated(conn) or conn.client_listen_mode == "manual" or getattr(conn, "intent_type", None) != "function_call"),
         ("voice", lambda: voiceid.may_tag(conn)),
         ("memory", lambda: memory is not None and type(memory).__module__.rsplit(".", 1)[-1] not in _NO_QUESTION),
-        ("speaking", lambda: getattr(conn, "client_is_speaking", False)),
+        ("speaking", lambda: getattr(conn, "client_is_speaking", False) and not turn_repair.waiting(conn)),
         ("closing", lambda: getattr(conn, "need_bind", False) or getattr(conn, "close_after_chat", False) or is_exit_phrase(text)),
         ("game", lambda: game is not None and not getattr(game, "expired", False)),
         ("lesson", lambda: getattr(conn, "lesson", None)),

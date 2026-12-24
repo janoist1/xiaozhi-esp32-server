@@ -1,0 +1,97 @@
+"""How well the end of a turn is found in real use: numbers only, per household, situation and kind. No text, no sound, no names.
+
+data/admin/turn_stats.json: {household: {"since": ts, "counts": {"talk/telling": {"turns": 12, "cut": 2, "joined": 1, "slow": 0, "pauses": [0, 1, 1, 0, 0]}}}}
+turns: ended by the rules. cut: the child went on. joined: of these, answered as one turn. slow: "Hahó, ott vagy?" while waiting for the reply.
+pauses: how long the child had been silent before it went on, see PAUSES."""
+import json
+import threading
+import time
+from pathlib import Path
+
+from core.utils.history_store import atomic_json
+
+PATH = "data/admin/turn_stats.json"
+PAUSES = (1.0, 1.5, 2.0, 3.0)  # s; the last bucket holds everything longer
+SAVE_EVERY = 60  # s; a crash loses no more than this
+_FIELDS = ("turns", "cut", "joined", "slow")
+
+_lock = threading.Lock()
+_write_lock = threading.Lock()
+_data = None
+_saved = _dirty = 0
+
+
+def _clean(raw):
+    """What of the file can be used. A damaged part is left out."""
+    data = {}
+    for house, item in raw.items() if isinstance(raw, dict) else ():
+        counts = {}
+        for key, row in (item.get("counts") or {}).items() if isinstance(item, dict) else ():
+            try:
+                pauses = [int(n) for n in row["pauses"]]
+                if len(pauses) == len(PAUSES) + 1:
+                    counts[str(key)] = {**{field: int(row[field]) for field in _FIELDS}, "pauses": pauses}
+            except (KeyError, TypeError, ValueError):
+                pass
+        data[str(house)] = {"since": item.get("since") if isinstance(item, dict) else None, "counts": counts}
+    return data
+
+
+def _load():
+    global _data
+    if _data is None:
+        try:
+            _data = _clean(json.loads(Path(PATH).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _data = {}
+    return _data
+
+
+def add(household, situation, kind, *fields, pause=None):
+    """Count. Only memory, so it may run on the event loop (the file is read once)."""
+    global _dirty
+    with _lock:
+        house = _load().setdefault(str(household), {"since": int(time.time()), "counts": {}})
+        row = house["counts"].setdefault(f"{situation or 'talk'}/{kind or 'complete'}", {**dict.fromkeys(_FIELDS, 0), "pauses": [0] * (len(PAUSES) + 1)})
+        for field in fields:
+            row[field] += 1
+        if pause is not None:
+            row["pauses"][sum(pause >= edge for edge in PAUSES)] += 1
+        _dirty += 1
+
+
+def due():
+    with _lock:
+        return bool(_dirty) and time.monotonic() - _saved >= SAVE_EVERY
+
+
+def save():
+    """Writes to the disk: never on the event loop."""
+    global _saved, _dirty
+    with _write_lock:
+        with _lock:
+            if not _dirty:
+                return
+            snapshot, _dirty, _saved = json.loads(json.dumps(_data)), 0, time.monotonic()
+        atomic_json(Path(PATH), snapshot)
+
+
+def read(household):
+    """{"since": ts or None, "counts": {...}} of one household."""
+    with _lock:
+        return json.loads(json.dumps(_load().get(str(household)) or {"since": None, "counts": {}}))
+
+
+def reset(household):
+    global _dirty
+    with _lock:
+        _load().pop(str(household), None)
+        _dirty += 1
+    save()
+
+
+def reset_cache():
+    """Tests / file edited by hand: read again on next access."""
+    global _data, _saved, _dirty
+    with _lock:
+        _data, _saved, _dirty = None, 0, 0

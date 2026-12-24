@@ -18,7 +18,7 @@ from itertools import islice
 
 import numpy as np
 
-from core import voiceid
+from core import turn_repair, turn_stats, voiceid
 from core.ota import consent
 from config.logger import setup_logging
 from core.providers.asr.azure import (
@@ -59,6 +59,12 @@ DEFAULT_PHRASES = (
     "BKV", "villamos", "busz", "metró", "HÉV", "megálló", "menetrend",
     "fotózd le", "mi van előtted", "mit tartok a kezemben",
 )
+
+# Somebody who was cut off gets more time in the rest of the conversation. A command, a right answer or a move ends as soon as ever.
+STRETCHED = ("complete", "telling", "incomplete")
+PATIENCE_STEP, MAX_PATIENCE, MAX_STRETCHED_MS = 1.3, 1.8, 6000
+CLEAN_TURNS = 3  # after so many turns without a cut-off, one step back
+IMPATIENT_WITHIN = 15  # s after a turn, "hahó" is about its reply
 
 
 class _Transcript:
@@ -187,6 +193,11 @@ class _Turn:
     def ota_reply(self):
         return self.owner.reply if self.owner else None
 
+    def words(self):
+        with self.result.lock:
+            text = self.result.text()
+        return text if any(ch.isalnum() for ch in text or "") else ""
+
     def normalize(self, frame):
         samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
         peak = float(np.max(np.abs(samples))) if samples.size else 0
@@ -245,6 +256,13 @@ def _wait_for_start(future, result):
         result.fail(exc)
 
 
+def _save_stats():
+    try:
+        turn_stats.save()
+    except Exception as exc:
+        logger.warning(f"turn_end: numbers not saved ({type(exc).__name__})")
+
+
 def _stop(recognizer):
     try:
         recognizer.stop_continuous_recognition_async().get()
@@ -281,6 +299,10 @@ class ASRProvider(ASRProviderBase):
             logger.warning(f"turn_end.waits, defaults used instead: {'; '.join(wrong)}")
         if changed := {name: ms for name, ms in self.waits.items() if ms != WAITS[name]}:
             logger.info(f"turn_end.waits from the configuration: {changed}")
+        self.repair = self.params.get("repair") is True
+        self.adapt = self.params.get("adapt") is True
+        self.patience, self._clean = 1.0, 0  # longer waits for somebody who was cut off, see _learn()
+        self._last_judged = None  # (situation, kind, when the voice ended) of the last turn with words
         self.cutoffs = 0  # turns that began right after another one: it was probably ended too early
         self.retry_min_clip = float(self.params.get("empty_retry_min_clip_ms", 1500)) / 1000
         self.echo_guard = float(self.params.get("echo_guard_ms", 2000)) / 1000
@@ -450,6 +472,8 @@ class ASRProvider(ASRProviderBase):
                     return
                 continue
             wait_ms, kind = self._judge(turn, text)
+            if self.repair and (words := turn.words()):
+                await turn_repair.heard(conn, words)
             self._watch_early(turn, text, final, kind)
             silence = time.monotonic() - turn.last_voice
             # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
@@ -467,7 +491,7 @@ class ASRProvider(ASRProviderBase):
                 from core import early_start
 
                 turn.early = early_start.Watch()
-            turn.early.tick(turn.conn, _correct(text, self.corrections), final, kind, turn.last_voice, time.monotonic())
+            turn.early.tick(turn.conn, turn_repair.whole(turn.conn, _correct(text, self.corrections)), final, kind, turn.last_voice, time.monotonic())
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"early start: not watched ({type(exc).__name__})")
 
@@ -486,8 +510,37 @@ class ASRProvider(ASRProviderBase):
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"turn_end: not judged ({type(exc).__name__})")
         turn.situation = situation
-        turn.judged = (text, around, turn_end_wait(text, situation, settled, self.names, self.waits))
+        wait_ms, kind = turn_end_wait(text, situation, settled, self.names, self.waits)
+        if self.adapt and kind in STRETCHED:
+            wait_ms = max(wait_ms, min(MAX_STRETCHED_MS, round(wait_ms * self.patience)))
+        turn.judged = (text, around, (wait_ms, kind))
         return turn.judged[2]
+
+    def _learn(self, turn, text, cut):
+        """A turn with words has ended. cut: it goes on with the one before, which was ended too early."""
+        before, self._last_judged = self._last_judged, (turn.situation, turn.kind, turn.last_voice)
+        waits = turn_repair.impatient(text)
+        cut = cut and not waits
+        if cut:
+            self._clean, self.patience = 0, min(MAX_PATIENCE, self.patience * PATIENCE_STEP)
+        elif (clean := self._clean + 1) >= CLEAN_TURNS:
+            self._clean, self.patience = 0, max(1.0, self.patience / PATIENCE_STEP)
+        else:
+            self._clean = clean
+        if self.isolated:
+            return
+        try:
+            house = getattr(getattr(turn.conn, "scope", None), "household", None) or "unknown"
+            if before and cut:
+                turn_stats.add(house, *before[:2], "cut", *(("joined",) if turn_repair.joining(turn.conn, text) else ()), pause=turn.started - before[2])
+            elif before and waits and turn.started - before[2] < IMPATIENT_WITHIN:
+                turn_stats.add(house, *before[:2], "slow")
+            if not waits:
+                turn_stats.add(house, turn.situation, turn.kind, "turns")
+            if turn_stats.due():
+                asyncio.get_running_loop().run_in_executor(None, _save_stats)
+        except Exception as exc:  # Counting must never cost a turn.
+            logger.warning(f"turn_end: not counted ({type(exc).__name__})")
 
     async def _send_stop_request(self):
         if self._turn:
@@ -553,6 +606,8 @@ class ASRProvider(ASRProviderBase):
                 conn.asr_audio.append(rest)
             if frames or turn.ota_reply:
                 await self._deliver(turn, frames)
+            if self.repair:
+                await turn_repair.without_words(conn)
         finally:
             self._release(turn)
             if self._turn is turn:
@@ -625,7 +680,7 @@ class ASRProvider(ASRProviderBase):
         since_previous = turn.started - self._last_end
         self._last_end = now
         has_words = any(ch.isalnum() for ch in fixed or "")
-        if has_words and turn.early is not None and (line := turn.early.line(fixed, now)):
+        if has_words and turn.early is not None and (line := turn.early.line(turn_repair.whole(conn, fixed), now)):
             logger.info(line)
         logger.info(
             f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
@@ -653,7 +708,9 @@ class ASRProvider(ASRProviderBase):
             return
 
         # Use the start time, even if the words arrived only when we closed the stream.
-        if turn.started - self._last_word_end < self.cutoff_window:
+        cut = turn.started - self._last_word_end < self.cutoff_window or turn_repair.goes_on(conn)
+        self._learn(turn, fixed, cut)
+        if cut:
             self.cutoffs += 1
             logger.info(f"turn_end: likely cut-off, {turn.started - self._last_word_end:.2f}s after the previous turn "
                         f"({self.cutoffs} on this connection)")
@@ -665,6 +722,9 @@ class ASRProvider(ASRProviderBase):
             logger.info(f"Azure ASR corrected: {text!r} -> {fixed!r}")
         turn.raw_text, turn.fixed_text = text, fixed
         if not consent.stale(conn, turn.owner):
+            if not turn_repair.expect(conn, fixed):
+                logger.info("turn repair: the child only waits, the reply is on its way")
+                return
             await self.handle_voice_stop(conn, frames)
 
     async def speech_to_text(self, opus_data, session_id, artifacts=None):
@@ -713,6 +773,7 @@ class ASRProvider(ASRProviderBase):
     async def close(self):
         self._closed = True
         self.stop_ws_connection()
+        await asyncio.to_thread(_save_stats)
         try:
             self.rest.http.close()
         except Exception as exc:

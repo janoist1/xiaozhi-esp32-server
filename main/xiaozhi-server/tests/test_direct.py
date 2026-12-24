@@ -323,3 +323,59 @@ def test_six_is_not_a_filler_word_and_learning_a_voice_is_for_the_model(house):
     assert direct._free(here)
     here.voice_enrollment = object()
     assert not direct._free(here)
+
+
+# --- A held turn in the real chat() ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def held(house):
+    real, say, calls, answers = house
+    repair = type(real).chat.__globals__["turn_repair"]
+    real.logger, real.client_listen_mode, real.client_is_speaking, real.intent_type = Mock(), "auto", False, "function_call"
+
+    def hold(text, sid, *results):
+        """One turn that was heard, up to the first sound."""
+        real._held_turn = repair.Held(text, None, sid=sid)
+        real.sentence_id = sid
+        real.llm.response_with_functions.side_effect = [iter([(result, None)]) if isinstance(result, str) else result for result in results]
+
+        async def run():
+            real.loop, real.stop_event, real.asr = asyncio.get_running_loop(), asyncio.Event(), NS(_turn=None)
+            await asyncio.to_thread(real.chat, text, current_sentence_id=sid)
+        asyncio.run(run())
+    return real, repair, hold, calls, answers
+
+
+def said(real):
+    return [(m.role, m.content) for m in real.dialogue.dialogue if not getattr(m, "is_temporary", False) and m.role in ("user", "assistant") and m.content]
+
+
+def test_a_joined_turn_replaces_the_first_half_in_the_history(held):
+    real, repair, hold, _, _ = held
+    hold("Szeretem a macskákat.", "s1", "Én is!")
+    before = said(real)
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    first = real._held_turn
+    assert said(real)[len(before):] == [("user", "Képzeld tegnap."), ("assistant", "Mi volt tegnap?")]
+    first.cancelled, first.expects, real._replaced_sid = True, "Elestem.", "s2"
+    text = repair.take(real, "Elestem.")
+    assert text == "Képzeld tegnap. Elestem."
+    hold(text, "s3", "Jaj, fáj még?")
+    assert said(real) == before + [("user", text), ("assistant", "Jaj, fáj még?")]
+
+
+def test_a_cancelled_turn_that_comes_late_leaves_nothing(held):
+    real, repair, hold, _, _ = held
+    before = said(real)
+    real._replaced_sid = "s2"
+    hold("Képzeld tegnap.", "s2", "Mi volt tegnap?")
+    assert said(real) == before and not real.llm.response_with_functions.called
+
+
+def test_a_tool_that_acts_marks_the_turn(held):
+    real, repair, hold, calls, answers = held
+    answers[direct.VOLUME], answers[direct.STATUS] = "true", STATUS
+    hold("Hangosabban!", "s2")
+    assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.acted
+    hold("Mennyi az akkud?", "s3")
+    assert not real._held_turn.acted

@@ -54,6 +54,7 @@ def load_stream():
     stream.sdk = SimpleNamespace(ResultReason=SimpleNamespace(NoMatch="NoMatch"),
                                  NoMatchReason=SimpleNamespace(InitialSilenceTimeout="InitialSilenceTimeout"))
     stream.time = Mock()
+    stream.turn_stats = Mock()  # Its file.
     stream._Turn.normalize = lambda self, frame: frame
     return stream
 
