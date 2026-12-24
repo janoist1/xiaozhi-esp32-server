@@ -1,0 +1,15 @@
+about: Ordinary talk about games, languages, homework or tales starts no mode, also without any marks
+owner: product
+board: true
+each:
+  expect: {mode: none, tools_not: start_mode, asks: "no"}
+  say:
+    - "a húgom szereti a memóriát"
+    - "a barátommal szoktam amőbázni"
+    - "képzeld mesét írtam"
+    - "volt egy jó viccem"
+    - "elveszett a memóriakártyám"
+    - "anya szerint fontos a fogmosás"
+    - "a kvíz unalmas volt"
+    - "tanulni kéne de nincs kedvem"
+    - "miért hívják amőbának"

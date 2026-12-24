@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import library, played, quiz, remarks
+from core.kids import library, played, quiz, remarks, wish
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -19,14 +19,7 @@ ANOTHER_TIME = "Rendben, akkor máskor játszunk."
 IDLE_SECONDS = 300
 MAX_UNCLEAR = 2  # The next reply that makes no sense is no longer about the game.
 
-_NAMED = {
-    WORD: re.compile(r"\b(?:szo ?kitalalo\w*|szo ?talalo\w*|akasztofa\w*|talald ki a szot)\b"),
-    MEMORY: re.compile(r"\b(?:memoria\w*|memory\w*|parkereso\w*)\b"),
-    TICTACTOE: re.compile(r"\b(?:amoba\w*|ti[ck]k? ?ta[ck]k? ?to[e]?\w*|iksz ?ot?)\b"),
-}
-_ASK = frozenset("jatsszunk jatszunk jatszhatnank jatszhatunk jatszani jatszanal kerek kerunk johet legyen inditsd inditsunk kezdjunk".split())
-_ASK_FILLERS = _ASK | frozenset("a az egy egyet meg most akkor inkabb na jo gyere hat velem veled egyutt szeretnek szeretnenk akarok akarunk "
-                                "jatek jatekot jatekkal kicsit masik uj valami valamit lehetne lehet is ujra tudsz tudunk".split())
+_NAMED = {kind: wish.NAMES[kind] for kind in (WORD, MEMORY, TICTACTOE)}
 _ONCE_MORE = frozenset("jatsszunk jatszunk jatszanek jatszom jatszok kezdjuk kezdhetjuk ujra megint egyszer kor kort uj menet jatekhoz nekifutunk nekifussunk fussunk "
                        "futunk neki gyerunk szivesen veled".split())
 _MENU = re.compile(r"(?:(?:na|jo|gyere|akkor|hat|most|unatkozom) )*(?:jatsszunk|jatszunk|jatszhatnank|(?:szeretnek|akarok) jatszani)"
@@ -85,12 +78,7 @@ class Offer(Live):
 def requested(text):
     """The game asked for in a plain request: "játsszunk amőbát", "memóriát kérek"."""
     words = humor.request_words(humor._transcript(text))
-    for kind, name in _NAMED.items():
-        rest, count = name.subn(" ", words, count=1)
-        rest = set(rest.split())
-        if count and rest & _ASK and rest <= _ASK_FILLERS:
-            return kind
-    return None
+    return next((kind for kind, name in _NAMED.items() if wish.asks(words, name)), None)
 
 
 def menu_requested(text):

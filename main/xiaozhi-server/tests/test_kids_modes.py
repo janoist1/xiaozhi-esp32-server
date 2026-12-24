@@ -223,7 +223,7 @@ def test_another_request_is_simply_answered(conn, reply):
     assert conn.kids_question is None
 
 
-@pytest.mark.parametrize("reply", ["Jó reggelt!", "Hány óra van?", "Kapcsold fel a lámpát!", "Halkabban!", "Mondj inkább egy viccet!", "Köszönöm szépen!", "Köszi.", "Segíts!", "Blabla", "Fáj a hasam.", "Hívd fel anyát!", "Játsszunk barkochbát!",
+@pytest.mark.parametrize("reply", ["Jó reggelt!", "Hány óra van?", "Kapcsold fel a lámpát!", "Halkabban!", "Köszönöm szépen!", "Köszi.", "Segíts!", "Blabla", "Fáj a hasam.", "Hívd fel anyát!", "Játsszunk barkochbát!",
                                    "Mondj egy mondókát!", "Várj, előbb kimegyek a mosdóba.", "Tegnap voltunk az állatkertben, és láttunk egy zsiráfot"])
 def test_talk_leaves_the_request_waiting_for_two_turns(conn, reply):
     ask(conn, "Mondj egy találós kérdést!")

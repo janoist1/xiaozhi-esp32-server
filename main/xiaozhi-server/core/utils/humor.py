@@ -17,6 +17,7 @@ from weakref import WeakValueDictionary
 
 from core import kids
 from core.agent_policy import HUMOR_TOOLS
+from core.kids import wish
 from core.kids.lines import Lines, of as lines_of
 from core.providers.asr import turn_end
 from core.utils import story_mode
@@ -53,7 +54,7 @@ _REQUEST = re.compile(
     r"(?: (?:az? (?:\w+ )?)?\w+rol)?"  # A trailing topic ends in -ról/-ről.
 )
 _THANKS = re.compile(r"\b(?:koszonom|koszi)\b")
-_POLITE = re.compile(r"\b(?:kerlek|legyszi|mikrobi|robi|nekem)\b")
+_POLITE = re.compile(r"\b(?:kerlek(?: szepen)?|(?<=kerek )szepen|legyszi(?:ves)?|legy ?szives|mikrobi|robi|nekem)\b")
 _AGAIN = re.compile(r"(?:(?:mondj|kerek) )?(?:meg egyet|(?:egy )?masikat)(?: kerek)?")
 OFFER_YES = frozenset({"igen", "kerek", "jo", "persze"})
 HINT_REPLY = re.compile(r"(igen|nem) kerek(?: (?:egy )?(?:kis )?(?:tippet|segitseget))?")
@@ -220,11 +221,16 @@ def _requested_tool(words, previous=None):
     """Match requests, including short accusative requests, never a topic mention."""
     if re.search(r"\b(?:ne|nem|se|sem|soha)\b", words):
         return None
+    words = wish.short(words)
     if words in ("nevettess meg", "viccelj"):
         return "tell_joke"
     match = _REQUEST.fullmatch(words)
     if match:
         return "tell_joke" if match["joke"] else "get_riddle"
+    if wish.asks(words, wish.NAMES[wish.JOKE], play=False, tell=True):
+        return "tell_joke"
+    if wish.asks(words, wish.NAMES[wish.RIDDLE], tell=True):
+        return "get_riddle"
     if previous in HUMOR_TOOLS and _AGAIN.fullmatch(words):
         return previous
     return None
@@ -709,7 +715,7 @@ def current_move(conn, text, game=None):
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
         return RiddleMove("game_talk", "", replace(open_, talked_at=time.monotonic()))
     if said:
-        whole = said
+        whole = said = remarks.without_reason(game, said)
         if again := _other_level(game, said):
             return again
         riddle = getattr(game, "riddle", game)

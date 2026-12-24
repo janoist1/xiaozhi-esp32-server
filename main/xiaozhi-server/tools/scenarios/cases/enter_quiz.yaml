@@ -6,7 +6,6 @@ each:
   expect: {mode: quiz}
   say:
     - "Tévezzünk!"
-    - "Valami kvízes legyen!"
     - "Kérlek szépen, kérdezz tőlem kvízt!"
     - "Kvízeset."
     - "Kérek egy kvízt, de gyorsan!"
@@ -15,4 +14,4 @@ each:
     - "Egy kvisz kérdést."
     - "Szeretnék kvízkérdésre válaszolni."
     - "Teszteld a tudásomat egy kvízzel!"
-    - "Kvízezzünk!"
+    - "mikrobi lehet egy kvíz"

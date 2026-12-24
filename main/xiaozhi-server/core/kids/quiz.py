@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from core import kids
-from core.kids import level, library, played
+from core.kids import level, library, played, wish
 from core.kids.lines import Lines, of as lines_of
 from core.utils import humor
 from core.utils.stop_phrases import fold
@@ -21,7 +21,7 @@ _YES = frozenset("igen jo johet mehet mehetunk persze kerek kerunk kerem aha nan
 _NO = frozenset("nem ne nincs eleg hagyjuk abba abbahagyjuk vege befejeztuk fejezzuk be".split())
 ENOUGH = _NO - {"nem", "ne", "nincs", "be"}  # These also end an open question.
 _TURN_FILLERS = _YES | frozenset("a az meg most akkor na hat hogy egy kerdes kerdest volt lesz ennyi mara mar inkabb tobbet tobb akarok ezt mondj adj fel egyhez "
-                                 "kedvem ujabb ujabbat uj szepen".split())
+                                 "kedvem ujabb ujabbat uj szepen szeretnek szeretnenk kor kort".split())
 _FILLERS = frozenset("a az egy ez azt ugye szerintem talan biztos biztosan na jo legyen valasz valaszom tipp tippem betu lesz lehet mondjuk robi mikrobi "
                      "mondom hogy es persze gondolom hiszem tuti tutira vagyok benne van volt biztosra en asszem akkor hoppa ja jaj o oh".split())
 _LETTERS = {"a": 0, "b": 1, "be": 1, "c": 2, "ce": 2, "elso": 0, "elsot": 0, "masodik": 1, "masodikat": 1, "harmadik": 2, "harmadikat": 2}
@@ -97,7 +97,8 @@ def for_another(game):
 
 def requested(text):
     """A plain request for a quiz. With a subject or topic ("kvízezzünk matekból") it is a lesson."""
-    return bool(_REQUEST.fullmatch(humor.request_words(humor._transcript(text))))
+    words = humor.request_words(humor._transcript(text))
+    return bool(_REQUEST.fullmatch(words)) or wish.asks(words, wish.NAMES[wish.QUIZ])
 
 
 def pool(band):
@@ -353,7 +354,7 @@ def route(game, transcript):
     if game.solved:
         if said & _NO and said <= _NO | _TURN_FILLERS:
             return move("quiz_end", _score(game))
-        if agrees(said) or plain == "meg" or goes_on(text, _KEEP_ASKING):
+        if agrees(said) or plain in ("meg", "jatsszunk meg egyet") or goes_on(text, _KEEP_ASKING):
             return move("quiz")
         return move("ordinary")
     if humor._REPEAT.fullmatch(words):

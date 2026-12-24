@@ -90,7 +90,7 @@ def test_a_tale_gets_an_outline_unless_a_topic_was_named(conn):  # noqa: F811
 
 
 @pytest.mark.parametrize("text, left", [
-    ("Kérlek szépen, tanuljunk angolul!", True), ("Szeretnék most németül tanulni veled valamit!", True), ("Tanuljunk angolul!", False),
+    ("Kérlek szépen, tanuljunk most angolul valamit!", True), ("Szeretnék most németül tanulni veled valamit!", True), ("Tanuljunk angolul!", False),
     ("Segíts az angol háziban!", False), ("Tanuljunk az angol dolgozatra!", False), ("Tanuljunk matekot!", False), ("Hogy van angolul a kutya?", False)])
 def test_languages_left_to_the_model(conn, text, left):  # noqa: F811
     conn.tts, conn.intent_type = NS(speaks_foreign=lambda: True), "function_call"
@@ -166,7 +166,7 @@ def test_the_model_starts_a_game_in_its_own_turn(talk):
     real, b, say = talk
     b.subscribe()
     real.kids_asked = True
-    say("Egy amővelt.", [("start_mode", dict(kind="tic_tac_toe"))])
+    say("Három egy sorbant!", [("start_mode", dict(kind="tic_tac_toe"))])
     assert real.llm.response_with_functions.call_count == 1 and borders(real) == ["FIRST", "LAST"]
     assert real.said[0] in lines.catalog()["ttt.start"] and real.active_riddle is None and "B2" not in shown(b)
     play(real)
@@ -181,7 +181,7 @@ def test_a_sound_before_the_mode_does_not_open_it(talk):
     real, b, say = talk
     b.subscribe()
     real.kids_asked = True
-    say("Egy amővelt.", [("start_mode", dict(kind="tic_tac_toe"))])
+    say("Három egy sorbant!", [("start_mode", dict(kind="tic_tac_toe"))])
     said, real.said[:] = list(real.said), []
     play(real, "Hmm, gondolkodom", "Jó!", "Te")
     assert real._pending_riddle and real.active_riddle is None and "B2" not in shown(b)
@@ -239,7 +239,7 @@ def test_a_preamble_like_the_first_short_sentence_opens_nothing(talk, wanted):
 def test_an_interrupted_filler_leaves_nothing_open(talk):
     real, b, say = talk
     real.kids_asked = True
-    say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
+    say("Olyat, hogy én választok!", [("start_mode", dict(kind="quiz"))])
     real.said.clear()
     play(real, "Hmm, gondolkodom")
     say("Kettő.", "Mi kettő?")
@@ -269,13 +269,13 @@ def test_a_tale_that_cannot_be_recorded_is_told(talk):
     real.kids_asked = True
     prepare = entry.plan
     with patch.object(entry, "plan", lambda *args: replace(prepare(*args), remember=Mock(side_effect=OSError))):
-        say("Egy messét.", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
+        say("Valami királyfisat!", [("start_mode", dict(kind="tale"))], "Egyszer volt.")
     assert real.story_active and "Story mode is on" in next(m.content for m in real.dialogue.dialogue if m.role == "tool")
 
 
 def test_the_age_question_then_the_game(talk):
     real, b, say = talk
-    say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
+    say("Olyat, hogy én választok!", [("start_mode", dict(kind="quiz"))])
     assert real.said[0] in lines.catalog()["who.name.play"]
     assert [m.role for m in real.dialogue.dialogue] == ["user", "assistant", "tool"]
     play(real)
@@ -439,14 +439,14 @@ def test_an_abort_while_the_mode_is_prepared(talk):
         real.client_abort = True
         return plan
     with patch.object(entry, "plan", aborted):
-        say("Egy szókitalálósat.", [("start_mode", dict(kind="word_guessing"))])
+        say("Gondolj egy szóra!", [("start_mode", dict(kind="word_guessing"))])
     assert real.said == [] and real.active_riddle is None and not real._pending_riddle
 
 
 def test_a_failure_never_costs_the_reply(talk):
     real, b, say = talk
     with patch.object(entry, "plan", side_effect=OSError):
-        say("Egy szókitalálósat.", [("start_mode", dict(kind="word_guessing"))], "Most nem megy.")
+        say("Gondolj egy szóra!", [("start_mode", dict(kind="word_guessing"))], "Most nem megy.")
     assert real.llm.response_with_functions.call_count == 2 and borders(real) == ["FIRST", "LAST"]
 
 
@@ -497,7 +497,7 @@ def test_a_broken_store_leaves_a_whole_turn(talk, step):
         text, commit = start_quiz(*args, **kwargs)
         return text, humor.PickCommit(commit.activate, Mock(side_effect=OSError), commit.item)
     with patch.object(quiz, "start", broken):
-        say("Kvízeset.", [("start_mode", dict(kind="quiz"))])
+        say("Olyat, hogy én választok!", [("start_mode", dict(kind="quiz"))])
     assert len(real.said) == 1 and borders(real) == ["FIRST", "LAST"] and (real.said[0] == entry.FAILED) is (step == "start")
 
 
@@ -509,7 +509,7 @@ def test_an_aborted_tale_is_not_marked_as_told(talk):
         real.client_abort = True
         return replace(prepare(*args), remember=lambda: told.append(1))
     with patch.object(entry, "plan", aborted):
-        say("Egy messét.", [("start_mode", dict(kind="tale"))])
+        say("Valami királyfisat!", [("start_mode", dict(kind="tale"))])
     assert not told and not real.story_active
 
 
@@ -519,3 +519,142 @@ def test_a_lesson_inside_a_lesson_counts_the_turn_once(talk):
     turns = real.lesson.turns
     say("Inkább valami mást.", [("start_mode", dict(kind="lesson", topic="környezet"))], "Rendben.")
     assert real.lesson.turns == turns + 1 and "Tanuljunk:" not in str(real.lesson.log)
+
+
+# --- Without the model: short, roundabout and misheard requests, as the recogniser writes them ---------------------------
+
+EASY = {
+    "quiz": ("szia robi kérek egy kvízt", "kvízt akarok", "játsszunk valami kvízeset", "egy kvizt légyszíves", "öö hát akkor legyen a kvíz", "kérek egy kvisz kérdést",
+             "kvízes játékot szeretnék", "kvízezhetünk most", "na jó akkor kvíz", "kérdezz tőlem egy kvízkérdést", "szeretnék egy jó kvízt játszani veled", "Kérek egy kvízt, de gyorsan!"),
+    "get_riddle": ("szia robi mondj egy találós kérdést", "találós kérdéset kérek", "kérek egy talános kérdést", "na mondj még egy találós kérdést", "öö találós kérdés",
+                   "adj nekem egy fejtörőt", "szeretnék egy találós kérdést kapni", "kérdezz tőlem egy találóst", "mondjál egy jó kis találós kérdést", "Rejtvényt szeretnék most.", "Fejtörőzzünk!"),
+    "tell_joke": ("szia robi mondj egy viccet", "mondjál egy viccet", "na mondj egy viccet", "viccet akarok", "kérek egy vicet", "öö mondj valami vicceset", "szeretnék egy viccet hallani"),
+    "word": ("szia robi játsszunk szókitalálót", "szókitalálót akarok", "akasztófázzunk", "egy akasztófát légyszi", "na akkor szókitaláló", "szókitalálózzunk egyet",
+             "öö szókitalálós játékot szeretnék", "szókitalósat játsszunk", "Egy szókitalálást kérek szépen.", "Játsszunk szótalálgatósat!"),
+    "tictactoe": ("szia robi játsszunk amőbát", "amőbázzunk egyet robi", "játsszunk egy amővel", "kérek egy amövert", "egy amőbát légyszi", "öö akkor amőba",
+                  "szeretnék amőbázni veled", "játsszunk ambőbát", "amőbázhatunk most", "Kérek egy amöbert."),
+    "memory": ("szia robi játsszunk memóriát", "memóriázzunk", "kérek egy memorját", "memória játékot szeretnék", "játsszunk memórijával", "egy memóriát légyszi", "párkeresőt akarok",
+               "memóriakártyázzunk", "szeretnék memóriázni", "na akkor memória játék", "Memória."),
+    "tale": ("kérek egy messét", "mese legyen", "na jöhet a mese", "nyolc éves vagyok és kérek egy messét", "Na most jöhet egy kis mese?", "Szeretnék egy mesit hallgatni.", "Esti messét."),
+    "language": ("szia robi tanuljunk angolul", "kérlek szépen tanuljunk angolul", "tanítsál angolra", "legyen az angol", "Legyen most az angolos!"),
+    "lesson": ("matekozni szeretnék", "a szorzótáblát kéne gyakorolni", "kéne egy kis gyakorlás nyelvtanból", "holnap dolgozat lesz törtekből készüljünk rá", "matekozni jó lenne",
+               "kérdezd ki a szorzótáblát", "Matekot."),
+    "timer": ("szia robi állíts be egy két perces időzítőt", "állítsál be egy időzítőt két percre", "kapcsolj be egy két perces időzőt", "szóljál két perc múlva légyszi",
+              "két perc szünetet szeretnék tartani", "számold vissza az egy percet", "stoppolj le egy percet nekem"),
+    "routine": ("szia robi mossunk fogat", "mossuk meg a fogunkat", "rakjunk rendet a szobában", "pakoljuk össze a játékokat", "pakoljuk be az iskolatáskámat holnapra",
+                "készülődjünk az oviba", "készüljünk lefeküdni", "segíts elpakolni a játékokat", "Rakjuk rendbe a szobámat!"),
+}
+NOTHING_WANTED = (
+    "tegnap kvízeztünk az iskolában", "a húgom szereti a memóriát", "láttunk egy amőbát a mikroszkópban", "nem akarok kvízezni", "már megmostam a fogamat", "mi az a kvíz",
+    "szereted a találós kérdéseket", "elveszett a memóriakártyám", "a barátommal amőbázni szeretnék", "képzeld mesét írtam", "memoritert kell tanulnom", "majd holnap kvízezünk",
+    "a kvíz unalmas volt", "az akasztófa ijesztő", "miért hívják amőbának", "volt egy jó viccem", "kérek egy szép napot", "anya azt mondta mossunk fogat", "jó a kvíz",
+    "általános kérdést szeretnék", "este mossuk a fogunkat", "tanulni kéne de nincs kedvem", "Amőba?", "szeretnék memorizálni egy verset", "kvízműsort szeretnék", "matekot írtunk ma",
+    "az iskolában tanuljuk az angolt", "nagyon nehéz volt a dolgozat", "a szobában rend van",
+    "a zongorát kéne gyakorolni", "tanulni kéne",
+    # Studies and routines: only as the whole sentence.
+    "holnap dolgozat lesz de ne készüljünk rá", "matekozni szeretnék de nem most", "holnap matekozni szeretnék", "inkább játszani mint matekozni szeretnék",
+    "a barátommal matekozni szeretnék", "a húgomnak kéne egy kis gyakorlás matekból", "nincs kedvem de kéne egy kis gyakorlás matekból", "anya azt mondta készüljünk a dolgozatra",
+    "anya kérdezd ki a matekot", "kérdezd ki a matektanárt", "a magyarázatot kéne gyakorolni", "az angolnát kéne gyakorolni", "legyen nemet", "időzónát kérek",
+    "tíz perc szünetet kell tartani", "rakjuk rendbe a szobanövényt",
+    # Other things with the name of a mode in them.
+    "szeretnék egy memóriakártyát", "jó memóriát szeretnék", "kérek egy rejtvényfüzetet", "rejtvényújságot szeretnék", "kvízkönyvet szeretnék", "legyen szótalan", "szótalpat kérek",
+    "memóriahab", "memóriakártya", "memóriával", "rejtvényben", "kvíznek", "matekozott", "matekórát", "nyelvtankönyvet",
+    "csak amőbázunk", "már kvízezünk", "most memóriázunk", "mesét kérek holnap", "mesét szeretnék írni", "szeretnék mesét nézni")
+
+
+def begins(conn, text):  # noqa: F811
+    """What a sentence starts before any call of the model."""
+    move, said = (plan := modes.route(conn, text, None, humor.current_move(conn, text))).move, plan.routine
+    if move.action != "ordinary":
+        return "timer" if said and said.note == "timer" else move.game.wanted.partition(":")[0] if move.action == "game" else move.action
+    if modes.wants_tale(text):
+        return "tale"
+    found = None if entry.model_decides(conn, text) else lesson.on_user_turn(conn, text)
+    return "lesson" if found and found.current else None
+
+
+@pytest.fixture
+def idle_conn(conn):  # noqa: F811
+    conn.tts, conn.intent_type, conn.kids_asked = NS(speaks_foreign=lambda: True), "function_call", True
+    return conn
+
+
+@pytest.mark.parametrize("wanted, text", [(kind, text) for kind, texts in EASY.items() for text in texts])
+def test_a_clear_wish_needs_no_model(idle_conn, wanted, text):
+    assert begins(idle_conn, text) == wanted
+
+
+@pytest.mark.parametrize("text", EASY["tale"] + ("Nyolc éves vagyok, és kérek egy messét!", "szia robi mesélj egy mesét"))
+def test_a_clear_tale_gets_an_outline(idle_conn, text):
+    assert modes.route(idle_conn, text, None, humor.current_move(idle_conn, text)).outline
+
+
+@pytest.mark.parametrize("text", NOTHING_WANTED)
+def test_talk_about_a_mode_starts_nothing(idle_conn, text):
+    assert begins(idle_conn, text) is None
+
+
+def said_before(conn, *pieces, heard=True):  # noqa: F811
+    """What the robot said in the turn before, in the pieces of its captions. heard: to the end."""
+    conn.previous_sentence_id = conn.sentence_id = "before"
+    conn._spoken_turn = conn.heard_reply = None
+    for piece in pieces:
+        spoken_history.spoken(conn, piece)
+    if heard:
+        spoken_history.finished(conn, "before")
+    conn.sentence_id, conn.turn_count = "now", 1
+
+
+@pytest.mark.parametrize("before, text, wanted", [
+    ("Kvízezni szeretnél?", "Igen, azt!", None), ("Szeretnél egy mesét?", "Igen.", None), ("Mondjak egy viccet?", "Jó, mondj!", None), ("Angolul szeretnél játszani?", "Igen!", None),
+    ("Szereted a kvízt?", "Igen.", None),
+    ("Mit játszottatok az oviban?", "Memóriát.", None), ("Mi a kedvenc játékod?", "Amőba.", None), ("Mit játsszunk?", "Memóriát!", "memory"),
+    ("Kvízt vagy memóriát szeretnél?", "Memóriát!", "memory"), ("Melyik a kedvenc tantárgyad?", "Matekot.", None),
+    ("Mit szeretnél a születésnapodra?", "memóriát", None), ("Mit szeretnél venni a boltban?", "memóriát", None), ("Mesélj, mi volt ma az oviban!", "memóriát", None),
+    ("Mit szeretnél holnap csinálni a suliban?", "matekot", None), ("Mesélj, mit tanultatok ma!", "matekot", None), ("Szerinted kvíz vagy memória a nehezebb?", "memória", None),
+    ("Van memóriajátékod?", "igen", None), ("Van kvízed?", "igen", None), ("Mit szeretnél játszani?", "Amőbát!", "tictactoe")])
+def test_an_answer_belongs_to_the_last_question(idle_conn, before, text, wanted):
+    said_before(idle_conn, before)
+    assert begins(idle_conn, text) == wanted
+
+
+def test_a_bare_name_needs_the_very_last_question(idle_conn):
+    """The server's own replies are not in the dialogue, where an older question still stands last."""
+    question = "Mit játsszunk?"
+    said_before(idle_conn, "Jaj, de jó!", question)
+    assert begins(idle_conn, "Memóriát!") == "memory"
+    idle_conn.dialogue.dialogue[:] = [NS(role="assistant", content=question)]
+    said_before(idle_conn, "Rendben, két perc")
+    assert begins(idle_conn, "Memóriát!") is None
+    said_before(idle_conn, question, heard=False)
+    assert begins(idle_conn, "Memóriát!") is None  # Cut off.
+
+
+@pytest.mark.parametrize("offer, stop", [("Kvízezni szeretnél?", "Elég!"), ("Kérsz egy találós kérdést?", "Feladom!"), ("Játsszunk egy amőbát?", "Hagyjuk abba!")])
+def test_a_yes_after_the_end_restarts_nothing(talk, offer, stop):  # noqa: F811
+    real, _, say = talk
+    real.kids_asked = True
+    kind = {"Elég!": "quiz", "Feladom!": "riddle"}.get(stop, "tic_tac_toe")
+
+    def hear(text):
+        spoken_history.spoken(real, text)
+        spoken_history.finished(real, real.sentence_id)
+    say("Unatkozom.", offer)
+    hear(offer)
+    say("Igen, azt!", [("start_mode", dict(kind=kind))])
+    play(real)
+    assert real.active_riddle and any(m.role == "tool" for m in real.dialogue.dialogue)  # The history tells that the offer was taken.
+    hear(real.said[-1])
+    say(stop)
+    play(real)
+    assert real.said and state.open_game(real) is None
+    hear(real.said[-1])
+    say("Jó.", "Mihez van kedved?")
+    assert real.llm.response_with_functions.called and state.open_game(real) is None
+
+
+def test_a_bare_name_leaves_an_open_game_alone(idle_conn):
+    ask(idle_conn, "Játsszunk amőbát!")
+    game = games.start(idle_conn, games.Request(wanted="tictactoe", band=modes.kids.band_for(8)), True)[1]
+    game.activate() if hasattr(game, "activate") else game()
+    assert humor.current_move(idle_conn, "Memória.").action == "game_talk" and begins(idle_conn, "Memória.") == "game_talk"

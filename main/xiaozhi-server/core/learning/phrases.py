@@ -10,6 +10,7 @@ _HOMEWORK = r"(?:hazi(?:m|nk|k)?(?:t|at|ban|hoz|ba|rol)?(?! (?:kedvenc|allat|nyu
 _QUIZ = r"(?:kerdezz ki|kikerdez(?:el|nel|hetsz|hetnel)?|kerdeznel ki|kviz\w*)"
 # "Megtanítasz számolni?" is a request, "Te tanítasz olvasni?" a question about the robot.
 _TEACH = r"(?:(?:meg)?tanit(?:s|sal|satok|anal|hatnal|hatsz)|megtanitasz|tanitasz(?= (?:meg|engem|nekem|minket)\b))"
+_SUBJECT = r"(?:matek|matematika|angol|tori|tortenelem|magyar|nyelvtan|kornyezet|informatika)\w*"
 _START = re.compile(
     r"\b(?:(?:tanul|gyakorol)(?:junk|hatnank|hatunk|nal velem|nank veled)|gyakoroljuk|(?:tanul|gyakorol)ni (?:szeretne(?:k|nk)|akar(?:ok|unk))"
     r"|(?:szeretne(?:k|nk)|akar(?:ok|unk)) (?:\w+ ){0,3}(?:tanulni|gyakorolni|matekozni|kvizezni)|matekozzunk|kvizezzunk"
@@ -19,12 +20,24 @@ _START = re.compile(
     rf"|{_TEACH} (?:\w+ ){{0,4}}(?:szamolni|olvasni|irni|szorozni|osztani|osszeadni|kivonni)"
     rf"|(?:segits|segitesz|segitenel|segitseg)\b.*\b(?:{_HOMEWORK}|tanulni|tanulas\w*))\b"
 )
+# Only as the whole sentence: "holnap matekozni szeretnék", "a húgomnak kéne egy kis gyakorlás matekból" and "matekozni szeretnék de nem most" are for the
+# model, like a bare "tanulni kéne".
+_SHOULD = r"(?:kene|kellene|jo lenne)"
+_STUDIED = (r"(?:matekot|matematikat|angolt|torit|tortenelmet|magyart|nyelvtant|kornyezetet|kornyezetismeretet|informatikat"
+            r"|szorzotablat|osszeadast|kivonast|szorzast|osztast|helyesirast)")  # Not the piano.
+_FROM = r"(?:az? )?(?:matekbol|matematikabol|angolbol|toribol|tortenelembol|magyarbol|nyelvtanbol|kornyezetbol|kornyezetismeretbol|informatikabol)"
+_WHOLE = re.compile(
+    rf"(?:{_FILLER} )*(?:{_SHOULD} matekozni|matekozni (?:{_SHOULD}|szeretne(?:k|nk)|akar(?:ok|unk))"
+    rf"|(?:az? )?{_STUDIED} (?:{_SHOULD} (?:be|at)?gyakorolni|(?:be|at)?gyakorolni {_SHOULD})"
+    rf"|(?:kene|kellene|kerek|johet|szeretnek) (?:egy )?(?:kis |kicsi )?gyakorlas {_FROM}"
+    r"|(?:(?:elsos|\w+dikos) vagyok )?(?:(?:holnap|holnaputan) )?(?:dolgozat|temazaro)(?:om|unk)? lesz (?:(?:az? )?\w+b[oe]l )?keszuljunk (?:fel )?ra"
+    r"|keszuljunk (?:fel )?a (?:(?:matek|angol|tori|magyar|nyelvtan|kornyezet) ?)?(?:dolgozat|temazaro)ra"
+    rf"|kerdezd ki (?:az? )?(?:{_STUDIED}|lecket|hazit|hazimat|leckemet))(?: {_FILLER})*")
 # Directly before the request: "ne tanuljunk", "nem kérek kvízt", "hogyan tanuljunk". Elsewhere in the sentence a "nem" is
 # usually about something else: "nem értem", "ne legyen nehéz".
 _NOT_START = re.compile(r"\b(?:ne|nem|se|sem|soha|sose|sosem|hogyan|miert|mikor|amikor|kit|kiket|kinek)(?: (?:most|ma|mar|is|robi))?$")
 
 _STUDY = r"(?:tanul|gyakorol|gyakorl|kviz|lecke|tanora|matekoz)\w*"
-_SUBJECT = r"(?:matek|matematika|angol|tori|tortenelem|magyar|nyelvtan|kornyezet|informatika)\w*"
 # School help only: "segíts a matekban", "taníts angolra". "Segíts lefordítani ezt angolra" is an ordinary request.
 _HELP = re.compile(
     rf"\b(?:(?:segits|segitesz|segitenel) (?:\w+ ){{0,2}}{_SUBJECT}(?:ban|ben|bol|bel)"
@@ -99,7 +112,15 @@ def _match(pattern, veto, words):
 
 def starts(text):
     words = _spoken(text)
-    return not _TRANSLATE.search(words) and (_match(_START, _NOT_START, words) or _match(_HELP, _NOT_START, words))
+    return not _TRANSLATE.search(words) and (_WHOLE.fullmatch(words) is not None or _match(_START, _NOT_START, words) or _match(_HELP, _NOT_START, words))
+
+
+_BARE = re.compile(rf"(?:{_FILLER} )*(?:egy kis )?(?:matekot|matematikat|nyelvtant|kornyezetet|kornyezetismeretet|informatikat)(?: {_FILLER})*")
+
+
+def names_subject(text):
+    """ "Matekot!" is a wish when nothing was asked that it could answer."""
+    return "?" not in text and bool(_BARE.fullmatch(_spoken(text)))
 
 
 def learns(text):

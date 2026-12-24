@@ -27,6 +27,25 @@ _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I
 _LOST = re.compile(rf"(?:{humor._UNSURE.pattern}|\bnem jut (?:az )?eszembe(?: semmi)?)")
 
 
+_REASON = re.compile(r",?\s+mert\b([^.!?…]*)(?=[.!…]|$)", re.I)
+_HARMLESS = frozenset(  # All that such a reason may consist of. Any other word may be trouble, another answer or a wish.
+    "a az azt ezt ez mi en is mar jol nagyon biztosan tanultuk tanultam lattuk lattam olvastuk olvastam hallottam tudom ismerem emlekszem suliban iskolaban "
+    "oviban ovodaban teveben konyvben filmben legnagyobb legkisebb legjobb leggyorsabb legszebb legokosabb legerosebb kozepe".split())
+
+
+def without_reason(game, text):
+    """"A japán, mert azt tanultuk a suliban!" without its reason, which changes nothing. Kept, for the model, when the reason has any word that is not
+    known to be harmless."""
+    if isinstance(getattr(game, "riddle", game), humor.Riddle) or not (found := _REASON.search(text)) or not fold(text[:found.start()]):
+        return text
+    why, choices = set(fold(found[1]).split()), getattr(game, "asked", game)
+    named = set().union(*quiz.telling(choices)) if isinstance(choices, quiz.Quiz) else set()
+    if not why or not why <= _HARMLESS or any(quiz._same(word, name) for word in why for name in named) \
+            or _move(game, found[1]) not in (None, _move(game, text[:found.start()])):
+        return text
+    return text[:found.start()] + text[found.end():]
+
+
 def parts(text, ends=".!?…"):
     """(words as said, the sign behind them)"""
     return [(said.strip(), mark) for said, mark in re.findall(rf"([^{ends}]+)([{ends}]*)", text) if fold(said)]

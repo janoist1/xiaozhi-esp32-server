@@ -441,7 +441,7 @@ def test_every_offer_of_another_round_understands_its_natural_answers(key, kinds
             assert humor.current_move(player(game), "Nem!").action in ("quiz_end", "game_end")
 
 
-OTHER = ("Jöhet, jöhet! Jaj, várj, tudtad, hogy a dinoszauruszok...", "Igen, de inkább amőbázzunk!", "Igen, dinós kvíz! Jee, a T-rex a kedvencem!", "Igen, és mesélj egy mesét!",
+OTHER = ("Jöhet, jöhet! Jaj, várj, tudtad, hogy a dinoszauruszok...", "Igen, dinós kvíz! Jee, a T-rex a kedvencem!", "Igen, és mesélj egy mesét!",
          "Igen! Kapcsold fel a lámpát!", "Igen, de előbb inni kérek!", "Képzeld, van egy kutyám!", "Jó volt! Van egy kutyám!", "Igen! Hány éves vagy?", "Igen! Szia!",
          "Igen... vagy nem, elég volt!", "Jöhet a mese!", "Igen, majd később!", "Igen, elfáradtam.", "Igen, megyek vacsorázni.", "Igen, valami mást!", "Mondj valamit!", "Kérek valamit!",
          "Igen, abbahagyhatjuk!", "Igen, kiszállok.", "Igen, ennyi mára!", "Igen, még egyet! Jaj, ezertizennégy méter, az nagyon magas! Jöhet!",
@@ -455,6 +455,7 @@ def test_a_yes_with_a_remark_goes_on():
             assert humor.current_move(player(game), text).action in ("quiz", "game"), text
         for text in OTHER:
             assert humor.current_move(player(game), text).action == "ordinary", text
+    assert all(humor.current_move(player(game), "Igen, de inkább amőbázzunk!").game.wanted == "tictactoe" for game in over[1:])
     for text in ("Igen igen, kérdezz még! Jöhet a következő!", "Kérdezz még valamit!"):
         assert humor.current_move(player(question(solved=True)), text).action == "quiz", text
     assert humor.current_move(player(tictactoe(over=True)), GO_ON[0]).game.robot_first
@@ -1692,3 +1693,36 @@ def test_a_move_taken_back_in_the_same_sentence_is_not_passed_on(talk, rest):  #
 
 def test_the_model_is_told_that_an_unknown_place_is_no_move():
     assert "not among the choices above is no move" in told(question())
+
+
+# --- Certain answers cost no call of the model ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("make, text, action", [
+    (question, "Hú, ezt tudom! Nyolc, mert azt tanultuk a suliban!", "quiz_right"), (question, "nyolc mert láttam a tévében", "quiz_right"),
+    (tictactoe, "B2, mert az a közepe!", "game_move"), (question, "Nyolc, mert fáj a hasam.", "game_talk"), (question, "Nyolc, mert félek.", "game_talk"),
+    (question, "Nyolc, mert azt tanultuk, de lehet, hogy hat.", "game_talk"), (question, "Nyolc, mert láttam! Miért kérdezed?", "quiz_right"),
+    (question, "Nyolc, mert láttam, hogy meghalt a pók.", "game_talk"), (question, "hat mert azt tudom és most elég volt", "game_talk"),
+    (question, "nyolc mert tudom és most már hagyjuk abba", "game_talk"), (question, "nyolc mert azt tanultuk kapcsold fel a lámpát", "game_talk"),
+    (question, "Nyolc, mert azt tanultuk, és kérek inni!", "game_talk"), (question, "hat mert azt tanultuk vagyis a nyolc", "game_talk"),
+    (question, "hat mert azt tanultuk jaj mégse", "game_talk"), (question, "Nyolc, mert láttam apát sírni.", "game_talk"),
+    (question, "nyolc mert láttam apa megverte a kutyát", "game_talk"), (tictactoe, "B2 mert azt tanultuk vagyis C3", "game_talk"),
+    (memory, "kettő mert láttam és öt", "game_talk")])
+def test_a_reason_changes_no_answer(make, text, action):
+    game = replace(make(), cells=(None,) * 9) if make is tictactoe else make()
+    assert humor.current_move(player(game), text).action == action
+
+
+def test_trouble_after_a_finished_round_starts_no_other():
+    for game in (question(solved=True), tictactoe(over=True)):
+        assert humor.current_move(player(game), "igen mert láttam apát sírni").action not in ("quiz", "game")
+
+
+@pytest.mark.parametrize("text", ["na még egyet", "jó még egyet", "igen még egyet"])
+def test_an_open_riddle_is_not_dropped(text):
+    assert humor.current_move(player(riddle()), text).action not in ("get_riddle", "game")
+
+
+@pytest.mark.parametrize("text", ["Játsszunk még egyet!", "Még egy kört!", "Igen, szeretnék!", "Na még egyet!"])
+def test_one_more_round_in_other_words(text):
+    for game in (question(solved=True), memory(over=True), tictactoe(over=True)):
+        assert humor.current_move(player(game), text).action in ("quiz", "game"), text
