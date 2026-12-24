@@ -15,7 +15,7 @@ from core import portal
 from core.device_scope import ScopeRegistry
 from core.portal import Sessions, limits, routes
 from tests.test_admin_api import Client, GUARD
-from tests.test_portal import API, BASE, BOARD, GUARDS, config, cookie, link, login, request, run, seed, site  # noqa: F401
+from tests.test_portal import API, BASE, BOARD, GUARDS, config, cookie, link, login, opened, request, run, seed, site  # noqa: F401
 
 PROXY = "192.0.2.7"
 WRONG = json.dumps({"error": routes.FAILED})
@@ -55,7 +55,7 @@ async def signin(home, svc=None, **extra):
     live = number(home, svc)
     response = await post(home, "signin", dict(code=home.codes[svc is home.b], number=live.digits, **extra))
     assert response.status == 200, response.text
-    return {"Cookie": routes.COOKIE + "=" + response.cookies[routes.COOKIE].value}
+    return opened(home, response)
 
 
 async def admin(home, path, body=None, svc=None, status=200):
@@ -92,7 +92,7 @@ async def test_signin_and_what_is_stored(home):
     row, = stored(home)["rows"].values()
     assert row["name"] == "Telefon, Chrome" and row["device"] == "unit1"
     assert stored(home)["robots"]["unit1"]["notices"] == ["signin"]
-    auth = {"Cookie": f"{routes.COOKIE}={session.value}"}
+    auth = opened(home, response)
     assert (await request(home, auth, "overview"))["name"] == "Menta"
     listed = await request(home, auth, "sessions")
     assert listed["sessions"] == [dict(id=row["id"], name="Telefon, Chrome", started=row["issued"], last_used=row["used"], current=True)]
@@ -145,17 +145,26 @@ async def test_busy_workers_tell_nothing_and_use_up_no_try(site):  # noqa: F811
 @run
 async def test_a_page_of_one_family_never_acts_on_another(home):
     first, second = await signin(home), await signin(home, home.b)
-    answer = await home.public.get(API + "overview", headers=first)
+    answer = await home.public.get(API + "overview", headers={"Cookie": first["Cookie"]})  # The first read is the only one without the session.
     page = {routes.SESSION: answer.headers[routes.SESSION]}
-    assert page[routes.SESSION] == (await request(home, first, "sessions"))["sessions"][0]["id"]
+    assert page[routes.SESSION] == first[routes.SESSION] == (await request(home, first, "sessions"))["sessions"][0]["id"]
     before = home.sessions.path.read_bytes()
     # The cookie is the browser's, and a sign-in in another tab has replaced it while a question was open.
-    for method, name, body in (("DELETE", "history", {"confirm": "TÖRLÉS"}), ("DELETE", "memories", {"id": "x"}), ("POST", "board/rotate", {}),
-                               ("POST", "logout", {}), ("POST", "logout-all", {}), ("DELETE", "sessions", {"id": "x"})):
-        response = await home.public.request(method, API + name, json=body, headers={**GUARDS, **second, **page})
-        assert response.status == 409, name
-    assert (await home.public.get(API + "overview", headers={**second, **page})).status == 409
+    live = number(home, home.b)
+    approve = dict(number=live.digits)
+    others = {name for _, name in routes.content.ACTIONS} | {"sessions", "board", "board/qr"}
+    for wrong in (page, {routes.SESSION: ""}, None):
+        headers = {**GUARDS, **second, **(wrong or {})}
+        if wrong is None:
+            del headers[routes.SESSION]
+        for method, name, body in [*((m, n, {"confirm": "TÖRLÉS"}) for m, n in PROTECTED if m != "GET"), ("POST", "logout", {}), ("POST", "logout-all", {}),
+                                   ("DELETE", "sessions", {"id": "x"}), ("POST", "history/search", {}), ("POST", "approve", approve)]:
+            assert (await home.public.request(method, API + name, json=body, headers=headers)).status == 409, (name, wrong)
+        for name in others - {"overview", "history/search", "progress"}:
+            assert (await home.public.get(API + name, headers=headers)).status == 409, (name, wrong)
+        assert (await home.public.get(API + "overview", headers=headers)).status == (200 if wrong is None else 409)
     assert home.sessions.path.read_bytes() == before
+    assert (await post(home, "approve", approve, auth=second)).status == 200  # The number was not used up.
     assert (await request(home, {**first, **page}, "overview"))["name"] == "Menta"
     await request(home, second, "overview")
 
