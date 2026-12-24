@@ -118,6 +118,23 @@ async def test_every_failure_has_the_same_answer_and_costs_nothing(home):
 
 
 @run
+async def test_only_the_portals_own_cookie_counts(home):
+    auth, theirs = await cookie(home, home.a), await cookie(home, home.b)
+    ours, foreign = auth["Cookie"], theirs["Cookie"]
+
+    async def seen(value):
+        response = await home.public.get(API + "overview", headers={"Cookie": value})
+        return response.headers.get(routes.SESSION) if response.status == 200 else response.status
+    for look_alike in ("\u2000" + foreign, "\x85" + foreign, foreign.replace("=", "\xa0=", 1)):
+        assert await seen(look_alike) == 401 and await seen(f"{ours}; {look_alike}") == auth[routes.SESSION]
+    assert await seen(f"a=b; {ours}; c=d") == auth[routes.SESSION]
+    assert await seen(f"{ours}; {foreign}") == await seen(f"{ours}; {ours}") == 401
+    # The permission for a deletion looks at the cookie before anything else does: a wrong number, not another session.
+    response = await post(home, "approve", {"number": "0000000000"}, auth={**auth, "Cookie": f"{ours}; \u2000{foreign}"})
+    assert response.status == 401 and json.loads(response.text)["reason"] == "number"
+
+
+@run
 async def test_invented_cookies_and_links_cost_nothing(home):
     await asyncio.to_thread(home.sessions.reconcile)
     fake = "A" * 43

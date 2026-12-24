@@ -49,6 +49,16 @@ def browser_name(agent):
     return f"{kind}, {next((name for pattern, name in names if re.search(pattern, agent)), 'böngésző')}"
 
 
+def own_cookie(request, name):
+    """The value of exactly this cookie, or None if there is none or more than one.
+
+    request.cookies strips any Unicode white space from names and keeps the last of them. Another page of the domain can set such a look-alike,
+    which a browser does not protect like a __Host- name."""
+    pairs = (part.partition("=") for line in request.headers.getall("Cookie", []) for part in line.split(";"))
+    found = [value.strip(" \t") for key, _, value in pairs if key.strip(" \t") == name]
+    return found[0] if len(found) == 1 else None
+
+
 async def read_json(request, base, limit, wait):
     if request.headers.getall("Origin", []) != [base]:
         raise web.HTTPForbidden()
@@ -157,7 +167,7 @@ def _mount(app, scopes, base, board_base):
 
     async def dispatch(request, action, params, number=None):
         method, name = action
-        token = request.cookies.get(cookie)
+        token = own_cookie(request, cookie)
         if name in ("login", "signin"):
             agent = browser_name(request.headers.get("User-Agent", ""))
             session = await (asyncio.to_thread(sessions.sign_in, number, params.get("pin"), agent) if number
@@ -212,7 +222,7 @@ def _mount(app, scopes, base, board_base):
         if SELECTORS.intersection(request.query):
             return error(400)
         # All this is in memory, so that a flood of wrong tries, invented cookies or links takes no worker, no lock of the file and no file.
-        token, number = request.cookies.get(cookie), None
+        token, number = own_cookie(request, cookie), None
         if action[1] not in ("signin", "login") and not sessions.known(token):
             return error(401)
         params = dict(request.query) if request.method == "GET" else await read_body(request, base)
