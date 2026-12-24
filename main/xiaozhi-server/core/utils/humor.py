@@ -612,6 +612,10 @@ def _only_answer(item, text):
 
 _NAMED_THINGS = frozenset("alma bodza boglarka bors hajnalka ibolya jazmin margareta rozsa viola virag".split())  # First names, but also a guess.
 
+_NAME = r"[A-ZÁÉÍÓÖŐÚÜŰ][^\W\d_]+"
+_SENTENCE_END = r"[.!…]+|,?\s+(?=mert\b)"
+_CALLED = re.compile(rf"(?:[Aa]z? )?{_NAME}\s*(?:[.,!;:…]+\s*|$)")  # "Bodri!", "a Bodri!" behind "A kutyám"
+
 _OTHER_GUESS = re.compile(  # Behind the answer: an animal the catalogue may not have as an answer, or a correction.
     r"\b(?:(?:farkas|sakal|oroszlan|tigris|medv|hien|roka|macsk|cic|nyul|nyusz|eger|horcsog|majom|majm|elefant|zsiraf|zebra|krokodil|kigyo|beka|"
     r"madar|galamb|holl|sas|bagoly|bagly|tehen|boci|diszno|malac|birk|barany|kecsk|szamar|csacsi|lov|hal|cap|delfin|balna|pok|hangy|meh|bogar|leguan|teknos|"
@@ -636,7 +640,7 @@ def _answer_first(item, text):
     a doubt or a wish do not count as one."""
     from core.kids import first_names, quiz, remarks
 
-    for ends in (r"[.!…]+|,?\s+(?=mert\b)", r","):
+    for ends in (_SENTENCE_END, r",", rf"\s+(?={_NAME}(?:[.,!…]|$))"):
         first, *rest = re.split(ends, text.strip(), maxsplit=1)
         rest = rest[0].strip(" .!…") if rest else ""
         if rest and _answers(item, first):
@@ -648,12 +652,16 @@ def _answer_first(item, text):
     if ("?" in rest or _changes_mind(item, first, words) or _GUESS_CUE.search(words) or remarks.replaces(rest) or quiz.asks_else(words)
             or remarks._TROUBLE.search(words) or any(word not in known and word in riddle_answers() for word in words.split())):
         return False
-    if re.fullmatch(r"[A-ZÁÉÍÓÖŐÚÜŰ][^\W\d_]+", rest):
-        if item["category"] == "animals" and _is_noun(item) and any(_spoken(first)[-1] in _own_forms(_spoken(v)[-1]) for v in (item["answer"], *item["accept"])):
-            return True  # "My dog" has a name.
-        return ends != "," and first_names.is_name(rest) and words not in _NAMED_THINGS
-    if ends == ",":
+    if (called := _CALLED.match(rest)) and item["category"] == "animals" and _is_noun(item) and any(
+            _spoken(first)[-1] in _own_forms(_spoken(v)[-1]) for v in (item["answer"], *item["accept"])):
+        rest = rest[called.end():]  # "My dog" has a name.
+        words = fold(rest)
+        if not rest:
+            return True
+    elif ends != _SENTENCE_END:
         return False
+    elif re.fullmatch(_NAME, rest):
+        return first_names.is_name(rest) and words not in _NAMED_THINGS
     if words.startswith("mert "):
         return True
     # "A farkas" or "Farkas, sakál" may be another guess.
@@ -1064,9 +1072,14 @@ def pick(conn, kind, category=None, age=None, topic=None, difficulty=None, *, sp
     items = _catalog(kind)
     if kind == "riddles" and not kids.enabled(conn):
         items = [item for item in items if _first_catalogue(item)]
+    everything = items
     if band and kind == "riddles":
         items, age = [i for i in items if kids.fits(band, i)], band["to"]
     pool, relaxed = _pool(items, category, age, topic, difficulty)
+    if band and kind == "riddles" and topic and relaxed:  # An easier one about the dog is better than one about something else.
+        bands = kids.data()["bands"]
+        easier = (_pool([i for i in everything if kids.fits(b, i)], category, b["to"], topic, difficulty) for b in reversed(bands[:bands.index(band)]))
+        pool, relaxed = next((found for found in easier if found[0] and not found[1]), (pool, relaxed))
     if not pool:
         return None, False, None
     try:

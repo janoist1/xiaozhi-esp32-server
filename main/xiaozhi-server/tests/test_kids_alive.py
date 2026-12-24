@@ -1952,7 +1952,7 @@ def test_no_riddle_about_it_is_said_once_and_another_one_follows(talk, fresh):  
     real, b, say = talk
     start(real, say, "Tíz éves vagyok. Mondj egy találós kérdést!")
     say("Feladom!")
-    say("Egy kutyásat kérek!", [("start_mode", dict(kind="riddle", topic="kutya"))])
+    say("Egy unikornisosat kérek!", [("start_mode", dict(kind="riddle", topic="unikornis"))])
     play(real)
     assert real.said[0].startswith(HONEST) and real.said[0].endswith(real.active_riddle.item["question"])
 
@@ -2489,3 +2489,65 @@ def test_an_explanation_after_the_answer_does_not_spoil_it():
     # The answer beside something unclear is asked again, never called wrong.
     for said in ("Kutya! Macska!", "Kutya. A farkas.", "Kutya vagy macska."):
         assert humor.judge_guess(player(_riddle("r0016")), said).action == "unclear", said
+
+
+@pytest.mark.parametrize("said, right", [
+    ("A kutya nem lehet. Mert az ugat.", False), ("A kutya nem lehet, mert az ugat.", False), ("A kutya nem.", False), ("A kutya biztos nem az!", False), ("A kutya sem jó.", False),
+    ("Az nem lehet a kutya.", False), ("Nem lehet kutya!", False), ("Nem ez a kutya!", False), ("Dehogy kutya!", False), ("Kizárt, hogy kutya.", False), ("Hát, a kutya nem hiszem.", False),
+    ("A kutya, nem?", True), ("A kutya nem lehet?", True), ("Nem lehet kutya?", True), ("Nem lehet, hogy a kutya?", True), ("A macska nem lehet. A kutya!", True), ("A macska nem lehet, akkor kutya!", True),
+    ("kutya mert a macska nem lehet", True), ("Nem lehet más, csak a kutya!", True), ("Nem lehet más, mint a kutya!", True), ("A kutya, mert az nem nyávog.", True), ("Dehogy nem kutya!", True),
+    ("Nem a macska, hanem a kutya!", True), ("A kutya nem lehet... Vagy mégis a kutya!", True),
+    ("a kutyám ugat", False), ("A kutyámat Bodrinak hívják.", False), ("A kutyámmal játszottam.", False), ("A kutyánkra vigyázok.", False), ("Kutyára gondolok!", True)])
+def test_a_denied_word_or_a_tale_of_the_own_pet_is_no_answer(said, right):
+    assert passed_on.supported(_riddle("r0016"), "kutya", said) is right
+
+
+def test_an_answer_of_two_words_is_denied_as_a_whole():
+    assert not passed_on.supported(_riddle("r0236"), "kürtőskalács", "A kürtős kalács nem lehet.") and passed_on.supported(_riddle("r0236"), "kürtőskalács", "A kürtős kalács! Nem lehet más.")
+
+
+def test_a_denied_place_or_option_is_not_chosen():
+    assert not passed_on.supported(tictactoe(), "A1", "Az A1 nem jó, a B2!") and passed_on.supported(tictactoe(), "B2", "Az A1 nem jó, a B2!")
+    game = quiz.Quiz(dict(LEGS, answer="a macska", wrong=["a kutya", "a ló"]), ("a macska", "a kutya", "a ló"), time.monotonic())
+    assert not passed_on.supported(game, "a kutya", "A kutya nem lehet.") and passed_on.supported(game, "a macska", "A kutya nem lehet, a macska!")
+
+
+def test_the_name_of_the_own_pet_stands_in_any_form():
+    for said in ("A kutyám, a Bodri!", "A kutyám! A Bodri!", "A kutyám Bodri.", "A kutyám! Bodri! Csóválja a farkát!", "A kutyám, Bodri! Csóválja a farkát!",
+                 "A kutya! Az én kutyám is ilyen!", "A kutya, mert a kutyám is csóválja!"):
+        assert humor.judge_guess(player(_riddle("r0016")), said).action == "correct", said
+        assert passed_on.supported(_riddle("r0016"), "kutya", said), said
+    # In small letters "bodri" may as well be "beteg" or "ugat".
+    for said in ("a kutyám bodri", "a kutyám beteg", "A kutyám, a Farkas!", "A kutyám Farkas.", "A kutyám! Bodri! Papagáj!", "A kutyám! Bodri! Beteg!", "A kutyám, Bodri, macska", "A kutyám! Bodri! Feladom!",
+                 "A kutyám, Bodri ugat!", "Van egy kutyám, Bodri!", "A kutya Bodri."):
+        assert humor.judge_guess(player(_riddle("r0016")), said).action != "correct", said
+
+
+@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!"])
+def test_a_remark_about_somebody_else_is_no_wish(text):
+    assert not level.not_small(text)
+
+
+@pytest.mark.parametrize("text", ["A tesóm nem ovis, és én sem vagyok az, ne ovisat!", "A tesóm ovis de nekem ne ovisat!", "Apa szerint ez túl ovis!", "A tesóm azt mondta, nem vagyok ovis!",
+                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis"])
+def test_a_wish_beside_somebody_else_still_counts(text):
+    assert level.not_small(text)
+
+
+@pytest.mark.parametrize("age", [7, 12, 15])
+def test_a_topic_is_looked_for_in_the_easier_bands_too(fresh, age):  # noqa: F811
+    here, band = player(None), kids.band_for(age)
+    assert not any(kids.fits(band, r) and humor._is_about(r, "kutya") for r in humor._catalog("riddles"))
+    item, relaxed, _ = humor.pick(here, "riddles", topic="kutya", band=band)
+    assert item["answer"] == "a kutya" and not relaxed
+    item, relaxed, _ = humor.pick(here, "riddles", topic="unikornis", band=band)
+    assert relaxed and kids.fits(band, item)
+
+
+def test_the_nearest_band_with_the_topic_wins_and_none_above_is_searched(fresh):
+    here, bands = player(None), kids.data()["bands"]
+    for topic in ("víz", "macska", "hold", "madár", "iskola"):
+        for i, band in enumerate(bands):
+            near = next((b for b in reversed(bands[:i + 1]) if any(kids.fits(b, r) and humor._is_about(r, topic) for r in humor._catalog("riddles"))), None)
+            item, relaxed, _ = humor.pick(here, "riddles", topic=topic, band=band)
+            assert relaxed == (near is None) and kids.fits(near or band, item), (topic, band["id"])
