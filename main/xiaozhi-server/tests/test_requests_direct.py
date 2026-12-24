@@ -1,4 +1,6 @@
-"""Clear requests without the model, and what the wait sounds like around a tool."""
+"""Clear requests without the model, and what the wait sounds like around a tool.
+
+The name keeps this file behind test_portal_voice: the helpers of test_thinking_filler load real handlers, which must not come first."""
 import asyncio
 import importlib
 import json
@@ -19,11 +21,18 @@ from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
 from tests.test_thinking_filler import player, thinking_filler
 
-with patch.dict(sys.modules), patch.object(importlib.import_module("config.logger"), "setup_logging"):  # The log needs a configuration file.
+_BEFORE = set(sys.modules)
+with patch.object(importlib.import_module("config.logger"), "setup_logging"):  # The log needs a configuration file.
     from core import direct
     from plugins_func.functions import home_control
     from plugins_func.functions.home_control_core import Device
-    _PLUGINS = {name: module for name, module in sys.modules.items() if name.startswith("plugins_func")}
+# What was loaded with the false log leaves again, also from its package: other tests load it themselves, and must not meet a second copy.
+_PLUGINS = {name: sys.modules[name] for name in set(sys.modules) - _BEFORE if name.partition(".")[0] in ("core", "plugins_func")}
+for _name in _PLUGINS:
+    del sys.modules[_name]
+    _package, _, _last = _name.rpartition(".")
+    if hasattr(sys.modules.get(_package), _last):
+        delattr(sys.modules[_package], _last)
 Action, ActionResponse = thinking_filler.Action, thinking_filler.ActionResponse
 
 ALL = frozenset({direct.STATUS, direct.VOLUME, direct.CAMERA, direct.MAGIC, direct.HOME})
@@ -322,6 +331,6 @@ def test_while_a_tool_runs_the_phrase_says_what_happens(name, ran, key):
 
 def test_a_direct_answer_is_decided_before_an_early_draft(house):
     real, say, *_ = house
-    with patch.object(sys.modules["core.early_start"], "adopt") as adopt:
+    with patch.object(type(real).chat.__globals__["early_start"], "adopt") as adopt:
         say("Mennyi az idő?")
         assert told(real).endswith(" van.") and not adopt.called
