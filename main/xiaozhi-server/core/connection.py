@@ -1018,46 +1018,19 @@ class ConnectionHandler:
 
         tool_names = {t.get("function", {}).get("name") for t in tools}
 
-        # === few-shot 示例（is_temporary）===
-        # 展示 direct_answer 携带 response 参数的用法，一次调用完成回复
+        # Examples in the robot's language: the first one also shows the talk we want, see <core_rules>. Nobody said them (is_temporary).
+        def example(number, said, name, arguments, result):
+            call_id = f"fewshot_{number}"
+            call = dict(id=call_id, type="function", index=0, function=dict(name=name, arguments=json.dumps(arguments, ensure_ascii=False)))
+            for message in (Message(role="user", content=said), Message(role="assistant", tool_calls=[call]),
+                            Message(role="tool", tool_call_id=call_id, content=result)):
+                message.is_temporary = True
+                self.dialogue.put(message)
 
-        # 示例1：direct_answer（回复内容写在 response 参数里，无需递归）
-        da_tc_id = "fewshot_da_001"
-        self.dialogue.put(Message(role="user", content="给我讲个故事吧", is_temporary=True))
-        self.dialogue.put(Message(
-            role="assistant",
-            tool_calls=[{
-                "id": da_tc_id,
-                "function": {"arguments": '{"response": "好呀，你想听什么类型的呀？童话、冒险还是搞笑的？选一个我给你开讲~"}', "name": "direct_answer"},
-                "type": "function", "index": 0,
-            }],
-            is_temporary=True,
-        ))
-        self.dialogue.put(Message(
-            role="tool", tool_call_id=da_tc_id,
-            content="已直接回复", is_temporary=True,
-        ))
-
-        # 示例2：真实工具调用（handle_exit_intent）
+        example(1, "Képzeld, ma láttam egy sünit a kertben!", "direct_answer",
+                {"response": "😍 De jó! A sünik este bogarakat keresgélnek, és közben hangosan szuszognak."}, "Elmondtad.")
         if "handle_exit_intent" in tool_names:
-            tc_id = "fewshot_exit_001"
-            self.dialogue.put(Message(role="user", content="拜拜", is_temporary=True))
-            self.dialogue.put(Message(
-                role="assistant",
-                tool_calls=[{
-                    "id": tc_id,
-                    "function": {"arguments": '{"say_goodbye": "再见，下次再聊~"}', "name": "handle_exit_intent"},
-                    "type": "function", "index": 0,
-                }],
-                is_temporary=True,
-            ))
-            self.dialogue.put(Message(
-                role="tool", tool_call_id=tc_id,
-                content="退出意图已处理", is_temporary=True,
-            ))
-            self.dialogue.put(Message(
-                role="assistant", content="再见，下次再聊~", is_temporary=True,
-            ))
+            example(2, "Jó éjt, Robi!", "handle_exit_intent", {"say_goodbye": "😴 Jó éjt, szép álmokat!"}, "Elköszöntél.")
 
         self.logger.bind(tag=TAG).debug("已注入工具调用 few-shot 示例")
 

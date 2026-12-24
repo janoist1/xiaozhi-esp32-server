@@ -120,3 +120,13 @@ def test_the_examples_for_the_model_are_no_turn_of_the_child(runtime):
     conn.dialogue.dialogue.append(say("Miért esik az eső?", False))
     assert asyncio.run(intent.handle_user_intent(conn, "Szia.")) is True
     assert conn.close_after_chat
+
+
+def test_the_example_turns_are_hungarian_and_nobody_said_them():
+    """The model copies them: a tale is told at once, and the talk goes on without a question."""
+    import re
+    from pathlib import Path
+    code = (Path(__file__).parents[3] / "core/connection.py").read_text(encoding="utf-8")
+    body = code[code.index("        # Examples in the robot's language"):code.index("    def _init_report_threads")]
+    examples = body[:body.index("self.logger")]
+    assert not re.search(r"[\u4e00-\u9fff]", examples) and "is_temporary = True" in examples and "?" not in examples
