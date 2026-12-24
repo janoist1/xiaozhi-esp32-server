@@ -2019,12 +2019,12 @@ class ConnectionHandler:
             # Plain abort (no newer turn yet): keep the spoken part of a text reply in history, as latest upstream
             # does, so the next request does not carry two user messages in a row. Never for a superseded turn
             # (its new user message may already be in the dialogue) and never for tool calls.
-            if (depth == 0 and response_message and not tool_call_flag
+            if ((depth == 0 or getattr(self, "story_resumes", False)) and response_message and not tool_call_flag  # A resumed tale comes after its tools.
                     and current_sentence_id == self.sentence_id):
                 partial = "".join(response_message)
                 self.tts.store_tts_text(current_sentence_id, partial)
                 self.dialogue.put(Message(role="assistant", content=partial))
-                spoken_history.after_put(self, current_sentence_id)
+                spoken_history.after_put(self, current_sentence_id, unfinished=getattr(self, "story_active", False))
             return True
 
         # Handle tool calls.
@@ -2382,12 +2382,12 @@ class ConnectionHandler:
             # Plain abort (no newer turn yet): keep the spoken part of a text reply in history, as latest upstream
             # does, so the next request does not carry two user messages in a row. Never for a superseded turn
             # (its new user message may already be in the dialogue) and never for tool calls.
-            if (depth == 0 and response_message and not tool_call_flag
+            if ((depth == 0 or getattr(self, "story_resumes", False)) and response_message and not tool_call_flag  # A resumed tale comes after its tools.
                     and current_sentence_id == self.sentence_id):
                 partial = "".join(response_message)
                 self.tts.store_tts_text(current_sentence_id, partial)
                 self.dialogue.put(Message(role="assistant", content=partial))
-                spoken_history.after_put(self, current_sentence_id)
+                spoken_history.after_put(self, current_sentence_id, unfinished=getattr(self, "story_active", False))
             return True
 
         # 处理function call

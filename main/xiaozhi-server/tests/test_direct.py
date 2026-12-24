@@ -526,3 +526,36 @@ def test_a_tool_that_acts_closes_the_microphone_first(held):
     assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.opened
     hold("Mennyi az akkud?", "s3")
     assert not real._held_turn.opened
+
+
+def test_a_resumed_tale_that_is_cut_again_goes_on_after_the_second_cut(house):
+    real, _, _, answers = house
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: "true"})
+    from tests.test_early_draft import Dialogue, Message
+
+    asked = []
+    type(real).chat.__globals__["Message"], real.dialogue = Message, Dialogue()
+    real.dialogue.put(Message(role="system", content="You are a robot."))
+    after_a_tale(real, "Élt egyszer egy róka. [félbeszakítva]")
+
+    def model(_sid, messages, functions=None):
+        asked.append(json.dumps(messages, ensure_ascii=False, default=str))
+        yield "Elindult az erdőbe. ", None
+        if len(asked) == 1:  # The button, while the model still writes.
+            real._spoken_turn = dict(sid=real.sentence_id, texts=["Elindult az erdőbe."])
+            real._spoken_aborted_sid, real.client_abort = real.sentence_id, True
+        yield "Találkozott a farkassal.", None
+
+    def say(text):
+        async def run():
+            real.loop = asyncio.get_running_loop()
+            await asyncio.to_thread(real.chat, text)
+        asyncio.run(run())
+
+    with patch.object(real.llm, "response_with_functions", model):
+        say("Hangosabban!")
+        kept = [m.content for m in real.dialogue.dialogue if m.role == "assistant" and m.content][-1]
+        real.client_abort = False
+        say("Még hangosabban!")
+    assert kept == "Elindult az erdőbe. [félbeszakítva]" and "farkassal" not in asked[1]
+    assert "Elindult az erdőbe. [félbeszakítva]" in asked[1] and "cut short only because" in asked[1]
