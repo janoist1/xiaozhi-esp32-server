@@ -29,7 +29,7 @@ _END = re.compile(r"[.!?…\n]+[\"”»)]*\s*")
 _LEAD = re.compile(r"[^\w<]+")
 _FILLERS = frozenset("wait hmm hm ok okay so no oh oops sorry actually now right but also first".split())
 _OPENERS = tuple(tuple(words.split()) for words in (
-    "must", "i must", "i should", "i shouldn t", "i need to", "i have to", "i can only", "i ll", "i m supposed to", "i m not supposed to", "i used the wrong",
+    "must use", "must start", "must begin", "must reply", "i must", "i should", "i shouldn t", "i need to", "i have to", "i can only", "i ll", "i m supposed to", "i m not supposed to", "i used the wrong",
     "we must", "we should", "we need to", "need to", "let me", "calling", "the user", "the previous", "my previous", "my last", "that emoji", "this emoji"))
 _INSIDE = re.compile(
     r"\b(?:allowed|invalid|whitelisted|wrong) emojis?\b|\bemojis? (?:is|are) not allowed\b|\bemoji (?:white)?list\b|\bemojis? from the list\b"
