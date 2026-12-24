@@ -211,7 +211,8 @@ robot offers another round.
   A move among other words ("Jó, akkor B2! Az a legjobb.") comes back from the model as `start_mode` kind `move` with the move alone; the server judges
   it like any other, and the model does not learn the result. It must be in the child's own sentence, also when slightly misheard
   (`core/kids/passed_on.py`), so the model cannot solve anything for the child. A refused move takes the tool away for the rest of the turn.
-  After a turn of the model a bare "igen" or "nem" goes to the model again, since it answers its question. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
+  A reason beside the answer ("A tibeti, mert tanultuk!") changes nothing, so the server judges it (`remarks.without_reason`).
+  After a turn of the model a bare "igen" or "nem" goes to the model again, since it answers its question. The server must not answer it: its replies in a game are not in the history, so a second "Unom." would look like a repeated one and end the game. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
   or another mode replaces the open game. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
 - **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
   few words after two drawings in a row. Not for tales.

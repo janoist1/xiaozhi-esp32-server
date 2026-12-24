@@ -27,6 +27,23 @@ _WINNING = re.compile(r"\b(?:mindj[áa]rt|nehogy)\b(?= (?:\w+ ){0,3}nyer)", re.I
 _LOST = re.compile(rf"(?:{humor._UNSURE.pattern}|\bnem jut (?:az )?eszembe(?: semmi)?)")
 
 
+_REASON = re.compile(r",?\s+mert\b([^.!?…]*)(?=[.!…]|$)", re.I)
+_KNOWS = re.compile(r"\b(?:tanul\w*|lat(?:tam|tuk|om|juk)|olvas\w*|tud(?:om|tam|juk)|hallottam|ismerem|emlekszem|leg\w+|az a \w+)\b")
+
+
+def without_reason(game, text):
+    """"A japán, mert azt tanultuk a suliban!" without its reason, which changes nothing. Kept, for the model, when it tells of more than how they know it:
+    a doubt, trouble, or another choice."""
+    if isinstance(getattr(game, "riddle", game), humor.Riddle) or not (found := _REASON.search(text)) or not fold(text[:found.start()]):
+        return text
+    why, choices = fold(found[1]), getattr(game, "asked", game)
+    words, named = set(why.split()), set().union(*quiz.telling(choices)) if isinstance(choices, quiz.Quiz) else set()
+    if (not _KNOWS.search(why) or words & (_TURNS | {"hogy", "de"}) or humor._FEELING.search(why) or _TROUBLE.search(why) or re.search(r"\bmeghal", why)
+            or any(quiz._same(word, name) for word in words for name in named) or _move(game, found[1]) not in (None, _move(game, text[:found.start()]))):
+        return text
+    return text[:found.start()] + text[found.end():]
+
+
 def parts(text, ends=".!?…"):
     """(words as said, the sign behind them)"""
     return [(said.strip(), mark) for said, mark in re.findall(rf"([^{ends}]+)([{ends}]*)", text) if fold(said)]

@@ -1567,3 +1567,21 @@ def test_a_move_taken_back_in_the_same_sentence_is_not_passed_on(talk, rest):  #
 
 def test_the_model_is_told_that_an_unknown_place_is_no_move():
     assert "not among the choices above is no move" in told(question())
+
+
+# --- Certain answers cost no call of the model ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("make, text, action", [
+    (question, "Hú, ezt tudom! Nyolc, mert azt tanultuk a suliban!", "quiz_right"), (question, "nyolc mert láttam a tévében", "quiz_right"),
+    (tictactoe, "B2, mert az a közepe!", "game_move"), (question, "Nyolc, mert fáj a hasam.", "game_talk"), (question, "Nyolc, mert félek.", "game_talk"),
+    (question, "Nyolc, mert azt tanultuk, de lehet, hogy hat.", "game_talk"), (question, "Nyolc, mert láttam! Miért kérdezed?", "quiz_right"),
+    (question, "Nyolc, mert láttam, hogy meghalt a pók.", "game_talk")])
+def test_a_reason_changes_no_answer(make, text, action):
+    game = replace(make(), cells=(None,) * 9) if make is tictactoe else make()
+    assert humor.current_move(player(game), text).action == action
+
+
+@pytest.mark.parametrize("text", ["Játsszunk még egyet!", "Még egy kört!", "Igen, szeretnék!", "Na még egyet!"])
+def test_one_more_round_in_other_words(text):
+    for game in (question(solved=True), memory(over=True), tictactoe(over=True)):
+        assert humor.current_move(player(game), text).action in ("quiz", "game"), text

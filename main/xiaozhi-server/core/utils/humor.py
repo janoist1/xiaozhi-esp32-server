@@ -687,7 +687,7 @@ def current_move(conn, text, game=None):
     if game.talked and _bare_reply(fold(said)):  # An answer to the model: "Abbahagyjuk, vagy segítsek?"
         return RiddleMove("game_talk", "", replace(open_, talked_at=time.monotonic()))
     if said:
-        whole = said
+        whole = said = remarks.without_reason(game, said)
         if again := _other_level(game, said):
             return again
         riddle = getattr(game, "riddle", game)
