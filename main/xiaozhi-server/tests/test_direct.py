@@ -143,6 +143,13 @@ def test_magic_of_a_known_picture(text, what, bag):
     assert steps(text, "Elindult.") == [(direct.MAGIC, dict(description=what, bag=bag))]  # The model words the answer of the bag.
 
 
+@pytest.mark.parametrize("text", ["Kapcsold be az összes táska fényét!", "Kapcsold be az összes táskát!", "Kapcsold ki mindegyik táskát!", "Kapcsold ki az összes táska fényét!"])
+def test_all_bags_are_for_the_model_not_for_a_lamp(text):
+    from core.utils.exit_phrases import is_exit_phrase
+
+    assert steps(text, lights=("nappali lámpa", "karácsonyfa")) is None and steps(text, lights=("lámpa",)) is None and not is_exit_phrase(text)
+
+
 def test_magic_alone_asks_and_seeing_asks_the_camera():
     assert steps("Varázsolj!") == steps("Varázsolj valamit a táskára!") == ["Varázsoljunk! Mit rajzoljak, és melyik táskára?"]
     assert steps("Mit látsz, Robi?") == [(direct.CAMERA, dict(question="Mit látsz, Robi?"))]
