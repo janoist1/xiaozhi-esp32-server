@@ -182,17 +182,137 @@ def replaces(said):
     return doubts(said) or bool(quiz.TAKES_BACK.search(said.lower()) or {"inkabb", "hanem", "megis"}.intersection(fold(said).split()))
 
 
+_NEXT = re.compile(r"\b(?:kovetkezot?|masik(?:at)?|ujabb(?:at)?|tovabb|meg (?:egyet|egy (?:\w+ )?kerdest))\b")
+_NEXT_WORDS = quiz._TURN_FILLERS - {"hat", "hogy", "volt", "van", "ennyi", "mara", "aha"} | frozenset("masik masikat ujat ujabb valami kerdezz lehetne lecci".split())
+_BEGINS_WISH = frozenset("kerek kerunk mondj mondjal adj adjal johet tegyel szeretnek szeretnenk akarok kerdezz".split())
+_NEGATES = frozenset("nem ne se sem".split())
+
+
+def _wish_in(game, said):
+    """What these words plainly ask for and nothing else: "get_riddle", "quiz", or the action that brings the next one of this game. None: no such wish."""
+    from core.kids import level
+
+    words = set(humor.request_words(said).split())
+    if not words or words & _NEGATES:
+        return None
+    if quiz.requested(said):
+        return "quiz"
+    if humor.requested_tool(said) == "get_riddle":
+        return "get_riddle"
+    nexts = words <= _NEXT_WORDS and _NEXT.search(fold(said)) or level.wanted(said) and humor._only_level(said)
+    return own_action(game) if nexts else None
+
+
+def own_action(game):
+    return "quiz" if isinstance(game, quiz.Quiz) else "get_riddle"
+
+
+def _right(game):
+    return game.options.index(game.item["answer"]) if isinstance(game, quiz.Quiz) else game.item["answer"]
+
+
+def _is_guess(game, said):
+    """Whether these words are surely a guess, though a wrong one. An option of the quiz always is. In a riddle "Béka!" is one and "Uncsi!" is not: a bare
+    word counts when it is the answer of some riddle, and nobody is called by it."""
+    from core.kids import listener
+
+    if isinstance(game, quiz.Quiz):
+        return True
+    words = [word for word in humor._spoken(said) if fold(word) not in _PLAIN]
+    if game.talked or listener._called(words, ()) or quiz.asks_else(fold(said)) or humor.route_riddle(game, said).action != "wrong":
+        return False
+    return bool(humor._ANSWER_TALK.search(fold(said))) or " ".join(map(fold, words)) in humor.riddle_answers()
+
+
+_NO_ANSWER = re.compile(r"\b(?:vicc\w*|segitseg\w*)\b")
+
+
+def _not_judged(said):
+    """Whether an answer among these parts must wait: "Nyolc vagyok, mesélj!" tells an age, and "Csiga! Elestem!" needs comfort before praise."""
+    from core.kids import listener
+
+    folded = [fold(one) for one in said]
+    ages = any(re.search(r"\bvagy(?:ok|unk)\b", one) and re.search(rf"\b{listener._NUMBER}\b", one) for one in folded)
+    return ages or any(_NO_ANSWER.search(one) or humor._FEELING.search(one) or _TROUBLE.search(one) for one in folded)
+
+
+def _without_marks(game, said):
+    """(answer, wish) of "a csiga kérek még egyet", or None. The answer must be word for word that of the game. A number may belong to the wish
+    ("nyolc másikat"), so after one the wish has to begin with its verb."""
+    from core.kids import listener
+
+    words = said.split()
+    at = next((i for i in range(1, len(words)) if _wish_in(game, " ".join(words[i:]))), None)
+    step = at and _move(game, " ".join(words[:at]))
+    if step is None or not at:
+        return None
+    answer = game.options[step] if isinstance(game, quiz.Quiz) else game.item["answer"]
+    forms = [answer, *(game.item["accept"] if step == _right(game) else ())]
+    own = [word for word in map(fold, words[:at]) if word not in quiz._FILLERS]
+    if not any(own == [word for word in fold(form).split() if word not in quiz._FILLERS] for form in forms):
+        return None
+    if any(listener.numeral(word) is not None for word in own) and fold(words[at]) not in _BEGINS_WISH:
+        return None
+    return " ".join(words[:at]), " ".join(words[at:])
+
+
+def with_wish(game, text):
+    """(the answer, whether it is right, the wish as an action) of a sentence that is nothing but an answer and a plain wish after it: "A csiga! Másikat!",
+    "Panni vagyok, nyolc, nehezebbet!", "a csiga kérek még egyet". None for anything else or when it is not certain."""
+    from core.kids import listener
+
+    text = humor.without_hesitation(text) or text
+    if "?" in text or humor._QUOTES.search(text) or quiz.TAKES_BACK.search(text.lower()):
+        return None
+    whole = [one for one, _ in parts(text, ".,;:!…")]
+    text = listener.request_only(text, marks=True) or text
+    said = [one for one, _ in parts(quiz.together(game, text) if isinstance(game, quiz.Quiz) else text, ".,;:!…")]
+    if any(map(doubts, said)) or _not_judged(whole):
+        return None
+    if len(said) == 1:
+        said = _without_marks(game, said[0]) or ()
+    answer = step = wished = None
+    for one in said:
+        if wish := _wish_in(game, one):
+            if answer is None or wished not in (None, wish):
+                return None
+            wished = wish
+        elif (move := _move(game, one)) is not None:
+            if wished or step not in (None, move):
+                return None
+            answer, step = answer or one, move
+        elif _rest(one, "", _known(game)) != ALONE:
+            return None
+    if not wished:
+        return None
+    right = step == _right(game)
+    return (answer, right, wished) if right or _is_guess(game, answer) else None
+
+
 def right_beside(game, text):
     """The right answer that stands on its own before a wish: "Nyolc, ez alap. Adsz egy találós kérdést?", else "". A doubt, a second guess, a question
     or a mere mention ("egy másikat egy csigáról") is no answer."""
+    if found := with_wish(game, text):
+        return found[0] if found[1] else ""
+    return _answer_before(game, text, _right(game))
+
+
+def wrong_beside(game, text, answer=""):
+    """The wrong answer that stands on its own before a wish, else "". answer: what the model takes for one, in a sentence that is not plain."""
+    if found := with_wish(game, text):
+        return "" if found[1] else found[0]
+    step = _move(game, answer) if answer else None
+    return _answer_before(game, text, step) if step not in (None, _right(game)) and _is_guess(game, answer) else ""
+
+
+def _answer_before(game, text, answer):
     text = humor.without_hesitation(text) or text
     said = parts(quiz.together(game, text) if isinstance(game, quiz.Quiz) else text, ".,;:!?…")
-    if quiz.TAKES_BACK.search(text.lower()) or any(doubts(one) for one, _ in said):
+    if quiz.TAKES_BACK.search(text.lower()) or any(doubts(one) for one, _ in said) or _not_judged([one for one, _ in said]):
         return ""
-    right = game.options.index(game.item["answer"]) if isinstance(game, quiz.Quiz) else game.item["answer"]
     moves = [(one, mark, _move(game, one)) for one, mark in said]
     at = next((i for i, (_, _, step) in enumerate(moves) if step is not None), None)
-    if at is None or moves[at][2] != right or "?" in moves[at][1] or any(step not in (None, right) for _, _, step in moves):
+    if at is None or moves[at][2] != answer or "?" in moves[at][1] or any(step not in (None, answer) for _, _, step in moves):
         return ""
     return moves[at][0] if all(_rest(one, "", _known(game)) == ALONE for one, _, _ in moves[:at]) else ""
 

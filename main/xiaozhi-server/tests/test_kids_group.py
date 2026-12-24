@@ -1402,3 +1402,21 @@ def test_an_answer_beside_a_wish_counts_and_passes_the_turn(party, kind, wish):
     assert next(player.streak for player in party.group.players if player.name == first) == 1
     if kind == "quiz":
         assert (party.group.finished, party.game.asked, party.game.right) == (1, 2, 1)
+
+
+def test_a_plain_wish_beside_an_answer_keeps_the_turns(party):
+    party.say("Panni és Zsombi vagyunk, kvízezzünk!")
+    first, item = party.turn, party.game.item
+    said = party.say(f"{party.right()} Következő!")
+    assert party.turn != first and first in said and item["explanation"] in said and party.group.finished == 1
+    second, item = party.turn, party.game.item
+    said = party.say(f"{party.wrong()} Következő!")  # Like "feladom": told, and the next one is for the next child.
+    assert party.turn == first and item["explanation"] in said and party.group.finished == 2
+    assert all(player.streak == 0 for player in party.group.players if player.name == second)
+
+
+def test_a_wrong_shout_beside_a_wish_tells_nothing(party):
+    party.say("Panni és Zsombi vagyunk, kvízezzünk!")
+    other, item = next(name for name in names(party) if name != party.turn), party.game.item
+    said = party.say(f"{other} vagyok, {party.wrong()} Következő!", "Rendben!")
+    assert item["explanation"] not in said

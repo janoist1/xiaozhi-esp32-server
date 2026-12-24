@@ -220,7 +220,10 @@ robot offers another round.
   With a question beside it, also in a language round, the model speaks the result together with an answer (`state.answers_remark`).
   A reason beside the answer ("A tibeti, mert tanultuk!") changes nothing, so the server judges it (`remarks.without_reason`).
   After a turn of the model a bare "igen" or "nem" goes to the model again, since it answers its question. The server must not answer it: its replies in a game are not in the history, so a second "Unom." would look like a repeated one and end the game. Exit and stop phrases never go that way. The model ends a game with `start_mode` kind `stop`; the goodbye is the server's. A tale, a lesson
-  or another mode replaces the open game. A right answer beside that wish (the argument `answer`; `topic` is only a subject) is confirmed first and counts like any other. It must stand on its own in the sentence (`remarks.right_beside`); after a doubt, a second guess or a mere mention nothing is confirmed. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
+  or another mode replaces the open game. A right answer beside that wish (the argument `answer`; `topic` is only a subject) is confirmed first and counts like any other. It must stand on its own in the sentence (`remarks.right_beside`); after a doubt, a second guess or a mere mention nothing is confirmed. When the sentence is
+  nothing but an answer and a plain wish after it ("A csiga! Másikat!", "Panni vagyok, nyolc, nehezebbet!", "a csiga kérek még egyet"), the server does both without the
+  model (`remarks.with_wish`). A wrong answer beside a wish for the next one of the same game gets the solution first, as after giving up, and in a group the turn passes on.
+  Without punctuation the answer must be word for word that of the game, and after a number ("nyolc másikat") the wish must begin with its verb. With `kids.enabled: false`, in the demo or without function calling the old behaviour remains.
 - **The model's own replies** (`core/utils/variety.py`): a short note at the end of the prompt names how the last four replies began and asks for
   few words after two drawings in a row. Not for tales.
 - **Waiting for the model:** the eyes think as soon as a turn goes to the model (`core/utils/thinking_look.py`), until the reply's own emotion, its

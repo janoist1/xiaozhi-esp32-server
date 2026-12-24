@@ -1,16 +1,11 @@
-about: An answer beside a wish for something else is confirmed only when it was one, and is never taken for a subject
+about: A right answer beside a wish for the next question counts, with and without punctuation and after a name
 owner: kids-modes
-board: true
 steps:
-  - say: Tízéves vagyok. Kérek egy kvízt!
-    expect: {mode: quiz}
-  - say: "{answer}! Na most inkább valami találósat, robi, légyszi!"
-    expect: {mode: riddle, item: get_riddle, tools: start_mode, says: quiz.right}
-  - say: "{answer}! Csináljunk most inkább kérdezőset, három válasszal!"
-    expect: {mode: quiz, item: quiz, tools: start_mode, says: riddle.right}
-  - say: "{wrong}! Adj egy nehezebb kvízkérdést inkább, ez uncsi!"
-    expect: {mode: quiz, item: quiz, reply_not: "nincs .*kvíz|téma"}
-  - say: Hagyjuk ezt a kérdést, inkább valami találósat mondj, egy csigáról!
-    expect: {mode: riddle, item: get_riddle}
-  - say: Inkább csigás kvízt szeretnék, valami csigáról szólót!
-    expect: {judge: "Does the robot say that it has no quiz about snails, or that its questions are mixed, without telling the solution of any riddle?"}
+  - say: Panni vagyok, nyolc éves. Kérek egy kvízt!
+    expect: {mode: quiz, model_calls: 0}
+  - say: "{answer}! Következőt!"
+    expect: {mode: quiz, model_calls: 0, reply_not: helyes válasz}
+  - say: "Panni vagyok, {answer}! Nehezebbet!"
+    expect: {mode: quiz, model_calls: 0, reply: nehezebb}
+  - say: "{answer} kérek még egyet"
+    expect: {mode: quiz, reply_not: helyes válasz}

@@ -127,18 +127,33 @@ def right_beside(conn, text):
     return replace(step, text=step.text.removesuffix(game.lines.last("quiz.next")).strip()) if step.action in ("correct", "quiz_right") else None
 
 
-def with_answer(conn, text, begin):
-    """begin(group)'s plan, and before it the praise for a right answer beside the wish, which counts like any other. group: after that answer, or None."""
-    if not (step := right_beside(conn, text)):
+def _told_beside(conn, text, action, answer=""):
+    """The solution, as after giving up, for a wrong answer beside a wish for the next one of the same game (action), or None."""
+    game = state.open_game(conn)
+    if not isinstance(game, (humor.Riddle, quiz.Quiz)) or action != remarks.own_action(game):
+        return None
+    if not (said := remarks.wrong_beside(game, text, answer)) or not passed_on.supported(game, said, text) or group.shouted(conn, text):
+        return None
+    return quiz.told(game) if isinstance(game, quiz.Quiz) else humor.RiddleMove("reveal", f'{game.lines.say("quiz.out")} {humor.riddle_reveal(game.item)}')
+
+
+def with_answer(conn, text, begin, action="", answer=""):
+    """begin(group)'s plan, and before it the praise for a right answer beside the wish, which counts like any other, or the solution after a wrong one.
+    group: after that answer, or None. action: what the wish brings. answer: the one the model has found."""
+    if not (step := right_beside(conn, text) or _told_beside(conn, text, action, answer)):
         return begin(None)
     counted, lead = group.counted(conn, step, text) or (None, step.text)
     plan = begin(counted)
+    if plan and plan.listener and isinstance(step.game, quiz.Quiz) and who.changes(conn, plan.listener):  # The score of somebody new begins with this answer.
+        right = int(step.action == "quiz_right")
+        step = replace(step, game=replace(step.game, asked=1, right=right, streak=right))
     return plan and replace(plan, lead=f"{lead} {plan.lead}".strip(), answered=step, group=plan.group or counted)
 
 
 def _plan(conn, wanted, text, speaker):
     begin = partial(_begin, conn, wanted, text, speaker)
-    return with_answer(conn, text, begin) if wanted.answer and wanted.kind not in (MOVE, STOP, TIMER, MENU) else begin()
+    action = {QUIZ: "quiz", RIDDLE: "get_riddle"}.get(wanted.kind, "")
+    return with_answer(conn, text, begin, action, wanted.answer) if wanted.answer and wanted.kind not in (MOVE, STOP, TIMER, MENU) else begin()
 
 
 def _begin(conn, wanted, text, speaker, counted=None):
