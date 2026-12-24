@@ -206,10 +206,12 @@ def _fire(conn, st):
         if (left := SLOW_S - (time.monotonic() - min(acting))) > 0:
             return _start(conn, st, left)
         key = "filler.work"
+    elif running:  # Also behind a finished action: this one may still fail.
+        key = "filler.look"
     elif st["acted"]:
         key = "filler.done" if st["sure"] else None  # Silence is better than a wrong phrase.
     else:
-        key = "filler.look" if running else _moment(conn, st["query"], st["tale_goes_on"])
+        key = _moment(conn, st["query"], st["tale_goes_on"])
     if key is None:
         return
     lines.catalog()  # Read before the lock: the reply must not wait for the file.

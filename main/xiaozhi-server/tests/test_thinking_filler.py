@@ -18,10 +18,21 @@ from tests.test_kids_entry import play, talk  # noqa: F401 (fixture)
 from tests.test_kids_modes import LEGS, conn, live  # noqa: F401 (fixtures)
 from tests.test_learning_lesson import scope  # noqa: F401 (fixture)
 
+
+def forget(loaded):
+    """After patch.dict(sys.modules): the packages forget the modules that are gone, too. Otherwise the next test file gets two copies of one module."""
+    for name, module in loaded.items():
+        package, _, leaf = name.rpartition(".")
+        if name not in sys.modules and vars(loaded.get(package, sys)).get(leaf) is module:
+            delattr(loaded[package], leaf)
+
+
 with patch.dict(sys.modules), patch("config.logger.setup_logging"):  # The log needs a configuration file.
     from core import thinking_filler
     from core.handle import abortHandle, sendAudioHandle
     from core.providers.tts import azure  # noqa: F401 (installs the emotion of a sentence)
+    _loaded = dict(sys.modules)
+forget(_loaded)
 
 
 def player(**known):

@@ -18,7 +18,7 @@ from core import kids
 from core.agent_policy import isolated
 from core.kids import state
 from core.log_privacy import error_place
-from core.utils import humor, spoken_history, turn_record
+from core.utils import humor, private_speech, spoken_history, turn_record
 from core.utils.hu_normalize import _MONTHS, day_words, number_words
 from core.utils.stop_phrases import fold
 
@@ -157,6 +157,8 @@ def _switch(device, action):
 
 def _last_answer(conn):
     """What the robot said last, without a filler before it, or "": nothing yet, cut off, a tale, or too long."""
+    if private_speech.private((getattr(conn, "_spoken_turn", None) or {}).get("sid")):
+        return ""  # The sign-in number: here its digits are gone, and it may have expired.
     said = "" if getattr(conn, "story_active", False) else spoken_history.last_reply(conn) or ""
     kept = next((m.content for m in reversed(conn.dialogue.dialogue) if m.role == "assistant" and not getattr(m, "is_temporary", False)
                  and isinstance(m.content, str)), "")
@@ -186,7 +188,7 @@ def _lamp(conn, words):
 
 def _wanted_magic(text):
     """(what to draw, whose bag) of "Varázsolj egy piros pillangót Panni táskájára!", or None."""
-    said = [word for word in re.findall(r"\w+", text) if not _POLITE.fullmatch(fold(word))]
+    said = [word for word in re.findall(r"\w+", text) if word.lower() == "hat" or not _POLITE.fullmatch(fold(word))]  # "hat" is six, "hát" is nothing.
     words = [fold(word) for word in said]
     if not words or not _MAGIC_WHAT.fullmatch(words[0]):
         return None
@@ -238,7 +240,8 @@ def find(conn, query, tools):
 def _free(conn):
     """Whether the sentence can only be a request: nobody waits for an answer, a move or a yes."""
     return (kids.enabled(conn) and not isolated(conn) and state.open_game(conn) is None and not getattr(conn, "lesson", None)
-            and not getattr(conn, "kids_question", None) and not getattr(conn, "drawing_to_delete", None))
+            and not getattr(conn, "kids_question", None) and not getattr(conn, "drawing_to_delete", None)
+            and not getattr(conn, "voice_enrollment", None) and not getattr(conn, "voice_saved", None))  # The model has to tell how the learning went.
 
 
 def running(conn, sid):
