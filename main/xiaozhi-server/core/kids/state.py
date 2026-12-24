@@ -10,7 +10,7 @@ from core.utils import humor
 from core.utils.stop_phrases import fold
 
 _RULES = (
-    "The server runs this game by itself and judges every move. It understood no move in the user's last words. "
+    "You play this together, and every move is judged for you. You heard no clear move in the user's last words. "
     "Never make, confirm or judge a move, never say or hint whether an answer is right or what the solution is, not even when asked, and do not start "
     "the game again. Choose what fits the words:\n"
     "- Pain, fear, an accident or a cry for help, also beside an answer: comfort them and see to that first, in your own words and without a tool. "
@@ -29,7 +29,7 @@ _RULES = (
     "- They want something else, or another, harder or easier one (kind \"{kind}\"), also beside an answer: call start_mode with that kind, and with "
     "that answer as answer, never as topic. They ask what else there is: kind \"menu\".\n"
     "- They clearly want to stop: call start_mode with kind \"stop\" and say nothing yourself.\n"
-    "At most two short sentences. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
+    "At most two short sentences, as a playmate (\"Ezt nem hallottam jól, hogy mondtad?\"): never say that something was sent in, accepted or refused. Do not use board_show for the game: the board shows it already. Do not repeat your last reply word for word."
 )
 _HINT = "- It is too hard: get them a hint, with kind \"move\" and the topic \"kérek egy tippet\".\n"  # Only these two have hints.
 

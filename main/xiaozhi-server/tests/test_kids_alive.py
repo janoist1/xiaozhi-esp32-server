@@ -567,6 +567,19 @@ def test_the_model_ends_the_game_with_the_servers_words(talk, ask):  # noqa: F81
     assert real.active_riddle is None and not real._pending_riddle
 
 
+def entry_text(name):
+    from core.kids import entry
+
+    return getattr(entry, name)
+
+
+def test_the_model_is_told_to_speak_as_a_playmate():
+    """"A száz forintot még nem küldtem be", "a játék most nem fogadta el": it repeated what it had read."""
+    for text in (entry_text("NO_MOVE"), entry_text("JUDGED"), entry_text("JUDGED_TALK"), state._RULES):
+        assert not re.search(r"server|the game (?:does|did)|Not accepted", text), text
+    assert "playmate" in entry_text("NO_MOVE") and "playmate" in state._RULES
+
+
 def test_the_model_passes_on_a_move_among_other_words(talk):  # noqa: F811
     real, b, say = talk
     b.subscribe()
@@ -577,7 +590,7 @@ def test_the_model_passes_on_a_move_among_other_words(talk):  # noqa: F811
     play(real)
     assert real.active_riddle is game and '"X"' in shown(b)
     say("Hát, talán a sarok mellé?", [("start_mode", dict(kind="move", topic="valahová"))], "Melyik mezőre?")
-    assert real.active_riddle == game and real.said == [] and "Not accepted" in json.dumps([m.content for m in real.dialogue.dialogue if m.role == "tool"])
+    assert real.active_riddle == game and real.said == [] and entry_text("NO_MOVE") in [m.content for m in real.dialogue.dialogue if m.role == "tool"]
 
 
 def test_a_passed_on_answer_is_judged_and_its_result_kept_from_the_model(talk):  # noqa: F811
@@ -1482,7 +1495,7 @@ def test_a_cry_beside_an_answer_and_a_wish_gets_no_praise(cry):
 
 def test_the_answer_beside_a_cry_counts_when_the_model_passes_it_on(talk):  # noqa: F811
     real = alone(talk, question(asked=3, right=1), "Nyolc! Segítség!", [("start_mode", dict(kind="move", topic="nyolc"))], "Mi történt? Itt vagyok!")
-    assert real.said == [] and real.active_riddle.solved and real.active_riddle.right == 2 and "judged the move" in results(real)
+    assert real.said == [] and real.active_riddle.solved and real.active_riddle.right == 2 and entry_text("JUDGED_TALK") in results(real)
     real = alone(talk, question(asked=3, right=1), "Nyolc! Segítség!", "Mi történt? Itt vagyok!")
     assert real.said == [] and not real.active_riddle.solved and real.active_riddle.right == 1 and "comfort" in state.block(real)
 
@@ -1503,7 +1516,7 @@ def test_a_passed_on_move_beside_a_question_is_spoken_by_the_model(talk):  # noq
     real.active_riddle = replace(WHALE, last_move=time.monotonic())
     say("A kék bálna? Hol lakik?", [("start_mode", dict(kind="move", topic="a kék bálna"))], "Eltaláltad! Az óceánban.")
     assert real.active_riddle.solved and not real.active_riddle.talked and real.said == []
-    assert real._pending_board[0] == real.sentence_id and "judged the move" in results(real)
+    assert real._pending_board[0] == real.sentence_id and entry_text("JUDGED_TALK") in results(real)
     assert "judged the move already" in state.block(real)
     real.sentence_id = "later"
     assert "judged the move already" not in state.block(real)
