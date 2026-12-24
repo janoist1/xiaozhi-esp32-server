@@ -199,6 +199,17 @@ def test_a_tool_that_acts_closes_the_microphone_and_is_never_cut_off():
     assert talk.times("sound") == off.times("sound") and talk.times("tts", "start")[0] < 3.6
 
 
+def test_two_tools_that_wait_for_the_same_silence_close_the_microphone_once():
+    talk = Talk(FIRST, (3.0, 3.1, ""), tool="home_control", reply=4)
+    real = repair.may_run
+
+    async def two(conn, sid, name):
+        return all(await asyncio.gather(real(conn, sid, name), real(conn, sid, "board_show")))
+    with patch.object(repair, "may_run", two):
+        talk.run()
+    assert len(talk.times("tts", "start")) == 1 and talk.ran == ["home_control"] and len(talk.sounded) == 1
+
+
 def test_a_television_does_not_silence_the_robot():
     talk = Talk(FIRST, *((3.0 + 3 * i, 4.0 + 3 * i, f"Most a hírek {i}.") for i in range(6))).run(until=22)
     assert talk.asked[2][1] == f"{FIRST[2]} Most a hírek 0. Most a hírek 1." and talk.sounded[0][1] == talk.asked[2][1]

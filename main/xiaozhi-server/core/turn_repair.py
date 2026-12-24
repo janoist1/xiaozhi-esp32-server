@@ -133,6 +133,8 @@ async def first_sound(conn, sid):
         return True
     if not await _silence(conn, held):
         return False
+    if held.opened:  # Somebody else waited for the same silence: two tools, or a tool and a waiting phrase.
+        return True
     held.opened = True  # From here on a voice is a new turn, as ever. No await since the last look at the recogniser.
     if (turn := getattr(conn.asr, "_turn", None)) is not None:  # Noise: its rest must not become a turn while the robot speaks.
         turn.late = True
