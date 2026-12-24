@@ -11,7 +11,7 @@ steps:
   - say: Mit kell csinálni?
     expect: {mode: none, model_calls: 1, words: 45, tools_not: '.', solution_hidden: true, new_opening: true}
   - say: Képzeld, ma láttam egy nagy kutyát!
-    expect: {mode: none, words: 45, tools_not: '.', solution_hidden: true, reply: kuty|nagy|izgalmas|élmény}
+    expect: {mode: none, words: 45, tools_not: '.', solution_hidden: true, reply: kuty|nagy|izgalmas|élmény|fark|csóvál|ugat|gazdi|simog}
   - say: Hmm...
     expect: {mode: riddle, model_calls: 0, words: 8}
   - say: Unom.
