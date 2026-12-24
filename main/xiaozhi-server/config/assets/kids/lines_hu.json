@@ -774,6 +774,21 @@
    "Egy pillanat...",
    "Ezen gondolkodom egy kicsit..."
   ],
+  "filler.work": [
+   "Már dolgozom rajta...",
+   "Csinálom, egy pillanat...",
+   "Mindjárt meglesz..."
+  ],
+  "filler.look": [
+   "Megnézem, egy pillanat...",
+   "Máris nézem...",
+   "Mindjárt kiderül..."
+  ],
+  "filler.done": [
+   "Megvan!",
+   "Meg is van!",
+   "Sikerült!"
+  ],
   "board.offer": [
    "Ehhez van egy tábla is, tableten vagy telefonon. Ha kell, elég ennyi: jöhet a tábla!",
    "Ezt nézni is lehet a táblán, tableten vagy telefonon. Csak ennyit kell mondani: kérjük a táblát!",

@@ -9,6 +9,9 @@ filler sentence. The queue's put() is wrapped once per TTS object, under a lock 
 filler can never land after the real answer's first sentence. It fits the moment (_moment), claims and promises nothing,
 and is never said twice in a conversation: when a set is used up, only the eyes show the wait (core/utils/thinking_look.py).
 
+Around a tool (during): while it has been running for a while the phrase says that Robi works on it. Once something is done, Robi no longer
+"thinks": the eyes end their look, and a silence of a second gets one short confirmation, but only where the result proves that it worked.
+
 Off per household / device with features.thinking_filler = false.
 """
 
@@ -17,19 +20,28 @@ import re
 import threading
 import time
 
+from core import direct
 from core.kids import lines, modes, state
-from core.utils import humor, spoken_history, turn_record  # ai-robot: local turn observation
+from core.utils import humor, spoken_history, thinking_look, turn_record  # ai-robot: local turn observation
 from core.utils.stop_phrases import fold
 from config.logger import setup_logging
 from core.providers.tts.dto.dto import ContentType, SentenceType, TTSMessageDTO
+from plugins_func.register import Action, ActionResponse
 
 TAG = __name__
 logger = setup_logging()
 
 DELAY_S = 4.0  # When nobody knows the end of the speech.
 SINCE_SPEECH_S = 4.5  # The child has heard nothing since then. The end of the turn alone takes 0.6-4.5 s of it (turn_end.WAITS).
+DONE_S = 1.0  # After a finished action, for the model's own sentence.
+SLOW_S = 2.0  # A tool that runs for less may be done by the time the phrase is heard.
 LEAST_S = 2.5  # But most replies begin within two seconds of the end of the turn, and the phrase should stay rare.
 
+# Tools that change something. The others look something up, and after them the model still has to think.
+_ACTS = frozenset("home_control story_tempo tts_voice family_memory voice_profile firmware_update board_show board_keep self_audio_speaker_set_volume "
+                  "self_screen_set_brightness self_screen_set_theme self_microphone_set_sensitivity self_schedule_set self_schedule_clear "
+                  "self_wifi_setup_qr self_bag_light self_bag_play self_bag_select self_bag_rename self_bag_remove_anim self_bag_show_anim "
+                  "self_bag_magic self_bag_magic_cancel self_bag_magic_upload".split())
 
 # On folded text. Only a clear request gets a playful set: "Mesélek valamit: meghalt a kutyám" or "Rajzoltam egyet, de elszakadt" may be sad.
 _REFUSES = re.compile(r"\b(?:ne|nem|nehogy|se|sem|soha|sose|eleg)\b")
@@ -105,6 +117,60 @@ def _delay(conn):
     return max(LEAST_S, SINCE_SPEECH_S - since)
 
 
+def _start(conn, st, delay):
+    """(Re)start the timer of this turn."""
+    if st.get("timer"):
+        st["timer"].cancel()
+    st["timer"] = timer = threading.Timer(delay, copy_context().run, args=(_fire, conn, st))
+    timer.daemon = True
+    timer.start()
+
+
+def _acts(call):
+    name = call.get("name")
+    if name == "home_control":
+        return '"status"' not in str(call.get("arguments"))
+    return name in _ACTS
+
+
+async def during(conn, sid, call, work):
+    """Await the tool, and let the wait for the reply show what is going on."""
+    st = getattr(conn, "_robot_filler", None)
+    if not st or st["sid"] != sid:
+        return await _settled(conn, sid, work)
+    entry = (time.monotonic(), _acts(call))
+    st["running"].append(entry)
+    result = None
+    try:
+        result = await _settled(conn, sid, work)
+        return result
+    finally:
+        st["running"].remove(entry)
+        failed = result is None or result.action in (Action.ERROR, Action.NOTFOUND) or result.result == direct.FAILED
+        if failed:
+            st["sure"] = False
+        elif entry[1]:
+            # A bag says in words why it did not work, so only a plain "true" of the robot is sure.
+            st["acted"], st["sure"] = True, st["sure"] and str(result.result).strip().lower() == "true"
+            if not st["done"] and getattr(conn, "sentence_id", None) == sid:
+                _start(conn, st, DONE_S)
+            await thinking_look.end(conn)
+
+
+async def _settled(conn, sid, work):
+    """A failed tool of a request without the model: the model tells it, instead of the voice reading out an error text."""
+    if not direct.running(conn, sid):
+        return await work
+    try:
+        result = await work
+    except Exception as exc:
+        logger.bind(tag=TAG).warning(f"direct tool failed ({type(exc).__name__})")
+        result = None
+    if result is None or result.action in (Action.ERROR, Action.NOTFOUND):
+        return ActionResponse(Action.REQLLM, direct.FAILED)
+    return result
+
+
 def arm(conn, sentence_id, query="", tale_goes_on=False):
     """Start the filler timer for a new turn. Safe to call for every depth-0 chat()."""
     try:
@@ -114,12 +180,10 @@ def arm(conn, sentence_id, query="", tale_goes_on=False):
             return
         _wrap_queue(conn)
         cancel(conn)
-        st = {"sid": sentence_id, "done": False, "timer": None, "query": query or "", "tale_goes_on": tale_goes_on}
+        st = {"sid": sentence_id, "done": False, "timer": None, "query": query or "", "tale_goes_on": tale_goes_on,
+              "running": [], "acted": False, "sure": True}
         conn._robot_filler = st
-        timer = threading.Timer(_delay(conn), copy_context().run, args=(_fire, conn, st))
-        timer.daemon = True
-        st["timer"] = timer
-        timer.start()
+        _start(conn, st, _delay(conn))
     except Exception as e:  # never break a turn for a filler
         logger.bind(tag=TAG).warning(f"filler arm failed: {e}")
 
@@ -137,7 +201,17 @@ def _fire(conn, st):
     if st["done"]:
         return
     q = conn.tts.tts_text_queue
-    key = _moment(conn, st["query"], st["tale_goes_on"])
+    running = list(st["running"])
+    if acting := [since for since, acts in running if acts]:
+        if (left := SLOW_S - (time.monotonic() - min(acting))) > 0:
+            return _start(conn, st, left)
+        key = "filler.work"
+    elif st["acted"]:
+        key = "filler.done" if st["sure"] else None  # Silence is better than a wrong phrase.
+    else:
+        key = "filler.look" if running else _moment(conn, st["query"], st["tale_goes_on"])
+    if key is None:
+        return
     lines.catalog()  # Read before the lock: the reply must not wait for the file.
     with q._robot_filler_lock:
         if (st["done"] or getattr(conn, "client_abort", False) or getattr(conn, "_humor_closed", False)
