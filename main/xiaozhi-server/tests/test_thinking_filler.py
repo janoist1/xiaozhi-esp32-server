@@ -158,6 +158,62 @@ def test_the_end_of_a_turn_shows_the_picture_of_a_judged_move(judged, shown):
     asyncio.run(run())
 
 
+# --- A bag that does not answer ---------------------------------------------------------------------------------------------
+
+def slow_bag(here, name, before=lambda: None, **change):
+    """What is said when both timers ring while the tool still runs, and then when they ring too late."""
+    timers = []
+
+    def timer(delay, run, args):
+        timers.append((delay, Mock(ring=lambda: run(*args))))
+        return timers[-1][1]
+
+    async def work():
+        before()
+        vars(here).update(change)
+        for _, one in timers[1:]:
+            one.ring()
+        return None
+
+    with patch.object(thinking_filler.threading, "Timer", timer):
+        thinking_filler.arm(here, "s", "Tedd fel az autót!")
+        asyncio.run(thinking_filler.during(here, "s", dict(name=name, arguments="{}"), work()))
+        queue, said = here.tts.tts_text_queue, []
+        while not queue.empty():
+            said.append(queue.get_nowait().content_detail.strip())
+        for _, one in timers[1:]:
+            one.ring()
+    assert queue.empty() and all(one.cancel.called for _, one in timers[1:])
+    return [delay for delay, _ in timers[1:]], said
+
+
+def test_a_bag_that_does_not_answer_is_not_met_with_silence():
+    here = player()
+    delays, said = slow_bag(here, "self_bag_show_anim", lambda: fire_now(here))
+    assert delays == [15.0, 35.0] and len(set(said)) == 3 and set(said[1:]) <= set(lines.catalog()["filler.slow"])
+    assert here._robot_filler["phrase"] == " ".join(said) and here._robot_filler["filler_end"] == len(" ".join(said))
+
+
+def fire_now(here):
+    running = here._robot_filler["running"]
+    entry, running[0] = running[0], (time.monotonic() - 3, True)
+    thinking_filler._fire(here, here._robot_filler)
+    running[0] = entry
+
+
+def test_it_is_said_after_a_sentence_of_the_model_too():
+    here = player()
+    dto = thinking_filler.TTSMessageDTO(sentence_id="s", sentence_type=thinking_filler.SentenceType.MIDDLE,
+                                        content_type=thinking_filler.ContentType.TEXT, content_detail="Jön az autó!")
+    _, said = slow_bag(here, "self_bag_magic", lambda: here.tts.tts_text_queue.put(dto))
+    assert said[0] == "Jön az autó!" and len(said) == 3
+
+
+@pytest.mark.parametrize("name, change", [("self_bag_magic", dict(client_abort=True)), ("self_bag_magic", dict(sentence_id="newer")), ("home_control", {})])
+def test_no_word_about_a_slow_bag(name, change):
+    assert slow_bag(player(), name, **change)[1] == []
+
+
 # --- The eyes ------------------------------------------------------------------------------------------------------------
 
 def test_the_look_lasts_through_the_filler_and_ends_with_the_first_real_sentence():

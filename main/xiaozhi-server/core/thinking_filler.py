@@ -11,6 +11,7 @@ and is never said twice in a conversation: when a set is used up, only the eyes 
 
 Around a tool (during): while it has been running for a while the phrase says that Robi works on it. Once something is done, Robi no longer
 "thinks": the eyes end their look, and a silence of a second gets one short confirmation, but only where the result proves that it worked.
+A bag may keep the robot busy for up to a minute without an answer: then it says that it still works on it (SLOW_BAG_S), whatever was said before.
 
 Off per household / device with features.thinking_filler = false.
 """
@@ -34,6 +35,7 @@ logger = setup_logging()
 DELAY_S = 4.0  # When nobody knows the end of the speech. Else turn_settings.filler_s() counts: 4.5 s without a sound, of which the end of the turn alone takes 0.6-4.5 s.
 DONE_S = 1.0  # After a finished action, for the model's own sentence.
 SLOW_S = 2.0  # A tool that runs for less may be done by the time the phrase is heard.
+SLOW_BAG_S = (15.0, 35.0)  # Since the start of a bag tool that has not answered yet. A new animation usually takes 15-25 s.
 LEAST_S = 2.5  # But most replies begin within two seconds of the end of the turn, and the phrase should stay rare.
 
 # Tools that change something. The others look something up, and after them the model still has to think.
@@ -141,11 +143,14 @@ async def during(conn, sid, call, work):
         return await work
     entry = (time.monotonic(), _acts(call))
     st["running"].append(entry)
+    slow = _watch(conn, st, entry) if str(call.get("name")).startswith("self_bag_") else []
     result = None
     try:
         result = await work
         return result
     finally:
+        for timer in slow:
+            timer.cancel()
         st["running"].remove(entry)
         failed = result is None or result.action in (Action.ERROR, Action.NOTFOUND)
         if failed:
@@ -156,6 +161,24 @@ async def during(conn, sid, call, work):
             if not st["done"] and getattr(conn, "sentence_id", None) == sid:
                 _start(conn, st, DONE_S)
             await thinking_look.end(conn)
+
+
+def _watch(conn, st, entry):
+    timers = [threading.Timer(delay, copy_context().run, args=(_still, conn, st, entry)) for delay in SLOW_BAG_S]
+    for timer in timers:
+        timer.daemon = True
+        timer.start()
+    return timers
+
+
+def _still(conn, st, entry):
+    """The tool has not answered for long. Also after a phrase or a sentence of the model: that was many seconds ago."""
+    lines.catalog()
+    with conn.tts.tts_text_queue._robot_filler_lock:
+        if entry not in st["running"] or not _current(conn, st):
+            return
+        st["done"] = True
+        _say(conn, st, lines.of(conn).once("filler.slow"))
 
 
 def arm(conn, sentence_id, query="", tale_goes_on=False):
@@ -203,22 +226,35 @@ def _fire(conn, st):
         return
     lines.catalog()  # Read before the lock: the reply must not wait for the file.
     with q._robot_filler_lock:
-        if (st["done"] or getattr(conn, "client_abort", False) or getattr(conn, "_humor_closed", False)
-                or getattr(conn, "sentence_id", None) != st["sid"]):
+        if st["done"] or not _current(conn, st):
             return
         st["done"] = True
-        phrase = lines.of(conn).once(key)  # Only now: a phrase nobody hears must not be used up.
-        if not phrase:
-            return
-        turn_record.flag(conn, st["sid"], "filler")  # ai-robot: include interrupted fillers
-        logger.bind(tag=TAG).info(f"thinking filler: {phrase}")
+        _say(conn, st, lines.of(conn).once(key))  # Only now: a phrase nobody hears must not be used up.
+
+
+def _current(conn, st):
+    return not (getattr(conn, "client_abort", False) or getattr(conn, "_humor_closed", False)
+                or getattr(conn, "sentence_id", None) != st["sid"])
+
+
+def _say(conn, st, phrase):
+    """Under the lock of the queue."""
+    if not phrase:
+        return
+    turn_record.flag(conn, st["sid"], "filler")  # ai-robot: include interrupted fillers
+    logger.bind(tag=TAG).info(f"thinking filler: {phrase}")
+    if st.get("phrase"):  # The second one of this turn: both count as nothing said yet (only, thinking_look).
+        st["left"], st["phrase"] = f"{st.get('left', '')} {fold(phrase)}".strip(), f"{st['phrase']} {phrase}"
+        if "filler_end" in st:  # No word of the reply was voiced in between.
+            st["filler_end"] += 1 + len(phrase)
+    else:
         st["left"], st["phrase"] = fold(phrase), phrase
         st["filler_end"] = len(phrase)  # raw TTS buffer offset, before the trailing space
-        q._robot_filler_put(
-            TTSMessageDTO(
-                sentence_id=st["sid"],
-                sentence_type=SentenceType.MIDDLE,
-                content_type=ContentType.TEXT,
-                content_detail=phrase + " ",
-            )
+    conn.tts.tts_text_queue._robot_filler_put(
+        TTSMessageDTO(
+            sentence_id=st["sid"],
+            sentence_type=SentenceType.MIDDLE,
+            content_type=ContentType.TEXT,
+            content_detail=phrase + " ",
         )
+    )

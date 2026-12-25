@@ -234,6 +234,7 @@ robot offers another round.
   drawing need a clear request ("mesélj", "rajzolj", no "nem" or "ne") or a tale that goes on. None is said twice in a
   conversation; when a set is used up, only the eyes show the wait. A phrase claims no result and promises nothing. The general ones are never
   playful: the child may just have said something sad. They stay out of the history and never open a mode.
+  While a bag tool has not answered for 15 s, and again at 35 s, a line of `filler.slow` says that Robi still works on the bag.
 
 Scenarios: `talk_in_*`, `chatty_moves`, `yes_and_no_in_a_game`, `drawings_in_a_row`.
 

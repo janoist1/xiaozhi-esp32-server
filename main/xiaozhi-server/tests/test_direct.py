@@ -336,6 +336,8 @@ def around(name, result, *, arguments="{}", ran=0.0, during=False):
     here, delays, rings = player(), [], []
 
     def timer(delay, run, args):
+        if delay in thinking_filler.SLOW_BAG_S:  # tests/test_thinking_filler.py
+            return Mock()
         delays.append(delay)
         rings.append(lambda: run(*args))
         return Mock()

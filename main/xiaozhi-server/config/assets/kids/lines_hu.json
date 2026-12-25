@@ -779,6 +779,12 @@
    "Csinálom, egy pillanat...",
    "Mindjárt meglesz..."
   ],
+  "filler.slow": [
+   "Még dolgozom a táskán, ez egy kicsit tovább tart...",
+   "Még mindig a táskával foglalkozom...",
+   "A táska most lassan válaszol, de még próbálom...",
+   "Még nem végeztem a táskával, várj egy kicsit..."
+  ],
   "filler.look": [
    "Megnézem, egy pillanat...",
    "Máris nézem...",
