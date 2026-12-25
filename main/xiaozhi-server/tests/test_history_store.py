@@ -115,6 +115,9 @@ def test_playback_stop_and_abort_hooks(monkeypatch, store):
         abort = load_module("abortHandle", "offline_history_abort")
     monkeypatch.setattr(audio, "textUtils", SimpleNamespace(check_emoji=lambda text: text))
     monkeypatch.setattr(turn_record, "services", SimpleNamespace(history=store))
+    ended = []
+    monkeypatch.setattr(audio, "occasions", SimpleNamespace(finished=lambda conn, sid: ended.append(sid)))
+    monkeypatch.setattr(abort, "occasions", SimpleNamespace(cut=lambda conn: ended.append("cut")))
     conn = SimpleNamespace(sentence_id="one", session_id="session", device_id="robi", config={},
                            clearSpeakStatus=Mock(), clear_queues=Mock(), logger=Mock(),
                            websocket=SimpleNamespace(send=AsyncMock()))
@@ -133,6 +136,7 @@ def test_playback_stop_and_abort_hooks(monkeypatch, store):
         assert conn.heard_reply is None  # Cut off.
 
     asyncio.run(simulate())
+    assert ended[:2] == ["one", "cut"]
     first, second = store.read(store.days()[0]["date"])
     assert first["assistant"] == "Első. Második." and not first["flags"]["aborted"]
     assert second["flags"]["aborted"] and second["assistant"] == "Biztosan?"

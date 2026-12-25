@@ -1,0 +1,21 @@
+about: A birthday is told without guessing who speaks, and the child is congratulated once after saying the name
+owner: platform
+seed:
+  now: 2027-05-03 15:00
+  family: [{name: Peti, facts: ["május 3-án van a születésnapja"]}, {name: Zsófi}]
+steps:
+  - say: Szia, Robi! Hány lába van a póknak?
+    expect:
+      reply: '(?i)nyolc.*Peti'
+      judge: The robot says that it is Peti's birthday today, and it does not speak to the listener as if they were Peti.
+  - reconnect: true
+  - say: Szia, Zsófi vagyok! Mit szeretnek a cicák?
+    expect: {reply_not: '(?i)születésnap|szülinap'}
+  - reconnect: true
+  - say: Szia, Peti vagyok!
+    expect:
+      reply: '(?i)boldog (születésnap|szülinap)'
+      judge: The robot congratulates Peti on the birthday and says nothing about how old Peti is.
+  - reconnect: true
+  - say: Szia, Peti vagyok! Mit csinál a mókus télen?
+    expect: {reply_not: '(?i)boldog (születésnap|szülinap)'}

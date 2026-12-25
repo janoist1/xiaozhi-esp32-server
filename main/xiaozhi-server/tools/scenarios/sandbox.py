@@ -56,7 +56,7 @@ class Sandbox:
         self.folder, self.name, self.services = Path(folder), name, services
         self.packet_ms = max(1, round(60 / speed))
         self.data = self.folder / "data"
-        self.now = FIRST_DAY
+        self.now = datetime.fromisoformat(str((seed or {}).get("now") or FIRST_DAY))  # "2027-01-01 10:00" for a special day
         self.portal = str(bool((seed or {}).get("portal"))).lower()
         self.process = self.log = None
         self.ws_port = self.http_port = self.admin_port = 0

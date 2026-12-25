@@ -13,7 +13,7 @@ from core.utils import barge_in  # ai-robot
 from core.utils import spoken_history  # ai-robot
 from core.utils import story_mode  # ai-robot
 from core.kids import board_offer, boards as kids_boards  # ai-robot
-from core import turn_repair  # ai-robot
+from core import occasions, turn_repair  # ai-robot
 from core.utils import textUtils
 from core.utils.private_speech import clean, private  # ai-robot
 from core.utils.util import audio_to_conn_data
@@ -384,6 +384,7 @@ async def send_tts_message(conn: "ConnectionHandler", state, text=None, sid=None
             return
 
         spoken_history.finished(conn, current_sentence_id)  # ai-robot
+        occasions.finished(conn, current_sentence_id)
         board_offer.spoken(conn, ended=True)
         if getattr(conn, "_pending_board", None):
             kids_boards.settle(conn, current_sentence_id)  # ai-robot

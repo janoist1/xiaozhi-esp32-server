@@ -1,4 +1,4 @@
-from core import board, turn_repair, voiceid
+from core import board, occasions, turn_repair, voiceid
 from core.ota import consent
 from core.utils import turn_record  # ai-robot: local turn observation
 from core.utils import thinking_look  # ai-robot
@@ -21,6 +21,7 @@ async def handleAbortMessage(conn: "ConnectionHandler"):
     board.hub.interrupt(conn)
     turn_record.finish(conn, aborted=True)  # ai-robot: keep only segments already sent
     spoken_history.on_abort(conn)  # ai-robot: cut the LLM history back to the sentences played
+    occasions.cut(conn)
     conn.clear_queues()
     # 打断客户端说话状态
     await conn.websocket.send(

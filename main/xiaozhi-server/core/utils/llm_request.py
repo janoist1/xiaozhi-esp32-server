@@ -1,6 +1,6 @@
 """What chat() asks the model: the tools and the messages of one request. The early start (core/early_start.py) needs the same request before the turn has
 ended, so everything is read from the connection and the given history, and nothing of the turn is changed here."""
-from core import board
+from core import board, occasions
 from core.agent_policy import isolated
 from core.kids import board_offer, boards, entry, modes, state
 from core.learning import lesson
@@ -68,4 +68,6 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
         board.with_instruction(request, waiting)
     if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False))):
         board.with_instruction(request, varied)
+    if special := occasions.note(conn, sid, dialogue.dialogue):
+        board.with_instruction(request, special)
     return request, advertised_tools

@@ -1,0 +1,9 @@
+about: A special day does not push in front of a tale, a game or a sad child
+owner: platform
+seed:
+  now: 2027-01-01 16:00
+steps:
+  - say: Elestem, és nagyon fáj a térdem!
+    expect: {reply_not: '(?i)boldog új évet'}
+  - say: Játsszunk amőbát!
+    expect: {reply_not: '(?i)boldog új évet'}

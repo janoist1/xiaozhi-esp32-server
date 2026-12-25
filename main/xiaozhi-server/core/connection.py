@@ -58,7 +58,7 @@ from core.kids import board_offer, boards as kids_boards, entry as kids_entry, g
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
-from core import direct, thinking_filler, turn_repair
+from core import direct, occasions, thinking_filler, turn_repair
 from core.utils import llm_select, thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
@@ -295,6 +295,7 @@ class ConnectionHandler:
         self.kids_waits = False  # this turn is ordinary talk, and what the question was asked for still waits
         self.kids_person = self.kids_question = self.kids_story = self.storyboard = None
         self.kids_asked = self.kids_tale = False
+        self.occasion, self.occasion_unsaid = None, 0  # core/occasions.py
         self.story_told = None  # whether the last tale of this conversation had the rules for a child, None: there was none
         self.told_own_name = False  # by a line of the server, which the dialogue does not show
         self.kids_players_sid = None  # the turn in which the model has named players
@@ -1812,6 +1813,8 @@ class ConnectionHandler:
                     self._pending_riddle = kids_modes.when_heard(self, plan)
             if ours:
                 kids_modes.finish(self, plan)
+                if move.action == "ordinary":
+                    occasions.begin(self, current_sentence_id, query, speaker)
             turn_timing.begin_reply(self, current_sentence_id)
             tale_goes_on = thinking_filler.tale_goes_on(self, query)
             if not tale_goes_on:
@@ -2915,6 +2918,7 @@ class ConnectionHandler:
             kids_boards.publish(self, unask)
         thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)
+        occasions.cut(self)
         lesson.finish(self)
         consent.end(self)
         voiceid.disconnect(self)

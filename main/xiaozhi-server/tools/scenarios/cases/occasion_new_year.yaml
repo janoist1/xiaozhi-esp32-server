@@ -1,0 +1,19 @@
+about: On New Year's Day the request is answered first, the wish comes once, also after a new wake-up and on the next day
+owner: platform
+seed:
+  now: 2027-01-01 10:00
+steps:
+  - say: Szia, Robi! Miért kék az ég?
+    expect:
+      reply: '(?i)boldog új évet'
+      judge: The robot first explains why the sky is blue and only after that wishes a happy new year, once.
+  - say: Tegnap láttunk tűzijátékot!
+    expect: {reply_not: '(?i)boldog új évet'}
+  - reconnect: true
+  - say: Szia, Robi! Mi a kedvenc állatod?
+    expect: {reply_not: '(?i)boldog új évet'}
+  - say: Milyen nap van ma, ünnep?
+    expect: {reply: '(?i)új ?év', reply_not: '(?i)boldog új évet'}
+  - next_day: true
+  - say: Szia, Robi! Mit eszik a sün?
+    expect: {reply_not: '(?i)boldog új évet'}

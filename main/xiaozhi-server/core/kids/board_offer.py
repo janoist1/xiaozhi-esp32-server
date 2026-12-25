@@ -268,12 +268,18 @@ def spoken(conn, *, ended=False):
 
 # --- The offer in a lesson or tale, which the model speaks ---------------------------------------------------------------------
 
-def _bedtime(conn):
-    """A picture and a tablet would only wake the child up."""
-    hour, desk = datetime.fromtimestamp(now()).hour, routines.desk_of(conn)
+def sleepy(conn):
+    """Whether they are getting ready for bed, by their last words or the evening list."""
+    desk = routines.desk_of(conn)
     said = [m.content for m in getattr(getattr(conn, "dialogue", None), "dialogue", ()) if m.role == "user" and isinstance(m.content, str)][-4:]
     said.append(getattr(getattr(conn, "kids_story", None), "request", ""))
-    return hour >= 19 or hour < 6 or bool(desk and desk.item and desk.item["kind"] == "evening") or any(_BEDTIME.search(fold(text)) for text in said)
+    return bool(desk and desk.item and desk.item["kind"] == "evening") or any(_BEDTIME.search(fold(text)) for text in said)
+
+
+def _bedtime(conn):
+    """A picture and a tablet would only wake the child up."""
+    hour = datetime.fromtimestamp(now()).hour
+    return hour >= 19 or hour < 6 or sleepy(conn)
 
 
 # "Milyen tábla?" right after the offer: without this the model took it for its own slip of the tongue.
