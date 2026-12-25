@@ -33,15 +33,26 @@ Scene and replay data stay in memory (the requests to the model, which name them
 
 ## Voice and wire contract
 
-An isolated robot needs an explicit `board_show` entry in its device's `grants` list in `households.yaml`. With function calling enabled, the server includes the tool and the dynamic prompt instruction only when the robot has permission and a viewer is connected.
+An isolated robot needs an explicit `board_show` entry in its device's `grants` list in `households.yaml`. With function calling enabled, the server includes the tool and its instruction only when the robot has permission and the board is open. While it is not, one short fixed text in the layer Home tells the model so (`board_offer.closed`), for robots that have a valid link and the grant.
 
 `board_show({"ops":[{"op":"clear"},{"op":"text","id":"title","text":"Törtek"}]})` accepts only operations. The authenticated robot connection starts a board session and supplies the device and turn. The tool queues a validated batch without waiting for paint. A spoken preamble yields RECORD. A silent call, unavailable viewer, invalid batch or busy board yields REQLLM. A batch that is ready before the first sound of its reply waits for that sound; if the reply is cut off first, it is dropped.
 
-Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only viewer messages are `{"v":1,"resume":0}` (or the last applied sequence) and `{"v":1,"ack":1}` after paint. Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
+Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The viewer messages are `{"v":1,"resume":0}` (or the last applied sequence), `{"v":1,"ack":1}` after paint, a tapped chess move, and `{"v":1,"seen":0}` or `{"v":1,"seen":1}` (next section). Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
 
 A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. Page loads and WebSocket upgrades share a limit of 16 pending initial link checks. Excess requests and checks that exceed five seconds receive HTTP 503. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Each link also allows ten resumes per rolling minute across reconnects. Excess resumes close the socket with code 4008. Upgrades, sends, pings, pongs and explicit closes each have a five-second deadline.
 
 Supported operations are clear, text, markdown, math, shape, svg, diagram, image, draw, quiz, grid and highlight. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`, and optionally `headers: true`: letters above and numbers on the left, and cells that are not marked stay empty. `cells` still holds their names (A1, B1, ...), because a page opened before the update ignores the field and shows them. Only the server's games use a grid, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. An `image` is one of the ready pictures in `core/board/art/`; a picture has no parts to highlight.
+
+## Open means visible
+
+The server announces with `data-seen="1"` on `<body>` that it understands `seen`. A page sends `{"v":1,"seen":0}` when it goes out of sight (`visibilitychange`) and `{"v":1,"seen":1}`
+when it comes back. After it connects or reconnects while hidden, it sends `seen: 0` at once, before `resume`: a page that says so first within 3 s was never open. A page
+that never sends it counts as visible. More than four such messages a second or 60 a minute close the socket with code 4008.
+
+- `hub.connected()` (`boards.connected(conn)`): somebody can see the board, on any device. It decides what the robot says, which tools the model gets, and what may begin.
+  A page counts as open for 3 more seconds after it was hidden.
+- `hub.attached()` (`boards.attached(conn)`): any page is there. It decides what is drawn: a hidden page gets every frame, so it is right when it comes back.
+- A page that comes back is a board that opens: what waited for it begins.
 
 ## Pictures
 

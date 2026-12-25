@@ -1,4 +1,4 @@
-"""The board for a family that has not opened it: who needs it, one offer a day, and a game or timer that waits until it opens.
+"""The board for a family that has not opened it: who needs it, what the model knows, one offer a day, and what waits until it opens (a game, a timer, a View).
 
 What a conversation knows lives in conn.kids_board. The day of the last offer and a "Ne ajánlgasd!" are kept per robot in kids_board.json. An offer
 counts only when it was heard, and nothing here runs while a board is open."""
@@ -23,12 +23,14 @@ log = logging.getLogger(__name__)
 NONE, OPTIONAL, REQUIRED = "none", "optional", "required"
 SOLVED, TALE_END = "once something is solved or new", "end of the tale"
 LONG_TIMER = "timer over 3 minutes"
+CHESS = "chess"
 NEEDS = {  # mode -> (how much it needs the board, where the offer stands). KIDS_MODES.md has the same table.
     "joke": (NONE, None),
     "riddle": (OPTIONAL, SOLVED), "quiz": (OPTIONAL, SOLVED), games.WORD: (OPTIONAL, SOLVED), "language": (OPTIONAL, SOLVED), "learning": (OPTIONAL, SOLVED),
     "story": (OPTIONAL, TALE_END),
     "routine": (OPTIONAL, None), "timer": (OPTIONAL, None),
     games.MEMORY: (REQUIRED, None), games.TICTACTOE: (REQUIRED, None), LONG_TIMER: (REQUIRED, None),
+    CHESS: (REQUIRED, None),  # or by voice, if the child wants that: chess.on_board()
 }
 WAIT = 180  # seconds a game or timer waits for the board
 _FILE = "kids_board.json"
@@ -49,7 +51,7 @@ _STOPS_THIS = re.compile(r"(?:(?:tobbet|tobbszor) )?ne ajanl(?:gasd|gassad|d)(?:
 _YES = re.compile(r"(?:na )?igen(?: (?:igen|persze|jo|kerem|kerjuk|kerek|kerunk|szeretnem|szeretnenk|johet|mehet))*")
 # While a game waits for the board every no and every other plan ends the waiting. A lost wish costs one more sentence; a game nobody waits for must
 # never start. Not a no: asking the robot to wait (left out before the rest is judged), and a board that does not open.
-_PLAYS = r"(?:kell|ker(?!es)|akar|szeretn|jat(?:sz|ssz)|memori|amob|idozit|var|kezd|indit)\w*"
+_PLAYS = r"(?:kell|ker(?!es)|akar|szeretn|jat(?:sz|ssz)|memori|amob|sakk|idozit|var|kezd|indit)\w*"
 _WAITS = re.compile(rf"(?<!ne )\bvarj\w*|\bmeg nem\b(?! {_PLAYS})|\bne menj\w*|\bne (?:\w+ ){{1,3}}nelkul(?:em|unk)\b|\bhogy(?:an)? kell\b")
 _NO = re.compile(r"\b(?:nem|ne|se|sem)\b")
 _TROUBLE = re.compile(r"\b(?:tud\w*|talal\w*|lat\w*|nyil\w*|nyit\w*|mukod\w*|megy|tolt\w*|jon be|kapcsol\w*)\b")
@@ -59,16 +61,28 @@ _ENDS = re.compile(rf"^(?=.*{_NO.pattern}).*\b{_PLAYS}|^(?!.*\b(?:tablet|telefon
 _INSISTS = re.compile(r"(?: *\b(?:en|mi|inkabb|hanem|csak|szeretnek|szeretnenk|kerek|kerunk|akarok|akarunk|jatsszunk|jatszani|a|az)\b)* *")
 _ONLY_NO = re.compile(r"(?:(?:na|jo|akkor|inkabb|de|nem|ne|se|sem|megse|megsem|mindegy|hagyjuk|hagyd|abba|abbahagyjuk|unom|unjuk|erdekes|eleg|a|az|azt|ezt|jatek|jatekot|kell|kerem|kerek"
                       r"|kerjuk|kerunk|akarok|akarunk|akarom|szeretnek|szeretnenk|kedvem|nincs|hozza|jatszani|jatszom|jatszunk|jatsszunk|jatsszuk|memoria|memoriat|memoriazni|memoriazzunk"
-                      r"|amoba|amobat|amobazni|amobazzunk|tobbet)(?: |$))+")
+                      r"|amoba|amobat|amobazni|amobazzunk|sakk|sakkot|sakkozni|sakkozom|sakkozzunk|tobbet)(?: |$))+")
 _NOTHING = frozenset("wait unclear quiz_wait quiz_unclear game_wait game_unclear ordinary game_talk".split())  # moves that make nothing of the sentence
 _AGREES = frozenset("merj merjel annyit inditsd inditsuk indulhat harom perc percet rendben".split())
 _BEDTIME = re.compile(r"\b(?:esti|elalv\w*|elalsz\w*|elalud\w*|alvas\w*|alud\w*|aludj\w*|lefekv\w*|lefeksz\w*|fekves\w*|altato\w*|almos\w*|jo ?ejszak\w*|agyba\w*)")
 
 
+class View:
+    """Anything else that needs the board and starts by itself when it opens, such as a game of chess. A tool or mode with a view of its own makes a subclass
+    and an entry in NEEDS with the line board.need.<mode> (and board.instead.<mode>, if something goes without the board). When boards.connected() is
+    false, it answers with view_needs() instead of beginning."""
+    mode = ""
+    game = False  # whether a bare no gets the goodbye of the games
+
+    def begin(self, conn):
+        """(text, what its first sound does, picture or None), or None when it is out of date. On the event loop, so nothing here may wait."""
+        raise NotImplementedError
+
+
 @dataclass(frozen=True)
 class Wish:
     """What starts by itself when the board opens."""
-    what: object  # games.Request or routines.Timer
+    what: object  # games.Request, routines.Timer or a View
     ends: float
 
 
@@ -95,6 +109,7 @@ class Talk:
     hold: float = 0.0        # The game or timer is being announced; not again before this,
     tries: int = 0           # and not for ever.
     nudged: float = 0.0      # when the waiting robot last got a message
+    by_voice: bool = False   # They want to play chess without the board.
 
 
 def of(conn):
@@ -162,8 +177,21 @@ def may_offer(conn):
 
 
 def open_board(conn):
-    """How the family opens the board. The step with the QR code will replace this."""
+    """How the family opens the board. The step with the QR code will replace this and the wording in closed()."""
     return lines.of(conn).say("board.open")
+
+
+# It lies in the layer Home (docs/PROMPT_LAYERS.md), so it has to stay the same, word for word, as long as the board is closed.
+_CLOSED = ('The picture board (a tábla) is not open now, so you cannot show or draw anything on it and never claim to. If they ask about it, say that it is not open, and how to open it: '
+           '"{how}" Never mention a link. If they want a drawing or a picture and name no bag, say kindly that the board has to be opened for that, and offer no bag instead. '
+           "Games start as always: the server asks for the board when one needs it.")
+
+
+def closed(conn):
+    """What the model knows while the board is not open, or "": for a robot without a board nothing changes."""
+    if not kids.enabled(conn) or _public(conn) or boards.connected(conn) or not linked(conn):
+        return ""
+    return _CLOSED.format(how=lines.catalog()["board.open"][0])
 
 
 # --- The offer in a reply of the server --------------------------------------------------------------------------------------
@@ -245,7 +273,10 @@ def reply(conn, sid, move, commit, text, viewer, *, before=None, by_model=False)
 def arm(conn, made, *, shown=False):
     """Under the turn lock, together with the reply. shown: its picture goes to an open board."""
     if made:
-        of(conn).reply, of(conn).behind = made, _held(conn)
+        talk = of(conn)
+        talk.reply = made
+        if not boards.attached(conn):  # A page out of sight misses nothing from now on.
+            talk.behind = _held(conn)
     elif shown and getattr(conn, "kids_board", None):
         conn.kids_board.behind = None
 
@@ -434,20 +465,26 @@ def waiting(conn):
     return wish if wish and now() < wish.ends else None
 
 
+def _game(what):
+    return isinstance(what, games.Request) or isinstance(what, View) and what.game
+
+
 def _same(wish, what):
+    if isinstance(what, View):
+        return isinstance(wish.what, View) and wish.what.mode == what.mode
     if isinstance(what, games.Request) and isinstance(wish.what, games.Request):
         return wish.what.wanted == what.wanted
     return isinstance(what, routines.Timer) and isinstance(wish.what, routines.Timer) and wish.what.seconds == what.seconds
 
 
-def _explain(conn, what, need, instead):
+def _explain(conn, what, need, instead=None):
     """(text, whether it offers what goes without a board)"""
     say, wish = lines.of(conn).say, waiting(conn)
     if not linked(conn):
-        return _join(say(need), say("board.unset"), say(instead)), True
+        return _join(say(need), say("board.unset"), instead and say(instead)), True
     if wish and _same(wish, what):
         return say("board.need.again"), False
-    return _join(say(need), open_board(conn), say(instead)), True
+    return _join(say(need), open_board(conn), instead and say(instead)), True
 
 
 def _wait_for(conn, what):
@@ -476,6 +513,13 @@ def timer_needs(conn, timer):
         _wait_for(conn, timer)
         of(conn).instead = (getattr(conn, "sentence_id", None) or "") if offers else ""
     return routines.Step(text, apply, note="timer_board")
+
+
+def view_needs(conn, view):
+    """The Step instead of a View that cannot be seen now. Its apply belongs to the first sound: from then on the view waits for the board."""
+    instead = f"board.instead.{view.mode}"
+    text, _ = _explain(conn, view, f"board.need.{view.mode}", instead if instead in lines.catalog() else None)
+    return routines.Step(text, lambda: _wait_for(conn, view), note=f"{view.mode}_board")
 
 
 def when_heard(conn, move, activate):
@@ -511,7 +555,7 @@ def _turns_away(conn, plan, wish):
         return plan.routine.note in ("routine_start", "routine_stop", "timer_stop") or plan.routine.note == "timer" and plan.routine.apply is not None
     if move.action in ("ordinary", "game_talk"):
         lesson = getattr(conn, "lesson", None)
-        return bool(plan.story or plan.tale or getattr(conn, "story_active", False) or lesson and (isinstance(wish.what, games.Request) or lesson.turns <= 1))
+        return bool(plan.story or plan.tale or getattr(conn, "story_active", False) or lesson and (_game(wish.what) or lesson.turns <= 1))
     if move.action == "ask_age":
         return not (asks and asks.mode == "game" and _same(wish, games.Request(wanted=asks.request)))
     if move.action == "game_ask" and plan.group and plan.group.mode:  # The group is asked for a name or an age before it plays.
@@ -536,7 +580,7 @@ def refused(conn, plan, text):
     if not (_ENDS.search(words) or _NO.search(words) and not _TROUBLE.search(words) or humor.ended(words)):  # "Még nem." declines nothing.
         return replace(plan, move=humor.RiddleMove("ordinary")) if not words and plan.move.text == games.ANOTHER_TIME else plan
     last = conn.kids_board.explained == (getattr(conn, "previous_sentence_id", None) or "")  # Else it answers what was asked since, "Biztosan töröljem?".
-    if last and isinstance(wish.what, games.Request) and plan.move.action == "ordinary" and not plan.story and _ONLY_NO.fullmatch(_said(text)):
+    if last and _game(wish.what) and plan.move.action == "ordinary" and not plan.story and _ONLY_NO.fullmatch(_said(text)):
         plan = replace(plan, move=humor.RiddleMove("game_end", games.ANOTHER_TIME))
     return replace(plan, unwish=True)
 
@@ -580,7 +624,7 @@ async def _begin(conn, talk):
     from core.kids import modes, state
 
     wish = talk.wish
-    if talk.tries >= 2 or isinstance(wish.what, games.Request) and (state.open_game(conn) or getattr(conn, "lesson", None) or getattr(conn, "story_active", False)):
+    if talk.tries >= 2 or not isinstance(wish.what, routines.Timer) and (state.open_game(conn) or getattr(conn, "lesson", None) or getattr(conn, "story_active", False)):
         talk.wish = None  # Never heard, or something else is on.
         return
     talk.hold, talk.tries = now() + 10, talk.tries + 1
@@ -588,6 +632,11 @@ async def _begin(conn, talk):
     if isinstance(wish.what, routines.Timer):
         step = routines.set_timer(conn, wish.what)
         text, activate, picture = step.text, step.apply, step.scene
+    elif isinstance(wish.what, View):
+        if not (begun := wish.what.begin(conn)):
+            talk.wish = None
+            return
+        text, activate, picture = begun
     else:
         plan = group.enter(conn, services, humor.RiddleMove("game", game=wish.what), "game", "") or modes.Plan(humor.RiddleMove("game", game=wish.what))
         move, commit = games.start(conn, plan.move.game, True)

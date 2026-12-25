@@ -66,7 +66,7 @@ def whole(move):
     return f"{NAMES[move['piece']].capitalize()} {FILES[a]} {OFF[int(b)]} {FILES[c]} {ONTO[int(d)]}."
 
 
-BEGIN = {"": "Sakkozzunk{}!", "tanuló": "Tanítsál sakkozni{}!", "dumás": "Sakkozzunk dumás módban{}!"}
+BEGIN = {"": "Sakkozzunk tábla nélkül{}!", "tanuló": "Tanítsál sakkozni tábla nélkül{}!", "dumás": "Sakkozzunk tábla nélkül, dumás módban{}!"}  # With an open board this changes nothing.
 MOST = {"tanuló": 3, "dumás": 4}  # sentences with a move, "Sakk!" among them
 
 

@@ -1,0 +1,10 @@
+about: Whoever wants to play chess without the board can, and it is not asked for again
+owner: chess
+seed: {chess: true}   # needs CHESS_URL, see SCENARIO_TESTS.md
+steps:
+  - say: Sakkozzunk!
+    expect: {model_calls: 0, says: board.need.chess}
+  - say: Nem baj, játsszunk fejben!
+    expect: {model_calls: 0, says: chess.start.white, item: chess}
+  - open_board: true
+    expect: {model_calls: 0, words: 0, board: {chess: 1}}

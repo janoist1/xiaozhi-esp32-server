@@ -35,6 +35,7 @@ DRAWING = (
 KEEP = "board_keep"
 TOOLS = ("board_show", KEEP)  # Offered together, only while somebody has the board open.
 UNSCOPED = ("legacy", "", "")
+SHORT_HIDE = 3  # s a page may be out of sight and still count as open
 
 
 def assignment(scope):
@@ -80,6 +81,9 @@ class Viewer:
         self.last_resume = time.monotonic()
         self.taps, self.tapped = Rate(2, 60), 0  # A page that sends more is out of order, and its socket is closed.
         self.sent = ""  # the last frame that went to this page
+        self.opened, self.told = time.monotonic(), False  # told: whether the page has ever said if it can be seen
+        self.hidden_from = None  # when it stops counting as visible. A page that never says anything about it is visible.
+        self.looks = Rate(4, 60)
 
     def allow_resume(self):
         now = time.monotonic()
@@ -88,6 +92,23 @@ class Viewer:
         if self.credit < 1:
             return False
         self.credit -= 1
+        return True
+
+    @property
+    def visible(self):
+        since = self.hidden_from  # Once: a worker asks while the loop may change it.
+        return since is None or time.monotonic() < since
+
+    def in_sight(self, yes):
+        """The page came into sight or went out of it. False: it says so too often, and its socket is closed."""
+        if not self.looks.allow():
+            return False
+        now = time.monotonic()
+        if yes:
+            self.hidden_from = None
+        elif self.hidden_from is None:  # A page that was opened or has reconnected out of sight was never seen.
+            self.hidden_from = now + SHORT_HIDE if self.told or now - self.opened >= SHORT_HIDE else now
+        self.told = True
         return True
 
     def allow_tap(self):
@@ -334,10 +355,18 @@ class Hub:
             board.revoke()
             board.reset(conn.session_id)
 
-    def connected(self, device, scope=None):
-        # Also queried by the chat worker when assembling the dynamic prompt.
+    def _pages(self, device, scope):
+        # Also queried by the chat worker when assembling the prompt, hence the copy.
         board = self.boards.get(normalize(device))
-        return bool(board and board.binding == assignment(scope) and not board.revoked and board.viewers)
+        return tuple(board.viewers) if board and board.binding == assignment(scope) and not board.revoked else ()
+
+    def connected(self, device, scope=None):
+        """Whether the board is open: somebody can see it."""
+        return any(viewer.visible for viewer in self._pages(device, scope))
+
+    def attached(self, device, scope=None):
+        """Whether any page is there, perhaps out of sight. It gets every picture, so that it is right when it comes back."""
+        return bool(self._pages(device, scope))
 
 
 hub = Hub()
@@ -372,7 +401,7 @@ def report_input(call):
 
 
 INSTRUCTION = (
-    "A picture board is connected right now and the user can see it. Use board_show for explanations, diagrams, math and quizzes. "
+    "A picture board (a tábla) is open right now and the user can see it; if they ask whether it is open or whether you see it, say yes. Use board_show for explanations, diagrams, math and quizzes. "
     "Say a short sentence first, then call board_show in the same response. Keep speech self-contained. "
     'You can draw on it: any wish for a drawing or a picture ("rajzolj...", "rajzolsz...?", "rajzolj valamit") means this board unless a bag is named, '
     "so call board_show in this same response with one draw op, never shapes. For a drawing never say that you cannot draw, never only describe it, "

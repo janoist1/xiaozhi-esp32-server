@@ -174,6 +174,10 @@ class BoardViewer:
                 self.robot.turn.frames.append((round(self.robot.turn.speech_s, 1), self.items()))
                 await ws.send(json.dumps({"v": 1, "ack": frame["seq"]}))
 
+    async def seen(self, yes):
+        """The page came into sight or went out of it, as the page sends it."""
+        await self.ws.send(json.dumps({"v": 1, "seen": int(yes)}))
+
     async def tap(self, uci, n, pos):
         """A move in the game of chess on the board, as the page sends it."""
         await self.ws.send(json.dumps({"v": 1, "tap": uci, "n": n, "pos": pos}, separators=(",", ":")))

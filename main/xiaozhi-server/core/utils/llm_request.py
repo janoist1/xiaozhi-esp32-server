@@ -58,6 +58,8 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=No
                 board.with_instruction(request, drawn.strip())
     else:
         request = board.without_board_calls(request)
+        if closed := board_offer.closed(conn):
+            board.with_layer(request, closed)
     if playing := state.block(conn):
         board.with_instruction(request, playing)
     else:

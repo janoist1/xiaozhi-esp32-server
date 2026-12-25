@@ -1127,7 +1127,7 @@ def titled(conn, plan, ops):
     title = f"{memory} – {group.player.name}" if group and group.ready else memory
     if ops:
         return [dict(op, text=title) if op.get("id") == "title" and op.get("text") == memory else op for op in ops]
-    if plan.group is not None and plan.move.action == "game_wait" and isinstance(game, games.Memory) and boards.connected(conn):
+    if plan.group is not None and plan.move.action == "game_wait" and isinstance(game, games.Memory) and boards.attached(conn):
         return [{"op": "text", "id": "title", "text": title}]  # Somebody has left, and the cards stay as they are.
     return ops
 

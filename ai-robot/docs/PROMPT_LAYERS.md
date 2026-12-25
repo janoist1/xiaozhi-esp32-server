@@ -6,7 +6,7 @@ changed word is read, and paid for, anew.
 | Layer | Contents | Changes | Kept by the provider |
 | --- | --- | --- | --- |
 | **Character** (Jellem) | rules, personality, tools, two examples of a reply | with a new version | 1 hour |
-| **Home** (Otthon) | the people of the home, memories, the board's instruction and tools while one is open | about daily | 1 hour |
+| **Home** (Otthon) | the people of the home, memories, the board's instruction and tools while one is open, else one fixed text that it is not | about daily | 1 hour |
 | **Talk** (Beszélgetés) | what was said in this conversation | grows at its end only | 5 minutes |
 | **Moment** (Pillanat) | time and date, the mode in play, notes for this one answer, the sentence to answer | in every turn | never |
 
@@ -22,6 +22,8 @@ changed word is read, and paid for, anew.
 2. What was said is never rewritten later; the talk only grows.
 3. A tool that comes and goes belongs to Home (today those whose names begin with `board_`). Taking a lasting tool out for one answer is dear: it happens only after a refused move and before a tale.
 4. A new note for one answer goes into Moment, short.
+5. What the model knows about a closed board (`board_offer.closed`) lies in Home, where the instruction of an open one would be. It must stay the same word for word, so it never uses the changing
+   wordings of `lines_hu.json`. Opening, closing or hiding the board writes Home anew.
 
 While the robot is quiet the gateway reads the first two layers again every 50 minutes, for ten hours, so that the next talk finds them.
 

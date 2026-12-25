@@ -1,0 +1,8 @@
+about: Asked about the board while it is open, Robi says that it is open
+owner: kids-modes
+board: true
+steps:
+  - say: Nyitva van a tábla?
+    expect: {tools_not: start_mode, judge: 'Does the robot say that the board is open?'}
+  - say: Látod a táblát?
+    expect: {tools_not: start_mode, judge: 'Does the robot say yes, in any words, that the board is there or open?'}

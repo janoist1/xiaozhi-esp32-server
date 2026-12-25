@@ -407,7 +407,7 @@ async def unasked(conn, text, heard, scene=None, begins=None):
             conn._pending_riddle = heard
             if begins:
                 begins(sid)
-            if scene and boards.connected(conn):
+            if scene and boards.attached(conn):
                 conn._pending_board = (sid, scene)
     await follow_up.speak(conn, text, prepare)
 
@@ -470,7 +470,7 @@ def _show(conn, desk):
     """Waking the robot clears the board. Put our picture back once per conversation."""
     if desk.shown == conn.session_id:
         return
-    if desk.shown is not None and boards.connected(conn):
+    if desk.shown is not None and boards.attached(conn):
         boards.publish(conn, ops(desk))
     desk.shown = conn.session_id
 
@@ -479,7 +479,7 @@ def leaving(conn):
     """The robot falls asleep: whatever is on the board, a running timer must be seen and heard there."""
     try:
         desk = desk_of(conn) if _desks else None
-        if desk and desk.timer and desk.timer.ends > now() and boards.connected(conn):
+        if desk and desk.timer and desk.timer.ends > now() and boards.attached(conn):
             boards.publish(conn, ops(replace(desk, item=None)))
     except Exception as exc:
         library.log.warning("Timer not shown (%s)", type(exc).__name__)

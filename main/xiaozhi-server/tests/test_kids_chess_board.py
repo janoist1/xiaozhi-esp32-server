@@ -832,3 +832,35 @@ def test_facts_of_another_shape_are_no_facts(table):  # noqa: F811
     table.service.found = {**FACTS, "pieces": [{"piece": "q"}]}
     table("Szerinted ki áll jobban?", "Nem tudom.")
     assert table.real.chess_facts[1] is None
+
+
+def test_a_game_that_waited_begins_on_the_page_that_opens(room, monkeypatch):
+    """The announcement goes through the real unasked(); only the voice is missing."""
+    async def speak(real, text, prepare):
+        real.sentence_id, real.client_abort = "own", False
+        prepare("own")
+        real._finish_riddle_start("own", heard=True)
+        said.append(text)
+    said = []
+    monkeypatch.setattr(routines.follow_up, "speak", speak)
+
+    async def body(room):
+        await links.token("robot")
+        room.service.plays[:] = ["e7e5"]
+        assert has(await room.say("Sakkozzunk!"), "board.need.chess") and room.real.active_riddle is None
+        await board_offer.check(room.real, False)
+        assert not said
+        page = await room.open()
+        while not board.hub.connected("robot"):
+            await asyncio.sleep(0.01)
+        room.real.client_have_voice = room.real.client_is_speaking = False
+        room.real._history_turn = None
+        await board_offer.check(room.real, False)
+        assert has(said[0], "chess.start.white")
+        await page.until(lambda op: op and op["n"] == 0 and op["legal"])
+        await page.ws.send_str('{"v":1,"seen":0}')  # Out of sight, it still follows the game.
+        while board.hub.connected("robot"):
+            await asyncio.sleep(0.01)
+        assert "e5-re" in await room.say("Gyalog e négy!", "-")
+        await page.until(lambda op: op and op["n"] == 2)
+    room(body)

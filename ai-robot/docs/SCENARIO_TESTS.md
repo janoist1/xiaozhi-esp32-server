@@ -34,7 +34,7 @@ listens on 127.0.0.1 and cannot connect anywhere else. Its data folder is new an
 The chess service is a program of its own (`mikrobi-chess`, on this Mac only). Cases with `seed: {chess: true}` play against the real one:
 
 ```bash
-CHESS_URL=http://127.0.0.1:8391 tools/scenarios/run.sh chess_first_moves
+CHESS_URL=http://127.0.0.1:8391 tools/scenarios/run.sh chess_first_moves chess_needs_board chess_without_board
 CHESS_URL=http://127.0.0.1:8391 python -m pytest tests/test_chess_service.py   # the recorded answers of the unit tests against the real service
 ```
 
@@ -84,6 +84,8 @@ steps:
   - next_day: true           # the server restarts at 9:00 the next day and writes its own summary of the day before
   - reconnect: true          # a new conversation on the same day
   - close_board: true        # the board page is closed
+  - hide_board: true         # the page goes out of sight and stays connected; after a few seconds it counts as closed
+  - show_board: true         # it comes back, and the robot listens as after open_board
   - open_board: true         # it is opened, and the robot listens in silence for up to 5 s: the checks look at what it says or draws by itself
   - wait: true               # the robot listens in silence for up to 5 s, as after open_board: for what it says after its own turn
   - say: Mesélj egy mesét!
