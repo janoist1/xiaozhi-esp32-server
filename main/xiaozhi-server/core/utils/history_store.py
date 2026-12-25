@@ -63,6 +63,7 @@ class HistoryStore:
         self.prompts = PromptLog(self.root, options, scoped=bool(config.get("_scope_root")))
         self.lock = threading.RLock()
         self.index = {}
+        self.digests = {}
         self.pending = queue.Queue(256)
         self.worker = threading.Thread(target=self._write_loop, daemon=True, name="history")
         self.worker.start()
@@ -224,6 +225,18 @@ class HistoryStore:
                                                 households=sorted({r["household"] for r in rows}))
                 results.append(self.index[day][1])
         return results
+
+    def digest(self, day, kind, make):
+        """make(rows of the day), kept until the day's file changes. `kind` tells apart what is made from the same day."""
+        with self.lock:
+            path = self._path(day)
+            if not path.exists():
+                return make([])
+            stat = path.stat()
+            key = (stat.st_mtime_ns, stat.st_size, path)
+            if self.digests.get((day, kind), (None,))[0] != key:
+                self.digests[day, kind] = key, make(self._read_locked(day))
+            return self.digests[day, kind][1]
 
     def delete_turn(self, day, turn_id):
         if not self.delete_matching(day, lambda row: row["id"] == turn_id):

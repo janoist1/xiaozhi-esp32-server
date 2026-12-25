@@ -7,6 +7,7 @@ from itertools import islice
 from core import households
 from core.learning.catalog import SUBJECTS
 from core.utils.history_store import valid_day
+from core.portal import activity
 from plugins_func.functions.family_core import _key
 
 PAGE_SIZE = 20
@@ -89,6 +90,22 @@ def minutes(counters):
         return round(counters["asr_seconds"] / 60, 2)
 
 
+def day_summary(service, scope):
+    """activity.summary() of a day of this family, kept while the day does not change."""
+    def make(rows):
+        return activity.summary([r for r in rows if belongs(r, scope) and not (r.get("flags") or {}).get("wake")])
+    return lambda day: service.history.digest(day, "portal:" + scope.key, make)
+
+
+def remembers(service, scope):
+    """How the robot's memory stands, in a few numbers and its two freshest memories."""
+    page = service.memories.page(scope.household)
+    kept = [n for n in page["notes"] if n["group"] != "silent"]
+    return dict(count=len(kept), pinned=sum(n["pinned"] for n in kept), short=sum(bool(n["sources"]) for n in kept),
+                tidied=page["log"][0]["when"] if page["log"] else None,
+                latest=[dict(when=n["when"], text=n["text"]) for n in kept[:2]])
+
+
 def overview(service, scope, _):
     today = date.today().isoformat()
     device = scope.device_id
@@ -104,6 +121,9 @@ def overview(service, scope, _):
               for r in islice(recent(service, scope, service.history.dates()), 3)]
     result = dict(name=name, state=info.get("state", "offline"), last_seen=info.get("last_seen"),
                   turns=len(rows), children=children, latest=latest)
+    topics = {(_key(r["child"]), _key(r["topic"])) for r in service.learning.progress(scope.household)}
+    result["activity"] = activity.overview(day_summary(service, scope), service.history.dates(), len(topics))
+    result["memory"] = remembers(service, scope)
     speech = minutes(households.usage(service.config, device)["day"])
     if speech is not None:
         result["minutes"] = speech
@@ -115,13 +135,13 @@ def usage(service, scope, _):
     month = today.strftime("%Y-%m")
     first = min(today.replace(day=1), today - timedelta(days=13))
     data = households._read_usage(service.config)
-    counts = {}
+    counts, seconds = {}, {}
     service.history.pending.join()
+    summary = day_summary(service, scope)
     for day in service.history.dates():
         if first.isoformat() <= day <= today.isoformat():
-            rows = turns(service, scope, day)
-            if rows:
-                counts[day] = len(rows)
+            if (found := summary(day))["turns"]:
+                counts[day], seconds[day] = found["turns"], sum(found["seconds"].values())
 
     def total(values, key):
         recorded = [n for day, n in values.items() if day.startswith(key) and day <= today.isoformat()]
@@ -129,7 +149,8 @@ def usage(service, scope, _):
 
     def period(kind, key):
         meters = data.get(kind, {}).get(key, {}).get("household:" + scope.household, {})
-        return dict(date=key, turns=total(counts, key), minutes=minutes(meters),
+        spent = total(seconds, key)
+        return dict(date=key, turns=total(counts, key), together=None if spent is None else activity.minutes(spent), minutes=minutes(meters),
                     llm_calls=meters.get("llm_calls"))
 
     return dict(month=period("month", month),
@@ -178,7 +199,8 @@ def delete_progress(service, scope, body):
 
 
 def settings(service, scope, _):
-    return dict(voice=bool(service.voice and service.voice.enabled))
+    archive = service.history.voice_archive
+    return dict(voice=bool(service.voice and service.voice.enabled), recordings=bool(archive and archive.enabled))
 
 
 ACTIONS = {

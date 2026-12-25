@@ -4,7 +4,7 @@ import asyncio
 import os
 import sys
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from aiohttp import web
@@ -33,6 +33,12 @@ OLDER = [  # texts of one week or month, and the short memories made from them: 
      [("Mira elkezdett zongorázni, és eljátszotta a Boci, boci tarkát.", (0, 1)), ("Palkó várat épített a homokozóban.", (3,))]),
     ("", 75, ["Palkó óvodás lett.", "Palkó eleinte sírt az óvodában.", "Mira kapott egy teknőst, Pötyinek hívják.", "Mira a vulkánokról kérdezett."],
      [("Palkó óvodás lett, eleinte sírt.", (0, 1)), ("Mira kapott egy teknőst, Pötyinek hívják.", (2,))]),
+]
+
+PLAYED = [  # days ago, hour, mode, move, answers
+    (0, 9, "riddle", "get_riddle", ["Mi az? Négy lába van, mégsem jár."] * 3), (0, 10, "riddle", "correct", ["Eltaláltad!"] * 2),
+    (1, 18, "story", None, ["Egyszer volt, hol nem volt, " * 30] * 6), (2, 17, "game", "chess", ["Huszár az f3-ra. Te jössz!"] * 12),
+    (3, 16, "", "board", ["Nézd, itt egy űrhajó!"] * 5), (5, 18, "story", None, ["Élt egyszer egy sárkány, " * 30] * 4), (12, 17, "story", None, ["Hetedhét országon túl, " * 30] * 5),
 ]
 
 
@@ -80,6 +86,12 @@ def fixture():
         households.record(service.config, "sample", "llm_calls", 1, buckets=(day, day[:7]))
         if not age:
             tts_select.record("sample", "sample", chars=len(answer))
+    for age, start, mode, move, texts in PLAYED:
+        begin = datetime.combine(today - timedelta(days=age), datetime.min.time()).replace(hour=start).astimezone()
+        for i, text in enumerate(texts):
+            service.history.append(dict(device_id="sample", session_id=f"{age}-{start}", ts=(begin + timedelta(seconds=70 * i)).isoformat(timespec="seconds"),
+                                        user="Folytasd!", assistant=text, **(dict(kids=dict(mode=mode, item="chess" if move == "chess" else "", move=move)) if mode else {}),
+                                        tools=[dict(name="board_show")] if move == "board" else []))
     service.history.pending.join()
     return registry, scope, registry.portal.issue(scope)
 

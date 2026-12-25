@@ -15,11 +15,11 @@
   <span class="tag">Családi oldal</span>
 </header>
 <nav hidden role="tablist" aria-label="Családi oldal">
-<button role="tab" aria-selected="true" aria-controls="overview">Áttekintés</button>
+<button role="tab" aria-selected="true" aria-controls="overview">Kezdőlap</button>
 <button role="tab" aria-selected="false" aria-controls="history">Beszélgetések</button>
 <button role="tab" aria-selected="false" aria-controls="memory">Emlékek</button>
 <button role="tab" aria-selected="false" aria-controls="kids">Gyerekek</button>
-<button role="tab" aria-selected="false" aria-controls="usage">Fogyasztás</button>
+<button role="tab" aria-selected="false" aria-controls="usage">Használat</button>
 <button role="tab" aria-selected="false" aria-controls="board">Tábla</button>
 <button role="tab" aria-selected="false" aria-controls="settings">Beállítások</button>
 </nav>
@@ -37,7 +37,7 @@
 </article>
 <section id="overview" role="tabpanel" hidden>
   <h1>Szervusz!</h1>
-  <p>Így telt a napotok Mikrobival. Mikrobi egy mesterséges intelligencia, és néha tévedhet.</p>
+  <p>Így telt a hetetek Mikrobival.</p>
   <div class="grid">
     <div class="stack">
       <article class="card hero">
@@ -54,21 +54,26 @@
 <path d="M71 88q9 8 18 0" fill="none" stroke="#fff" stroke-linecap="round"/>
 </g></svg>
       </article>
-      <article class="card"><h2>Mai használat</h2>
-        <div class="summary" id="summary"></div><div id="counts"></div>
-        <p><small>Egy forduló egy megszólalás és Mikrobi válasza.</small></p>
-        <button class="plain" data-go="usage">Fogyasztás megtekintése →</button>
+      <article class="card"><h2>Az elmúlt 7 nap</h2>
+        <div class="summary" id="summary"></div>
+        <div id="week"></div><div id="counts"></div>
+        <button class="plain" data-go="usage">Használat naponta →</button>
       </article>
-    </div>
-    <div class="stack">
-      <article class="card lesson">
-        <div class="line"><div><strong>Próbáljátok ki!</strong><h2>Törtek a táblán</h2></div>
-        <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="47" cy="53" r="43" fill="#ffce6b" stroke="#ba692e" stroke-width="5"/><path d="M47 6V100M0 53H94" stroke="#fff1d2" stroke-width="5"/><path d="M55 45V3A42 42 0 0 1 97 45Z" fill="#ffb951" stroke="#a95725" stroke-width="4"/><g fill="#c44c30"><circle cx="28" cy="33" r="7"/><circle cx="29" cy="70" r="7"/><circle cx="66" cy="72" r="7"/><circle cx="72" cy="28" r="7"/></g></svg></div>
-        <p>Hány negyedből lesz egy fél pizza? Nézzétek meg együtt!</p>
-        <button class="button" data-go="board">Tábla megnyitása ↗</button>
+      <article class="card"><div class="line"><h2>Mivel telt az idő?</h2>
+        <div class="switch" role="group" aria-label="Időszak">
+          <button id="spanWeek" aria-pressed="true">7 nap</button><button id="spanEver" aria-pressed="false">Eddig</button></div></div>
+        <div id="activities"></div>
+        <p><small>Becslés a mentett beszélgetésekből. A csendes gondolkodás csak részben számít bele.</small></p>
       </article>
       <article class="card"><h2>Legutóbb erről volt szó</h2><div id="latest"></div>
         <button class="plain" data-go="history">Beszélgetések megtekintése →</button>
+      </article>
+    </div>
+    <div class="stack">
+      <article class="card lesson"><h2>Próbáljátok ki!</h2><div id="ideas"></div></article>
+      <article class="card" id="soFar"><h2>Ami eddig összejött</h2><div id="results"></div><p><small id="since"></small></p></article>
+      <article class="card"><h2>Mire emlékszik?</h2><p id="remembers"></p><div id="remembered"></div>
+        <button class="plain" data-go="memory">Emlékek megtekintése →</button>
       </article>
     </div>
   </div>
@@ -98,13 +103,13 @@
   <h2 class="day">Legutóbbi gyakorlás</h2><article id="practice" class="card"></article>
 </section>
 <section id="usage" role="tabpanel" hidden>
-  <h1>Fogyasztás</h1><p>A beszédidő azt mutatja, mennyit beszéltetek Mikrobinak. Az MI-kérések száma azt mutatja, hányszor kért Mikrobi segítséget a mesterséges intelligenciától. A gondolatjel azt jelenti, hogy nincs adat.</p>
+  <h1>Használat</h1><p>Az együtt töltött idő becslés. A beszédidő csak az, amikor ti beszéltetek. Egy megszólalás egy mondatotok és Mikrobi válasza. A gondolatjel azt jelenti, hogy nincs adat.</p>
   <article class="card"><h2>Ebben a hónapban</h2><div id="month" class="summary"></div></article>
   <h2 class="day">Az elmúlt 14 nap</h2>
   <article class="card" id="usageDays"></article>
 </section>
 <section id="board" role="tabpanel" hidden>
-  <h1>Tábla</h1><p>Nyisd meg a táblát egy tableten vagy számítógépen, és kérj Mikrobitól egy magyarázatot!</p>
+  <h1>Tábla</h1><p>Nyisd meg a táblát egy tableten vagy számítógépen, és kérj Mikrobitól rajzot, magyarázatot vagy egy sakkpartit!</p>
   <div id="boardCards" class="grid"></div>
 </section>
 <section id="settings" role="tabpanel" hidden>
@@ -114,6 +119,7 @@
       <article class="card"><h2>Adatok és hang</h2>
         <p>A mentett beszélgetések és emlékek addig maradnak meg, amíg nem törlöd őket.
         Ha egy beszélgetést törölsz, a belőle készült emléket külön törölheted.</p>
+        <p id="recordings"></p>
         <p id="voice"></p>
       </article>
       <article class="card"><h2>Kivel beszélgettek?</h2>

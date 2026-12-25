@@ -290,7 +290,8 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     assert info["turns"] == 5 and info["minutes"] == amount
     assert info["children"] == [dict(name=name, turns=1)]
     assert info["name"] == ("Bodza" if isolated else "Menta")
-    assert data["settings"] == {"voice": False}
+    assert data["settings"] == {"voice": False, "recordings": False}
+    assert info["activity"]["together"] == 1 and info["activity"]["since"] == DAY and info["memory"]["latest"][0]["text"] == name
     assert len(data["usage"]["days"]) == 14
     for period in (data["usage"]["month"], data["usage"]["days"][0]):
         assert period["turns"] == 5 and period["llm_calls"] == period["minutes"] == amount

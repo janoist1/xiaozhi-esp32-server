@@ -27,7 +27,18 @@ says "Szülői belépés". Design, limits and what is left open: [PORTAL_SIGNIN.
 The owner's one-time link or QR code in the private panel still works for 10 minutes, with the same session. Share it only with the household. Removing or reassigning the robot ends access.
 Rotate a shared board link separately on **Tábla**.
 
-The portal uses existing history, memories and learning stores. **Emlékek** shows how the memories fade ([MEMORIES.md](MEMORIES.md)). Turn totals reflect saved conversations, excluding wake events. Speech time and AI calls come from usage counters. Spoken character counts are left out until the metrics carry the household. A dash means no data.
+## The first page
+
+**Kezdőlap** (`core/portal/activity.py`) answers three questions: how much, with what, and what came of it.
+
+- **Time together** is an estimate from the saved turns: up to the next turn of the same talk, but at most the answer read aloud and 45 seconds more. Long silent thinking (chess) counts only in part.
+- **With what** goes by the children's mode of the turn, then by the tool it used. The rest is "Beszélgetés". Talks saved before 2026-12-22 carry no mode.
+- **What came of it** is plain counts: questions about the world, tales, riddles and right answers, practised topics, games, drawings. It claims nothing about what a child has learnt.
+- **Ideas to try** are what the family never did, then what it did the least this week.
+- A deleted conversation leaves the numbers, too. The numbers of a day are kept in memory until its file changes.
+- Children are named only when voice recognition told them apart.
+
+The portal uses existing history, memories and learning stores. **Emlékek** shows how the memories fade ([MEMORIES.md](MEMORIES.md)). Turn totals reflect saved conversations, excluding wake events. Speech time comes from usage counters. Spoken character counts are left out until the metrics carry the household. A dash means no data.
 
 Protect `data/admin/portal.json`. It holds the family codes, hashes of tokens and PINs, and assignment metadata. If damaged, access stops. Stop the server, remove the damaged file and restart: every robot gets a new family code. Do not restore an older file, its sessions could be valid again. A file of the version before is read as "nobody is signed in".
 

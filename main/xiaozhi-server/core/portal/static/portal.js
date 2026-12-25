@@ -72,8 +72,8 @@ function clear() {
   for (const dialog of document.querySelectorAll("dialog")) dialog.onclose();
   for (const tab of tabs) el(tab.getAttribute("aria-controls")).hidden = true;
   for (const input of el("filters").querySelectorAll("input")) input.value = "";
-  for (const id of ["robot", "state", "seen", "summary", "counts", "latest", "people", "days", "pages", "notes",
-    "profiles", "practice", "month", "usageDays", "boardCards", "voice", "sessions"]) el(id).replaceChildren();
+  for (const id of ["robot", "state", "seen", "summary", "week", "counts", "activities", "ideas", "results", "since", "remembers", "remembered", "latest", "people", "days", "pages", "notes",
+    "profiles", "practice", "month", "usageDays", "boardCards", "recordings", "voice", "sessions"]) el(id).replaceChildren();
 }
 
 function greet(title, message, ...nodes) {
@@ -355,6 +355,62 @@ function metric(value, label) {
   return node;
 }
 
+const lasting = n => n < 60 ? n + " perc" : Math.floor(n / 60) + " óra" + (n % 60 ? " " + n % 60 + " perc" : "");
+
+function time(minutes, label) {
+  const node = make("div", lasting(minutes) + " ", "big");
+  node.append(make("span", label));
+  return node;
+}
+
+function shape(tag, attributes, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+// Minutes of each day. The values stand above the columns, so nothing needs to be pointed at.
+function columns(days) {
+  const step = 46, high = 90, foot = 118, most = Math.max(...days.map(d => d.minutes), 1);
+  const picture = shape("svg", {viewBox:`0 0 ${step * days.length} 142`, role:"img", class:"columns",
+    "aria-label":"Percek naponta: " + days.map(d => day(d.date) + " " + d.minutes).join(", ")});
+  picture.append(shape("line", {x1:0, x2:step * days.length, y1:foot, y2:foot, class:"base"}));
+  days.forEach((d, i) => {
+    const middle = step * (i + .5), height = d.minutes && Math.max(4, high * d.minutes / most), last = i === days.length - 1;
+    const r = Math.min(4, height);
+    if (height) picture.append(shape("path", {class:last ? "bar today" : "bar",
+      d:`M${middle - 12} ${foot}v${r - height}q0 ${-r} ${r} ${-r}h${24 - 2 * r}q${r} 0 ${r} ${r}V${foot}z`}));
+    picture.append(shape("text", {x:middle, y:foot - height - 6, class:"value"}, d.minutes || "–"),
+      shape("text", {x:middle, y:foot + 18}, last ? "ma" : new Date(d.date + "T12:00:00").toLocaleDateString("hu-HU", {weekday:"short"})));
+  });
+  return picture;
+}
+
+let spans;
+function span(name) {
+  for (const [id, value] of [["spanWeek", "week"], ["spanEver", "ever"]]) el(id).setAttribute("aria-pressed", String(value === name));
+  const rows = spans[name], most = Math.max(...rows.map(row => row.minutes), 1);
+  el("activities").replaceChildren(...rows.map(row => {
+    const bar = shape("svg", {viewBox:"0 0 100 10", preserveAspectRatio:"none", "aria-hidden":"true"});
+    bar.append(shape("rect", {width:Math.max(1, 100 * row.minutes / most), height:10, class:"bar"}));
+    return box("activity", make("span", row.name), make("strong", lasting(row.minutes)), bar);
+  }));
+  if (!rows.length) el("activities").textContent = "Ebben az időszakban nem beszélgettetek.";
+}
+el("spanWeek").onclick = () => span("week");
+el("spanEver").onclick = () => span("ever");
+
+function remembers(memory) {
+  const parts = [];
+  if (memory.pinned) parts.push(memory.pinned + " olyan, amit sosem felejt el");
+  if (memory.short) parts.push(memory.short + " régebbi, amiből már csak a lényeg maradt");
+  el("remembers").textContent = memory.count ? memory.count + " emléke van rólatok" + (parts.length ? ", köztük " + parts.join(" és ") : "") + "." +
+    (memory.tidied ? " Legutóbb rendezte őket: " + memory.tidied.split(" – ").pop().replace(/\.$/, "") + "." : "") :
+    "Még nincs emléke. A nap beszélgetéseiből éjfél után készülnek.";
+  el("remembered").replaceChildren(...memory.latest.map(note => box("entry", make("small", note.when), make("div", note.text))));
+}
+
 function overview(data) {
   named(data.name);
   el("robot").textContent = data.name;
@@ -363,11 +419,22 @@ function overview(data) {
     " " + data.last_seen.slice(11,16) : "";
   el("seen").textContent = data.state === "talking" ? "Éppen beszélget veletek." :
     (data.state === "idle" ? "Várja az ébresztőszót." : "Most nem érhető el.") + last;
-  el("summary").replaceChildren(metric(data.turns, "forduló"));
-  if (data.minutes != null) el("summary").prepend(metric(data.minutes, "perc"));
+  const {activity} = data;
+  el("summary").replaceChildren(time(activity.together, "együtt"), time(activity.days[activity.days.length - 1].minutes, "ebből ma"));
+  el("week").replaceChildren(columns(activity.days));
+  spans = activity;
+  span("week");
+  el("ideas").replaceChildren(...activity.ideas.map(idea =>
+    box("entry", make("small", idea.name + (idea.fresh ? " · még nem volt" : "")), make("h3", "„Mikrobi, " + idea.say[0].toLowerCase() + idea.say.slice(1) + "”"))));
+  el("soFar").hidden = !activity.results.length;
+  el("results").replaceChildren(...activity.results.map(row =>
+    box("result", make("strong", number(row.count)), make("span", row.name + (row.more ? ", " + row.more : "")))));
+  el("since").textContent = activity.since ? day(activity.since) + " óta, a mentett beszélgetések alapján." : "";
+  remembers(data.memory);
   for (const child of data.children) people.add(child.name);
-  el("counts").replaceChildren(...data.children.map(c =>
-    box("entry line", make("strong", c.name), make("span", c.turns + " forduló"))));
+  // Without voice recognition nobody is told apart: a row of zeros would say that they were not there.
+  el("counts").replaceChildren(...data.children.filter(c => c.turns).map(c =>
+    box("entry line", make("strong", c.name), make("span", "ma " + c.turns + " megszólalás"))));
   el("latest").replaceChildren(...data.latest.map(r =>
     box("entry", make("small", r.person + " · " + day(r.date) + " " + r.time), make("h3", r.topic))));
   if (!data.latest.length) el("latest").textContent = "Nincs mentett beszélgetés.";
@@ -548,7 +615,7 @@ function kids(data) {
 }
 
 function usage(data) {
-  const labels = {turns:"forduló", minutes:"perc beszéd", llm_calls:"MI-kérés"};
+  const labels = {together:"perc együtt", minutes:"perc beszéd", turns:"megszólalás"};
   el("month").replaceChildren(...Object.entries(labels).map(([k, label]) => metric(data.month[k], label)));
   el("usageDays").replaceChildren(...data.days.map(row => box("entry", make("strong", day(row.date)),
     ...Object.entries(labels).map(([k, label]) => box("metric", make("span", number(row[k])), make("small", label))))));
@@ -563,8 +630,8 @@ function board({url}) {
     link.href = url;
     link.target = "_blank";
     link.rel = "noreferrer";
-    main.append(make("h2", "Próbáljátok ki a pizzás feladatot!"),
-      make("p", "„Mikrobi, mutasd meg, mennyi egy negyed!”"), link, make("p", url),
+    main.append(make("h2", "Mit kérjetek?"),
+      make("p", "„Mikrobi, rajzolj egy űrhajót!” · „Mutasd meg, mennyi egy negyed!” · „Sakkozzunk!”"), link, make("p", url),
       make("p", "A linkkel bárki láthatja a táblát. Csak a családdal oszd meg!"));
     const qr = box("qr");
     const hint = make("p", "Olvasd be a QR-kódot, vagy küldd át a linket a másik eszközre.");
@@ -598,6 +665,7 @@ function moment(value) {
 }
 
 function settings(data) {
+  el("recordings").textContent = data.recordings ? "Mikrobi a mondataitok hangfelvételét is megőrzi. Ha törölsz egy beszélgetést, a hozzá tartozó felvétel is törlődik." : "";
   el("voice").textContent = "Hangfelismerés " + (data.voice ? "bekapcsolva." : "kikapcsolva.");
   el("sessions").replaceChildren(...data.sessions.map(item => {
     const about = box("", make("h3", item.name), make("small", "Belépett: " + moment(item.started)),
