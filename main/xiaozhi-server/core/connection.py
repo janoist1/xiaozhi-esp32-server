@@ -1999,6 +1999,7 @@ class ConnectionHandler:
             return self._board_response(llm_responses, advertised_tools, response_message, queue_llm_error,
                                         depth, speaker, current_sentence_id)
 
+        self._asked = (current_sentence_id, messages, functions)  # for _words_after_none()
         # Keep the no-board stream and dispatch in sync with 065b053d.
         # Only unsolicited board_show calls need privacy and permission checks.
         tool_call_flag = False
@@ -2765,6 +2766,30 @@ class ConnectionHandler:
         self.tts.store_tts_text(sentence_id, text)
         self.dialogue.put(Message(role="assistant", content=text))
 
+    def _words_after_none(self, sentence_id):
+        """About one answer in 200 is a lone emoji. The model is asked once more, so that the child need not repeat the sentence."""
+        asked, messages, functions = getattr(self, "_asked", None) or (None, None, None)
+        if asked != sentence_id or functions is None:
+            return FALLBACK
+        last = max((i for i, m in enumerate(messages) if m["role"] == "system"), default=None)
+        if last is None:
+            return FALLBACK
+        note = "\nYour reply just now had no words. Reply with one or two spoken sentences, without a tool."
+        messages = [{**m, "content": m["content"] + note} if i == last else m for i, m in enumerate(messages)]
+        talk, text = self_talk(self), ""
+        try:
+            turn_record.asked(self, sentence_id, messages, functions)
+            for part, calls in self.llm.response_with_functions(self.session_id, messages, functions=functions, **llm_select.marked(self.llm, "answer")):
+                if calls or self._turn_cancelled(sentence_id):
+                    break
+                text += talk.push(part or "")
+            text += talk.finish()
+        except Exception as e:
+            self.logger.bind(tag=TAG).warning(f"No words the second time either: {type(e).__name__}")
+        if voiceid.enabled(self):
+            text = voiceid.clean(text)
+        return text if any(c.isalnum() for c in text) else FALLBACK
+
     def _finish_response(self, response_message, depth, current_sentence_id, acted=False):
         # 存储对话内容
         if self._turn_cancelled(current_sentence_id):
@@ -2773,13 +2798,16 @@ class ConnectionHandler:
             if not self._say_judged(current_sentence_id) and depth == 0 and not acted and not self.tts.get_tts_text(current_sentence_id):
                 # A rare answer without a word and without an error. Silence would leave the child waiting.
                 self.logger.bind(tag=TAG).warning("The model answered without a word")
-                response_message.append(FALLBACK)
+                text = self._words_after_none(current_sentence_id)
+                if self._turn_cancelled(current_sentence_id):
+                    return True
+                response_message.append(text)
                 self.tts.tts_text_queue.put(
                     TTSMessageDTO(
                         sentence_id=current_sentence_id,
                         sentence_type=SentenceType.MIDDLE,
                         content_type=ContentType.TEXT,
-                        content_detail=FALLBACK,
+                        content_detail=text,
                     )
                 )
         if len(response_message) > 0:

@@ -2558,3 +2558,25 @@ def test_the_nearest_band_with_the_topic_wins_and_none_above_is_searched(fresh):
             near = next((b for b in reversed(bands[:i + 1]) if any(kids.fits(b, r) and humor._is_about(r, topic) for r in humor._catalog("riddles"))), None)
             item, relaxed, _ = humor.pick(here, "riddles", topic=topic, band=band)
             assert relaxed == (near is None) and kids.fits(near or band, item), (topic, band["id"])
+
+
+@pytest.mark.parametrize("second, heard", [("😁 De jó neked!", "De jó neked!"), ("😁", None), (RuntimeError("down"), None)])
+def test_an_answer_without_words_is_asked_for_once_more(talk, second, heard):  # noqa: F811
+    from core.utils.self_talk import FALLBACK
+
+    real, _, _ = talk
+    asked = []
+
+    def answer(session, messages, functions=None, **more):
+        asked.append((messages, functions))
+        if len(asked) == 2 and isinstance(second, Exception):
+            raise second
+        yield ("😁" if len(asked) == 1 else second), None
+    real.queued.clear()
+    with patch.object(real.llm, "response_with_functions", side_effect=answer):
+        real.chat("Anya szerint fontos a fogmosás")
+    said = "".join(getattr(m, "content_detail", None) or "" for m in real.queued)
+    assert len(asked) == 2 and (heard or FALLBACK) in said and (FALLBACK in said) == (heard is None)
+    system = [[m["content"] for m in messages if m["role"] == "system"] for messages, _ in asked]
+    assert asked[0][1] == asked[1][1] and system[0][:-1] == system[1][:-1]  # The lasting layers stay the same.
+    assert "had no words" in system[1][-1] and "had no words" not in system[0][-1]
