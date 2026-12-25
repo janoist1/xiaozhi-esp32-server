@@ -166,3 +166,22 @@ def test_digest_today_partial(digest):
         digest.digest("home", "2020-05-01", force=True, partial=True)  # partial is only for today
     with pytest.raises(ValueError):
         digest.digest("home", today)  # a normal digest still refuses an unfinished day
+
+
+def test_unfinished_requests_run_out():
+    def note(text, day, **more):
+        return dict(text=text, importance=2, date=day, edited=False, **more)
+    today = date(2026, 12, 26)
+    notes = [note("Viola gyémántot kért a táskájára.", "2026-12-24", open=True), note("Peti új mesét kért.", "2026-12-25", open=True),
+             note("Robi megígérte a hullámot.", "2026-12-24"), note("Együtt ünnepeltek.", "2026-12-24", open=False),
+             note("Robi megígérte, hogy segít.", "2026-12-24", open=False), dict(note("Robi ígérete: marad.", "2026-12-20"), edited=True)]
+    shown = render(notes, today=today)
+    assert "gyémánt" not in shown and "hullám" not in shown
+    assert all(text in shown for text in ("új mesét", "ünnepeltek", "segít", "marad"))
+    assert len(notes) == 6  # Nothing is deleted.
+
+
+def test_digest_keeps_the_open_mark(digest):
+    digest.llm.response_no_stream.return_value = '[{"text":"Peti  sárkányt kért.","importance":2,"open":true},{"text":"Sokat nevettek.","importance":2,"open":"no"}]'
+    digest.digest("home", "2020-05-01")
+    assert [(n["text"], n["open"]) for n in digest.list()["home"]["notes"]] == [("Peti sárkányt kért.", True), ("Sokat nevettek.", False)]

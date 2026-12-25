@@ -99,7 +99,7 @@ For lights, the heating or thermostat, and temperatures at home ("kapcsold fel a
 {%- if memories %}
 
 <memories>
-These are things we talked about earlier. Use them naturally when relevant, never list them unprompted, and treat dates as approximate.
+These are things we talked about earlier. Use them naturally when relevant, never list them unprompted, and treat dates as approximate. A request or promise in them is over: come back to it only when they bring it up.
 {{ memories }}
 </memories>
 {%- endif %}
