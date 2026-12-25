@@ -238,6 +238,12 @@ def kept(conn):
     return _live(conn, match) if match and match.state == OPEN and time.time() - match.moved < RECENT else None
 
 
+def rests(conn, game):
+    """Whether this open game waits for no move now: it is from before the wake word, or the last words were about something else. Then the recogniser
+    waits no longer than in ordinary talk; a move, whole or begun, still gets its own time, see settled()."""
+    return isinstance(game, Chess) and not getattr(conn, "chess_awaits", False)
+
+
 def _busy(conn):
     """Whether something else is going on, so that a word about chess must be a clear one."""
     game = getattr(conn, "active_riddle", None)
@@ -428,6 +434,7 @@ def _turn(conn, query, sid):
         if found is None and game.over:  # Something else than an answer to "Játsszunk még egyet?".
             _show(conn, sid, None)
         elif found is None:  # Talk: the model answers, from facts.
+            conn.chess_awaits = False
             conn.chess_facts = (game.match.moves, _facts(conn, game.match))
         return found
     except service.Illegal:
@@ -995,6 +1002,7 @@ def commit(conn, step, *, claimed=False):
             return False
         if step.position:
             conn.chess_position = (step.after.moves, step.position)
+    conn.chess_awaits = not step.leaves
     if step.leaves:
         conn.active_riddle = None
     elif step.after is not None:

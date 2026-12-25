@@ -593,6 +593,33 @@ def test_the_end_of_a_turn(table, text, wait):
     assert turn_end.turn_end_wait(text, patience.situation(table.real), settled)[0] == wait
 
 
+def _wait(table, text):
+    return turn_end.turn_end_wait(text, patience.situation(table.real), patience.settled(table.real, text))[0]
+
+
+def test_an_old_game_does_not_slow_the_talk(table):
+    """2026-12-25: after a wake word every sentence waited 2.5 s, because an earlier game was still open."""
+    begin(table, "e7e5", "b8c6")
+    table("e4")
+    assert _wait(table, "Hány óra van?") == 2500
+    humor.retire(table.real)
+    assert table.real.active_riddle and _wait(table, "Hány óra van?") == 900
+    assert (_wait(table, "Huszár ef három"), _wait(table, "Huszár")) == (900, 4500)  # A move still has its own time.
+    table("Huszár f3")
+    assert moves(table).endswith("b8c6") and _wait(table, "Hány óra van?") == 2500
+    table("Hány óra van?", "Fél négy.")
+    assert table.real.active_riddle and _wait(table, "És milyen idő lesz?") == 900
+    again(table)
+    assert table.real.active_riddle and _wait(table, "Hány óra van?") <= 900
+
+
+@pytest.mark.parametrize("text, quick", [("Menj aludni!", True), ("Robi, menj aludni.", True), ("Jó éjt!", True), ("Menj aludni,", False), ("Szia!", False)])
+def test_sleep_is_quick_in_a_game_and_without_one(table, text, quick):
+    assert (_wait(table, text) == 600) is quick
+    begin(table)
+    assert (_wait(table, text) == 600) is quick
+
+
 @pytest.mark.parametrize("text", ["Vissza!", "Visszavonom.", "Vissza szeretném vonni!", "Vedd vissza!", "Jaj, ezt visszavonom!", "Vegyük vissza az utolsó lépést!", "Visszavonhatom?", "Visszalépek egyet."])
 def test_taking_back_in_many_words(table, text):
     begin(table, "e7e5")

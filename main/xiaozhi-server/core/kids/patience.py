@@ -6,6 +6,7 @@ import re
 
 from core.kids import chess, games, languages, listener, quiz, remarks, state
 from core.utils import humor, spoken_history
+from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
 from core.utils.stop_phrases import fold
 
 _LONG = 12  # words; no settled answer is longer
@@ -27,7 +28,7 @@ def _lesson(conn):
 
 def situation(conn):
     """A key of turn_end.WAITS, worked out anew from what the connection knows."""
-    if game := state.open_game(conn):
+    if (game := state.open_game(conn)) and not chess.rests(conn, game):
         if isinstance(game, (quiz.Quiz, languages.Round)):
             return "quiz"
         return "riddle" if isinstance(game, (humor.Riddle, games.WordGame)) else "game"
@@ -43,9 +44,11 @@ def situation(conn):
 
 
 def settled(conn, text):
-    """"answer": the right answer without any doubt, giving up, stop, a wish for help or a yes to our offer. "move": a complete move on the board.
+    """"answer": the right answer without any doubt, giving up, stop, "menj aludni" in any situation, a wish for help or a yes to our offer. "move": a complete move on the board.
     "guess": a whole answer by its form that is not the right one, or in a lesson not known to be. "begun": a chess move that is
     not finished: the child looks for the square. "asked": in ordinary talk the robot has asked when, where or who, so "Tegnap." is a whole answer. Else ""."""
+    if is_exit_phrase(text or "") and not is_greeting_only(text) and not _UNFINISHED.search(text):
+        return "answer"
     game = state.open_game(conn)
     if not game and not _lesson(conn):
         last = re.findall(r"[^.!?…]+[.!?…]*", spoken_history.captions(conn))[-1:]

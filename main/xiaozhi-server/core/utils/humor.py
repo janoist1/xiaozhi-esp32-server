@@ -951,6 +951,7 @@ def retire(conn):
             from core.kids import chess
 
             conn.active_riddle = chess.kept(conn)
+            conn.chess_awaits = False
         conn.kids_question = conn.kids_board = None
         if getattr(conn, "kids_group", None):
             from core.kids import group
