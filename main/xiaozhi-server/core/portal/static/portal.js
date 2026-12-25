@@ -168,8 +168,8 @@ const secrets = {
     clean:text => text.toUpperCase().replace(/[^A-Z0-9]/g, ""), min:8, max:8, size:4, gap:"-",
     missing:"A családi kód nyolc betűből és számból áll.",
     options:{autocomplete:"on", autocapitalize:"characters", spellcheck:false}},
-  number:{label:"Belépő szám", hint:"Tíz számjegy, ezt mondja Mikrobi.", clean:digits, min:10, max:10, size:2, gap:" ",
-    missing:"A belépő szám tíz számjegyből áll.", options:{inputMode:"numeric", autocomplete:"one-time-code"}},
+  number:{label:"Belépő szám", hint:"Négy számjegy, ezt mondja Mikrobi.", clean:digits, min:4, max:4, size:2, gap:" ",
+    missing:"A belépő szám négy számjegyből áll.", options:{inputMode:"numeric", autocomplete:"one-time-code"}},
   pin:{label:"Szülői PIN", hint:"A család saját, titkos száma.", clean:digits, min:6, max:12, size:12, gap:"",
     missing:"A szülői PIN legalább hat számjegy.", options:{type:"password", inputMode:"numeric", autocomplete:"off"}}
 };
@@ -195,6 +195,15 @@ function grouped(input, {clean, max, size, gap}) {
   for (const type of ["input", "compositionend", "change"]) input.addEventListener(type, tidy);
 }
 
+// The family code says which robot it is and lets nobody in without a number, so this browser may keep it.
+const CODE = "mikrobi-family-code";
+function keptCode(value) {
+  try {
+    if (value) localStorage.setItem(CODE, value);
+    return localStorage.getItem(CODE) || "";
+  } catch { return ""; }  // Storage is switched off: then it is typed again.
+}
+
 function secretForm(names, label, send, ...buttons) {
   const form = make("form", null, "access");
   form.noValidate = true;
@@ -207,6 +216,7 @@ function secretForm(names, label, send, ...buttons) {
     hint.id = "hint-" + name;
     input.setAttribute("aria-describedby", hint.id);
     grouped(input, kind);
+    if (name === "code" && (input.value = keptCode())) input.dispatchEvent(new Event("change"));
     form.append(box("", field(kind.label, input), hint));
     return input;
   });
@@ -261,6 +271,7 @@ async function signIn(message) {
         "Írd be ide három percen belül!"), warning(),
       secretForm(pin ? ["code", "number", "pin"] : ["code", "number"], "Belépés", async body => {
         await api("signin", "POST", body);
+        keptCode(body.code);
         if (channel) channel.postMessage("login");
         history.replaceState(null, "", "/portal");
         await enter();

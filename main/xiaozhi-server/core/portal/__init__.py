@@ -30,6 +30,7 @@ APPROVAL_TTL = 600
 NUMBER_TTL = 180
 NUMBERS_PER_HOUR = 10
 PIN_TRIES = 3
+MISSES = 5             # wrong numbers with the right family code, or from a session of the robot; then the live number is over
 GUESSING = 50          # wrong tries with an existing code in an hour
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 NOTICES = ("signin", "approval")
@@ -110,6 +111,7 @@ class Number:
     digits: str
     ends: float
     tries: int = 0
+    misses: int = 0
 
     @property
     def left(self):
@@ -376,7 +378,7 @@ class Sessions:
             if wait := self._wait(device):
                 return None, wait
             self.made[device].append(time.monotonic())
-            digits = "".join(str(10 + secrets.randbelow(90)) for _ in range(5))
+            digits = "".join(str(10 + secrets.randbelow(90)) for _ in range(2))
             number = self.numbers[device] = Number(device, binding, digits, time.monotonic() + NUMBER_TTL)
             return number, 0
 
@@ -390,7 +392,7 @@ class Sessions:
     def check(self, digits, *, code=None, token=None):
         """The Number these belong to, None for every failure. In memory only: this is all that a wrong try costs."""
         digits = re.sub(r"[\s,.-]", "", digits) if isinstance(digits, str) else ""
-        digits = digits if re.fullmatch(r"[0-9]{10}", digits) else "-" * 10
+        digits = digits if re.fullmatch(r"[0-9]{4}", digits) else "-" * 4
         code = re.sub(r"[\s-]", "", code).upper() if isinstance(code, str) else ""
         with self.guard:
             if token:
@@ -398,10 +400,14 @@ class Sessions:
             else:
                 device = next((d for d, r in self.robots.items() if r["code"] == code), None)
             number, robot = self._live(device), self.robots.get(device)
-            same = hmac.compare_digest(number.digits if number else "0" * 10, digits)
+            same = hmac.compare_digest(number.digits if number else "0" * 4, digits)
             if not (number and robot and same and tuple(robot["binding"]) == number.binding):
                 if device and code:
                     self.wrong.setdefault(device, deque(maxlen=GUESSING)).append(time.monotonic())
+                if number and robot and not same and digits[0] != "-":  # Four digits are few: only this keeps them from being guessed.
+                    number.misses += 1
+                    if number.misses >= MISSES:
+                        del self.numbers[device]
                 return None
             if self.pin_required:
                 if not robot["pin"] or number.tries >= PIN_TRIES:

@@ -81,7 +81,7 @@ async def test_signin_and_what_is_stored(home):
     assert re.fullmatch(r"[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}", home.codes[0]) and home.codes[0] != home.codes[1]
     assert json.loads((await home.public.get(API + "signin")).text) == {"enabled": True, "pin": False}
     live = number(home)
-    assert re.fullmatch(r"[1-9][0-9]" * 5, live.digits) and live.digits not in repr(live) and number(home) is live
+    assert re.fullmatch(r"[1-9][0-9]" * 2, live.digits) and live.digits not in repr(live) and number(home) is live
     spoken = ", ".join(re.findall("..", live.digits))
     response = await post(home, "signin", dict(code=f" {home.codes[0].lower().replace('-', ' ')} ", number=spoken))
     assert response.status == 200 and json.loads(response.text) == {"ok": True}
@@ -103,8 +103,7 @@ async def test_signin_and_what_is_stored(home):
 async def test_every_failure_has_the_same_answer_and_costs_nothing(home):
     live, other = number(home), number(home, home.b)
     before = home.sessions.path.stat().st_mtime_ns
-    tries = [dict(code=home.codes[0], number="1" * 10), dict(code="ABCD-EFGH", number=live.digits), dict(code=home.codes[1], number=live.digits),
-             dict(code=home.codes[0], number=other.digits), {}, dict(code=None, number=5), dict(code=home.codes[0], number="٣" * 10), dict(code="é", number="")]
+    tries = [dict(code=home.codes[0], number="1" * 10), dict(code="ABCD-EFGH", number="0000"), dict(code="ABCD-EFGH", number=live.digits), {}, dict(code=None, number=5), dict(code=home.codes[0], number="٣" * 10), dict(code="é", number="")]
     with patch.object(routes.asyncio, "to_thread", side_effect=AssertionError("a worker")), home.sessions.lock:
         for index, body in enumerate(tries * 8):
             response = await post(home, "signin", body, source=f"198.51.100.{index}")
@@ -113,7 +112,7 @@ async def test_every_failure_has_the_same_answer_and_costs_nothing(home):
             response = await post(home, "signin", dict(code=home.codes[0], number=live.digits))
             assert (response.status, response.text) == (401, WRONG)
     assert home.sessions.path.stat().st_mtime_ns == before
-    assert home.sessions.live("unit1") is live  # Nobody can lock the family out.
+    assert home.sessions.live("unit1") is live and other.misses == 0  # Nobody without the code can lock the family out.
     assert (await post(home, "signin", dict(code=home.codes[0], number=live.digits))).status == 200
 
 
@@ -546,6 +545,26 @@ async def test_pin(site):  # noqa: F811
     await request(home, auth, "overview", status=401)  # So does changing it.
     await admin(home, "pin", dict(pin=None))
     assert not home.sessions.ready(home.a.scope)
+
+
+@run
+async def test_five_wrong_numbers_end_the_number(home):
+    live, other = number(home), number(home, home.b)
+    wrong = ["0000", "0001", "0002", "0003", "0004"]
+    async def tries(numbers):
+        for index, digits in enumerate(numbers):
+            response = await post(home, "signin", dict(code=home.codes[0], number=digits), source=f"198.51.100.{index}")
+            assert (response.status, response.text) == (401, WRONG)
+    await tries(wrong[:4] + ["", "12", "12345"])  # What is no number at all does not count.
+    assert home.sessions.live("unit1") is live
+    await tries(wrong[4:] + [live.digits])
+    assert home.sessions.live("unit1") is None and home.sessions.live(home.b.scope.device_id) is other
+    assert number(home) is not live
+    auth = await signin(home)
+    live = number(home)
+    for digits in wrong:  # A session cannot guess its approval either.
+        assert (await post(home, "approve", dict(number=digits), auth=auth)).status == 401
+    assert home.sessions.live("unit1") is None
 
 
 @run

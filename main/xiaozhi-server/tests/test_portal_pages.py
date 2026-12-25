@@ -12,7 +12,9 @@ JS = (STATIC / "portal.js").read_text(encoding="utf-8")
 
 
 def test_no_storage_log_or_inline_code():
-    for word in ("localStorage", "sessionStorage", "indexedDB", "console.", "innerHTML", "document.cookie", ".style"):
+    assert re.findall(r"localStorage\.?\w*\([^)]*\)", JS) == ["localStorage.setItem(CODE, value)", "localStorage.getItem(CODE)"]  # only the family code
+    assert JS.count("localStorage") == 2 and JS.count("keptCode(") == 3
+    for word in ("sessionStorage", "indexedDB", "console.", "innerHTML", "document.cookie", ".style"):
         assert word not in JS, word
     assert not re.search(r"\son\w+=|\sstyle=|<style|https?://", HTML)
     assert re.findall(r"<script[^>]*>", HTML) == ['<script defer src="/portal/static/portal.js">']
@@ -49,15 +51,15 @@ function field(name) {
   };
 }
 const number = field("number");
-assert.deepEqual(number.type("4783126590"), ["47 83 12 65 90", 14]);
-assert.deepEqual(number.type("1"), ["47 83 12 65 90", 14]);
-number.at(6);
-assert.deepEqual(number.back(), ["47 81 26 59 0", 4]);
-assert.deepEqual(number.type("3"), ["47 83 12 65 90", 5]);
-number.at(5);
-assert.deepEqual(number.forward(), ["47 83 26 59 0", 5]);
-assert.deepEqual(number.paste("47, 83, 12, 65, 90."), ["47 83 12 65 90", 14]);
-for (let i = 0; i < 9; i++) number.back();
+assert.deepEqual(number.type("4783"), ["47 83", 5]);
+assert.deepEqual(number.type("1"), ["47 83", 5]);
+number.at(3);
+assert.deepEqual(number.back(), ["48 3", 1]);
+assert.deepEqual(number.type("7"), ["47 83", 2]);
+number.at(2);
+assert.deepEqual(number.forward(), ["47 3", 2]);
+assert.deepEqual(number.paste("47, 83."), ["47 83", 5]);
+for (let i = 0; i < 3; i++) number.back();
 assert.deepEqual(number.back(), ["", 0]);
 const code = field("code");
 assert.deepEqual(code.type("k7m2 qx9r"), ["K7M2-QX9R", 9]);

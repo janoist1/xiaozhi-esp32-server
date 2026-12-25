@@ -27,7 +27,7 @@ puts it into the history as any sentence; it is used or expired soon.)
 - An identifier, not a secret; still never logged, and the robot does not say it.
 
 ## The number
-- 10 digits, spoken as five pairs from 10 to 99 (5.9 billion). In memory only, bound to the robot's present assignment. One live number per robot, valid
+- 4 digits, spoken as two pairs from 10 to 99 (8,100; the owner's choice of 2026-12-25, before it was 10 digits). Five wrong numbers with the right family code, or from a session of the robot, end the live number: a chance of 1 in 1,620 for somebody who knows the code, while the family asks for one. Whoever knows the code can also end numbers this way; then the owner replaces the code. The page keeps the family code in the browser (`localStorage`) after a sign-in. In memory only, bound to the robot's present assignment. One live number per robot, valid
   for 3 minutes, used once. Straight after it "Mondd még egyszer!", and within that time a new request or "Mondd még egyszer a belépő számot!", repeat the same number, with the time that is left ("Egy percig jó.").
 - At most 10 new numbers an hour per robot. Then the robot says plainly when to try again; the owner can lift this in the private admin.
 - Only on a connection that proved the robot's device key, by a flag of its own taken from the key fingerprint (`ota_verified` also needs the OTA store).
@@ -44,13 +44,12 @@ puts it into the history as any sentence; it is used or expired soon.)
   the number is looked at.
 - Every failure gets the same answer: "A kód vagy a szám nem jó, vagy a szám már lejárt. Kérj újat Mikrobitól!" Nothing tells whether
   the code exists, the robot is online or a number is live.
-- A wrong try never ends the live number and never blocks the robot; else a stranger could lock the family out. Wrong tries with an existing code are counted in memory, and the
+- A wrong try without the right family code never ends the live number and never blocks the robot; else a stranger could lock the family out. Five wrong numbers with the code end it. Wrong tries with an existing code are counted in memory, and the
   private admin says "Valaki próbálgatja a kódot, cseréld le!" from 50 in an hour.
 - 10 tries in 10 minutes per source (IPv4 address, IPv6 /64), and 60 per IPv6 /48 (checked first). When the table (4096) is full the oldest entry goes. No limit for all visitors
   together; that belongs to Cloudflare.
-- **Guessing, worst case:** the attacker knows the code, has more addresses than the limits can hold back, and tries without a break while the family asks for ten numbers in
-  an hour (30 minutes with a live number). At 200 tries a second the chance is 1 in 16,000 for that hour and 1 in 160,000 for one number; at 1,000 a second, more
-  than the Pi is expected to answer, 1 in 3,300 and 1 in 33,000. With 8 digits the first would have been 1 in 180, so the number has 10.
+- **Guessing, worst case:** the attacker knows the code and tries while the family asks for ten numbers in an hour. Five tries per number, so 50 tries among 8,100: about 1 in 160 for that hour,
+  and the family notices, because its numbers stop working. The robot also says when somebody has signed in. Without the code there is nothing to try.
 - The source is the Cloudflare address, and only when the peer is a trusted proxy. `portal.trusted_proxies` is required: without it the sign-in stays off, because
   all visitors would share one source. The owner's one-time link gets the same limit per source instead of 10 a minute for everybody.
 - Two locks: one for the file (workers only) and a short one for the memory, never held during file work or scrypt. The live number itself is the generation of an assignment, and a
