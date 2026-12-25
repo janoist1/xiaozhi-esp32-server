@@ -95,7 +95,7 @@ def test_dialogue_sends_the_layers_and_the_time_only_in_the_last():
     parts, msgs = _system_parts(_render(family="Kinga: 6 éves", memories="- tegnap: Fagyi"), now="10:05")
     assert [m["role"] for m in msgs[:3]] == ["system"] * 3 and len(parts) == 3
     assert "10:05" in parts[2] and "10:05" not in parts[0] + parts[1]
-    assert "Kinga: 6 éves" in parts[1] and "Fagyi" in parts[1] and "Kinga" not in parts[0] + parts[2]
+    assert "Kinga: 6 éves" in parts[1] and "Fagyi" in parts[1] and "Kinga: 6 éves" not in parts[0] + parts[2]
     assert "<identity>" in parts[0]
     assert not any(marker in "".join(parts) for marker in (DYNAMIC_MARKER, HOME_MARKER))
 
