@@ -28,13 +28,15 @@ TICK, FRAME, real_sleep = 0.04, bytes(1280), asyncio.sleep
 class Talk:
     """speech: (start, end, text or ""). reply: seconds from the question to the first sound."""
 
-    def __init__(self, *speech, reply=2.0, tool=None, plain=True, on=True, at=None):
+    def __init__(self, *speech, reply=2.0, tool=None, plain=True, on=True, at=None, noting=False):
         self.speech, self.reply, self.tool, self.at = speech, reply, tool, sorted((at or {}).items())
         self.now, self.asked, self.sent, self.ran, self.sounded, self.late = 0.0, [], [], [], [], set()
         self.stream = load_stream()
         self.stream.time.monotonic.side_effect = lambda: self.now
         self.stream.turn_repair = repair
-        self.asr = self.stream.ASRProvider({"turn_end": {"repair": on}}, True)
+        self.noted = []
+        self.notes = NS(listens=lambda: True, overheard=lambda conn, text: self.noted.append(text))
+        self.asr = self.stream.ASRProvider({"turn_end": {"repair": on, "overhear": noting}}, True)
         self.asr._start = lambda turn: setattr(turn, "stream", Mock())
         self.asr.handle_voice_stop = self.hand_over
         self.conn = conn = NS(
@@ -119,7 +121,7 @@ class Talk:
         clock = NS(monotonic=lambda: self.now, time=lambda: self.now)
         loop = Mock(wraps=asyncio, sleep=self.sleep)
         loop.TimeoutError, loop.create_task, loop.Event = asyncio.TimeoutError, asyncio.ensure_future, asyncio.Event
-        with patch.dict(sys.modules, HANDLERS), patch.object(repair, "time", clock), patch.object(repair, "asyncio", loop), patch.object(self.stream, "asyncio", loop), \
+        with patch.dict(sys.modules, HANDLERS), patch.object(repair, "time", clock), patch.object(repair, "thread_adapter", self.notes), patch.object(repair, "asyncio", loop), patch.object(self.stream, "asyncio", loop), \
                 patch.object(receive, "handle_user_intent", AsyncMock(return_value=False)), patch.object(receive.follow_up, "check", nothing), \
                 patch.object(receive.routines, "check", nothing), patch.object(receive.board_offer, "check", nothing), patch.object(receive.portal_voice, "check", nothing), \
                 patch.object(receive, "no_voice_close_connect", nothing), patch.object(send, "sendAudio", lambda conn, audios: conn.websocket.send(audios)), \
@@ -398,7 +400,7 @@ def test_the_waits_grow_after_a_cut_off_and_come_back():
     talk = Talk()
     asr, said = talk.asr, lambda cut, text="Elestem.": asr._learn(NS(conn=talk.conn, situation="talk", kind="telling", last_voice=0, started=1.7), text, cut)
     asr.adapt, asr.isolated = True, True
-    wait = lambda text: asr._judge(NS(conn=talk.conn, judged=(), situation=""), text)[0]
+    wait = lambda text: asr._judge(NS(conn=talk.conn, judged=(), situation="", aside=False), text)[0]
     usual = {text: wait(text) for text in ("Tegnap elestem.", "Mennyi az idő?", "Állj!", "Várj!")}
     seen = []
     for cut in (True, True, True, True) + (False,) * 9:
@@ -460,3 +462,54 @@ def test_a_demo_user_is_not_counted(stats):
     talk.stream.turn_stats, talk.asr.isolated = stats, True
     talk.asr._learn(NS(conn=talk.conn, situation="talk", kind="telling", last_voice=0, started=1), "Elestem.", False)
     assert stats._data in (None, {})
+
+
+# --- `overhear`: the words are only noted ------------------------------------------------------------------------------
+
+def test_what_the_child_adds_is_noted_and_the_reply_goes_on():
+    talk = Talk(FIRST, (3.0, 3.6, SECOND), reply=4, noting=True).run()
+    assert [text for _, text in talk.asked] == [FIRST[2]] and talk.noted == [SECOND]  # `repair` is on too, and does not count.
+    assert len(talk.sounded) == 1 and talk.history == [("user", FIRST[2]), ("assistant", "Hű!")]
+    assert len(talk.times("tts", "start")) == 1 and talk.times("tts", "start")[0] >= 5
+
+
+def test_a_reply_that_is_ready_waits_a_second_at_most_and_the_words_so_far_are_noted():
+    quiet = Talk(FIRST, noting=True).run().sounded[0][0]
+    talk = Talk(FIRST, (quiet - 0.6, quiet + 4, SECOND), noting=True).run()
+    assert quiet + 0.8 <= talk.sounded[0][0] <= quiet + 1.2
+    assert talk.noted == [SECOND.split()[0]] and len(talk.asked) == 1
+
+
+def test_noise_and_waiting_words_are_not_noted():
+    for words in ("", "Hahó, ott vagy?"):
+        talk = Talk(FIRST, (3.0, 3.6, words), reply=4, noting=True).run()
+        assert not talk.noted and len(talk.asked) == len(talk.sounded) == 1
+
+
+def test_a_tool_goes_on_while_the_child_speaks():
+    alone = Talk(FIRST, tool="self_bag_magic", reply=4, noting=True).run()
+    talk = Talk(FIRST, (3.0, 3.6, SECOND), tool="self_bag_magic", reply=4, noting=True).run()
+    assert talk.ran == alone.ran == ["self_bag_magic"] and talk.noted == [SECOND] and len(talk.sounded) == 1
+
+
+def test_after_the_reply_the_child_is_a_turn_again():
+    talk = Talk(FIRST, (6.0, 6.8, SECOND), noting=True)
+    talk.at = [(5.5, lambda t: t.conn.clearSpeakStatus())]
+    talk.run()
+    assert [text for _, text in talk.asked] == [FIRST[2], SECOND] and not talk.noted
+
+
+def test_words_beside_a_reply_that_was_dropped_or_never_comes_are_a_turn():
+    async def button(talk):
+        await abort.handleAbortMessage(talk.conn)
+
+    assert [text for _, text in Talk(FIRST, (3.0, 4.0, SECOND), reply=9, noting=True, at={3.5: button}).run().asked] == [FIRST[2], SECOND]
+    talk = Talk(FIRST, (24.0, 25.0, SECOND), reply=90, noting=True).run(28)
+    assert [text for _, text in talk.asked] == [FIRST[2], SECOND] and not talk.noted
+
+
+def test_without_the_thread_nothing_is_held():
+    talk = Talk(FIRST, on=False, noting=True)
+    talk.notes.listens = lambda: False
+    talk.run()
+    assert talk.times("tts", "start")[0] < talk.sounded[0][0] - 1 and not talk.noted

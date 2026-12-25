@@ -90,6 +90,7 @@ steps:
   - wait: true               # the robot listens in silence for up to 5 s, as after open_board: for what it says after its own turn
   - say: Mesélj egy mesét!
     press: 6                 # the child presses the button when the sixth sentence begins
+    meanwhile: Egy kutyásat! # what the child adds while the robot thinks (`overhear`), handed to the thread note without the recogniser
   - say: Emlékszel, mit meséltem tegnap?
     expect: {judge: Does the reply recall the football match?}
 ```

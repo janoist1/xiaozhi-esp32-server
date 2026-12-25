@@ -1,0 +1,9 @@
+about: The child corrects itself while Robi thinks. The next sentence settles it
+owner: thread
+speed: 2
+seed: {thread: "on"}
+steps:
+  - say: Mesélj nekem valami érdekeset a macskákról!
+    meanwhile: Nem is, inkább a kutyákról!
+  - say: De én mást kértem!
+    expect: {reply: "(?i)kuty", reply_not: "(?i)még egyszer|nem értettem"}

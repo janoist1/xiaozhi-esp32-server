@@ -104,14 +104,14 @@ class Robot:
         await self._send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
         return method == "tools/list"
 
-    async def say(self, text, timeout, press=0):
+    async def say(self, text, timeout, press=0, meanwhile=""):
         """Speak one sentence and listen until the robot would open its microphone again."""
         if self.ws is None:
             await self.connect()
         turn = self.turn = Turn(text, press=press)
         try:
             await self._send(type="listen", state="start", mode="auto")
-            for frame in speech_frames(text):
+            for frame in speech_frames(f"{text}\n{meanwhile}" if meanwhile else text):
                 await self.ws.send(frame)
             self.started = time.monotonic()
             await asyncio.wait_for(self._listen(turn), timeout)

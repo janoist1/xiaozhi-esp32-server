@@ -177,6 +177,7 @@ class _Turn:
     speech_end: float = 0.0
     voiced: float = 0.0  # s with a voice in it
     speaking: bool = False  # the robot was speaking when it began
+    aside: bool = False  # it began while the robot was thinking, and is only noted
     decision: float = 0.0
     ahead: float = 0.0  # s that the voice reached past the text at the decision
     kind: str = ""
@@ -423,6 +424,7 @@ class ASRProvider(ASRProviderBase):
             self._turn = turn = _Turn(conn, started=now, owner=owner)
             turn.result.private = self.isolated
             turn.speaking = getattr(conn, "client_is_speaking", False) is True
+            turn.aside = turn_repair.aside(conn)
             frames = conn.asr_audio  # includes the triggering frame exactly once
             if sdk is not None:
                 try:
@@ -493,7 +495,8 @@ class ASRProvider(ASRProviderBase):
             wait_ms, kind = self._judge(turn, text)
             if self.repair and (words := turn.words()):
                 await turn_repair.heard(conn, words)
-            self._watch_early(turn, text, final, kind)
+            if not turn.aside:
+                self._watch_early(turn, text, final, kind)
             silence = time.monotonic() - turn.last_voice
             # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
             # after the speech ended – the VAD hears noisy robot-mic tails longer than the words) and is not late
@@ -542,7 +545,7 @@ class ASRProvider(ASRProviderBase):
                 settled = "whole" if direct.whole(text) else ""
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"turn_end: not judged ({type(exc).__name__})")
-        if text and (told := thread_adapter.heard(conn, text)) and situation in ("talk", "yes_no"):
+        if text and not turn.aside and (told := thread_adapter.heard(conn, text)) and situation in ("talk", "yes_no"):
             settled = told
         turn.situation = situation
         wait_ms, kind = turn_end_wait(text, situation, settled, self.names, self.waits)
@@ -583,7 +586,8 @@ class ASRProvider(ASRProviderBase):
     def _settle(self):
         """What the owner has set counts from the next turn on (core/turn_settings.py)."""
         settings = turn_settings.effective(self.params)
-        self.waits, self.repair, self.adapt = settings["waits"], settings["repair"], settings["adapt"]
+        self.waits, self.adapt, self.overhear = settings["waits"], settings["adapt"], settings["overhear"]
+        self.repair = settings["repair"] and not self.overhear
 
     async def _send_stop_request(self):
         if self._turn:
@@ -738,6 +742,8 @@ class ASRProvider(ASRProviderBase):
             f"eot={turn.kind}/{turn.wait_ms}ms situation={turn.situation or '-'} "
             f"silence={turn.decision - turn.last_voice:.2f}s ahead={turn.ahead:.1f}s: {text}"
         )
+        if not has_words and turn_repair.aside(conn, turn):
+            return  # Only a sound while the robot thinks: no second try, and no sign that it did not understand.
         if not has_words and not result.failed and clip >= self.retry_min_clip and (since_previous > self.echo_guard or second_half):
             # Azure streaming sometimes returns nothing for real speech (seen live: the user then asked "Nem
             # hallasz?"). One REST retry on the same audio; the echo guard keeps the robot's own voice / the tail of
@@ -766,7 +772,7 @@ class ASRProvider(ASRProviderBase):
             self.cutoffs += 1
             logger.info(f"turn_end: likely cut-off, {turn.started - self._last_word_end:.2f}s after the previous turn "
                         f"({self.cutoffs} on this connection)")
-        if not self.repair or not turn_repair.impatient(fixed):  # "Hahó, ott vagy?" does not come between the two halves.
+        if not (self.repair or self.overhear) or not turn_repair.impatient(fixed):  # "Hahó, ott vagy?" does not come between the two halves.
             self._last_word_end = now
         marks = getattr(conn, "turn_t", None)
         if isinstance(marks, dict):
@@ -776,7 +782,7 @@ class ASRProvider(ASRProviderBase):
         turn.raw_text, turn.fixed_text = text, fixed
         if not consent.stale(conn, turn.owner):
             if not turn_repair.expect(conn, fixed, turn):
-                logger.info("turn repair: the child only waits, the reply is on its way")
+                logger.info("no turn: the reply is on its way")
                 return
             await self.handle_voice_stop(conn, frames)
 

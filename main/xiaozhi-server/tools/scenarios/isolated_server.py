@@ -19,6 +19,7 @@ import time
 import types
 
 SPEECH, PAUSE = b"\x01SAY", b"\x01END"  # first bytes of a simulated microphone frame
+MEANWHILE = "\n"  # between a sentence and what the child adds while the robot thinks
 CHUNK_BYTES = 32000                      # the server's limit for one PCM message (1 s)
 MS_PER_CHAR = 65                         # Hungarian neural voice at normal speed, about 15 characters per second
 LOOPBACK = {"127.0.0.1", "::1", "localhost", None, "", "0.0.0.0", b"127.0.0.1", b"localhost"}
@@ -91,7 +92,11 @@ def fake_asr():
             self.delete_audio_file = True
 
         async def speech_to_text(self, opus_data, session_id, artifacts=None):
-            text = heard(b"".join(opus_data))
+            text, _, beside = heard(b"".join(opus_data)).partition(MEANWHILE)
+            if beside:  # What core/turn_repair.py does with it when the owner has switched "overhear" on.
+                from core import thread_adapter
+
+                asyncio.get_running_loop().call_later(0.5, thread_adapter.overheard, self.conn, beside)
             if os.environ.get("EARLY_START") and text:  # As azure_stream does it, but right at the end of the sentence.
                 from core import early_start
 

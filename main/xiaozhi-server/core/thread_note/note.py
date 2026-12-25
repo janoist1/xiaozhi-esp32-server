@@ -12,6 +12,7 @@ MOST = 3  # wishes
 SHOWN = 2  # of them to the one who talks
 QUIET = 3  # turns after which a wish that nobody has taken up is let go
 WORDS = 10  # likely words for the recogniser
+BESIDE = 3  # overheard pieces that are kept
 
 
 @dataclass(frozen=True)
@@ -367,6 +368,10 @@ _FOUND = 'You said that you had lost the thread. If it is clear again now, you m
 _ASIDE = "The sentence before was probably not meant for you (television, others talking). If this one is not either, ask nothing about it: a word or two is enough."
 _THOUGHT = "A thought of your own (data): {thought!r}. Say it at the end of your reply only if it fits and helps them; else leave it."
 
+_BESIDE = ("While you were thinking about the sentence before, somebody also said (data, uncertain, may be a piece or meant for others): {words}. You have not answered that. If it "
+           "fits their words now, such as a correction or a piece that was missing, use it and do not ask for it again. If their words now do not go on with it, leave it. Never begin or "
+           "change anything because of it alone.")
+
 
 def _instead(note):
     """What to do in place of a second "say it again"."""
@@ -377,8 +382,8 @@ def _instead(note):
     return _SORRY.format(lost="" if note.lost else _LOST)
 
 
-def block(note):
-    """The lines for the moment layer, "" when nothing is open or doubtful."""
+def block(note, beside=()):
+    """The lines for the moment layer, "" when nothing is open or doubtful. beside: words overheard while Robi was thinking."""
     lines = []
     for wish, how in shown(note):
         known = f"; known: {', '.join(wish.known)}" if wish.known else ""
@@ -392,6 +397,8 @@ def block(note):
         lines.append(f"- {_UNCLEAR}{_instead(note)}")
     elif note.lost == "lost":
         lines.append(f"- {_FOUND}")
+    if beside:
+        lines.append("- " + _BESIDE.format(words=", then ".join(f"\"{words}\"" for words in beside)))
     if note.thought:
         lines.append("- " + _THOUGHT.format(thought=note.thought))
     return "\n".join(["<thread>", _HEAD, *lines, "</thread>"]) if lines else ""

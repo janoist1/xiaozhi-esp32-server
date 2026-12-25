@@ -587,3 +587,33 @@ def test_the_replay_walks_through_a_talk(tmp_path):
     found = thread_replay.replay(thread_replay.read(path), says(kept("yes", dict(want="kutyás kép", missing="melyik táskára", kind="bag", asked="Tegyél fel"))), said.append)
     assert found["turns"] == 2 and found["ask"] == 1 and found["say it again, avoided"] == 1
     assert any("missing: melyik táskára -> asks" in line for line in said)
+
+
+def test_what_was_overheard_is_read_once_in_the_next_turn():
+    clock = [0.0]
+    thread = Thread(lambda: clock[0])
+    thread.heard("Rajzolj valamit!")
+    assert thread.view(sent=True).block == ""
+    thread.overheard("Kutyásat!")
+    thread.tools([("get_time", "", "10:00", False)])
+    assert "Kutyásat" not in thread.view(sent=True).block  # The second request of the same turn.
+    thread.replied("Mit rajzoljak?", [("Child", "Rajzolj valamit!"), ("Robi", "Mit rajzoljak?")])
+    thread.overheard("És nagyot.")  # The model is through, but nothing has sounded yet.
+    thread.heard("Mondtam már!")
+    block = thread.view(sent=True).block
+    assert '"Kutyásat!", then "És nagyot."' in block and "Never begin" in block and not thread.note.wishes
+    thread.replied("Kutyát, ugye?", [("Child", "Mondtam már!"), ("Robi", "Kutyát, ugye?")])
+    thread.heard("Igen.")
+    assert "Kutyásat" not in thread.view().block
+
+
+def test_what_was_overheard_long_ago_is_forgotten():
+    clock = [0.0]
+    thread = Thread(lambda: clock[0])
+    for words in ("egy", "kettő", "három", "négy"):
+        thread.overheard(words)
+    thread.heard("Szia!")
+    assert '"kettő", then "három", then "négy"' in thread.view().block
+    clock[0] = 91
+    thread.heard("Szia!")
+    assert thread.view().block == ""

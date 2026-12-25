@@ -83,6 +83,17 @@ def heard(conn, text):
     return settled if thread_settings.mode() == "on" and not _elsewhere(conn) else ""
 
 
+def listens():
+    """Whether what is said beside a turn reaches the model."""
+    return thread_settings.mode() == "on"
+
+
+@_quietly(None)
+def overheard(conn, text):
+    """The child has said this while Robi was thinking (core/turn_repair.py). No turn: it only counts in the next one."""
+    _of(conn).overheard(text[:LINE])
+
+
 @_quietly(())
 def phrases(conn):
     """Likely words of the next turn for the recogniser."""

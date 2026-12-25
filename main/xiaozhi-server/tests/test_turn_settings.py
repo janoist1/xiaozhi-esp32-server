@@ -55,7 +55,7 @@ def test_the_page_counts_before_the_configuration_and_that_before_the_code():
 
 
 def test_nothing_set_changes_nothing():
-    assert turn_settings.effective(None) == {"waits": WAITS, "filler": 4500, "repair": False, "adapt": False, "early": False}
+    assert turn_settings.effective(None) == {"waits": WAITS, "filler": 4500, "overhear": False, "repair": False, "adapt": False, "early": False}
     assert not Path(turn_settings.PATH).exists()
 
 
@@ -145,7 +145,7 @@ def test_seconds_defaults_and_reset():
         assert answer.status == 200 and json.loads(answer.text) == await client.json("/api/turn-end")
         now = await client.json("/api/turn-end")
         assert (rows(now)["talk"]["value"], rows(now)["talk"]["default"], rows(now)["talk"]["changed"], rows(now)["filler"]["value"]) == (1.35, 1.0, True, 6.0)
-        assert [(s["name"], s["value"], s["default"]) for s in now["switches"]] == [("repair", True, False), ("adapt", False, False), ("early", False, False)]
+        assert [(s["name"], s["value"], s["default"]) for s in now["switches"]] == [("overhear", False, False), ("repair", True, False), ("adapt", False, False), ("early", False, False)]
         assert (await client.delete("/api/turn-end", headers=GUARD, json={})).status == 200
         assert await client.json("/api/turn-end") == before
 

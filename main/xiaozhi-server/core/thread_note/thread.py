@@ -1,6 +1,7 @@
 """The events of one conversation and what follows from them.
 
 in   heard()  the child has said something more       out  whether that settles what was asked
+     overheard()  it spoke while Robi was thinking
      tools()  tools have run                              view()  the note, the lines for the model that talks, the likely words of the next turn
      replied()  a reply is on its way                         a Job for the model in the background, or None
      run()  does the job, in a thread of the caller's
@@ -17,6 +18,7 @@ PICKED_UP = 120  # s: a new conversation goes on with the note
 SILENT = 90  # s after which a wish that nobody has taken up is let go, see also note.QUIET
 RUNNING = 600  # s: a drawing takes 4 to 6 minutes, and nothing tells the server when the robot has put it on
 THOUGHTS = 240  # s between two thoughts of his own
+ASIDE = 90  # s that something overheard may still count
 TURNS, MOST_TURNS = 4, 8  # What the keeper reads: more when the calls before were cancelled.
 
 
@@ -46,6 +48,7 @@ class Thread:
         self._missed = 0  # turns that the keeper has not read
         self._thought_at = clock() - THOUGHTS
         self._taken = {}  # wish id -> when the child last took it up
+        self._beside = []  # [when, words, whether the turn it fell into is over, whether the talker has read it]
         self._offered = set()  # wish ids of offers in this turn's request
 
     @property
@@ -76,12 +79,22 @@ class Thread:
                 self._offered |= {wish.id for wish, how in notes.shown(note) if how == "offer"}
                 if note.thought:
                     self._thought_at = self._clock()
-        return View(notes.data(note), notes.block(note), note.words, decisions)
+            beside = [part for part in self._beside if part[2] and self._clock() - part[0] <= ASIDE]
+            for part in beside:
+                part[3] = part[3] or sent
+        return View(notes.data(note), notes.block(note, [part[1] for part in beside]), note.words, decisions)
+
+    def overheard(self, text):
+        """Words that came while Robi was thinking about the sentence before. They begin and change nothing, the talker reads them once, in the next turn."""
+        with self._lock:
+            self._beside.append([self._clock(), text, False, False])
+            del self._beside[:-notes.BESIDE]
 
     def heard(self, text):
         """"answer", "part" or "", see note.settled()."""
         with self._lock:
             self._frozen = None
+            self._next()  # Those that came when the turn was over already, but not heard yet.
             if self._call:
                 self._call.cancel()
             return notes.settled(self._current(), text)
@@ -96,8 +109,14 @@ class Thread:
         """A turn is over, with or without a reply."""
         with self._lock:
             self._frozen = None
+            self._beside = [part for part in self._beside if not part[3]]
+            self._next()
             if self._call:
                 self._call.cut()
+
+    def _next(self):
+        for part in self._beside:
+            part[2] = True
 
     def replied(self, reply, talk, trivial=False):
         """talk: [("Child" | "Robi" | "Tool", text)] up to and with this reply. trivial: the child's words were a greeting, a command or the like."""

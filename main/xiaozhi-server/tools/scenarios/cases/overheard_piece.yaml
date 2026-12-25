@@ -1,0 +1,10 @@
+about: The child adds the missing piece while Robi thinks. In the next turn he uses it instead of asking for it again
+owner: thread
+speed: 2
+seed: {thread: "on"}
+steps:
+  - say: Varázsolj valamit Dorka táskájára!
+    meanwhile: Egy kutyásat!
+    expect: {tools_not: self_bag_(magic|show_anim|play)}
+  - say: Hát mondtam már, hogy mit szeretnék!
+    expect: {reply: "(?i)kuty", reply_not: "(?i)még egyszer|nem értettem|nem hallottam"}

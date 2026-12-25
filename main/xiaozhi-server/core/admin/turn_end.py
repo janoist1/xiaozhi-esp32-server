@@ -30,7 +30,8 @@ WORDS = {
 }
 OTHER = {"filler": ("Várakozó mondat kezdete", "Ennyi csend után szólal meg a „Hm, gondolkodom”. A forduló vége után legalább 2,5 másodperc.")}
 SWITCHES = {
-    "repair": ("Folytatás gondolkodás közben", "Ha a gyerek még Robi első hangja előtt folytatja, a két rész egy kérdés lesz. Közben a gomb megnyomása bezárja a beszélgetést."),
+    "overhear": ("Hallgatózás gondolkodás közben", "Amit a gyerek Robi első hangja előtt még hozzátesz, bekerül a Fonal jegyzetébe, és a következő válasznál számít. A választ nem kezdi újra. Csak bekapcsolt Fonallal működik, sima beszélgetésben. Közben a gomb megnyomása bezárja a beszélgetést."),
+    "repair": ("Folytatás gondolkodás közben", "Ha a gyerek még Robi első hangja előtt folytatja, a két rész egy kérdés lesz, és Robi újrakezdi a választ. A hallgatózás mellett nem számít. Közben a gomb megnyomása bezárja a beszélgetést."),
     "adapt": ("Alkalmazkodó várakozás", "Aki közben továbbmondta, annak Robi abban a beszélgetésben hosszabban vár, legfeljebb 1,8-szor annyit."),
     "early": ("Előre gondolkodás", "Robi már a várakozás alatt elkezdi kitalálni a választ, és eldobja, ha a gyerek folytatja. Sima beszélgetésben gyorsít; az eldobott válasz is fogyaszt a keretből. Lent látszik, mennyit számít."),
 }

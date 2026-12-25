@@ -1,4 +1,5 @@
-"""A turn that ended too early: the child goes on before the robot has made a sound. Then both halves are answered as one turn.
+"""The child speaks before the robot has made a sound. With `repair` both halves are answered as one turn. With `overhear`, which counts first, the
+reply goes on as it was asked for, and the words go into the thread note for the next one: nobody can put the robot off its answer.
 
 The robot closes its microphone on "tts start", so that message waits for the first sound (held turn). Design: ai-robot/docs/TURN_END.md, "Repair".
 Everything here runs on the event loop, except the part for chat() at the end. Between two awaits nothing else can change a held turn."""
@@ -10,7 +11,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 
-from core import board, voiceid
+from core import board, thread_adapter, voiceid
 from core.agent_policy import isolated
 from core.utils import spoken_history, thinking_look, turn_record
 from core.utils.stop_phrases import fold
@@ -22,6 +23,7 @@ RECOGNISING = 3.0  # s after the end of a voice for its words to come, also from
 NOBODY = 0.3  # s without a voice before a cancelled first half is answered alone
 QUIET = 0.5  # s without a voice and without a word: the same, sooner
 TICK = 0.04
+POLITE = 1.0  # s that a finished reply waits at most for somebody whose words are only noted
 MAX_JOINS = 2  # so many times a turn is taken back. Then it is answered: a television never stops talking.
 ON_ITS_WAY = 20  # s after the question: a reply that has not come by then is lost, and "hahó" is a turn of its own
 
@@ -52,6 +54,8 @@ class Held:
     firsts: tuple = ()  # the held turns that this one was joined from
     guard: object = None  # the task of _answer_anyway()
     since: float = 0.0
+    noting: bool = False  # `overhear`: what comes is noted, and this turn is never taken back
+    ready: float = 0.0  # when its first sound was there
 
 
 def _of(conn):
@@ -69,10 +73,15 @@ def drop(conn):
     conn._held_turn = None
 
 
+def _notes(conn):
+    return getattr(getattr(conn, "asr", None), "overhear", False) is True and thread_adapter.listens()
+
+
 def _possible(conn, text):
     from core import early_start
 
-    return (getattr(getattr(conn, "asr", None), "repair", False) is True and not isolated(conn) and getattr(conn, "client_listen_mode", None) == "auto"
+    asr = getattr(conn, "asr", None)
+    return ((getattr(asr, "repair", False) is True or _notes(conn)) and not isolated(conn) and getattr(conn, "client_listen_mode", None) == "auto"
             and not getattr(conn, "client_aec", False) and not text.lstrip().startswith("{") and early_start.plain(conn, text) == "")
 
 
@@ -85,6 +94,7 @@ def begin(conn, text, speaker):
     try:
         if len(held.firsts) >= MAX_JOINS or not _possible(conn, text):
             return False
+        held.noting = _notes(conn)
     except Exception as exc:  # It must never cost a turn.
         conn.logger.bind(tag=TAG).warning(f"turn repair: not held ({type(exc).__name__})")
         return False
@@ -121,7 +131,8 @@ async def _silence(conn, held):
     while True:
         if _of(conn) is not held or conn.sentence_id != held.sid or conn.client_abort or conn.stop_event.is_set():
             return False
-        if not _hearing(conn, time.monotonic()):
+        now = time.monotonic()
+        if not _hearing(conn, now) or held.noting and now - held.ready >= POLITE:
             return True
         await asyncio.sleep(TICK)
 
@@ -131,13 +142,16 @@ async def first_sound(conn, sid):
     held = _of(conn)
     if held is None or held.sid != sid or held.opened:
         return True
+    held.ready = held.ready or time.monotonic()
     if not await _silence(conn, held):
         return False
     if held.opened:  # Somebody else waited for the same silence: two tools, or a tool and a waiting phrase.
         return True
     held.opened = True  # From here on a voice is a new turn, as ever. No await since the last look at the recogniser.
-    if (turn := getattr(conn.asr, "_turn", None)) is not None:  # Noise: its rest must not become a turn while the robot speaks.
+    if (turn := getattr(conn.asr, "_turn", None)) is not None:  # Its rest must not become a turn while the robot speaks.
         turn.late = True
+        if held.noting and getattr(turn, "aside", False) and (words := turn.words()):
+            _note(conn, words)
         conn.asr.stop_ws_connection()
         conn.reset_audio_states()
     from core.handle.sendAudioHandle import send_tts_message
@@ -149,6 +163,9 @@ async def first_sound(conn, sid):
 async def may_run(conn, sid, name):
     """Just before a tool runs. One that acts waits for a voice that is heard now: the child may be changing its mind. Then the microphone
     closes as it does without the repair, so nobody can cut the tool off halfway or take back what it has done. False: the turn is over."""
+    held = _of(conn)
+    if held is not None and held.noting:  # Nothing takes this turn back, so its tools need no closed microphone.
+        return conn.sentence_id == sid and not conn.client_abort
     return (name or "") in _READS or await first_sound(conn, sid)
 
 
@@ -168,7 +185,7 @@ def _began_something(conn, held):
 async def heard(conn, words):
     """The recogniser has words of somebody who speaks while the robot thinks."""
     held = _of(conn)
-    if not waiting(conn) or held.went_on or impatient(words):
+    if not waiting(conn) or held.noting or held.went_on or impatient(words):
         return
     held.went_on = True
     try:
@@ -222,9 +239,28 @@ def joining(conn, text):
     return held is not None and held.cancelled and not _alone(conn, text)
 
 
-def expect(conn, text, turn=None):
-    """The recogniser hands over what it heard. False: the child only waits for the reply, which is on its way or has just begun."""
+def aside(conn, turn=None):
+    """Whether a voice of now is only noted. turn: one that has begun already. If the reply was dropped or never came, it is a turn like any other."""
+    if turn is not None and not getattr(turn, "aside", False):
+        return False
     held = _of(conn)
+    return getattr(turn, "late", False) or waiting(conn) and held.noting and time.monotonic() - held.since < ON_ITS_WAY
+
+
+def _note(conn, words):
+    if not impatient(words):
+        thread_adapter.overheard(conn, words)
+        turn_record.flag(conn, conn.sentence_id, "overheard")
+        conn.logger.bind(tag=TAG).info("overheard while thinking: noted, the reply goes on")
+
+
+def expect(conn, text, turn=None):
+    """The recogniser hands over what it heard. False: this is no turn. It was noted, or the child only waits for the reply, which is on its way or has just begun."""
+    held = _of(conn)
+    if aside(conn, turn):
+        if not impatient(text):
+            _note(conn, text)
+        return False
     if impatient(text) and (waiting(conn) and time.monotonic() - held.since < ON_ITS_WAY or getattr(turn, "late", False)):
         return False
     if held is not None and held.cancelled:

@@ -25,6 +25,8 @@ A new wish needs the child's own words that ask for it; the server checks that t
 
 No keeper in games, lessons and tales, after greetings and commands, with fewer than 40 calls left under a household limit, or for isolated robots. The note lives in memory; a new conversation of the same robot within 2 minutes goes on with it.
 
+**Overheard:** with `overhear` on ([TURN_END.md](TURN_END.md)) words that came while Robi was thinking stand in the block of the next turn, once, at most 3 pieces and 90 s old. They are no part of the note: the keeper does not read them, and no wish comes from them.
+
 With the switch on, the likely words also go to the recogniser, and when Robi has asked for a piece: the expected words end the turn as an `answer`, and a sentence that only repeats what is known counts as `incomplete` ([TURN_END.md](TURN_END.md)).
 
 ## The switch

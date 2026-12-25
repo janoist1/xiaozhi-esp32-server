@@ -1,6 +1,6 @@
 """ai-robot: when a turn ends, as the owner has set it on the admin page. One setting for the whole server.
 
-data/admin/turn_end.json: {"waits": {"talk": 1100}, "filler": 5000, "repair": true, "adapt": false, "ts": 1766300000}, waits in ms.
+data/admin/turn_end.json: {"waits": {"talk": 1100}, "filler": 5000, "repair": true, "overhear": false, "adapt": false, "ts": 1766300000}, waits in ms.
 Only what differs is kept there. What counts, first to last: this file, turn_end in the configuration of the recogniser, the code.
 A change applies from the next turn and survives a restart. A missing or damaged file, or a value outside the limits, changes nothing."""
 import json
@@ -15,7 +15,7 @@ PATH = "data/admin/turn_end.json"
 LIMITS = (400, 8000)  # ms: below, everybody is cut off; above, the robot seems to be deaf
 FILLER = 4500  # ms without a sound since the last word: "Hm, gondolkodom..." (core/thinking_filler.py)
 FILLER_LIMITS = (2500, 15000)
-SWITCHES = ("repair", "adapt", "early")  # early: core/early_start.py, whose configuration is `early_start` and not here
+SWITCHES = ("overhear", "repair", "adapt", "early")  # overhear counts before repair; early: core/early_start.py, whose configuration is `early_start` and not here
 
 _lock = threading.Lock()
 _write_lock = threading.Lock()  # not _lock: a slow disk must not hold up a turn
@@ -42,7 +42,7 @@ def _clean(raw):
 
 
 def chosen():
-    """What is set on the page: {"waits": {...}} and, if set, filler, repair, adapt and early. Do not change it."""
+    """What is set on the page: {"waits": {...}} and, if set, filler and the SWITCHES. Do not change it."""
     global _chosen
     with _lock:
         if _chosen is None:
@@ -92,7 +92,7 @@ def reset_cache():
 
 
 def defaults(params):
-    """({"waits": all of them, "filler", "repair", "adapt", "early"} without the page, what was wrong in the configuration)."""
+    """({"waits": all of them, "filler", and the SWITCHES} without the page, what was wrong in the configuration)."""
     params = params if isinstance(params, dict) else {}
     waits, wrong = tuned(params.get("waits"))
     return {"waits": waits, "filler": FILLER, **{name: params.get(name) is True for name in SWITCHES}}, wrong

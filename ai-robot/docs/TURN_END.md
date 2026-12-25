@@ -71,7 +71,7 @@ Without the switch that log is all, and no model is called. With the switch `ear
 
 ## The settings page
 
-Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the start of the waiting phrase, and the switches `repair`, `adapt` and `early`. Parents and demo users have no such page or route. Code: `core/turn_settings.py` (what counts), `core/admin/turn_end.py` (labels, messages), `/api/turn-end` and `/api/turn-stats`.
+Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the start of the waiting phrase, and the switches `overhear`, `repair`, `adapt` and `early`. Parents and demo users have no such page or route. Code: `core/turn_settings.py` (what counts), `core/admin/turn_end.py` (labels, messages), `/api/turn-end` and `/api/turn-stats`.
 
 - **What counts, first to last:** the page (`data/admin/turn_end.json`), `turn_end` of the recogniser in the configuration, the code. The page keeps only what was changed there, so everything else still follows the configuration. "Default" on the page is the value without the page.
 - **When:** from the next turn, without a restart. A turn that has begun ends by the old values.
@@ -79,6 +79,16 @@ Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the star
 - **The waiting phrase** counts from the last word, but it never comes sooner than 2.5 s after the end of the turn. After a question that was not spoken it comes after 4 s, whatever is set.
 - **How the end is decided** has one way today, these rules. A second one would be one more field beside the switches.
 - **The numbers** (below) are those of the household chosen on the page, and can be set to zero there.
+
+## Overhear: what the child adds while the robot thinks is noted (off by default)
+
+`overhear: true`, or the switch "Hallgatózás gondolkodás közben" on the settings page. It counts before `repair`, needs the thread note ([THREAD.md](THREAD.md)) switched on, and holds only plain talk, like the repair. Code: `core/turn_repair.py` (`noting`, `aside()`).
+
+- "tts start" waits for the first sound, so the microphone stays open while the model works. The eyes still think: firmware 2.6.47 shows the listening look only until "stt". Children must not learn that they may talk at any time.
+- **The reply goes on as it was asked for.** Nothing is cancelled or asked again, and tools run without waiting. What is heard goes into the thread note as uncertain words; the talker reads them once, in the next turn, and begins nothing because of them alone.
+- A reply that is ready waits 1 s at most for somebody who is speaking. The words so far are noted, the rest is lost.
+- Noise and "hahó, ott vagy?" are not noted. After an abort, or 20 s without a sound of the reply, a voice is a turn like any other.
+- History has the flag `overheard`. Price: as with the repair, the button closes the conversation while the robot thinks.
 
 ## Repair: the child goes on while the robot thinks (off by default)
 
