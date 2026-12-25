@@ -1496,7 +1496,7 @@ class ConnectionHandler:
             text = f"{plan.note} {text}"
         text = voiceid.output(self, f"{plan.lead} {text}" if plan.lead else text)
         item = commit.item if commit and not joke else None
-        ops = kids_boards.riddle_step(previous, move, item) if viewer else None
+        ops = kids_boards.riddle_step(previous, move, item) if not joke and kids_boards.attached(self) else None
         ops = kids_group.titled(self, plan, ops) or kids_boards.unask(self)
         # Publish state and the entire playback turn under one ownership check.
         with self._turn_lock:
@@ -1535,7 +1535,7 @@ class ConnectionHandler:
             elif plan.routine:  # A timer leaves an open riddle or game alone.
                 if plan.routine.apply:
                     self._pending_riddle = plan.routine.apply
-                    self._pending_board = (sid, plan.routine.scene) if plan.routine.scene and kids_boards.connected(self) else None
+                    self._pending_board = (sid, plan.routine.scene) if plan.routine.scene and kids_boards.attached(self) else None
             elif failed:  # Nothing began: an open game stays as it was, on the board, too.
                 self._pending_riddle = None
             elif not commit:
@@ -1579,6 +1579,8 @@ class ConnectionHandler:
                 step = chess.changed(self)
             text = voiceid.output(self, step.text)
             if step.begins:
+                board_offer.unask(self)
+            if step.begins or step.waits:
                 if getattr(self, "lesson", None):
                     lesson.leave(self)
                 self.story_active, self.last_humor = False, None
@@ -1659,7 +1661,7 @@ class ConnectionHandler:
     def _take_move(self, move, sid, plan):
         """The move counts, and the model speaks its result together with an answer to what else was said. False: the turn is no longer ours."""
         previous, viewer = self.active_riddle, kids_boards.connected(self)
-        ops = kids_group.titled(self, plan, kids_boards.riddle_step(previous, move)) if viewer else None
+        ops = kids_group.titled(self, plan, kids_boards.riddle_step(previous, move)) if kids_boards.attached(self) else None
         _, made = board_offer.reply(self, sid, move, None, move.text, viewer, before=previous, by_model=True)
         with self._turn_lock:
             if self._humor_closed or self._humor_cancelled or self._turn_cancelled(sid):

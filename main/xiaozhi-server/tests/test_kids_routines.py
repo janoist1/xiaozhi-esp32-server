@@ -184,7 +184,7 @@ def test_long_timer_needs_a_board(conn, clock):  # noqa: F811
     said = say(conn, "Tartsunk tíz perc szünetet!")
     assert any(line in said for line in lines.catalog()["board.instead.timer"]) and routines.desk_of(conn) is None
     assert "ötperces" in say(conn, "Indíts időzítőt!") and "egy órát" in say(conn, "Állíts be 90 perces időzítőt!")
-    with patch.object(boards, "connected", return_value=True), patch.object(boards, "publish") as publish:
+    with patch.object(boards, "connected", return_value=True), patch.object(boards, "attached", return_value=True), patch.object(boards, "publish") as publish:
         said = say(conn, "Tartsunk tíz perc szünetet!")
         assert "azt is, ha letelt" in said and "alszom" not in said
         listen(conn)

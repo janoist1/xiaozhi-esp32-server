@@ -270,7 +270,8 @@ három?" work like the quiz, without a model call. From 10 years the middle ques
 - **Pictures:** each riddle category and each quiz question has a cover (`riddle-*`, `covers_hu.json`) that never shows an answer. Story scenes are
   `draw` operations on one of the backdrops. The answer of a riddle is an emoji from `pictures_hu.json`. See "Pictures" in [BOARD.md](BOARD.md).
 
-Without a viewer nothing is drawn, and the prompt has no board text except the one offer below.
+Without a page nothing is drawn. The model is told in one fixed text that the board is not open and how it is opened (`board_offer.closed`), so it answers "Nyitva van a tábla?"
+truthfully and asks for the board when somebody wants a drawing. "Open" means that somebody can see it: [BOARD.md](BOARD.md), "Open means visible".
 
 ### Without an open board (`core/kids/board_offer.py`)
 
@@ -284,6 +285,7 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
 | Tale | optional | after its end; never at bedtime |
 | Routine, timer up to 3 minutes | optional | - |
 | Memory, tic-tac-toe, timer over 3 minutes | required | asks for the board |
+| Chess | required, or by voice if the child wants that | asks for the board |
 
 - **Optional:** the mode starts by voice as always. The offer never stands in the first reply, and never in one after which the same question, riddle or
   word is still open (wrong answer, hint, repeat, not understood): it would tear the question from its choices. It comes after an explanation, before "Kérsz
@@ -299,10 +301,15 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
   because a game nobody waits for must never start: with any refusal ("Nem!", "Hagyjuk a memóriát!", "Nincs tablet."), another plan ("Játsszunk mást!", "Rajzolj egy cicát!",
   "Megyek aludni."), another mode or the question for a name or an age before it, a stop, the button, a wake word or a closed connection. Only the same request again, also after a no ("Nem, memóriát!"), silence, "Várj!", "Még nem.",
   "Ne kezdd el nélkülem!", a name, an age or "Nehezebbet!" (they count when the game begins, also for a group), a remark about something else (also "Nem találom a tabletet!") and a yes to the board keep it. Instead the robot offers word guessing, or a timer of 3 minutes.
+- **Chess** (`chess.on_board`) waits in the same way, also when an unfinished game is continued and when the model starts it. The first step is ready before, so nothing waits
+  for the chess service when the board opens. "Tábla nélkül!", "Játsszunk fejben!" or "Nem kell tábla!" begins it by voice, and then it is not asked for again in this
+  conversation. An open game goes on when the board closes. A robot without a valid board link plays by voice, as nobody could open one.
+- **Anything else with a view of its own** (such as the one of the LED bags) makes a subclass of `board_offer.View` with `begin()`, an entry in `NEEDS` and the line
+  `board.need.<mode>`. While `boards.connected()` is false it answers with the step of `view_needs()`; from its first sound on the view waits and opens by itself.
 - **A board that opens in the middle** shows the open question with the hints given, never the solution, unless something newer was drawn on
   it. Nothing is said about it.
 - `open_board()` is the one place that says how to open the board. The link and its token are never spoken, logged or stored here.
-- With an open board, with the children's modes off and in the public demo nothing of this runs. The one exception: asked for a board that is open, the
+- With an open board, with the children's modes off and in the public demo nothing of this runs. A robot without a board link is told nothing about a board. The one exception: asked for a board that is open, the
   robot says that it is open.
 
 ## Learning, 14-16 and 4-5

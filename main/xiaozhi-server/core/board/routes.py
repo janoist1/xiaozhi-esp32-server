@@ -1,5 +1,5 @@
-"""Public board routes, independent of the admin listener. A page only reads, except for one thing: it may tap a move in the game of chess
-that it shows (core/kids/chess_board.py), and only where a chess service is configured.
+"""Public board routes, independent of the admin listener. A page only reads, except for two things: it says whether it can be seen, and it may tap a move
+in the game of chess that it shows (core/kids/chess_board.py), the latter only where a chess service is configured.
 Where the chooser of the LED bags is configured, the page gets their pictures from here, too: it never sees where they come from."""
 import asyncio
 import json
@@ -68,6 +68,8 @@ def control(data, taps=False):
             n = obj.get(key)
             if len(obj) == 2 and type(n) is int and 0 <= n <= UINT32:
                 return key, n
+        if obj.keys() == {"v", "seen"} and type(obj["seen"]) is int and obj["seen"] in (0, 1):
+            return "seen", obj["seen"]
         if (taps and obj.keys() == {"v", "tap", "n", "pos"} and isinstance(obj["tap"], str) and UCI.fullmatch(obj["tap"])
                 and type(obj["n"]) is int and 0 <= obj["n"] <= HALF_MOVES and isinstance(obj["pos"], str) and POSITION.fullmatch(obj["pos"])):
             return "tap", (obj["tap"], obj["n"], obj["pos"])
@@ -132,6 +134,10 @@ async def receive(ws, viewer, board, chess_table=None):
         if key == "ack":
             if n <= board.seq:
                 viewer.ack = max(viewer.ack, n)
+        elif key == "seen":
+            if not viewer.in_sight(n):
+                viewer.close_code = 4008
+                return
         elif key == "tap":
             if not viewer.allow_tap():
                 viewer.close_code = 4008

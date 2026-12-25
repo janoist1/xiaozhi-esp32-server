@@ -1,0 +1,11 @@
+about: A page out of sight counts as closed, gets no game started on it, and counts as a board that opens when it comes back
+owner: kids-modes
+board: true
+steps:
+  - hide_board: true
+  - say: Nyitva van a tábla?
+    expect: {tools_not: [board_show, start_mode], judge: 'Does the robot say that the board is not open now?'}
+  - say: Játsszunk memóriát!
+    expect: {model_calls: 0, says: [board.need.memory, board.open], board_not: Memória}
+  - show_board: true
+    expect: {model_calls: 0, says: board.here, board_has: Memória}

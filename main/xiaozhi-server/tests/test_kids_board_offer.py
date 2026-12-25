@@ -9,12 +9,14 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from core import board
 from core.board import assignment
 from core.board.links import Links
-from core.kids import MODES, board_offer, boards, entry, games, group, lines, quiz, routines
+from core.kids import MODES, board_offer, boards, chess, entry, games, group, lines, quiz, routines
 from core.utils import follow_up, humor, spoken_history, textUtils
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
 from tests.test_kids_entry import talk  # noqa: F401 (fixture)
+from tests.test_kids_chess import service, table  # noqa: F401 (fixtures)
 from tests.test_kids_modes import HOME, conn, live, shown  # noqa: F401 (fixtures)
 
 DAY = 24 * 3600
@@ -145,7 +147,7 @@ def test_every_mode_says_how_much_it_needs_the_board():
     known = {**kinds, **entry._GAMES, **{kind: "routine" for kind in entry._ROUTINES}}
     assert set(entry.KINDS) - set(known) <= {entry.STOP, entry.MOVE, entry.MENU}
     assert {*known.values(), *MODES, *games.NAMES, "joke"} - {"game"} <= set(board_offer.NEEDS)
-    assert {mode for mode in board_offer.NEEDS if board_offer.required(mode)} == {games.MEMORY, games.TICTACTOE, board_offer.LONG_TIMER}
+    assert {mode for mode in board_offer.NEEDS if board_offer.required(mode)} == {games.MEMORY, games.TICTACTOE, board_offer.LONG_TIMER, board_offer.CHESS}
     assert all(need == board_offer.OPTIONAL or not when for need, when in board_offer.NEEDS.values())
 
 
@@ -759,3 +761,229 @@ def test_a_level_of_the_group_outlives_a_lost_board(home):
     home.close()
     home.say("Játsszunk memóriát!")
     assert board_offer.waiting(home.real) and begun(home) == 12
+
+
+# --- A page out of sight ---------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def eyes(monkeypatch):
+    """The clock of the pages."""
+    now = NS(t=1000.0)
+    monkeypatch.setattr(board, "time", NS(monotonic=lambda: now.t, time=time.time))
+    return now
+
+
+def test_a_short_hide_does_not_close_the_board(home, eyes):
+    home.open()
+    eyes.t += 60
+    assert boards.connected(home.real) and home.viewer.in_sight(0)
+    eyes.t += 2.9
+    assert boards.connected(home.real)
+    home.viewer.in_sight(0)  # Said once more, it does not begin anew.
+    eyes.t += 0.2
+    assert not boards.connected(home.real) and boards.attached(home.real)
+    home.viewer.in_sight(1)
+    assert boards.connected(home.real)
+
+
+def test_a_page_that_opens_out_of_sight_was_never_open(home, eyes):
+    home.open()
+    home.viewer.in_sight(0)
+    assert not boards.connected(home.real)
+    other = home.board.subscribe()  # A tablet beside the hidden phone.
+    assert boards.connected(home.real)
+    home.board.disconnect(other)
+    assert not boards.connected(home.real)
+
+
+def test_memory_waits_for_a_page_that_comes_back(home, eyes):
+    home.open()
+    home.viewer.in_sight(0)
+    assert has(home.say("Játsszunk memóriát!"), "board.need.memory") and home.listen() is None
+    home.viewer.in_sight(1)
+    assert has(home.listen(), "board.here") and isinstance(home.game, games.Memory)
+
+
+def test_a_hidden_page_gets_every_picture_and_none_twice(home, eyes):
+    home.quiz()
+    home.open()
+    home.listen()
+    home.viewer.in_sight(0)
+    eyes.t += 60
+    home.solve()
+    assert "Megfejtés" in shown(home.board)
+    home.say("Igen!")
+    question, seq = home.game.item["question"], home.board.seq
+    assert question in shown(home.board)
+    home.viewer.in_sight(1)
+    assert home.listen() is None and home.board.seq == seq
+
+
+def test_a_page_opened_out_of_sight_shows_the_open_question_when_it_is_seen(home, eyes):
+    home.quiz()
+    home.open()
+    home.viewer.in_sight(0)
+    home.say(home.wrong())  # No new picture.
+    assert home.listen() is None and shown(home.board) == "[]"
+    home.viewer.in_sight(1)
+    home.listen()
+    assert home.game.item["question"] in shown(home.board)
+
+
+# --- What the model knows ----------------------------------------------------------------------------------------------------
+
+def asked(home, text="Szia!"):
+    home.say(text, "Szia!")
+    return [m["content"] for m in home.real.llm.response_with_functions.call_args.args[1] if m["role"] == "system"]
+
+
+def test_the_model_knows_that_the_board_is_closed_and_when_it_is_open(home, eyes):
+    first, second = asked(home), asked(home, "Mizu?")
+    closed = first[1]
+    assert "not open now" in closed and any(line in closed for line in lines.catalog()["board.open"]) and "/board/" not in closed
+    assert len(first) == 3 and second[1] == closed and "board" not in first[0] + first[2]  # Between Character and Moment, always the same.
+    home.open()
+    assert "is open right now" in asked(home)[1] and closed not in asked(home)
+    home.viewer.in_sight(0)
+    eyes.t += 5
+    assert asked(home)[1] == closed
+
+
+@pytest.mark.parametrize("why", ["no link", "modes off", "demo"])
+def test_a_robot_without_a_board_is_told_nothing(home, monkeypatch, why):
+    if why == "no link":
+        board_offer.links._tokens = {}
+    elif why == "modes off":
+        monkeypatch.setattr(board_offer.kids, "enabled", lambda conn: False)
+    else:
+        monkeypatch.setattr(board_offer, "_public", lambda conn: True)
+    assert not any("board" in part for part in asked(home))
+
+
+# --- Chess, and any other view -------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def chessroom(home, table):  # noqa: F811
+    home.chess = table.service
+    yield home
+    home.real.executor.submit(lambda: None).result()
+
+
+def opens(home):
+    """The board opens: what the robot says by itself. The game is on the board and in the file afterwards."""
+    home.open()
+    said = home.listen()
+    home.real.executor.submit(lambda: None).result()
+    return said
+
+
+def match(home):
+    return home.game.match if isinstance(home.game, chess.Chess) else None
+
+
+def test_chess_waits_for_the_board_and_begins_by_itself(chessroom):
+    said = chessroom.say("Sakkozzunk!")
+    assert has(said, "board.need.chess") and has(said, "board.open") and has(said, "board.instead.chess") and not chessroom.game
+    assert is_line(chessroom.say("Sakkozzunk!"), "board.need.again") and chessroom.listen() is None
+    asked_before = len(chessroom.chess.asked)
+    said = opens(chessroom)
+    assert has(said, "board.here") and has(said, "chess.start.white") and match(chessroom).moves == () and len(chessroom.chess.asked) == asked_before
+    assert not board_offer.waiting(chessroom.real) and chessroom.listen() is None
+    chessroom.close()
+    chessroom.chess.plays[:] = ["e7e5"]
+    assert "e5-re" in chessroom.say("Gyalog e négy!", "-")  # An open game goes on.
+
+
+def test_the_robots_first_move_waits_too(chessroom):
+    chessroom.chess.plays[:] = ["e2e4"]
+    assert "e4" not in chessroom.say("Sakkozzunk, én leszek a fekete!")
+    assert "e4-re" in opens(chessroom) and match(chessroom).moves == ("e2e4",) and match(chessroom).heard
+
+
+@pytest.mark.parametrize("text", ["Tábla nélkül!", "Játsszunk fejben!", "Nem kell tábla!", "Nem baj, akkor játsszunk tábla nélkül!", "Nincs tabletünk, sakkozzunk fejben!"])
+def test_chess_by_voice_for_whoever_wants_it(chessroom, text):
+    chessroom.say("Sakkozzunk!")
+    assert has(chessroom.say(text), "chess.start.white") and match(chessroom) and not board_offer.waiting(chessroom.real)
+    chessroom.open()
+    assert chessroom.listen() is None
+    chessroom.close()
+    assert has(chessroom.say("Kezdjünk új játszmát, sakkozzunk megint!") or "", "chess.start.white")  # It is not asked for again.
+
+
+def test_chess_by_voice_at_once(chessroom):
+    assert has(chessroom.say("Sakkozzunk tábla nélkül!"), "chess.start.white") and match(chessroom)
+
+
+@pytest.mark.parametrize("text, wants", [("Nem tudok fejben játszani.", False), ("Ne tábla nélkül!", False), ("Nem, fejben!", True), ("Nem működik, játsszunk fejben!", True), ("Hol a tablet?", False)])
+def test_without_the_board_in_words(text, wants):
+    assert chess._by_voice(text) is wants
+
+
+def test_the_model_starts_no_chess_without_the_board_either(chessroom):
+    real = chessroom.real
+    real.chess_key = chess._key(real)
+    step, _ = chess.asked(real, chess.Wish("chess_start", {}), "Na, bábuzzunk egyet!", "one")
+    assert step.waits and has(step.text, "board.need.chess") and not step.begins
+    step, _ = chess.asked(real, chess.Wish("chess_start", {}), "Na, bábuzzunk fejben!", "one")
+    assert step.begins
+
+
+@pytest.mark.parametrize("then", ["Nem!", "Nem akarok sakkozni.", "Hagyjuk!", "Kérek egy kvízkérdést!", "Játsszunk memóriát!", "button", "close"])
+def test_chess_that_nobody_waits_for_never_begins(chessroom, then):
+    chessroom.say("Sakkozzunk!")
+    if then == "button":
+        board_offer.unask(chessroom.real)
+    elif then == "close":
+        humor.retire(chessroom.real)
+    else:
+        chessroom.say(then, "Jó.")
+    chessroom.open()
+    chessroom.listen()
+    assert not match(chessroom)
+
+
+def test_a_bare_no_to_chess_gets_the_goodbye_of_the_games(chessroom):
+    chessroom.say("Sakkozzunk!")
+    assert chessroom.say("Nem!") == games.ANOTHER_TIME
+
+
+def test_an_unfinished_game_waits_too_and_is_not_played_meanwhile(chessroom):
+    chessroom.chess.plays[:] = ["e7e5"]
+    chessroom.say("Sakkozzunk tábla nélkül!")
+    chessroom.say("Gyalog e négy!", "-")
+    chessroom.say("Hagyjuk abba!")
+    chessroom.new_conversation()
+    assert has(chessroom.say("Sakkozzunk!"), "chess.unfinished")
+    assert has(chessroom.say("Folytassuk!"), "board.need.chess") and not chessroom.game
+    chessroom.say("Huszár f három!", "Mindjárt!")
+    assert chess.store.peek(chessroom.real.chess_key).moves == ("e2e4", "e7e5")
+    assert has(opens(chessroom), "chess.resume") and match(chessroom).moves == ("e2e4", "e7e5")
+
+
+def test_a_cut_off_request_for_the_board_leaves_no_wish_for_chess(chessroom):
+    chessroom.say("Sakkozzunk!", heard=0)
+    chessroom.open()
+    assert chessroom.listen() is None and not match(chessroom)
+
+
+def test_without_a_link_chess_goes_by_voice(chessroom):
+    board_offer.links._tokens = {}
+    assert has(chessroom.say("Sakkozzunk!"), "chess.start.white") and match(chessroom)
+
+
+def test_another_view_says_that_it_needs_the_board_and_opens_with_it(home, monkeypatch):
+    """What a tool with a view of its own has to do: a View, a line, and view_needs()."""
+    monkeypatch.setitem(lines.catalog(), "board.need.bag", ["Ezt csak a táblán látni."])
+    begun = []
+
+    class Bag(board_offer.View):
+        mode = "bag"
+
+        def begin(self, conn):
+            return "Itt vannak a táskák.", lambda: begun.append(conn), [{"op": "clear"}, {"op": "text", "id": "title", "text": "Táskák"}]
+    step = board_offer.view_needs(home.real, Bag())
+    assert step.text.startswith("Ezt csak a táblán látni.") and has(step.text, "board.open") and not board_offer.waiting(home.real)
+    step.apply()
+    assert home.listen() is None
+    home.open()
+    assert "Itt vannak a táskák." in home.listen() and begun == [home.real] and "Táskák" in shown(home.board) and home.listen() is None

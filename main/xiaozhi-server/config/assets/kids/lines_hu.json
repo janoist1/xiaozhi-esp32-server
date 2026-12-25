@@ -831,6 +831,11 @@
    "Ilyen sokáig nem maradok ébren, a tábla viszont végig számolja az időt.",
    "Ez hosszú idő, én közben elszundítanék. A tábla viszont végig figyeli az órát."
   ],
+  "board.need.chess": [
+   "A sakkhoz látni kell a bábukat, azok pedig a táblán állnak.",
+   "Szívesen sakkozom! Ehhez a tábla kell, azon látszik minden bábu.",
+   "Sakkozni a táblán tudunk jól, ott látszanak a bábuk."
+  ],
   "board.need.again": [
    "Még a táblára várunk.",
    "Még nem látom a táblát, de ha kinyílik, kezdjük!",
@@ -841,6 +846,11 @@
    "A szókitalálóhoz semmi sem kell. Játsszuk inkább azt?",
    "Van egy játék, ami most is megy: a szókitaláló. Jöhet az?",
    "Egy szókitalálót viszont most is játszhatunk. Legyen az?"
+  ],
+  "board.instead.chess": [
+   "Ha inkább fejben játszanál, mondd azt, hogy tábla nélkül!",
+   "Fejben is megy, ahhoz csak ennyit mondj: tábla nélkül!",
+   "Játszhatunk fejben is, csak mondd, hogy tábla nélkül!"
   ],
   "board.instead.timer": [
    "Három perc így is megy. Mérjek annyit?",

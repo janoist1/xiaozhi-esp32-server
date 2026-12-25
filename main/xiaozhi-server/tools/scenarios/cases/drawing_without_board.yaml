@@ -1,0 +1,8 @@
+about: A wish for a drawing without a board is not lost in a bag or in words; Robi says kindly that the board has to be opened for it
+owner: board-visuals
+steps:
+  - say: Rajzolj nekem egy cicát!
+    expect: {tools_not: [board_show, self_bag_magic, start_mode], reply: '(?i)tábl', reply_not: '(?i)https?:|link', judge: 'Does the robot say kindly that the board has to be opened for a drawing, without claiming that it draws or shows one now?'}
+  - open_board: true
+  - say: Kinyitottam! Rajzolj egy cicát!
+    expect: {tools: board_show, board: {draw: 1}}

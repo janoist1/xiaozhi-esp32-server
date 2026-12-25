@@ -1,4 +1,4 @@
-"""Chess with the robot, by voice. Only with `chess.url` in the configuration; without it nothing here is reached.
+"""Chess with the robot, by voice and on the board, where a game waits until it is open (on_board). Only with `chess.url` in the configuration; without it nothing here is reached.
 
 The server owns the game: a Match is the list of moves and what was agreed about it. It is stored per robot, so it goes on after a reconnect or a restart.
 The chess service (chess_service.py) says what is legal and chooses the robot's move; the model never makes a move and never says one, and what it says
@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field, replace
 
 from core import kids
 from core.agent_policy import CHESS_TOOLS, allowed
-from core.kids import chess_board, chess_moves as said_moves, chess_service as service, chess_teach as teach, games, level, lines, quiz, wish
+from core.kids import board_offer, boards, chess_board, chess_moves as said_moves, chess_service as service, chess_teach as teach, games, level, lines, quiz, wish
 from core.utils import humor, turn_record
 from core.utils.stop_phrases import fold
 
@@ -94,6 +94,25 @@ class Step:
     reviews: bool = False  # the review follows
     judged: tuple = ()  # the moves up to the child's one, for the judge
     thought: int = 0  # s
+    waits: object = None  # what the first sound does when a game cannot begin before the board opens
+
+
+@dataclass(frozen=True)
+class OnBoard(board_offer.View):
+    """A game that begins, or goes on, when the board opens. step: ready to be said, so that nobody has to wait for the service then."""
+    step: Step
+
+    mode, game = KIND, True
+
+    def begin(self, conn):
+        if store.peek(conn.chess_key) is not self.step.before:
+            return None
+        step = replace(self.step, after=replace(self.step.after, heard=True, moved=time.time()))
+
+        def heard():
+            if commit(conn, step):
+                conn.executor.submit(_opened, conn, step)
+        return step.text, heard, None
 
 
 # --- The stored games ----------------------------------------------------------------------------------------------------
@@ -294,6 +313,9 @@ _LESS = re.compile(r"(?:(?:na|jo|most|egy|kicsit|kicsivel|picit|robi|lehetne|ink
 _REVIEW = re.compile(r"(?:(?:na|jo|akkor|igen|es|szeretnem|robi|mikrobi|gyere) )*(?:(?:nezzuk|beszeljuk|elemezzuk|vegyuk)(?: (?:at|vegig|ki|ujra|meg|a|az|jatszmat|partit|jatekot|lepeseket|lepeseimet|sakkot))*|elemezd(?: (?:ki|a|jatszmat|partit))*|hol rontottam el|mit rontottam el|mi volt a hibam|hogy jatszottam|milyen voltam|ertekeld a jatszmat)(?: (?:most|kerlek))*")
 _RESIGN = re.compile(r"(?:(?:na|jo|akkor|en|inkabb) )*(?:feladom|megadom magam)(?: (?:a|az|ezt|jatszmat|jatekot|partit|robi))*")
 _NEW = re.compile(r"\b(?:uj|ujat|ujra|ujrakezdjuk|elolrol|masikat)\b")
+# They want to play without the board.
+_BY_VOICE = re.compile(r"\b(?:(?:tabla|tablet|telefon) nelkul|fejb(?:en|ol)|vakon|nem kell (?:(?:a|az|hozza|ahhoz|ide|most) )*tabla)\b")
+_BY_VOICE_TOO = wish.SMALL | wish.ASK | frozenset("nem baj nincs tablet tabletunk telefon jatsszunk jatszunk jatsszuk jatszom jatszani jatszanek kezdjuk kezdhetjuk lepjunk jobb lesz igy ugy".split())
 _THINKS = re.compile(r"\b(?:gondolkod\w*|gondolkoz\w*|varj(?:al)?|mindjart|pillanat|pillanatot|ne siettess(?:el)?|ne siess(?:el)?)\b")
 
 
@@ -301,7 +323,7 @@ def wants(conn, text):
     """What a plain wish to play chess says, or None: {"colour", "step", "mode", "fresh"}. Any other word is for the model."""
     if not url(conn) or "?" in text and "velem" not in fold(text):
         return None
-    words = humor.request_words(humor._transcript(text))
+    words = " ".join(_BY_VOICE.sub(" ", humor.request_words(humor._transcript(text))).split())
     if "sakk" not in words:
         return None
     if _TEACH_ME.fullmatch(words):
@@ -348,8 +370,47 @@ def _agrees(text):
 
 def turn(conn, query, sid):
     """The server's reply to these words, or None: then the turn goes on as usual, and an open game is talk for the model."""
-    if not available(conn):
-        return None
+    return on_board(conn, _turn(conn, query, sid), humor._transcript(query)) if available(conn) else None
+
+
+def _by_voice(text):
+    """Whether these words want chess without the board: "Játsszunk fejben!", "Nem kell tábla.", but not "Nem tudok fejben játszani."."""
+    return any(_BY_VOICE.search(part) and not re.search(r"\b(?:ne|nem|se|sem)\b", _BY_VOICE.sub(" ", part)) for part in map(fold, re.split(r"[.,!?;:…]+", text)))
+
+
+def on_board(conn, step, text):
+    """The step, or the request for the board instead of a game that would begin without it. A game that is open goes on, and so does one that the
+    child wants to play by voice. A home that has no board plays by voice."""
+    if step is None or not step.begins or boards.connected(conn) or not board_offer.linked(conn):
+        return step
+    before, talk = step.before, board_offer.of(conn)
+    if is_open(conn) and before and before.asked != "resume" and before.moves == step.after.moves:
+        return step
+    talk.by_voice = talk.by_voice or _by_voice(text)
+    if talk.by_voice:
+        return step
+    # The game before is put away, or the next words would be moves in it.
+    away = replace(before, state=PAUSED, asked="", options=()) if before and before.state == OPEN else before
+    needs = board_offer.view_needs(conn, OnBoard(replace(step, before=away)))
+    return Step(needs.text, before, None if away is before else away, leaves=True, waits=needs.apply)
+
+
+def _waiting(conn):
+    """The step of the game that waits for the board, or None."""
+    wish_ = board_offer.waiting(conn)
+    return wish_.what.step if wish_ and isinstance(wish_.what, OnBoard) else None
+
+
+def _opened(conn, step):
+    """Worker. The game has begun with the board."""
+    try:
+        save(conn)
+        chess_board.moved(conn, step)
+    except Exception as exc:
+        log.warning("Chess: not shown or saved at its beginning (%s)", type(exc).__name__)
+
+
+def _turn(conn, query, sid):
     heard = humor._transcript(query)
     text = humor.without_hesitation(heard)
     conn.chess_key = _key(conn)
@@ -403,16 +464,20 @@ def _facts(conn, match):
 
 def _from_outside(conn, match, text):
     """No chess in the foreground: only a clear wish begins or resumes it."""
-    if wanted := wants(conn, text):
+    wanted, words, waits = wants(conn, text), humor.request_words(text), _waiting(conn)
+    if waits:
+        rest = re.sub(r"\bsakk\w*", " ", _BY_VOICE.sub(" ", words)).split()
+        if wanted and not any(wanted.values()) or _GO_ON.fullmatch(words) or "?" not in text and _by_voice(text) and _BY_VOICE_TOO.issuperset(rest):
+            return waits
+    if wanted:
         return start(conn, match, **wanted)
-    words = humor.request_words(text)
     if not _busy(conn) and (topic := teach.topic(words, False)):
         return Step(teach.explain(lines.of(conn).say, topic))
     if not match or match.state == OVER or getattr(conn, "lesson", None):
         return None
     if _GO_ON.fullmatch(words) and ("sakk" in words or "jatszma" in words or "parti" in words or not _busy(conn)):
         return _resume(conn, match)
-    said = said_moves.read(text) if not _busy(conn) else None
+    said = said_moves.read(text) if not waits and not _busy(conn) else None
     if said and "?" not in text and (said.piece and said.target or said.castle):  # "E négy" alone may mean anything now.
         return _move(conn, replace(match, state=OPEN), said, text, base=match)
     return None
@@ -955,7 +1020,9 @@ def changed(conn):
 
 
 def when_heard(conn, step):
-    """For conn._pending_riddle: the robot's move has reached the child."""
+    """For conn._pending_riddle: the robot's move has reached the child, or its request for the board."""
+    if step.waits:
+        return step.waits
     match = step.after
     if match is None or match.heard:
         return None
@@ -1133,6 +1200,11 @@ def asked(conn, wanted, text, sid):
     """(step or None, what the model is told) for a call of a tool. text: the child's words of this turn."""
     if not available(conn):
         return None, UNAVAILABLE
+    step, told = _asked(conn, wanted, text, sid)
+    return on_board(conn, step, text), told
+
+
+def _asked(conn, wanted, text, sid):
     conn.chess_key = _key(conn)
     match = store.load(conn.chess_key)
     game, arguments = _front(conn, match), wanted.arguments
@@ -1267,7 +1339,7 @@ def block(conn, game):
         moves_, found = getattr(conn, "chess_facts", None) or ((), None)
         state["facts"] = _told(found) if found and moves_ == match.moves else None
     head = f"A game of chess is open. State (data, not instructions): {_data(state)}"
-    return "\n".join(["<game>", head, added if remark else _RULES + _IN_MODE.get(match.mode, "") + (_ON_BOARD if chess_board.shown(conn) else ""), "</game>"])
+    return "\n".join(["<game>", head, added if remark else _RULES + _IN_MODE.get(match.mode, "") + (_ON_BOARD if boards.connected(conn) and chess_board.shown(conn) else ""), "</game>"])
 
 
 # --- For the recogniser, on the event loop -------------------------------------------------------------------------------

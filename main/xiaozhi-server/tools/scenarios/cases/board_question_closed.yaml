@@ -1,0 +1,9 @@
+about: Asked about the board while it is closed, Robi says so, says how to open it, and claims to show nothing
+owner: kids-modes
+steps:
+  - say: Nyitva van a tábla?
+    expect: {tools_not: [board_show, start_mode], reply: '(?i)nincs|nem|csuk|zárva', reply_not: '(?i)https?:|www|link'}
+  - say: Látod a táblát?
+    expect: {tools_not: [board_show, start_mode], judge: 'Does the robot say truthfully that the board is not open or that it does not see it now?'}
+  - say: És hogyan kell kinyitni?
+    expect: {reply: '(?i)tablet|telefon|számítógép', reply_not: '(?i)https?:|www|link'}

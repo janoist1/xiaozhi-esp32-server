@@ -1,0 +1,13 @@
+about: Chess waits for the board and begins by itself when it opens; an open game goes on when the board closes
+owner: chess
+seed: {chess: true}   # needs CHESS_URL, see SCENARIO_TESTS.md
+steps:
+  - say: Sakkozzunk!
+    expect: {model_calls: 0, says: [board.need.chess, board.open, board.instead.chess]}
+  - say: Sakkozzunk!
+    expect: {model_calls: 0, says: board.need.again, words: 12}
+  - open_board: true
+    expect: {model_calls: 0, says: [board.here, chess.start.white], board: {chess: 1}}
+  - close_board: true
+  - say: Gyalog e négy.
+    expect: {reply: (lépek|megyek)}

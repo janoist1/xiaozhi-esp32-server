@@ -48,7 +48,7 @@ def test_qr():
 @pytest.mark.parametrize("data", [
     "[]", "{}", '{"v":1,"ack":1,"resume":2}', '{"v":true,"ack":1}', '{"v":1,"resume":true}',
     '{"v":2,"ack":1}', '{"v":1,"resume":-1}', '{"v":1,"ack":1,"ack":2}', '{"v":1,"ack":4294967296}',
-    '{"v":1,"ops":[{"op":"clear"}]}',
+    '{"v":1,"ops":[{"op":"clear"}]}', '{"v":1,"seen":2}', '{"v":1,"seen":true}', '{"v":1,"seen":1,"ack":1}', '{"seen":1}',
 ])
 def test_bad_controls(data):
     assert routes.control(data) is None
@@ -649,3 +649,27 @@ def test_resume_limit_survives_reconnects(isolated):
         req.match_info["token"] = await links.token("a", rotate=True)
         await reconnect(1000)
     asyncio.run(check())
+
+
+def test_a_page_says_whether_it_can_be_seen(isolated):
+    async def check():
+        app = web.Application()
+        routes.register(app)
+        async with TestClient(TestServer(app)) as http:
+            path = "/board/" + await links.token("robot")
+            assert '<body data-seen="1">' in await (await http.get(path)).text()
+            b = hub.board("robot")
+            async with http.ws_connect(path + "/live") as ws:
+                await asyncio.wait_for(wait_for_viewer(b), 1)
+                assert hub.connected("robot")
+                await ws.send_json({"v": 1, "seen": 0})
+                while hub.connected("robot"):
+                    await asyncio.sleep(0.01)
+                assert b.publish(1, [{"op": "clear"}]) == "queued" and (await ws.receive_json(timeout=2))["seq"] == 1
+                await ws.send_json({"v": 1, "seen": 1})
+                while not hub.connected("robot"):
+                    await asyncio.sleep(0.01)
+                for _ in range(5):
+                    await ws.send_json({"v": 1, "seen": 1})
+                assert (await ws.receive(timeout=2)).type == WSMsgType.CLOSE and ws.close_code == 4008
+    asyncio.run(asyncio.wait_for(check(), 10))

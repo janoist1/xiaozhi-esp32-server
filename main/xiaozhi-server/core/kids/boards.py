@@ -27,9 +27,18 @@ STORY_INSTRUCTION = (
 )
 
 
+def _allowed(conn):
+    return allowed(conn, "server_plugin", "board_show") and kids.enabled(conn)
+
+
 def connected(conn):
-    return (board.hub.connected(getattr(conn, "device_id", None), getattr(conn, "scope", None))
-            and allowed(conn, "server_plugin", "board_show") and kids.enabled(conn))
+    """Whether the board is open, so that the child can see it: for what the robot says and begins."""
+    return board.hub.connected(getattr(conn, "device_id", None), getattr(conn, "scope", None)) and _allowed(conn)
+
+
+def attached(conn):
+    """Whether a page gets pictures, perhaps out of sight: for what is drawn."""
+    return board.hub.attached(getattr(conn, "device_id", None), getattr(conn, "scope", None)) and _allowed(conn)
 
 
 def publish(conn, ops):
@@ -102,7 +111,7 @@ CLEAR = [{"op": "clear"}]
 
 def unask(conn):
     """The operations that take "Kivel játszom?" off again when nothing else replaces it, or None."""
-    title = board.hub.board(conn.device_id).scene.items.get("title") if connected(conn) else None
+    title = board.hub.board(conn.device_id).scene.items.get("title") if attached(conn) else None
     return CLEAR if title and title.get("text") == _asking() else None
 
 
