@@ -18,7 +18,7 @@ from core.kids import board_offer, chess_board, routines  # ai-robot
 from core.log_privacy import error_place  # ai-robot
 from core.utils import follow_up  # ai-robot
 from core.utils import barge_in  # ai-robot
-from core import turn_repair  # ai-robot
+from core import thread_adapter, turn_repair  # ai-robot
 from core.portal import voice as portal_voice  # ai-robot
 
 TAG = __name__
@@ -158,7 +158,7 @@ async def startToChat(conn: "ConnectionHandler", text, speaker=None, spoken=Fals
     conn.executor.submit(
         conn.chat, actual_text, depth=0, speaker=speaker,
         current_sentence_id=sentence_id,
-    ).add_done_callback(lambda turn: _log_lost(conn, turn))
+    ).add_done_callback(lambda turn: (_log_lost(conn, turn), thread_adapter.after(conn, sentence_id)))
 
 
 def _log_lost(conn, turn):

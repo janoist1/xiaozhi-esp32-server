@@ -14,8 +14,9 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from config.logger import setup_logging
-from core import board, kids
+from core import kids
 from core.agent_policy import isolated
+from core.board import bag_show
 from core.kids import state
 from core.log_privacy import error_place
 from core.providers.asr import turn_end
@@ -269,7 +270,7 @@ def find(conn, query, tools):
 def _free(conn):
     """Whether the sentence can only be a request: nobody waits for an answer, a move or a yes."""
     return (kids.enabled(conn) and not isolated(conn) and state.open_game(conn) is None and not getattr(conn, "lesson", None)
-            and not getattr(conn, "kids_question", None) and not getattr(conn, "drawing_to_delete", None) and not board.asked_back(conn)
+            and not getattr(conn, "kids_question", None) and not getattr(conn, "drawing_to_delete", None) and not bag_show.asked_back(conn)
             and not getattr(conn, "voice_enrollment", None) and not getattr(conn, "voice_saved", None))  # The model has to tell how the learning went.
 
 

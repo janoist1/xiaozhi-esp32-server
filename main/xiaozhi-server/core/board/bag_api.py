@@ -2,7 +2,6 @@
 the Bluetooth work and reports it there itself. Nothing here is asked on a timer, because every question also costs that service a write.
 
 The address and the token stay in this process. Neither they nor a signed link may reach a log, a page or the model, so an error only has a type."""
-import asyncio
 import json
 import logging
 import re
@@ -12,15 +11,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from urllib.parse import quote, urlencode, urlsplit
 
-import requests
-
+from . import download
 from .validation import UNSAFE
 
 log = logging.getLogger(__name__)
 
 GALLERY = "varazstaska.istvan.io"  # the public pictures
 LOCAL = "127.0.0.1"  # a pretend service of the scenarios, the only one without https
-SECONDS = 5  # for one answer
 MAX_JSON, MAX_GIF, MAX_GIFS = 1024 * 1024, 512 * 1024, 16 * 1024 * 1024  # bytes: an answer, a picture, all kept pictures
 FRESH = {"bags": 60, "catalog": 600, "gif": 86400}  # s an answer is kept
 AWAY = 3  # s without another question about a picture that did not come
@@ -123,26 +120,8 @@ def name(value, otherwise):
     return " ".join(UNSAFE.sub(" ", " ".join(str(value or "").split())).split())[:60].strip() or otherwise
 
 
-def _fetch(url, most, headers):
-    until, body = time.monotonic() + SECONDS, bytearray()
-    with requests.Session() as http:
-        http.trust_env = False
-        with http.get(url, timeout=(1, 3), allow_redirects=False, stream=True, headers={"Accept-Encoding": "identity", **headers}) as reply:
-            if reply.status_code != 200:
-                raise ValueError("not found")
-            for chunk in reply.iter_content(4096):
-                body += chunk
-                if len(body) > most or time.monotonic() > until:
-                    raise ValueError("too large or too slow")
-    return bytes(body)
-
-
-async def _in(pool, *work):
-    return await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(pool, *work), SECONDS + 1)
-
-
 def _json(service, path):
-    return json.loads(_fetch(service.url + path, MAX_JSON, {"Authorization": f"Bearer {service.token}"}))
+    return json.loads(download.fetch(service.url + path, MAX_JSON, headers={"Authorization": f"Bearer {service.token}"}))
 
 
 async def _ask(service, path, kind=None):
@@ -153,7 +132,7 @@ async def _ask(service, path, kind=None):
         _answers.move_to_end(key)
         return old
     try:
-        answer = await _in(_readers, _json, service, path)
+        answer = await download.within(_readers, _json, service, path)
         if isinstance(answer, dict) and answer.get("gallery_error"):  # Only a part of it.
             return answer if old is None else old
     except Exception as exc:
@@ -212,7 +191,7 @@ async def catalog(service, *, size, ids=(), limit=6, offset=0, **wanted):
 
 
 def _paint(url):
-    body = _fetch(url, MAX_GIF, {})  # Without the token: the link is enough.
+    body = download.fetch(url, MAX_GIF)  # Without the token: the link is enough.
     if not re.match(rb"GIF8[79]a", body):
         raise ValueError("not a GIF")
     return body
@@ -220,7 +199,7 @@ def _paint(url):
 
 async def _load(picture):
     try:
-        body = await _in(_painters, _paint, picture.url)
+        body = await download.within(_painters, _paint, picture.url)
     except Exception as exc:
         log.warning("Bag picture not loaded (%s)", type(exc).__name__)
         body = None
@@ -244,8 +223,4 @@ async def gif(picture):
         return body
     if not picture.url:
         return None
-    task = _asking.get(picture.mark)
-    if task is None:
-        task = _asking[picture.mark] = asyncio.create_task(_load(picture))
-        task.add_done_callback(lambda _: _asking.pop(picture.mark, None))
-    return await asyncio.shield(task)
+    return await download.once(_asking, picture.mark, _load, picture)

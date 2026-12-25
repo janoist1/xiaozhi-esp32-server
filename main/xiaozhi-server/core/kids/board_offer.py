@@ -31,6 +31,7 @@ NEEDS = {  # mode -> (how much it needs the board, where the offer stands). KIDS
     "routine": (OPTIONAL, None), "timer": (OPTIONAL, None),
     games.MEMORY: (REQUIRED, None), games.TICTACTOE: (REQUIRED, None), LONG_TIMER: (REQUIRED, None),
     CHESS: (REQUIRED, None),  # or by voice, if the child wants that: chess.on_board()
+    "bag": (REQUIRED, None),  # the chooser of the bags' pictures, plugins_func/functions/bag_board.py
 }
 WAIT = 180  # seconds a game or timer waits for the board
 _FILE = "kids_board.json"
@@ -583,6 +584,12 @@ def refused(conn, plan, text):
     if last and _game(wish.what) and plan.move.action == "ordinary" and not plan.story and _ONLY_NO.fullmatch(_said(text)):
         plan = replace(plan, move=humor.RiddleMove("game_end", games.ANOTHER_TIME))
     return replace(plan, unwish=True)
+
+
+def seen(conn, mode):
+    """The View of this mode is being shown by other means: nobody waits for it any more."""
+    if (wish := waiting(conn)) and isinstance(wish.what, View) and wish.what.mode == mode:
+        conn.kids_board.wish = None
 
 
 def unask(conn):

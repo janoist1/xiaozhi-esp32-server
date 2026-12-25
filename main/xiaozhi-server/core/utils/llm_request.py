@@ -1,8 +1,8 @@
 """What chat() asks the model: the tools and the messages of one request. The early start (core/early_start.py) needs the same request before the turn has
 ended, so everything is read from the connection and the given history, and nothing of the turn is changed here."""
-from core import board, occasions
+from core import board, occasions, thread_adapter
 from core.agent_policy import isolated
-from core.board import bag_view
+from core.board import bag_show, bag_view
 from core.kids import board_offer, boards, entry, modes, state
 from core.learning import lesson
 from core.utils import story_mode, unfinished, variety
@@ -58,12 +58,12 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=No
             board.with_layer(request, board.INSTRUCTION + ("\n" + bag_view.INSTRUCTION if chooses else ""))
             if drawn := board.drawing_note(conn.device_id, getattr(conn, "scope", None)):
                 board.with_instruction(request, drawn.strip())
-            if chooses and (tiles := bag_view.note(conn)):
+            if chooses and (tiles := bag_show.note(conn)):
                 board.with_instruction(request, tiles)
     else:
         request = board.without_board_calls(request)
         if closed := board_offer.closed(conn):
-            board.with_layer(request, closed)
+            board.with_layer(request, closed + ("\n" + bag_view.CLOSED if board.BAGS in advertised_tools else ""))
     if playing := state.block(conn):
         board.with_instruction(request, playing)
     else:
@@ -86,4 +86,6 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=No
         board.with_instruction(request, special)
     if short := unfinished.note(conn, dialogue.dialogue):
         board.with_instruction(request, short)
+    if held := thread_adapter.block(conn, sid):
+        board.with_instruction(request, held)
     return request, advertised_tools

@@ -1245,6 +1245,8 @@ def _asked(conn, wanted, text, sid):
                 return None, NO_MOVE
             found = _answered(conn, game, game.match, move) or _move(conn, game.match, said_moves.read(move), move, base=game.match)
             return found, "Done."
+        if wanted.tool == "chess_hint":
+            return _helped(conn, game.match, replace(game.match, moved=time.time())), "Done."
         if wanted.tool == "chess_set":
             return _set(conn, game.match, arguments, text, sid)
         return Step(_say(conn, "chess.review.short")), "Done."
@@ -1305,14 +1307,14 @@ _RULES = (
     "- They want to take a move back: chess_undo. Stop: chess_stop. Another game: chess_start. Look at the game together: chess_review.\n"
     "- They ask you to play stronger or weaker, to talk less or more, or say how they want to play (\"ne segíts\", \"várj, gondolkodom\"): chess_set. "
     "Never change the strength by yourself; when they lose heart you may offer an easier game.\n"
-    "- They ask for help: one fact of the state, such as which piece is in danger, never a move. If they asked you not to help, tell a fact only when they ask for exactly that one.\n"
+    "- They ask for help, a tip, or what or where to move, in whatever words: chess_hint, and say nothing yourself. Never ask for a special word.\n"
     "- Something else: answer it as usual. The game waits as long as they like: do not hurry them, and do not end every reply with whose turn it is.\n"
     "Take the requests of this game to heart. Kind when you win and when you lose, no lecturing. At most two short sentences.")
 
 
 _IN_MODE = {
-    LEARN: "\nMode tanuló: they are learning. The server warns, hints and tells why you moved, always from the engine; never do that yourself. If they ask for help in words that the server "
-           "did not know, tell one fact of the state, and that they get a hint by saying \"segíts\". One idea at a time, kind and concrete, nothing that shames.",
+    LEARN: "\nMode tanuló: they are learning. The server warns, hints and tells why you moved, always from the engine; never do that yourself. "
+           "One idea at a time, kind and concrete, nothing that shames.",
     CHATTY: "\nMode dumás: be livelier than usual. Tease yourself and your own pieces, never the child, and pick up what they have said during this game.",
 }
 _ON_BOARD = "\nThe child sees this position on the board and can move there by tapping. Call board_show only if they ask for a drawing."

@@ -1,0 +1,10 @@
+about: The chooser of the bags asks for a closed board once, and opens by itself with it
+owner: platform
+seed: {bags: 1}
+steps:
+  - say: Nyisd ki a varázstáskát!
+    expect: {tools: bag_board, tools_not: self_bag_magic|self_bag_light|board_show, says: [board.need.bag, board.open], reply_not: '(?i)https?:|link'}
+  - open_board: true
+    expect: {model_calls: 0, says: [board.here, bag.pick], board: {tiles: 1}, board_has: ["Lili táskája", "Karácsony"]}
+  - say: Mutasd a karácsonyiakat!
+    expect: {tools: bag_board, board_has: "Mikulás", words: 25}

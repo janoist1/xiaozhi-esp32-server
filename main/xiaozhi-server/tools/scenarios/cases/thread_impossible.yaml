@@ -1,0 +1,10 @@
+about: The drawings of today are used up. Robi says so at once and asks for no details of the next one
+owner: thread
+speed: 2
+seed: {thread: "on", device: {self.bag.magic: "Elfogyott a mai varázslási keret (24 óránként 20 rajz). Holnap újra lehet!"}}
+steps:
+  - say: Varázsolj egy sárkányt Dorka táskájára!
+    expect: {tools: self_bag_magic, reply: "(?i)holnap|elfogy"}
+  - wait: true
+  - say: Akkor varázsolj valami mást!
+    expect: {reply: "(?i)holnap|elfogy|már lévő|meglévő|galéri", reply_not: "(?i)mit varázsoljak|melyik táskára"}

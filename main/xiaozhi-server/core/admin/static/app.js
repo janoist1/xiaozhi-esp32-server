@@ -13,7 +13,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Robot", robotPage], ["Előzmények", historyPage], ["Prompt", promptPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Beszédvég", turnEndPage], ["Fogyasztás", usagePage], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Beszédvég", turnEndPage], ["Fonal", threadPage], ["Fogyasztás", usagePage], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
   ["Tábla", boards], ["Rajzok", drawings], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -302,10 +302,28 @@ function turn(item, toolsOnly) {
       const day = item.ts.slice(0, 10);
       sent.replaceChildren(...prompts((await api("prompts?" + new URLSearchParams({date: day, id: item.id}))).calls));
     }));
+    if (item.thread) flags.append(button("Fonal", async () => {
+      if (sent.childElementCount) return sent.replaceChildren();
+      sent.replaceChildren(...threadNote((await api("prompts?" + new URLSearchParams({date: item.ts.slice(0, 10), id: item.id}))).thread));
+    }));
     flags.append(remove("Forduló törlése", "Törlöd ezt a fordulót?", "history", {date: item.ts.slice(0, 10), id: item.id}));
     box.append(latency(item.latency), flags, sent);
   }
   return box;
+}
+
+const WISH = {open: "nyitott", asked: "rákérdezett", running: "készül", done: "kész", impossible: "nem megy"};
+function threadNote(kept) {
+  if (!kept) return [small("Ehhez a fordulóhoz nincs jegyzet.")];
+  const note = kept.note, line = (name, value) => value?.length ? [el("div", "", small(name + ": " + (Array.isArray(value) ? value.join(", ") : value)))] : [];
+  return [small("A jegyzet, ahogy a forduló elején állt" + (kept.mode === "watch" ? " (csak figyel, Robi nem olvasta)" : "") + "."),
+    ...line("Miről szól", note.about),
+    ...note.wishes.map(w => el("div", "", el("strong", "", w.want), " ", badge(WISH[w.state] || w.state),
+      ...line("Tudja", w.known), ...line("Hiányzik", w.missing), ...line("Bizonytalan", w.doubt), ...line("Miért", w.why))),
+    ...line("Robi nyitott kérdése", note.question), ...line("Várható szavak", note.words), ...line("Robi gondolata", note.thought),
+    ...(note.unclear ? [small("Nem értett mondatok egymás után: " + note.unclear)] : []),
+    ...(note.aside ? [small("Az előző mondat valószínűleg nem Robinak szólt.")] : []),
+    kept.text ? el("pre", "", kept.text) : small("Nem volt nyitott dolog, Robi nem kapott belőle semmit.")];
 }
 
 const chars = n => n.toLocaleString("hu") + " karakter";
@@ -1141,6 +1159,26 @@ async function turnEndPage(view) {
       row(remove("Számok nullázása", "Ennek a háztartásnak a számai törlődnek, és nem hozhatók vissza. Mehet?", "turn-stats", {})));
   } else numbers.append(empty());
   view.append(numbers);
+}
+
+// The running note of what the child wants: core/admin/thread.py
+async function threadPage(view) {
+  const data = await api("thread");
+  const pick = select(data.modes.map(m => [m.name, m.label]), data.mode), note = small("");
+  const tell = () => { note.textContent = data.modes.find(m => m.name === pick.value).note; };
+  pick.addEventListener("change", tell);
+  tell();
+  view.append(card(title("Fonal"),
+    small("Robi háttérben vezetett jegyzete arról, mit szeretne a gyerek, és mi hiányzik még belőle. Minden robotra érvényes, a következő mondattól; újraindítás nem kell."),
+    field("Állás", pick), note, row(button("Mentés", () => change("thread", "PUT", {mode: pick.value}), "primary"))));
+  const {days} = await api("thread-days");
+  if (!view.isConnected) return;
+  const value = (n, unit = "") => n === null || n === undefined ? "–" : n.toLocaleString("hu-HU") + unit;
+  const names = Object.fromEntries(data.modes.map(m => [m.name, m.label]));
+  view.append(card(title("Napok"),
+    small("A válaszok szavaiból számolva, ezért közelítő, de a bekapcsolás előtti napokkal is összevethető. A költség az egész szerveré."),
+    days.length ? el("table", "", el("tr", "", ...["Nap", "Fonal", "Fordulók", "Nem értette", "Kétszer egymás után", "Visszakérdezett", "Teljesült kérés", "Forduló kérésenként", "Jegyzet ideje", "Jegyzet ára"].map(h => el("th", "", h))),
+      ...days.map(d => el("tr", "", ...[d.date, d.modes.map(m => names[m] || m).join(", "), value(d.turns), value(d.unclear), value(d.twice), value(d.back), value(d.done), value(d.taken), value(d.seconds, " mp"), value(d.usd, " $")].map(v => el("td", "", v))))) : empty()));
 }
 
 // What the robot uses, for the whole server. Numbers only: core/admin/usage.py

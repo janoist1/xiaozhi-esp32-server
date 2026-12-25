@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from types import SimpleNamespace as NS
+from unittest.mock import patch
 
 import pytest
 from aiohttp import WSMsgType, web
@@ -451,7 +452,7 @@ def test_the_picture_of_a_new_session_or_sent_again_can_be_tapped(room):
         await page.next()  # Sent again.
         await page.tap("e2e4")
         await page.until(lambda op: op["n"] == 2)
-        r.board.seq = chess_board.FRAMES
+        r.board.seq = board.RENEW
         await r.say("Hagyjuk abba!"), await r.say("Folytassuk a sakkot!")
         session = page.session
         await page.until(lambda op: op is None)
@@ -460,6 +461,20 @@ def test_the_picture_of_a_new_session_or_sent_again_can_be_tapped(room):
         r.board.taps.clear(), next(iter(r.board.viewers)).taps.clear()
         await page.tap("d1h5")
         await page.until(lambda op: op["n"] == 4)
+    room(body)
+
+
+def test_a_new_session_of_the_board_waits_for_its_second(room):
+    async def body(r):
+        page = await start(r, "e7e5")
+        session, r.board.seq = r.board.session, 60
+        r.board.times.extend([time.monotonic()] * 4)
+        await r.say("Hagyjuk abba!")
+        await pause(0.2)
+        assert r.board.session == session and r.board.scene.items  # It waits.
+        r.board.times.clear()
+        await page.until(lambda op: op is None)
+        assert r.board.session != session and r.board.seq == 1
     room(body)
 
 
@@ -583,7 +598,7 @@ def test_the_service_goes_away(room, what):
         if what == "move":
             await page.until(lambda op: op["n"] == 1)  # A position the game was in for a moment; it is taken back.
         await page.until(lambda op: op["n"] == 0 and op["legal"])
-        await asyncio.sleep(0.1)
+        await pause(0.1)  # The picture may come before the claim is given back.
         assert r.stored().moves == () and not chess.store.claimed(r.real.chess_key)
         r.service.down.clear()
         next(iter(r.board.viewers)).taps.clear()
@@ -793,6 +808,24 @@ def test_a_file_that_is_not_passed_on(room, answer):
         r.service.files["view.js"] = answer
         assert (await r.http.get("/board/chess/view.js")).status == 503 and r.service.fetched == ["/view/view.js"]
         assert (await r.http.get("/board/chess/view.js")).status == 503 and r.service.fetched == ["/view/view.js"]  # Not asked at once again.
+    room(body)
+
+
+def test_a_file_is_loaded_once_for_all_who_wait(room):
+    async def body(r):
+        gate, load = threading.Event(), chess_view._fetch
+
+        def slow(*wanted):
+            gate.wait(5)
+            return load(*wanted)
+        with patch.object(chess_view, "_fetch", slow):
+            waiting = [asyncio.create_task(chess_view.file(r.service.url, "view.js")) for _ in range(3)]
+            await pause(0.05)
+            waiting[0].cancel()
+            await pause(0.05)
+            gate.set()
+            assert await asyncio.gather(*waiting[1:]) == [b"view: view.js"] * 2 and waiting[0].cancelled()
+        assert r.service.fetched == ["/view/view.js"]
     room(body)
 
 

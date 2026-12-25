@@ -327,7 +327,7 @@ async def test_repeat_limit_and_open_questions(home):
         assert re.search(r"nem mondhatok több új számot.* \d+ perc múlva", sentence()) and not private_speech.private(conn.sentence_id)
         home.sessions.unblock(home.a.scope)
         home.sessions.numbers.clear()
-        for question in (dict(kids_question=listener.Question("quiz", "")), dict(drawing_to_delete=(conn.turn_count, "x"))):
+        for question in (dict(kids_question=listener.Question("quiz", "")), dict(drawing_to_delete=NS(turn=conn.turn_count))):
             vars(conn).update(question)
             await voice.handle(conn, NUMBER[0])
             assert sentence() == voice.ASKED and home.sessions.live("unit1") is None

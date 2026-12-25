@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", "firmware_update", "start_mode", "parent_sign_in")
 HUMOR_TOOLS = ("tell_joke", "get_riddle")
-CHESS_TOOLS = ("chess_start", "chess_move", "chess_undo", "chess_set", "chess_review", "chess_stop")  # Only with a chess service, see core/kids/chess.py.
+CHESS_TOOLS = ("chess_start", "chess_move", "chess_undo", "chess_hint", "chess_set", "chess_review", "chess_stop")  # Only with a chess service, see core/kids/chess.py.
 
 
 @dataclass(frozen=True)

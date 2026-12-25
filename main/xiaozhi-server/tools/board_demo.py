@@ -92,7 +92,7 @@ def new_game():
 
 async def show_bags(folder):
     """The four views of the chooser in turn, with the animations of a gallery folder and invented bags."""
-    from core.board import bag_api, bag_view as view
+    from core.board import bag_api, bag_show, bag_view as view
 
     index, size = json.loads((folder / "index.json").read_text(encoding="utf-8")), "64x64"
     titles = {item["id"]: item["title"] for item in index["items"]}
@@ -114,7 +114,7 @@ async def show_bags(folder):
             while not hub.board(DEVICE).viewers:
                 await asyncio.sleep(.1)
             ch.busy = (lili, pictures[3]) if page is busy else None
-            if await view.show(conn, ch, page) != "queued":
+            if await bag_show.show(conn, ch, page) != "queued":
                 raise RuntimeError("Demo batch failed")
             await asyncio.sleep(6)
 

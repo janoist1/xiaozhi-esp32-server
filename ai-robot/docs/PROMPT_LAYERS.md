@@ -15,6 +15,7 @@ changed word is read, and paid for, anew.
 - The example turns (`_inject_tool_call_fewshot`, tool call ids `fewshot_…`) travel as messages, and the gateway writes them into Character. Left at the head of the talk, the model named them as
   things the child had said in 4 of 5 plays; the scenario `examples_are_not_the_talk` watches this.
 - `board.with_instruction` adds to Moment, `board.with_layer` puts a text that stays for a while before it.
+- The thread note adds its `<thread>` block to Moment, only while something is open or doubtful ([THREAD.md](THREAD.md)).
 
 ## Rules for a change
 

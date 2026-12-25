@@ -48,8 +48,8 @@ class Closed(Exception):
 
 
 class Robot:
-    def __init__(self, url, bags=None):
-        self.url, self.bags = url, bags
+    def __init__(self, url, bags=None, answers=None):
+        self.url, self.bags, self.answers = url, bags, {**RESULTS, **(answers or {})}
         self.ws = None
         self.turn = Turn("")
         self.started = 0.0
@@ -75,6 +75,11 @@ class Robot:
             await self.ws.close()
             self.ws = None
 
+    def _answer(self, name, arguments):
+        """{without: argument, text: ...} answers so only when this argument is missing."""
+        answer = self.answers.get(name, "true")
+        return answer if isinstance(answer, str) else "true" if arguments.get(answer["without"]) else answer["text"]
+
     async def _send(self, **message):
         await self.ws.send(json.dumps(message, ensure_ascii=False))
 
@@ -89,9 +94,10 @@ class Robot:
         if method == "tools/list":
             result = {"tools": TOOLS}
         elif method == "tools/call":
-            self.turn.device_calls.append((params["name"], params.get("arguments") or {}))
-            said = self.bags.robot(params["name"], params.get("arguments") or {}) if self.bags else None
-            result = {"content": [{"type": "text", "text": said or RESULTS.get(params["name"], "true")}], "isError": False}
+            name, arguments = params["name"], params.get("arguments") or {}
+            self.turn.device_calls.append((name, arguments))
+            said = self.bags.robot(name, arguments) if self.bags else None
+            result = {"content": [{"type": "text", "text": said or self._answer(name, arguments)}], "isError": False}
         else:
             result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
                       "serverInfo": {"name": "scenario-robot", "version": "1"}}
@@ -171,7 +177,8 @@ class BoardViewer:
         async with ws:
             async for data in ws:
                 frame = json.loads(data)
-                self.scene = self.scene.apply(frame["ops"])
+                # Which pictures a drawing or a text gets is added after the server's own check.
+                self.scene = self.scene.apply([{key: value for key, value in op.items() if key not in ("stage", "art")} for op in frame["ops"]])
                 self.robot.turn.frames.append((round(self.robot.turn.speech_s, 1), self.items()))
                 await ws.send(json.dumps({"v": 1, "ack": frame["seq"]}))
 

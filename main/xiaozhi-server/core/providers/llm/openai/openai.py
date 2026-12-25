@@ -204,7 +204,7 @@ class LLMProvider(LLMProviderBase):
             "model": self.model_name,
             "messages": dialogue,
             "stream": True,
-            "tools": functions,
+            **({} if functions is None else {"tools": functions}),
         }
 
         optional_params = {

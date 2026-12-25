@@ -3,7 +3,12 @@
 How the pictures are used: `ai-robot/docs/BOARD.md`, "Pictures". Every `*.svg` here is public. Drawn for this project by Codex (gpt-6.3-astra, high)
 from this sheet. Claude drew the four plain backdrops (sky, room, space, underwater), `story-city.svg`, `part-tree.svg`, the characters except the robot,
 the child and the teddy, and the skyscraper, rainbow, rocket, fire engine, car, butterfly,
-blossom, daisy, shark, tulip, ball, rain cloud, bed, school and snore.
+blossom, daisy, shark, tulip, ball, rain cloud, bed, school, snore, man, woman, long-necked dinosaur, table, town house and `story-lake.svg`.
+The `set-*.svg` come from Microsoft Fluent Emoji (MIT, `LICENSE-fluent-emoji.txt`), made flat and warmer by `tools/board_set.py`, never by hand.
+
+**Lookup.** `../parts.py` knows every emoji: a picture of ours, then one of the set, then the font of the device, with its kind and natural height.
+Ordinary things may come from the set. Characters, buildings and backdrops are ours. After a new part or pose run `tools/board_parts.py --shapes`:
+`../stage.py` puts feet on the ground with the measured boxes in `shapes.json`. A new backdrop needs its ground and horizon there.
 
 Audience: children and teenagers 4-16, on a phone (picture about 330 px wide) and a tablet. Warm, clever, not babyish.
 
@@ -33,13 +38,18 @@ The pictures sit on a very light or on a dark green page, so the background must
 
 **Moods.** A character has its eyes, brows, cheeks and mouth in one `<g id="face">` without inner groups; nose, muzzle and whiskers stay outside. The plain
 picture smiles a little. `../faces.py` replaces the group by a happy, sad, surprised, angry or sleepy face: a new character needs one line there with
-the places of eyes and mouth, its emoji in `CHARACTERS`, its name in `characters` and its emoji in `board.js`, and its emoji in `DRAWING`. The skin of a child uses only
+the places of eyes and mouth, its emoji in `CHARACTERS`, a row in `../parts.py`, and its emoji in `DRAWING`. The skin of a person uses only
 the four colours of one tone in `SKIN`, because the server swaps them for other tones. The robot, the child and the teddy are cut from
 pictures, so change the group there, too. Vehicles face left, like their emojis.
 
 **Poses.** `../poses.py` draws the bed around any character: a new one needs the place of its chin in `SLEEPERS`. For `kick` a figure has its leg on the right,
 with shoe and trouser leg, in one `<g id="leg">` without inner groups, and its turn in `KICKERS`. A backdrop with a day sky names the sky gradient `sky`,
 the glow `glow` or `dawn`, and has its sun in `part-sun` and its clouds in `part-cloud*`, because the rainy version is made from it (`WET`, `SUNNY`).
+
+The other poses (run, sit, wave, jump, hold) are put together in `../figures.py` from the groups `head`, `tail`, `body`, `wings`, `paw-l`, `paw-r` (animals) or
+`head`, `neck`, `torso`, `foot`, `mane` (robot, people) and from limbs drawn there. One line of angles is a pose for everybody of a build. A tail in its own group wags.
+
+**Light on parts.** `../pictures.py` recolours a part for night, evening, rain and winter. What glows is in `GLOW`; the colours of window panes are in `WINDOWS`.
 
 **Never:** letters (only 💤 is a row of Z, light with a dark edge, so that it reads on the night sky), digits, question marks, flags, logos, known characters, weapons in use, anything frightening.
 

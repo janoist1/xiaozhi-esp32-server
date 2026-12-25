@@ -116,7 +116,7 @@ class Services:
         """What the model was sent: of one turn, or the list of the day's turns."""
         history = self.history
         if "id" in query:
-            return dict(calls=history.prompt(query["date"], query["id"]))
+            return dict(calls=history.prompt(query["date"], query["id"]), thread=history.thread(query["date"], query["id"]))
         days = history.prompts.days()
         day = valid_day(query.get("date") or (days[0] if days else date.today().isoformat()))
         return dict(days=days, date=day, keep_days=history.prompts.keep_days, turns=history.prompt_turns(day))

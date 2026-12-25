@@ -5,7 +5,7 @@ from core.agent_policy import allowed, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
 from core import board
-from core.board import bag_view
+from core.board import bag_show
 from core.kids import boards as kids_boards, chess
 from plugins_func.loadplugins import auto_import_modules
 
@@ -127,13 +127,14 @@ class UnifiedToolHandler:
         """Snapshot ordinary tools independently of viewer presence."""
         functions = self.tool_manager.get_function_descriptions()
         hidden = board.TOOLS if chess.is_open(self.conn) else (*board.TOOLS, *chess.TOOLS)
+        if bag_show.offered(self.conn, self.tool_manager.get_all_tools()):  # Whether the board is open or not, so that the lasting layer of the prompt stays.
+            hidden = tuple(name for name in hidden if name != board.BAGS)
         return [f for f in functions if f.get("function", {}).get("name") not in hidden]
 
     def get_board_functions(self) -> List[Dict[str, Any]]:
         tools = self.tool_manager.get_all_tools()
         return [tools[name].description for name in board.TOOLS
-                if name in tools and tools[name].tool_type == ToolType.SERVER_PLUGIN
-                and (name != board.BAGS or all(need in tools for need in bag_view.NEEDS))]
+                if name != board.BAGS and name in tools and tools[name].tool_type == ToolType.SERVER_PLUGIN]
 
     def current_support_functions(self) -> List[str]:
         """获取当前支持的函数名称列表"""

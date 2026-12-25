@@ -1,0 +1,14 @@
+about: The thread note leaves a quiz alone, with nothing asked and no model used
+owner: thread
+seed: {thread: "on"}
+steps:
+  - say: Kérek egy kvíz kérdést.
+    expect: {mode: quiz, model_calls: 0, asks: name}
+  - say: Lili.
+    expect: {model_calls: 0, asks: age}
+  - say: Nyolc éves vagyok.
+    expect: {mode: quiz, model_calls: 0}
+  - say: "{wrong}"
+    expect: {mode: quiz, model_calls: 0}
+  - say: "{answer}"
+    expect: {mode: quiz, model_calls: 0}

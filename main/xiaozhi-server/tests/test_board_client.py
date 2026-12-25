@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from core.board import stage
 from core.board.routes import STATIC
 from core.board.validation import ASSETS, Scene
 from tools.board_demo import EXTRA, FRAMES, SCENES, scene
@@ -42,7 +43,7 @@ class Element {
   replaceChildren(...children) { this.children = children; }
   querySelectorAll(selector) {
     return this.children.flatMap(n => n instanceof Element ?
-      [...((n.attrs.class || n.className || "").split(" ").includes(selector.slice(1)) ? [n] : []),
+      [...((selector[0] === "." ? (n.attrs.class || n.className || "").split(" ").includes(selector.slice(1)) : n.tag === selector) ? [n] : []),
        ...n.querySelectorAll(selector)] : []);
   }
 }
@@ -138,28 +139,27 @@ for (const [asset, count] of Object.entries(assets)) {
   assert.equal(parts.at(-1).className.trim(), "selected");
   assert.equal(parts[0].className.trim(), "muted");
 }
-render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:["☀️ 50 50 50", "🐢 20 70 20 flip"], alt:"Kutya"}]);
-const scene = nodes.drawing.querySelectorAll(".scene")[0];
+const part = (emoji, more) => ({emoji, x:50, y:50, size:50, ...more});
+const show = (stage, back = "sky") => {
+  render([{op:"clear"}, {op:"draw", id:"p", back, parts:["x"], alt:"Kutya", stage:{back, light:"", falls:"", ...stage}}]);
+  return nodes.drawing.querySelectorAll(".scene")[0];
+};
+const pictures = scene => scene.querySelectorAll("image").map(n => n.attrs.href.slice(18, -4));
+const fresh = scene => scene.querySelectorAll(".rises").length + scene.querySelectorAll(".sinks").length;
+const sun = part("☀️", {art:"sun", high:true}), turtle = part("🐢", {x:20, y:70, size:20, flip:true});
+let scene = show({pieces:[sun, turtle]});
 assert.deepEqual(scene.children.map(n => n.attrs.href || n.attrs.transform),
   ["/board/static/art/story-sky.svg", "translate(400 300)", "translate(160 420) scale(-1 1)"]);
-assert.equal(scene.children[1].children[0].attrs.href, "/board/static/art/part-sun.svg");
-assert.equal(scene.children[2].children[0].children[0], "🐢");
+assert.deepEqual(pictures(scene), ["story-sky", "part-sun"]);
+assert.equal(scene.querySelectorAll("text")[0].children[0], "🐢");
 assert.equal(nodes.title.textContent, "Kutya");
-for (const [emoji, words, name, mirrored] of [["🤖", "", "robot"], ["🤖", " sad", "robot-sad"], ["🤖", " flip sad", "robot-sad", true], ["🤖", " flip", "robot", true],
-    ["👧", " sad", "girl-sad"], ["👧🏻", " sad", "girl-light-sad"], ["👦🏽", "", "child-medium"], ["👸🏿", " flip angry", "princess-dark-angry", true],
-    ["🐻", " sleepy bed", "bear-sleepy-bed"], ["👦🏽", " flip happy kick", "child-medium-happy-kick", true], ["🐱", " kick", "cat"], ["🛏️", " bed", "bed"]]) {
-  render([{op:"clear"}, {op:"draw", id:"p", back:"sky", parts:[emoji + " 50 50 50" + words, "🍎 9 9 9 sad", "🐢 9 9 9 sad", "👍🏽 9 9 9"], alt:"Robot"}]);
-  const [, character, apple, ...others] = nodes.drawing.querySelectorAll(".scene")[0].children;
-  assert.equal(character.children[0].attrs.href, "/board/static/art/part-" + name + ".svg");
-  assert.equal(character.attrs.transform, "translate(400 300)" + (mirrored ? " scale(-1 1)" : ""));
-  assert.equal(apple.children[0].attrs.href, "/board/static/art/part-apple.svg");  // An apple has no moods.
-  assert.deepEqual(others.map(n => n.children[0].children[0]), ["🐢", "👍🏽"]);
-}
-for (const [back, parts, picture] of [["meadow", ["🌧️ 50 20 30"], "meadow-rain"], ["meadow", ["🐱 50 20 30", "⛈ 50 20 30", "☀️ 80 20 20"], "meadow-rain"],
-    ["meadow", ["🌧️ 50 20 30", "🌈 50 50 50"], "meadow"], ["meadow", ["🐱 50 20 30"], "meadow"], ["meadow", ["🌧️ 50 20 30", "🌈 50 50 50", "☀️ 9 9 9"], "meadow-sunless"], ["room", ["☀️ 9 9 9"], "room"], ["forest", ["🌧️ 50 20 30"], "forest"]]) {
-  render([{op:"clear"}, {op:"draw", id:"p", back, parts, alt:"Kép"}]);
-  assert.equal(nodes.drawing.querySelectorAll(".scene")[0].children[0].attrs.href, "/board/static/art/story-" + picture + ".svg");
-}
+assert.equal(fresh(scene), 2);
+assert.equal(fresh(show({pieces:[sun, turtle]})), 0);  // The same drawing again after a reconnect stands still.
+assert.equal(fresh(show({pieces:[sun, turtle, part("🐱", {art:"cat"})]})), 1);  // Only what was added appears.
+assert.equal(fresh(show({pieces:[sun, turtle]}, "meadow")), 2);  // Another place is another drawing.
+scene = show({back:"lake-night", light:"night", falls:"rain", water:"lake", pieces:[part("🐶", {art:"dog-happy-run", alive:["tail", "lids"], shadow:[50, 90, 10]})]});
+assert.deepEqual(pictures(scene), ["story-lake-night", "sky-stars-1", "sky-stars-2", "sky-waves-lake", "part-dog-happy-run-rim", "part-dog-happy-run-tail-night", "part-dog-happy-run-still-night",
+  "part-dog-happy-run-lids-night", "sky-rain"]);
 const cells = ["X", "B1", "C1", "A2", "O", "C2", "A3", "B3", "C3"], game = {op:"grid", id:"cells", columns:3, cells, marked:[0, 4]};
 const drawn = () => nodes.drawing.children[0].children[0].children;
 render([{op:"clear"}, game]);  // Without the field as before.
@@ -318,7 +318,7 @@ assert.equal(chosen()[2].children[0], "Mondd: „csak a kettes menjen!”");
   assert.deepEqual(sockets.at(-1).sent, [{v:1,seen:0}, {v:1,resume:0}]);
 })().catch(error => { console.error(error); process.exit(1); });
 """
-    data = json.dumps(dict(frames=FRAMES, extra=EXTRA, assets=ASSETS["svg"]))
+    data = json.dumps(dict(frames=FRAMES, extra=[[stage.staged(op) for op in ops] for ops in EXTRA], assets=ASSETS["svg"]))
     # An iPhone has no full screen: no dead button, but the way to the home screen.
     phone = script.partition(source)[0].replace("PHONE = false", "PHONE = true") + source + r"""
 assert.deepEqual([nodes.invite.hidden, nodes.enlarge.hidden, nodes.install.hidden], [true, true, false]);

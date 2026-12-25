@@ -75,7 +75,7 @@ about: What a person would expect, in one sentence
 owner: kids-modes            # who hears about a failure
 board: true                  # a board is open from the start
 speed: 2                     # optional: slower playback, see the limits below
-seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; memories: [{date, text}]: what Robi remembers; next: <item id> forces a riddle, question or tale; portal: true turns the family portal on; bags: 1 or 2 gives the family so many LED bags, with a pretend cloud for the chooser on the board
+seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; memories: [{date, text}]: what Robi remembers; next: <item id> forces a riddle, question or tale; portal: true turns the family portal on; bags: 1 or 2 gives the family so many LED bags, with a pretend cloud for the chooser on the board; thread: on (or watch) switches the thread note on; device: {self.bag.magic: text} is what the device answers to that tool, {without: bag, text: ...} only when that argument is missing
 steps:
   - say: Kérek egy kvíz kérdést.
     expect: {mode: quiz, model_calls: 0, reply: hány éves}

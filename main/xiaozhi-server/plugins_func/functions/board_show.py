@@ -27,7 +27,7 @@ DESC = {
             "diagram(nodes,edges,alt) up to 8 unique {id,label} nodes (label <=40), 12 {from,to} arrows by id. "
             "quiz(question,choices) question <=180, three distinct strings <=48 for A/B/C, answered by voice. "
             "highlight(target,part) select one part of an existing asset by item ID, starting at 1. "
-            "Alt text 1-180 chars. No URLs or markup. Max 32 items, 64 KiB, 4 batches/sec, 120/session."
+            f"Alt text 1-180 chars. No URLs or markup. Max 32 items, 64 KiB, 4 batches/sec, {board.FRAMES}/session."
         ),
         "parameters": {
             "type": "object",

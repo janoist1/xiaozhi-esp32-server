@@ -17,8 +17,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from functools import lru_cache
 
-from core import board
 from core.agent_policy import allowed
+from core.board import bag_show
 from core.kids import board_offer, listener as who, state
 from core.utils import humor, turn_record
 from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
@@ -226,7 +226,7 @@ def _suitable(conn, query):
     from core import direct  # Not above: the audio and abort handlers load this module, and need none of the plugins behind it.
     requests = frozenset({direct.STATUS, direct.VOLUME, direct.CAMERA, direct.MAGIC, direct.HOME})
     return not (state.open_game(conn) is not None or getattr(conn, "lesson", None) or getattr(conn, "story_active", False) or getattr(conn, "kids_story", None)
-                or getattr(conn, "kids_question", None) or getattr(conn, "drawing_to_delete", None) or board.asked_back(conn) or getattr(conn, "voice_enrollment", None)
+                or getattr(conn, "kids_question", None) or getattr(conn, "drawing_to_delete", None) or bag_show.asked_back(conn) or getattr(conn, "voice_enrollment", None)
                 or getattr(conn, "close_after_chat", False) or getattr(conn, "need_bind", False)
                 or is_exit_phrase(query) and not is_greeting_only(query)  # A "szia" that comes this far is a hello.
                 or board_offer.sleepy(conn) or direct.find(conn, query, requests) is not None)

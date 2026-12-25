@@ -286,6 +286,7 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
 | Routine, timer up to 3 minutes | optional | - |
 | Memory, tic-tac-toe, timer over 3 minutes | required | asks for the board |
 | Chess | required, or by voice if the child wants that | asks for the board |
+| The chooser of the LED bags' pictures | required | asks for the board |
 
 - **Optional:** the mode starts by voice as always. The offer never stands in the first reply, and never in one after which the same question, riddle or
   word is still open (wrong answer, hint, repeat, not understood): it would tear the question from its choices. It comes after an explanation, before "Kérsz
@@ -304,7 +305,8 @@ The table is `NEEDS` in the code; a test fails when a mode is missing there.
 - **Chess** (`chess.on_board`) waits in the same way, also when an unfinished game is continued and when the model starts it. The first step is ready before, so nothing waits
   for the chess service when the board opens. "Tábla nélkül!", "Játsszunk fejben!" or "Nem kell tábla!" begins it by voice, and then it is not asked for again in this
   conversation. An open game goes on when the board closes. A robot without a valid board link plays by voice, as nobody could open one.
-- **Anything else with a view of its own** (such as the one of the LED bags) makes a subclass of `board_offer.View` with `begin()`, an entry in `NEEDS` and the line
+- **The chooser of the LED bags' pictures** (`bag_board`, see [BOARD.md](BOARD.md)) waits in the same way. Wishes that need no picture to be seen go to the robot's bag tools.
+- **Anything else with a view of its own** makes a subclass of `board_offer.View` with `begin()`, an entry in `NEEDS` and the line
   `board.need.<mode>`. While `boards.connected()` is false it answers with the step of `view_needs()`; from its first sound on the view waits and opens by itself.
 - **A board that opens in the middle** shows the open question with the hints given, never the solution, unless something newer was drawn on
   it. Nothing is said about it.

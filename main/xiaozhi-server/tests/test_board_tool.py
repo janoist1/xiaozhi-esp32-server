@@ -4,6 +4,7 @@ import importlib
 import json
 import sys
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -475,7 +476,7 @@ def test_a_mode_neither_takes_the_yes_nor_ends(talk):
     conn = talk.conn
     playing, lesson = object(), object()
     conn.active_riddle, conn.lesson, conn.story_active = playing, lesson, False
-    conn.drawing_to_delete = (*conn.drawing_to_delete[:-1], True)  # A tale was going on, and send_stt_message has just ended it.
+    conn.drawing_to_delete = replace(conn.drawing_to_delete, story=True)  # A tale was going on, and send_stt_message has just ended it.
     assert talk.say("Igen, töröld!") == ("Kész, kitöröltem a rajzot.", 0) and talk.left() == 1
     assert conn.active_riddle is playing and conn.lesson is lesson and conn.story_active is True
 

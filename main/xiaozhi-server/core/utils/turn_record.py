@@ -100,6 +100,23 @@ def asked(conn, sid, messages, functions):
 
 
 @observe
+def thread(conn, sid, info):
+    """The thread note as this turn's first request had it, see core/thread_adapter.py."""
+    turn = _active(conn, sid)
+    if turn:
+        turn["thread"] = {**info, **turn.get("thread", {})}
+
+
+@observe
+def thread_kept(conn, sid, ms):
+    """The keeper has worked after this turn. True: noted, the turn is not written down yet."""
+    turn = _active(conn, sid)
+    if turn:
+        turn.setdefault("thread", {}).setdefault("ms", []).append(ms)
+        return True
+
+
+@observe
 def tool_start(conn, sid, data, arguments):
     turn = _active(conn, sid)
     if turn:

@@ -33,6 +33,7 @@ chess_move = _tool(
     "chess_move", "The child's move in the open chess game, when it stands among other words or was badly recognised. The server checks it and answers.",
     {"move": {"type": "string", "description": "Only the move, in Hungarian, as they said it: \"huszár f3\", \"gyalog üti\", \"kis sánc\". Never your own idea."}}, ["move"])
 chess_undo = _tool("chess_undo", "Take the child's last move back, and your answer with it. Always allowed.")
+chess_hint = _tool("chess_hint", "The child wants help with their next move: what to move, where, or a tip, in whatever words. The server works the hint out, says it and shows it on the board.")
 chess_set = _tool(
     "chess_set", "Change how the open chess game is played, because the child asks for it.",
     {"level": _LEVEL, "mode": _MODES,

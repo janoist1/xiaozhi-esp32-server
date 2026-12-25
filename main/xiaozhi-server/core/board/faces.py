@@ -1,23 +1,24 @@
 """Moods of the characters in art/: the group "face" of a part is replaced by one drawn here. A new character needs its group, a line in FACES and
-its emoji in CHARACTERS and board.js."""
+its emoji in CHARACTERS and parts.py."""
 import re
 
 from core.utils.stop_phrases import fold
 
-from . import poses
+from . import parts as catalogue, poses
 
 MOODS = ("happy", "sad", "surprised", "angry", "sleepy")
 INK, WHITE, TEAR, ROSE, RED, THROAT = "#163935", "#FFFEFA", "#4AA8C7", "#F39C89", "#E8604C", "#7A2436"
 # Part -> from the middle to an eye, middle x, eye y, eye size, mouth y, half width of the mouth, cheeks (0: none).
 FACES = {
     "robot": (43, 205, 228, 20, 272, 25, 0), "child": (33, 399.5, 167, 15, 203, 19, 12), "girl": (33, 399.5, 167, 15, 203, 19, 12),
-    "princess": (33, 399.5, 167, 15, 203, 19, 12), "teddy": (59, 567, 202, 20, 280, 26, 20), "bear": (59, 572, 200, 20, 280, 26, 20),
+    "princess": (33, 399.5, 167, 15, 203, 19, 12), "man": (33, 399.5, 167, 15, 203, 19, 12), "woman": (33, 399.5, 167, 15, 203, 19, 12),
+    "teddy": (59, 567, 202, 20, 280, 26, 20), "bear": (59, 572, 200, 20, 280, 26, 20),
     "cat": (59, 572, 204, 23, 274, 24, 0), "dog": (55, 572, 194, 20, 280, 28, 0), "fox": (59, 572, 200, 19, 290, 20, 0),
     "rabbit": (57, 572, 204, 21, 276, 22, 19), "dragon": (56, 572, 190, 22, 286, 32, 0), "dinosaur": (58, 572, 184, 22, 284, 34, 0),
     "unicorn": (62, 572, 200, 21, 288, 22, 18), "snowman": (40, 572, 176, 16, 238, 26, 15),
 }
-CHILDREN = "👦🧒👧👸"
-CHARACTERS = CHILDREN + "🤖🧸🐱🐈🐶🐕🦊🐻🐰🐇🐲🐉🦖🦄⛄☃"
+PEOPLE = "👦🧒👧👸👨👩"  # They have skin tones.
+CHARACTERS = PEOPLE + "🤖🧸🐱🐈🐶🐕🦊🐻🐰🐇🐲🐉🦖🦄⛄☃"
 CAT_FACES = {"😸": "happy", "😿": "sad", "🙀": "surprised", "😾": "angry"}
 # What the model may write for a mood, without accents. A Hungarian word can slip in from the child's sentence.
 WORDS = {word: mood for mood, words in {
@@ -25,6 +26,7 @@ WORDS = {word: mood for mood, words in {
     "surprised": "surprised shocked amazed scared afraid frightened meglepett ijedt felos csodalkozo", "angry": "angry mad furious grumpy merges duhos haragos",
     "sleepy": "sleepy sleeping asleep tired almos alvo alszik faradt"}.items() for word in words.split()}
 _EMOJI = re.compile("[\u2190-\u2bff\U0001f000-\U0001faff]")
+_RELATION = re.compile(r"\b(on|behind|holds?|holding) +#?([1-9]\d?)\b", re.A | re.I)
 _NOT = {"nem", "not", "no", "never", "without", "false"}
 _LINKS = {"in", "of", "a", "az", "the", "his", "her", "its", "to", "sleep", "sleeping", "lying", "alszik", "fekszik", "van"}  # between "not" and a pose
 # Feelings without a face of ours. Only these are reported: "robot 🤖 50 60 50" names what the picture does show.
@@ -106,23 +108,6 @@ def skinned(text, tone):
     return re.sub("|".join(known), lambda colour: known[colour[0]], text)
 
 
-def moods(art):
-    """Name of a picture -> SVG text: every character in every mood, the children also in every skin tone."""
-    pictures = {}
-    for name in FACES:
-        text = art["part-" + name].read_text(encoding="utf-8")
-        if len(GROUP.findall(text)) != 1:
-            raise ValueError(f"part-{name}: needs one group with the id face, without groups in it")
-        looks = {f"part-{name}": text}
-        if name in ("child", "girl", "princess"):
-            looks |= {f"part-{name}-{tone}": skinned(text, tone) for tone in SKIN}
-            pictures |= {look: drawn for look, drawn in looks.items() if look != f"part-{name}"}
-        for mood in MOODS:
-            drawn = f'<g id="face">{face(name, mood)}</g>'
-            pictures |= {f"{look}-{mood}": GROUP.sub(lambda _: drawn, plain) for look, plain in looks.items()}
-    return pictures
-
-
 def _feeling(word, known):
     """The known word in this one, also as an adverb: "szomorúan"."""
     return word if word in known else next((stem for end in ("an", "en", "n") if word.endswith(end) and (stem := word[:-len(end)]) in known), None)
@@ -139,15 +124,19 @@ def _pose(emoji, words):
     """(pose, words for one that this figure has no picture of)."""
     thing = {poses.BED: "bed", poses.BALL: "kick"}.get(_plain(emoji))  # The word stands on the bed or the ball itself: nothing is missing.
     found = [word for index, word in enumerate(words) if word in poses.WORDS and not _denied(words[:index]) and poses.WORDS[word] != thing]
-    able = {"bed": CHARACTERS, "kick": poses.KICKING}
-    can = [poses.WORDS[word] for word in found if _plain(emoji) in set(able[poses.WORDS[word]]) and drawable(emoji)]
+    if not drawable(emoji):
+        return None, found[:1]
+    able = poses.able(catalogue.EMOJIS[_plain(emoji)])
+    can = [poses.WORDS[word] for word in found if poses.WORDS[word] in able]
+    if not can and "sit" not in able:  # An animal sits in its plain picture.
+        found = [word for word in found if poses.WORDS[word] != "sit"]
     return (can[0], []) if can else (None, found[:1])
 
 
 def drawable(emoji):
-    """A figure of ours. Only a child has skin tones."""
+    """A figure of ours. Only people have skin tones."""
     plain = _plain(emoji)
-    return plain in set(CHILDREN) or plain in set(CHARACTERS) and plain == emoji.replace("\ufe0f", "")
+    return plain in set(PEOPLE) or plain in set(CHARACTERS) and plain == emoji.replace("\ufe0f", "")
 
 
 def _mood(words):
@@ -176,12 +165,16 @@ def _read(part):
     tokens.remove(emoji)
     others = [other for other in emojis if other != emoji]
     for token in tokens:
-        if re.fullmatch(r"[0-9]{1,3}[,;.]?", token):
-            numbers.append(token.rstrip(",;."))
+        if re.fullmatch(r"#?[0-9]{1,3}[,;.]?", token):
+            numbers.append(token.strip("#,;."))
         elif any(ch.isdigit() for ch in token):
             return None
         else:
             words += fold(token).split()
+    if len(numbers) == 4 and (found := _RELATION.search(part)):
+        rest = _read(part[:found.start()] + " " + part[found.end():])  # "on 2", "holds #3"
+        how = "holds" if found[1][0] in "hH" else found[1].lower()
+        return rest and (f"{rest[0]} {how} {found[2]}", rest[1])
     if len(numbers) != 3:
         return None
     mood, unseen, denied = _mood(words)
@@ -203,7 +196,7 @@ def _plain(emoji):
 
 
 def tidy(part):
-    """However the model wrote it, a part as "emoji x y size[ flip][ mood][ pose]": "🤖 sad 50 60 50", "🤖 50 60 50 Álmos, flip". Words that mean nothing here
+    """However the model wrote it, a part as "emoji x y size[ flip][ mood][ pose][ relation]": "🤖 sad 50 60 50", "🤖 50 60 50 Álmos, flip". Words that mean nothing here
     are left out. What has no three numbers stays as it is, for the validation to refuse."""
     read = _read(part)
     return read[0] if read else part

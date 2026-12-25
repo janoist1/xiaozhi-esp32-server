@@ -1,16 +1,12 @@
-"""The chooser of the LED bags' pictures on the board: numbered tiles that a child picks by voice. This module knows what is shown and what each number
-means; plugins_func/functions/bag_board.py is the tool that the model calls. The state belongs to one conversation (conn.bag_chooser)."""
+"""The chooser of the LED bags' pictures on the board: numbered tiles that a child picks by voice. This module knows the pages, what each number means and
+how the model is told; it knows neither the board nor the conversation. bag_choose.py finds what is meant, bag_change.py lets the robot work, bag_show.py
+brings a page to the board, and plugins_func/functions/bag_board.py is the tool that the model calls."""
 import asyncio
 import json
-import secrets
-import time
 from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import date
 
-from core import board
-from core.agent_policy import allowed
-from core.households import normalize
 from core.utils.stop_phrases import fold
 
 from . import bag_api
@@ -18,11 +14,6 @@ from . import bag_api
 NAME = "Varázstáska"  # What the child says and what is shown. Nothing else depends on it.
 ID = "bags"  # of the operation on the board
 SIZE = 6  # tiles of a page
-FRAMES = 60  # of the 120 frames of a board's session; then a new one begins, so that the rest stays for the conversation
-AGAIN = 0.3  # s until the board is asked again when it takes no more pictures in this second
-PICTURES = 48  # that one board may load
-SPOKEN_WITHIN = 15  # s between the child's last word and its turn. An older mark is of another turn, this one was not spoken.
-NEEDS = ("self_bag_show_anim", "self_bag_list_anims", "self_bag_play", "self_bag_remove_anim")  # tools of the robot
 
 # The topics in their order, each with the picture that stands for it. Their titles come from the catalog.
 TOPICS = {"csalad": "family_pan", "kicsi": "bear", "lany": "unicorn", "fiu": "rocket", "mokas": "jumpcat", "karacsony": "santa", "utazos": "hotair",
@@ -36,6 +27,13 @@ INSTRUCTION = (
     f'("{NAME}", with any ending), "milyen képek vannak?", "kérem a hármast", "mutasd a karácsonyiakat", "mi van Lili táskáján?", "vedd le a kettest". '
     'Something else: "varázsolj ..." is always self_bag_magic, and switching the bag or its light on or off ("kapcsold be ...") is always self_bag_light. '
     "The child sees the tiles: say one short sentence, never read out the titles."
+)
+# Beside board_offer.closed(), and like that text always the same, word for word.
+CLOSED = (
+    f'The bags\' pictures are the exception: "{NAME}" is also their chooser on the board. If they want to open or see that ("nyisd ki", "mutasd"), or to look at the pictures '
+    "or choose among them, call bag_board at once (open, topic, search or on_bag): it asks for the board itself and opens as soon as the board does. Everything else about "
+    "a bag goes on without the board, with the self_bag tools: a picture they name, what is on the bag if they only ask, \"varázsolj ...\" (self_bag_magic), "
+    'and switching it or its light on or off ("kapcsold be ...", self_bag_light).'
 )
 
 
@@ -91,18 +89,6 @@ class Chooser:
                 return "busy"
         slots = self.slots(tile)
         return "playing" if not self.state.dark and set(slots) & (self.state.playing or set()) else "on" if slots else ""
-
-
-def available(conn):
-    return (bag_api.api(getattr(conn, "config", None)) is not None and allowed(conn, "server_plugin", board.BAGS)
-            and allowed(conn, "device_mcp", NEEDS[0]))
-
-
-def chooser(conn):
-    found = getattr(conn, "bag_chooser", None)
-    if found is None:
-        found = conn.bag_chooser = Chooser(bag_api.api(conn.config))
-    return found
 
 
 def called(bag):
@@ -189,84 +175,10 @@ async def turned(ch, number):
     return await gallery(ch, page.title, page.wanted, number)
 
 
-# --- The board -----------------------------------------------------------------------------------------------------------
-
-def _target(conn):
-    found = board.hub.boards.get(normalize(getattr(conn, "device_id", None)))
-    return found if found and found.binding == board.assignment(getattr(conn, "scope", None)) and not found.revoked and found.viewers else None
-
-
-def visible(conn):
-    """Whether the board shows the chooser now, not a drawing or a game."""
-    target = _target(conn)
-    return bool(target and ID in target.scene.items)
-
-
-def _key(target, picture):
-    """The same key for the same picture, so that the page need not load it again when only a mark changes."""
-    if picture is None or not picture.url:
-        return ""
-    key = next((key for key, known in target.pictures.items() if known.mark == picture.mark), None) or secrets.token_hex(16)
-    target.pictures.pop(key, None)
-    target.pictures[key] = picture
-    while len(target.pictures) > PICTURES:
-        del target.pictures[next(iter(target.pictures))]
-    return key
-
-
-def operation(target, ch, page):
-    return dict(op="tiles", id=ID, view=page.view, title=page.title, bag=called(page.bag) if page.bag else "", page=page.number, pages=page.pages,
-                round=bool(page.bag and page.bag.round),
-                items=[dict(n=n, name=tile.name, pic=_key(target, tile.picture), state=ch.look(tile)) for n, tile in enumerate(page.tiles, 1)])
-
-
-async def show(conn, ch, page):
-    """Bring a page to the board, and remember what its numbers mean. "queued" when it is there."""
-    result = "busy"
-    for _ in range(5):
-        target = _target(conn)
-        if target is None:
-            return "no_viewer"
-        if not target.hurried():
-            if target.seq >= FRAMES:
-                target.renew()
-            turn = max(1, target.turn, getattr(conn, "turn_count", 0))
-            result = target.publish(turn, [{"op": "clear"}, operation(target, ch, page)], owner=getattr(conn, "session_id", None))
-            if result != "busy":
-                break
-        await asyncio.sleep(AGAIN)
-    if result == "queued":
-        ch.page = page
-        ch.shown.append(replace(page, turn=getattr(conn, "turn_count", 0), at=time.monotonic()))
-    return result
-
-
-async def refresh(conn, ch):
-    """The marks of the page, after the robot has begun or finished something. Only where the chooser is still shown."""
-    async with ch.lock:
-        if ch.page is None or not visible(conn):
-            return
-        page = ch.page
-        if page.view == "bag" and not ch.busy:
-            try:
-                page = await turned(ch, page.number)
-                if not page.tiles:  # The last picture is gone.
-                    page = await topics(ch)
-            except bag_api.Away:
-                pass
-        if page.tiles and visible(conn):
-            await show(conn, ch, page)
-
-
-def seen(conn, ch):
-    """The page that was there when the child spoke, or None. What has come in this turn was not: the child cannot mean its numbers."""
-    marks = getattr(conn, "turn_t", None) or {}
-    spoken, began = marks.get("speech_end"), marks.get("llm_start")
-    if not (isinstance(spoken, float) and isinstance(began, float) and 0 <= began - spoken < SPOKEN_WITHIN):
-        spoken = None
-    if not visible(conn):
-        return None
-    return next((page for page in reversed(ch.shown) if page.turn < getattr(conn, "turn_count", 0) and (spoken is None or page.at <= spoken)), None)
+def seen(ch, turn, spoken):
+    """The page that was there when the child spoke, or None. What has come in this turn was not: the child cannot mean its numbers.
+    spoken: when it said its last word, if that is known."""
+    return next((page for page in reversed(ch.shown) if page.turn < turn and (spoken is None or page.at <= spoken)), None)
 
 
 # --- For the model -------------------------------------------------------------------------------------------------------
@@ -282,13 +194,13 @@ def about(ch):
                        "tiles": {n: tile.name + marks.get(ch.look(tile), "") for n, tile in enumerate(page.tiles, 1)}}, ensure_ascii=False)
 
 
-def note(conn):
-    """For the changing part of the prompt: what the numbers on the board mean, and the question that waits for a yes."""
-    ch, text = getattr(conn, "bag_chooser", None), ""
-    if ch and ch.page and visible(conn):
+def note(ch, asked):
+    """What the numbers on the board mean, and the question that waits for a yes. ch: None while the board shows something else. asked: a title, or None."""
+    text = ""
+    if ch and ch.page:
         text = (f"On the board now, the chooser of the bags (data): {about(ch)} A number the child says is one of these tiles: call bag_board with it. "
                 "The child sees the titles, so do not list them.")
-    if (asked := board.asked_back(conn)) and asked.turn == getattr(conn, "turn_count", 0) - 1:
-        text += (f" You have just asked whether {json.dumps(asked.title, ensure_ascii=False)} may be taken off the bag. After a yes call bag_board with "
+    if asked is not None:
+        text += (f" You have just asked whether {json.dumps(asked, ensure_ascii=False)} may be taken off the bag. After a yes call bag_board with "
                  "remove and no number at once; it is not off yet. After a no just accept it.")
     return text.strip()

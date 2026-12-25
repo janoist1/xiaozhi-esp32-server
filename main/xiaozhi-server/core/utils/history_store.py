@@ -128,6 +128,9 @@ class HistoryStore:
             row["kids"] = {key: safe_text(value) if isinstance(value, str) else value for key, value in turn["kids"].items()
                            if key in ("mode", "age", "grade", "band", "source", "guess", "subject", "child", "item", "move")
                            and isinstance(value, (str, int, type(None)))}
+        thread = turn.get("thread") or {}
+        if thread:  # Numbers only. The note itself lies with the requests of the turn and goes with them.
+            row["thread"] = {"mode": thread.get("mode"), "ms": thread.get("ms", [])}
         for key in ("device_id", "household", "user", "assistant"):
             row[key] = safe_text(turn.get(key, ""))
         row["tools"] = []
@@ -150,7 +153,7 @@ class HistoryStore:
             path.parent.mkdir(parents=True, exist_ok=True)
             with self._open(path, "at") as out:
                 out.write(line)
-            self.prompts.write(day, row["id"], turn.get("prompts"))
+            self.prompts.write(day, row["id"], turn.get("prompts"), thread if "note" in thread else None)
 
     def read(self, day):
         self.pending.join()
@@ -177,6 +180,11 @@ class HistoryStore:
         self.pending.join()
         with self.lock:
             return self.prompts.read(valid_day(day), turn_id)
+
+    def thread(self, day, turn_id):
+        self.pending.join()
+        with self.lock:
+            return self.prompts.thread(valid_day(day), turn_id)
 
     def prompt_turns(self, day):
         """The turns of the day whose requests were kept, newest first."""

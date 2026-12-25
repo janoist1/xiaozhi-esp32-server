@@ -1,31 +1,36 @@
-"""What our figures do besides looking happy or sad: lie in a bed, kick a ball. And rain on a backdrop, which hides its sun.
+"""What our figures do besides looking happy or sad: lie in a bed, kick a ball, and the poses of figures.py. And rain on a backdrop, which hides its sun.
 
-Like the moods, every pose is a finished picture made here from art/: part-bear-sleepy-bed, part-child-kick, story-meadow-rain. A pose brings its
-thing with it. The model puts beds and balls anywhere, so arrange() lays a sleeper into the bed and the ball in front of the foot."""
+Like the moods, every pose is a finished picture made from art/: part-bear-sleepy-bed, part-child-kick, story-meadow-rain. These two poses bring their
+thing with them. The model puts beds and balls anywhere, so arrange() lays a sleeper into the bed and the ball in front of the foot."""
 import re
+
+from . import figures
 
 # Character -> middle x and y of the chin, and how much larger than drawn it lies in the bed.
 SLEEPERS = {
-    "robot": (200, 332, .95), "child": (400, 240, 1.45), "girl": (400, 240, 1.45), "princess": (400, 240, 1.35), "teddy": (567, 328, 1), "bear": (572, 327, 1),
+    "robot": (200, 332, .95), "child": (400, 240, 1.45), "girl": (400, 240, 1.45), "princess": (400, 240, 1.35), "man": (400, 240, 1.45), "woman": (400, 240, 1.35), "teddy": (567, 328, 1), "bear": (572, 327, 1),
     "cat": (572, 324, 1), "dog": (572, 329, 1), "fox": (572, 323, .95), "rabbit": (572, 326, .82), "dragon": (572, 329, .9), "dinosaur": (572, 337, .85),
     "unicorn": (572, 329, .82), "snowman": (572, 262, 1.05),
 }
 # Character -> the turn of its group "leg", and the place of the ball from the middle, in sizes. The leg on the right swings to the right.
 KICKERS = {"child": ("rotate(-52 431 366)", .5, .19), "girl": ("rotate(-52 431 366)", .5, .19), "robot": ("rotate(-42 236 410)", .4, .34)}
 KICKING = "👦🧒👧🤖"
-POSES = ("bed", "kick")
+POSES = ("bed", "kick", *figures.POSES)
 # What the model may write for a pose, without accents.
-WORDS = {word: pose for pose, words in {"bed": "bed inbed agyban", "kick": "kick kicks kicking focizo focizik"}.items() for word in words.split()}
+WORDS = {word: pose for pose, words in {
+    "bed": "bed inbed agyban", "kick": "kick kicks kicking focizo focizik", "run": "run runs running fut szalad", "sit": "sit sits sitting ul",
+    "wave": "wave waves waving integet", "jump": "jump jumps jumping fly flies flying ugrik repul", "hold": "hold holding hug hugs hugging olel tart"}.items() for word in words.split()}
 BED, BALL, SNORE, RAIN = "🛏", "⚽", "💤", ("🌧", "⛈", "🌦")
 OTHER_BALLS = ("🏀", "🏐", "🏈", "🏉", "🎾", "⚾", "🥎")
 MOST = 16  # parts in a drawing
-WET = ("meadow", "sky", "yard", "town", "city", "castle", "mountain", "sea")  # backdrops with a day sky
+WET = ("meadow", "sky", "yard", "town", "city", "castle", "mountain", "sea", "lake")  # backdrops with a day sky
 SWIMMERS, SEABED = tuple("🦈🐟🐠🐡🐙🦑🐳🐋🐬"), tuple("🦀🦐🦞🐚🪸🪼🫧")
 SHOWN = {"yard": ("🏠", "🏡"), "castle": ("🏰",)}  # what a backdrop shows large
 INDOORS = ("room", "hall")
 BEDTIME = ("night", "room")  # where a sleepy figure goes to bed
 NIGHT_SKY = ("🌙", "🌛", "🌜", "🌕", "⭐", "🌟", "✨")
-SUNNY = ("meadow", "city", "castle", "sea")
+SUNNY = ("meadow", "city", "castle", "sea", "lake", "night")  # with a sun or a moon that can be taken away
+TAILED = ("cat", "dog", "fox", "rabbit", "dragon", "dinosaur", "unicorn")  # with a group "tail"
 
 
 def _p(fill, d):
@@ -50,6 +55,9 @@ SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="{}">{}</svg>'
 OUTER = re.compile(r"^<svg[^>]*>|</svg>\s*$")
 
 
+EMPTY_BED = SVG.format("22 22 556 562", BEHIND + BEFORE)
+
+
 def in_bed(name, text):
     """The inner svg cuts the figure off under the blanket: a child is longer than the bed."""
     x, chin, scale = SLEEPERS[name]
@@ -58,8 +66,8 @@ def in_bed(name, text):
 
 
 def sunless(text):
-    """The same backdrop without its sun and the glow around it, for a drawing that brings its own sun."""
-    return re.sub(r'<g id="part-sun">.*?</g>\s*|<circle [^>]*url\(#(?:glow|dawn)\)[^>]*/>\s*', "", text, flags=re.S)
+    """The same backdrop without its sun or moon and the glow around it, for a drawing that brings its own or has no room for it there."""
+    return re.sub(r'<g id="part-(?:sun|moon)">.*?</g>\s*|<circle [^>]*url\(#(?:glow|dawn|halo)\)[^>]*/>\s*', "", text, flags=re.S)
 
 
 def rainy(text):
@@ -72,25 +80,31 @@ def rainy(text):
     return re.sub(r"</svg>\s*$", f'<path fill="#1B2A52" opacity=".1" d="M0 0H800V600H0Z"/><path fill="none" stroke="#DFEFF1" stroke-width="5" stroke-linecap="round" opacity=".4" d="{streaks}"/></svg>', text)
 
 
-def pictures(art, moods):
-    """Name -> SVG text of every figure in every pose, with and without a mood, the empty bed, and the backdrops in the rain."""
-    made = {"part-bed": SVG.format("22 22 556 562", BEHIND + BEFORE)} | {f"story-{back}-rain": rainy(art["story-" + back].read_text(encoding="utf-8")) for back in WET}
-    made |= {f"story-{back}-sunless": sunless(art["story-" + back].read_text(encoding="utf-8")) for back in SUNNY}
-    looks = {f"part-{name}": art["part-" + name].read_text(encoding="utf-8") for name in SLEEPERS} | moods
-    for look, text in looks.items():
-        name = look.split("-")[1]
-        made[look + "-bed"] = in_bed(name, text)
-        if name in KICKERS:
-            if text.count('<g id="leg">') != 1:
-                raise ValueError(f"{look}: needs one group with the id leg")
-            made[look + "-kick"] = text.replace('<g id="leg">', f'<g transform="{KICKERS[name][0]}">')
-    return made
+def has_tail(name, pose):
+    """Whether the page can wag it: a tail of its own that no blanket hides."""
+    return name in TAILED and pose != "bed"
+
+
+def wet(back, emojis):
+    """Whether it rains on this backdrop. A rainbow needs the sun."""
+    return back in WET and bool(emojis & set(RAIN)) and "🌈" not in emojis
+
+
+def able(name):
+    """The poses a figure has pictures of."""
+    return tuple(pose for pose in POSES if pose == "bed" and name in SLEEPERS or pose == "kick" and name in KICKERS or pose in figures.ABLE.get(name, ()))
+
+
+def kicking(name, text):
+    if text.count('<g id="leg">') != 1:
+        raise ValueError(f"{name}: needs one group with the id leg")
+    return text.replace('<g id="leg">', f'<g transform="{KICKERS[name][0]}">')
 
 
 def backdrop(back, parts):
     """The backdrop, or a better one: the meadow when the model draws what the backdrop already shows (a second house in the yard), and underwater
     when a big fish would lie on the beach and nothing in the picture belongs above the water. Parts must be valid."""
-    parts = [_Part(part) for part in parts]
+    parts = [Thing(part) for part in parts]
     main = max(parts, key=lambda part: part.size)
     if back == "sea" and main.plain in SWIMMERS and main.y > 45 and all(part.plain in SWIMMERS + SEABED for part in parts):
         return "underwater"
@@ -101,8 +115,29 @@ def _clamp(value, low, high):
     return round(min(max(value, low), high))
 
 
-class _Part:
-    """One tidy part, "emoji x y size[ flip][ mood][ pose]", taken apart."""
+RELATIONS = ("on", "behind", "holds")
+
+
+def taken_apart(parts):
+    """The parts, each with the other part that its relation names. Numbers begin at 1. One that names itself or nothing means nothing."""
+    parts = [Thing(part) for part in parts]
+    for part in parts:
+        if part.words[-2:-1] and part.words[-2] in RELATIONS:
+            part.how, number = part.words[-2], int(part.words[-1])
+            del part.words[-2:]
+            if 1 <= number <= len(parts) and parts[number - 1] is not part:
+                part.other = parts[number - 1]
+    return parts
+
+
+def _together(parts):
+    """The parts as text again, with the numbers of where the others are now."""
+    return [str(part) + (f" {part.how} {parts.index(part.other) + 1}" if part.other in parts else "") for part in parts]
+
+
+class Thing:
+    """One tidy part, "emoji x y size[ flip][ mood][ pose][ relation]", taken apart."""
+    how = other = None
 
     def __init__(self, text):
         self.emoji, x, y, size, *self.words = text.split(" ")
@@ -124,23 +159,23 @@ class _Part:
 def tucked(parts, characters, back):
     """A sleepy figure at night or in a room lies in a bed, unless something in the picture may be where it sleeps or what it does (a tree, a tent, a book).
     Not for tales, which say themselves where somebody sleeps. Parts must be valid and tidy."""
-    parts = [_Part(part) for part in parts]
+    parts = taken_apart(parts)
     if back in BEDTIME and all(_base(part) in characters or part.plain in (SNORE, *NIGHT_SKY) for part in parts):
         for part in parts:
             if "sleepy" in part.words and not set(POSES) & set(part.words):
                 part.words.append("bed")
-    return [str(part) for part in parts]
+    return _together(parts)
 
 
 def arrange(parts, characters, back):
     """The same parts with every sleeper in the bed it was put on, the ball in front of the foot that kicks it, and the rain in the sky.
     Parts must be valid and tidy."""
-    parts = [_Part(part) for part in parts]
+    parts = taken_apart(parts)
     _beds(parts, characters)
     _balls(parts)
     if back not in INDOORS:
         parts = _rain(parts, back)
-    return [str(part) for part in parts]
+    return _together(parts)
 
 
 def _rain(parts, back):
@@ -235,7 +270,7 @@ def _balls(parts):
     if not kickers or not balls and len(parts) >= MOST:
         return
     if not balls:
-        balls = [_Part(f"{BALL} {kickers[0].x} 50 20")]
+        balls = [Thing(f"{BALL} {kickers[0].x} 50 20")]
         parts += balls
     for ball in balls[:len(kickers)]:
         part = min(kickers, key=lambda kicker: abs(kicker.x - ball.x))

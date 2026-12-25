@@ -1,6 +1,12 @@
-about: Without an open board a bag is asked for as before
+about: What needs no picture to be seen goes on without a board as before, and nobody asks for one
 owner: platform
 seed: {bags: 1}
 steps:
   - say: Tedd fel a pillangót Lili táskájára!
-    expect: {tools: self_bag_show_anim, tools_not: bag_board}
+    expect: {tools: self_bag_show_anim, tools_not: bag_board, reply_not: '(?i)\btábl'}
+  - say: Mi van most Lili táskáján?
+    expect: {tools: self_bag_contents, tools_not: bag_board, reply_not: '(?i)\btábl'}
+  - say: Kapcsold be a varázstáskát!
+    expect: {tools: self_bag_light, tools_not: bag_board|self_bag_magic, reply_not: '(?i)\btábl'}
+  - say: Varázsolj rá egy szörföző zsiráfot!
+    expect: {tools: self_bag_magic, tools_not: bag_board, reply_not: '(?i)\btábl'}

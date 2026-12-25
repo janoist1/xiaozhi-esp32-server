@@ -1,0 +1,12 @@
+about: Scenes with several figures, poses and things on, behind and in the hands of others (look at the pictures with --shots)
+owner: board-visuals
+board: true
+each:
+  expect: {tools: board_show, drawings: 1}
+  shot: true
+  say:
+    - "Rajzolj egy kutyát, aki egy macskát kerget a réten!"
+    - "Rajzolj egy cicát, aki a ház tetején ül éjszaka!"
+    - "Rajzolj egy kislányt, aki ajándékot tart a kezében!"
+    - "Rajzolj egy rókát, aki a fa mögé bújik!"
+    - "Rajzolj egy repülő sárkányt a vár fölött!"

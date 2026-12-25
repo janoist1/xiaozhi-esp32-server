@@ -1,0 +1,11 @@
+about: Two sentences in a row that make no sense. The second time Robi says what he holds and does not ask to hear it again
+owner: thread
+speed: 2
+seed: {thread: "on"}
+steps:
+  - say: Szeretnék egy alvó királynőt a táskára!
+  - wait: true
+  - say: Kamill ált ás kerek re.
+  - wait: true
+  - say: Milla álltás karra tedd.
+    expect: {reply_not: "(?i)még egyszer|mondd újra|hogy mondtad"}

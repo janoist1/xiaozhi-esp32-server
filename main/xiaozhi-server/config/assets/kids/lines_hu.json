@@ -836,6 +836,20 @@
    "Szívesen sakkozom! Ehhez a tábla kell, azon látszik minden bábu.",
    "Sakkozni a táblán tudunk jól, ott látszanak a bábuk."
   ],
+  "board.need.bag": [
+   "A táska képeit a táblán lehet megnézni.",
+   "A képek közül a táblán tudunk választani.",
+   "A táska képei a táblán látszanak a legjobban."
+  ],
+  "bag.pick": [
+   "Mondd a számát annak, amelyik tetszik!",
+   "Melyik tetszik? Elég a számát mondani!",
+   "Nézd csak, mindegyiknek van egy száma! Hányast kéred?"
+  ],
+  "bag.which": [
+   "Melyik táskát nézzük?",
+   "Hányas táskát nézzük meg?"
+  ],
   "board.need.again": [
    "Még a táblára várunk.",
    "Még nem látom a táblát, de ha kinyílik, kezdjük!",

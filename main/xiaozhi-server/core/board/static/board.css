@@ -159,6 +159,50 @@ body:not(.idle) #waiting,body:not(.lost) .asleep,.lost .awake{visibility:hidden}
 .busy .mark{background:none;border:4px solid #c78b15;border-right-color:transparent;animation:working 1s linear infinite}
 @keyframes working{to{transform:rotate(1turn)}}
 @container stage (orientation:portrait){.tiles:not(:has(>:nth-child(7))){grid-template-columns:repeat(2,minmax(0,1fr))}}
-.tiles:not(:has(>:nth-child(3))){grid-template-columns:repeat(2,minmax(0,1fr))}
+/* One, two or three: cards with a large picture, and the number and the name right below it. */
+.tiles:not(:has(>:nth-child(4))){--pic:calc(100cqh - 14rem);--columns:3;grid-template-columns:repeat(var(--columns),minmax(0,var(--pic)));grid-auto-rows:auto;place-content:center}
+.tiles:not(:has(>:nth-child(3))){--columns:2}
+.tiles:not(:has(>:nth-child(2))){--columns:1}
+.tiles:not(:has(>:nth-child(4))) li{grid-template:auto auto/auto minmax(0,1fr) auto;align-items:center}
+.tiles:not(:has(>:nth-child(4))) :is(b,.mark){grid-area:2/1;place-self:center}
+.tiles:not(:has(>:nth-child(4))) .mark{grid-column:3}
+.tiles:not(:has(>:nth-child(4))) .screen{grid-area:1/1/auto/-1;width:100%;aspect-ratio:1}
+.tiles:not(:has(>:nth-child(4))) .name{grid-area:2/2;white-space:normal}
+@container stage (orientation:portrait){.tiles:not(:has(>:nth-child(4))):has(>:nth-child(3)){--pic:calc(50cqh - 10rem);--columns:2}}
 @container stage (max-width:480px){.tiles li{padding:5px;border-width:3px;border-radius:16px}}
 @media(prefers-reduced-motion:reduce){.busy .mark{animation:none;border-style:dotted}}
+/* A drawing: the parts appear one after the other, then a few of them live on. Only transform and opacity move, nothing flashes. */
+.scene{overflow:hidden}
+/* Not every g: a mirrored part turns around its middle, not around its box. */
+.rises,.sinks,.scene .tail,.scene .smoke{transform-box:fill-box}
+.scene .shadow{fill:#0e3b36;opacity:.2}.scene .shadow.night{fill:#0a1838;opacity:.38}
+.scene .base{stroke:#0e3b36;stroke-width:8;stroke-linejoin:round}.scene .base.night{stroke:#0a1838}
+.scene .rim{opacity:.4}
+.scene text.night{filter:brightness(.88) saturate(.9)}.scene text.rain{filter:brightness(.95) saturate(.9)}.scene text.evening{filter:sepia(.25)}
+.scene .lids{opacity:0}
+.scene .smoke{fill:#fffefa;opacity:0}
+@media(prefers-reduced-motion:no-preference){
+.rises{transform-origin:50% 100%;animation:rises .55s cubic-bezier(.3,1.35,.5,1) var(--wait) backwards}
+.sinks{animation:sinks .6s ease-out var(--wait) backwards}
+.fades{animation:fades .5s ease-out var(--wait) backwards}
+.scene .tail{transform-origin:66% 91%;animation:wags .7s ease-in-out infinite alternate}
+.scene .tail.running{transform-origin:74% 68%}
+.scene .lids{animation:blinks 5s linear var(--off) infinite}
+.scene .smoke{animation:smokes 6s linear infinite}.scene .puff1{animation-delay:-2s}.scene .puff2{animation-delay:-4s}
+.scene .stars{animation:twinkles 3.5s ease-in-out infinite alternate}.scene .late{animation-delay:-3.5s}
+.scene .waves{animation:sways 4s ease-in-out infinite alternate}
+.scene .rain{animation:falls 1.3s linear infinite}
+.scene .snow{animation:falls 16s linear infinite}
+.scene .floats{animation:floats 3s ease-in-out infinite alternate}
+.scene .drifts{animation:sways 9s ease-in-out infinite alternate}
+}
+@keyframes rises{from{opacity:0;transform:translateY(8%) scale(.72)}40%{opacity:1}}
+@keyframes sinks{from{opacity:0;transform:translateY(-45%)}}
+@keyframes fades{from{opacity:0}}
+@keyframes wags{from{transform:rotate(-5deg)}to{transform:rotate(9deg)}}
+@keyframes blinks{0%,96%{opacity:0}97%,99%{opacity:1}100%{opacity:0}}
+@keyframes smokes{0%{opacity:0;transform:translateY(0) scale(.6)}20%{opacity:.75}100%{opacity:0;transform:translate(120%,-420%) scale(1.9)}}
+@keyframes twinkles{from{opacity:.25}to{opacity:1}}
+@keyframes sways{from{transform:translateX(-9px)}to{transform:translateX(9px)}}
+@keyframes falls{from{transform:translateY(0)}to{transform:translateY(600px)}}
+@keyframes floats{from{transform:translateY(-3%)}to{transform:translateY(3%)}}

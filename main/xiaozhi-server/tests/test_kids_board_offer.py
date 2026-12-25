@@ -147,7 +147,7 @@ def test_every_mode_says_how_much_it_needs_the_board():
     known = {**kinds, **entry._GAMES, **{kind: "routine" for kind in entry._ROUTINES}}
     assert set(entry.KINDS) - set(known) <= {entry.STOP, entry.MOVE, entry.MENU}
     assert {*known.values(), *MODES, *games.NAMES, "joke"} - {"game"} <= set(board_offer.NEEDS)
-    assert {mode for mode in board_offer.NEEDS if board_offer.required(mode)} == {games.MEMORY, games.TICTACTOE, board_offer.LONG_TIMER, board_offer.CHESS}
+    assert {mode for mode in board_offer.NEEDS if board_offer.required(mode)} == {games.MEMORY, games.TICTACTOE, board_offer.LONG_TIMER, board_offer.CHESS, "bag"}
     assert all(need == board_offer.OPTIONAL or not when for need, when in board_offer.NEEDS.values())
 
 

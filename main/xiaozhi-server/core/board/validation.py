@@ -5,14 +5,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .faces import MOODS
-from .poses import POSES
+from .poses import POSES, RELATIONS
 
-# Reviewed local pictures (see art/README.md). story-* are also backdrops, part-* replace single emojis in the viewer.
+# Reviewed local pictures (see art/README.md). story-* are also backdrops, part-* and set-* replace single emojis in the viewer.
 ART = {path.stem: path for path in sorted((Path(__file__).parent / "art").glob("*.svg"))}
 BACKS = frozenset(name.partition("-")[2] for name in ART if name.startswith("story-"))
 # Part numbers are one-based, in drawing order. No remote or inline assets. Pictures have no parts to highlight.
 ASSETS = {"svg": {"pizza4": 4, "halves": 2, "tenframe": 10, "line10": 11},
-          "image": {name: 0 for name in ART if not name.startswith("part-")}}
+          "image": {name: 0 for name in ART if not name.startswith(("part-", "set-"))}}
 FIELDS = {
     "clear": "",
     "text": "id text",
@@ -32,10 +32,10 @@ FIELDS = {
 }
 ALONE = ("chess", "tiles")  # from the server only, with nothing else on the board
 OPTIONAL = {"grid": "headers", "chess": "arrows", "tiles": "round"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
-# "emoji x y size[ flip][ mood][ pose]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
+# "emoji x y size[ flip][ mood][ pose][ relation]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
 # unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood or pose on a part without it plain.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
-                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: flip)?(?: (?:" + "|".join(MOODS) + "))?(?: (?:" + "|".join(POSES) + "))?", re.A)
+                  r"( (?:\d|[1-9]\d|100)){2} (?:[3-9]|[1-9]\d|1[01]\d|120)(?: flip)?(?: (?:" + "|".join(MOODS) + "))?(?: (?:" + "|".join(POSES) + "))?(?: (?:" + "|".join(RELATIONS) + r") [1-9]\d?)?", re.A)
 UNSAFE = re.compile(
     r"[\x00-\x1f\x7f-\x9f]|<\s*[/!?a-z]|://|//\S|\b(?:www\.|(?:data|javascript|mailto|file|https?|ftp):)"
     r"|\[[^\]]*\]\(", re.I

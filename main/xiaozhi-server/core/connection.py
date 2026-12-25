@@ -58,7 +58,7 @@ from core.kids import board_offer, boards as kids_boards, chess, chess_board, en
 from core.learning import lesson  # ai-robot
 from core import households  # ai-robot
 from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
-from core import direct, early_start, occasions, thinking_filler, turn_repair
+from core import direct, early_start, occasions, thinking_filler, thread_adapter, turn_repair
 from core.utils import llm_select, thinking_look  # ai-robot
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
@@ -147,8 +147,8 @@ class ConnectionHandler:
     _humor_closed = False
     device_key_verified = False  # The robot proved its own key, whether or not updates are on.
     drawing_to_delete = None  # the server's open question, see board_keep
-    bag_to_remove = None  # another one, see bag_board and board.asked_back()
-    bag_chooser = None  # what the board shows of the LED bags, see core/board/bag_view.py
+    bag_to_remove = None  # another one, see bag_board and bag_show.asked_back()
+    bag_chooser = None  # what the board shows of the LED bags, see core/board/bag_show.py
 
     @cached_property
     def _turn_lock(self):
@@ -1694,7 +1694,7 @@ class ConnectionHandler:
         content = voiceid.user_message(self, query, speaker)
         if not board_keep.agreed(self, content):
             return False
-        story = self.drawing_to_delete[-1]
+        story = self.drawing_to_delete.story
         self.turn_count += 1
         turn_timing.begin_reply(self, sid)
         self.dialogue.put(Message(role="user", content=content))
@@ -1815,7 +1815,7 @@ class ConnectionHandler:
                     if not turn_repair.starts(self, current_sentence_id):
                         return True
             if self.drawing_to_delete and query:
-                if self.drawing_to_delete[0] == self.turn_count:
+                if self.drawing_to_delete.turn == self.turn_count:
                     kids_group.asked_since(self)
                 if self._delete_drawing(query, speaker, current_sentence_id):
                     return True
@@ -2841,6 +2841,7 @@ class ConnectionHandler:
     def _handle_function_result(
         self, tool_results, depth, streamed_text="", speaker=None, *, current_sentence_id
     ):
+        thread_adapter.tools(self, current_sentence_id, tool_results)
         need_llm_tools = []
         record_tools = []
         mode, entered = None, False
@@ -3037,6 +3038,7 @@ class ConnectionHandler:
         thinking_filler.cancel(self)  # ai-robot
         kids_routines.leaving(self)
         occasions.cut(self)
+        thread_adapter.leave(self)
         lesson.finish(self)
         chess_board.gone(self)
         consent.end(self)

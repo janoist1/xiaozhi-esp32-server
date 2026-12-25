@@ -68,52 +68,56 @@ const templates = {
 };
 // Reviewed local pictures only; the server knows the names.
 const artwork = name => "/board/static/art/" + name + ".svg";
-// Emojis with a drawing of our own. The rest use the emoji font of the device.
-const ownParts = {
-  "☀": "sun", "☁": "cloud", "🌳": "tree", "🌲": "pine", "🌺": "flower",
-  "🌹": "rose", "🍄": "mushroom", "🏠": "house", "🏰": "castle", "🏔": "mountain", "⛵": "sailboat",
-  "🐚": "shell", "🌕": "moon", "⭐": "star", "🧮": "abacus", "🍎": "apple", "💡": "bulb",
-  "🕯": "candle", "🧭": "compass", "🌍": "earth", "⚙": "gear", "❤": "heart", "💻": "laptop",
-  "🔍": "magnifier", "🔬": "microscope", "🎨": "palette", "🤖": "robot", "📜": "scroll", "🛡": "shield",
-  "🌱": "seedling", "🧸": "teddy", "🔭": "telescope", "🏛": "temple", "🧳": "suitcase", "🎁": "gift",
-  "👦": "child", "🧒": "child", "👧": "girl", "👸": "princess", "🐱": "cat", "🐈": "cat", "🐶": "dog", "🐕": "dog",
-  "🦊": "fox", "🐻": "bear", "🐰": "rabbit", "🐇": "rabbit", "🐲": "dragon", "🐉": "dragon", "🦖": "dinosaur",
-  "🦄": "unicorn", "⛄": "snowman", "☃": "snowman", "🏢": "skyscraper", "🏙": "skyscraper", "🌈": "rainbow", "🚀": "rocket",
-  "🚒": "fireengine", "🚗": "car", "🦋": "butterfly", "🌸": "blossom", "🌼": "daisy",
-  "🌷": "tulip", "🦈": "shark", "⚽": "ball", "🌧": "raincloud", "🛏": "bed", "🏫": "school", "💤": "snore",
-};
-// The server draws these with a mood, the children also in three skin tones (faces.py). Any other part stays plain.
-const children = new Set(["child", "girl", "princess"]);
-const characters = new Set([...children, "robot", "teddy", "bear", "cat", "dog", "fox", "rabbit", "dragon", "dinosaur", "unicorn", "snowman"]);
-// Poses, also from the server (poses.py). A bed comes with its sleeper.
-const poses = {bed: characters, kick: new Set(["child", "girl", "robot"])};
-// Backdrops with a day sky. In the rain they lose their sun; a rainbow needs it, and a sun that was asked for is a part.
-const wet = new Set(["meadow", "sky", "yard", "town", "city", "castle", "mountain", "sea"]);
-const sunny = new Set(["meadow", "city", "castle", "sea"]);
-const rains = parts => parts.some(part => /^(?:🌧|⛈|🌦)/u.test(part)) && !parts.some(part => part.startsWith("🌈"));
-const weather = (back, parts) => wet.has(back) && rains(parts) ? "-rain" : sunny.has(back) && parts.some(part => /^[☀🌞]/u.test(part)) ? "-sunless" : "";
-function partOf(emoji) {
-  const plain = emoji.replaceAll("\ufe0f", ""), tone = plain.match(/[\u{1f3fb}-\u{1f3ff}]/u);
-  if (!tone) return ownParts[plain];
-  const child = ownParts[plain.replace(tone[0], "")];
-  return children.has(child) ? child + "-" + {"🏻": "light", "🏼": "light", "🏽": "medium", "🏾": "dark", "🏿": "dark"}[tone[0]] : undefined;
+// The drawing as the server set the scene (core/board/stage.py): a backdrop and its pieces from back to front, all places in percent of the scene. A piece
+// has a picture of ours, or else its emoji from the font of the device.
+const layer = (name, size, cls) => svg("image", {href: artwork(name), x: -size/2, y: -size/2, width: size, height: size, class: cls});
+const cover = (name, cls, height = 600) => svg("image", {href: artwork(name), y: 600 - height, width: 800, height, class: cls});
+const shown = new Map();  // drawing -> what it showed last
+function newcomers(id, back, pieces) {
+  // Only what is new appears step by step: not a drawing that comes again, and not the old parts when one is added.
+  const old = shown.get(id), now = pieces.map(piece => piece.emoji), left = [...old?.now ?? []];
+  shown.set(id, {back, now});
+  const goesOn = old?.back === back && 2 * old.now.filter(emoji => now.includes(emoji)).length >= old.now.length;
+  return pieces.filter(piece => {
+    const at = goesOn ? left.indexOf(piece.emoji) : -1;
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
 }
-
-// A backdrop with parts on it. Each part is "emoji x y size [flip] [mood] [pose]", in percent, x and y at its centre.
-function draw({back, parts, alt}) {
-  const scene = drawing("0 0 800 600", alt, "scene");
-  scene.append(svg("image", {href: artwork("story-" + back + weather(back, parts)), width: 800, height: 600}));
-  for (const part of parts) {
-    const [emoji, x, y, percent, ...rest] = part.split(" "), size = percent * 6, plain = partOf(emoji);
-    const flip = rest.includes("flip"), name = plain?.split("-")[0];
-    // The server lets no other word through. What a part cannot do, it does not show.
-    const looks = rest.filter(word => word !== "flip" && (Object.hasOwn(poses, word) ? poses[word] : characters).has(name));
-    const own = plain && [plain, ...looks].join("-");
-    const node = own ? svg("image", {href: artwork("part-" + own), x: -size/2, y: -size/2, width: size, height: size}) :
-      svg("text", {"font-size": size * .86, "text-anchor": "middle", dy: ".35em"}, emoji);
-    scene.append(svg("g", {transform: "translate(" + x*8 + " " + y*6 + ")" + (flip ? " scale(-1 1)" : "")}, node));
-  }
-  return el("figure", "", ambient("story-" + back + weather(back, parts)), scene);
+function draw({id, back, alt, stage}) {
+  const scene = drawing("0 0 800 600", alt, "scene"), {pieces, light} = stage, suffix = light && "-" + light;
+  const fresh = newcomers(id, back, pieces), step = Math.min(.28, 1.7 / fresh.length);
+  scene.append(cover("story-" + stage.back));
+  if (light === "night") scene.append(cover("sky-stars-1", "stars"), cover("sky-stars-2", "stars late"));
+  if (stage.water) scene.append(cover("sky-waves-" + stage.water, "waves"));
+  pieces.forEach((piece, index) => {
+    const size = piece.size * 6, art = piece.art && "part-" + piece.art, alive = piece.alive ?? [];
+    const come = (cls, ...children) => {
+      const node = svg("g", {class: fresh.includes(piece) ? cls : ""}, ...children);
+      node.style.setProperty("--wait", (Math.max(0, fresh.indexOf(piece)) * step).toFixed(2) + "s");
+      return node;
+    };
+    const body = svg("g", {class: "body " + (piece.moves ?? "")});
+    body.style.setProperty("--off", -index * 1.7 % 5 + "s");  // Not everybody blinks at once.
+    if (piece.smoke) body.append(...[0, 1, 2].map(n => svg("circle", {cx: piece.smoke[0] * size, cy: piece.smoke[1] * size, r: size * (.035 + n * .008), class: "smoke puff" + n})));
+    if (light === "night" && alive.includes("lids")) {  // The moon is in the upper left, also of who looks the other way.
+      const rim = layer(art + "-rim", size, "rim");
+      rim.setAttribute("transform", `translate(${size * (piece.flip ? .007 : -.007)} ${-size * .007})`);
+      body.append(rim);
+    }
+    if (!art) body.append(svg("text", {"font-size": size * .86, "text-anchor": "middle", dy: ".35em", class: piece.high ? "" : light}, piece.emoji));
+    else if (alive.includes("tail")) body.append(layer(art + "-tail" + suffix, size, "tail" + (/-(run|jump)$/.test(art) ? " running" : "")), layer(art + "-still" + suffix, size));
+    else body.append(layer(art + suffix, size));
+    if (alive.includes("lids")) body.append(layer(art + "-lids" + suffix, size, "lids"));
+    if (piece.shadow) {
+      const [cx, cy, rx] = piece.shadow;
+      if (piece.base) scene.append(come("fades", svg("polygon", {points: piece.base.map(([x, y]) => x * 8 + "," + y * 6).join(" "), class: "shadow base " + light})));
+      else scene.append(come("fades", svg("ellipse", {cx: cx * 8, cy: cy * 6, rx: rx * 8, ry: Math.min(rx * 1.3, 14), class: "shadow " + light})));
+    }
+    scene.append(svg("g", {transform: `translate(${piece.x * 8} ${piece.y * 6})` + (piece.flip ? " scale(-1 1)" : "")}, come(piece.high ? "sinks" : "rises", body)));
+  });
+  if (stage.falls) scene.append(cover("sky-" + stage.falls, stage.falls, 1200));
+  return el("figure", "", ambient("story-" + stage.back), scene);
 }
 // A picture that has the stage for itself is 4:3 and the screen is not: the same picture, blurred, fills the sides.
 const ambient = name => Object.assign(el("img", "ambient"), {src: artwork(name), alt: ""});
@@ -293,12 +297,12 @@ function quiz(op) {
 }
 
 // A text that starts with up to three emojis is a picture with a caption.
-function picture(text) {
+function picture({text, art}) {
   const parts = text.match(/^((?:\p{Extended_Pictographic}[\p{Emoji_Modifier}\u200d\ufe0f\p{Extended_Pictographic}]*\s*){1,3})(.*)$/u);
   if (!parts) return null;
   const emoji = el("div", "emoji");
   for (const {segment} of new Intl.Segmenter().segment(parts[1].replace(/\s/g, ""))) {
-    const own = partOf(segment);
+    const own = art?.[segment.replaceAll("\ufe0f", "")];
     emoji.append(own ? Object.assign(el("img"), {src: artwork("part-" + own), alt: ""}) : segment);
   }
   emoji.setAttribute("aria-hidden", "true");
@@ -435,7 +439,7 @@ function render(ops) {
     switch (op.op) {
       case "text":
         if (op.id === "title") title = op.text;
-        else copy.push(picture(op.text) || el("div", "number", op.text));
+        else copy.push(picture(op) || el("div", "number", op.text));
         break;
       case "markdown": {
         const p = el("p");
@@ -520,8 +524,9 @@ function fit() {
 new ResizeObserver(fit).observe(byId("stage"));
 
 // The waiting pictures fill the stage in any shape, so what is important stands in the middle.
-for (const [name, back, parts] of [["awake", "meadow", ["🤖 50 53 50"]], ["asleep", "night", ["🤖 50 53 50 sleepy"]]]) {
-  const scene = draw({back, parts, alt: ""}).querySelectorAll(".scene")[0];
+for (const [name, back, light, art, alive] of [["awake", "meadow", "", "robot", ["lids"]], ["asleep", "night", "night", "robot-sleepy", []]]) {
+  const pieces = [{emoji: "🤖", art, alive, x: 50, y: 53, size: 50, shadow: [50, 77, 11]}];
+  const scene = draw({id: name, back, alt: "", stage: {back, light, pieces}}).querySelectorAll(".scene")[0];
   scene.setAttribute("preserveAspectRatio", "xMidYMid slice");
   scene.setAttribute("class", "scene " + name);
   scene.setAttribute("aria-hidden", "true");

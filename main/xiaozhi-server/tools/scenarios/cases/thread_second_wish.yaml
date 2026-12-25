@@ -1,0 +1,12 @@
+about: A second wish while the first is being drawn. Robi does not start the first again and does not forget the second
+owner: thread
+speed: 2
+seed: {thread: "on", device: {self.bag.magic: "Elkezdtem a varázslatot, szólok, ha kész.", self.bag.magic_status: "Még rajzolom az alvó királynőt, egy perce készül."}}
+steps:
+  - say: Varázsolj egy alvó királynőt Dorka táskájára!
+    expect: {tools: self_bag_magic}
+  - wait: true
+  - say: És Zoli táskájára egy sárkányt is szeretnék majd!
+  - wait: true
+  - say: Mit is kértem még?
+    expect: {reply: "(?i)sárkány", tools_not: "self_bag_magic$"}

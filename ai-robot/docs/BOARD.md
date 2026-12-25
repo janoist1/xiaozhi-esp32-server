@@ -77,14 +77,15 @@ that never sends it counts as visible. More than four such messages a second or 
 **Ready pictures** are SVG files in `core/board/art/`, served at `/board/static/art/{name}.svg` to anyone (cached for an hour). The file name is the
 manifest: the server only accepts names that exist there.
 
-- `story-*`: backdrops for `draw`. Eleven illustrations and four plain ones (sky, room, space, underwater).
+- `story-*`: backdrops for `draw`. Twelve illustrations and four plain ones (sky, room, space, underwater).
 - `learn-*`: opens a topic in a lesson. The model picks one with `image`.
 - `quiz-*`: beside a quiz question. The questions are assigned in `config/assets/kids/covers_hu.json`.
 - `riddle-<category>`: beside a riddle until it is solved. Then the answer's emoji takes its place.
-- `part-*`: single objects, some cut out of the pictures by `tools/board_parts.py`. They replace the emoji they stand for (table in `board.js`).
+- `part-*`: single objects, some cut out of the pictures by `tools/board_parts.py`. They replace the emoji they stand for (table in `parts.py`).
+- `set-*`: ordinary things from Microsoft Fluent Emoji (MIT), made to fit by `tools/board_set.py`. They are served like the parts.
 
 The style sheet for new pictures is `core/board/art/README.md`. `tests/test_board_art.py` rejects anything but plain shapes and gradients, and covers
-that show an answer (keep its `SHOWN` list true when a picture changes). A new backdrop also needs a line in `board.SCENERY`.
+that show an answer (keep its `SHOWN` list true when a picture changes). A new backdrop also needs a line in `board.SCENERY` and its ground, horizon and sky in `stage.py`.
 
 **Drawing during a conversation.** `{"op":"draw","id":"pic","back":"meadow","parts":["🏠 60 50 55","🐕 25 70 25 flip"],"alt":"Kutya a ház előtt"}`:
 a backdrop and 1-16 parts, back to front. A part is an emoji, its centre in percent and its size in percent of the height; `flip` mirrors it. The characters
@@ -93,11 +94,13 @@ surprised, angry or sleepy, before or after `flip`. `core/board/faces.py` draws 
 anything reaches the page, `faces.tidy` brings a part into this form: a mood before the numbers, a Hungarian word, capitals or punctuation cost nothing, and unknown
 words are left out.
 
-After the mood a figure can take a pose: `bed` lies tucked up in a bed (every character), `kick` kicks a ball (boy, girl, robot). `core/board/poses.py`
-makes these pictures from the same art (`part-bear-sleepy-bed.svg`) and `arrange` repairs the layout: a sleepy or `bed` character on a 🛏 is laid into it and
+After the mood a figure can take a pose: `bed` lies tucked up in a bed (every character), `kick` kicks a ball (boy, girl, robot), `run`, `wave`, `jump` (also flies)
+and `hold` (everybody but the teddy and the snowman) and `sit` (people and the robot; an animal sits anyway). Who runs or jumps goes to the left, with `flip` to the right. When two run and neither has a `flip`, the stage turns them so that the first one written runs after the second. A dragon placed well above the ground flies without the word. What flies above a building covers at most about a fifth of it: both get smaller and the building lower. The castle of the `castle` backdrop cannot move, so `story-castle-empty` and a castle part take its place then. Everything that stands has a shadow at its feet wherever the stage moved it; a dragon in the air has none.
+Last comes at most one relation to another part by its number: `on 2`, `behind 2`, `holds 3`. `core/board/poses.py` and `figures.py`
+make these pictures from the same art (`part-bear-sleepy-bed.svg`) and `arrange` repairs the layout: a sleepy or `bed` character on a 🛏 is laid into it and
 the 🛏 goes. A sleepy figure in a drawing on `night` or `room` goes to bed without being told, unless a thing in the picture could be where it sleeps
 (`tucked`; not in tales). The ⚽ moves in front of the kicking foot (the figure turns towards it), a rain cloud goes up and behind everything (not in a room, and not in a row of weather signs). A pose a figure has no
-picture of is dropped and named in the tool result. The page picks the backdrop: with 🌧, ⛈ or 🌦 a day sky becomes `story-meadow-rain.svg` without its
+picture of is dropped and named in the tool result. The server picks the backdrop: with 🌧, ⛈ or 🌦 a day sky becomes `story-meadow-rain.svg` without its
 sun, unless there is a 🌈; with a ☀️ of its own `story-meadow-sunless.svg`, so that there are never two suns. A house drawn on `yard` or a castle on
 `castle` moves the scene to the meadow, because those backdrops show one already, and a shark goes from the beach of `sea` to `underwater` if everything in the picture lives in the water. Scenarios with pictures: `drawing_weak_1` to `_4`; at most five
 requests each: with six, the model did not draw the sixth in any play (probably the limit on reconnects within a minute). A tale gets the poses
@@ -107,6 +110,17 @@ A mood on anything without a face gives the plain picture, and the tool result n
 picks one of three skins. The model
 knows every emoji, so there is no list to send and nothing can be missing: emojis without a drawing of our own use the emoji font of the viewer's device.
 `alt` is the heading when there is no title.
+
+**The stage.** The scene, its log and the model's note keep the model's own numbers. Only the frame for the page gets a `stage` (`core/board/stage.py`, pure
+functions, called by `Board.sent`): feet on the ground of the backdrop, sizes that fit together, nobody in front of a face, the sun and the moon in free sky, food
+on a table, far things on the far shore, shadows, and one light for everything (`night` with 🌙, `evening` with 🌇, `rain`, `winter`). Figures take
+only a third of that light and their faces a tenth. The stage names the picture of every part, so the page has no table of its own: ours, then the set, then the
+emoji of the device (`parts.py`). It corrects clear mistakes and leaves the rest. `pictures.py` makes every picture when it is first asked for, for example
+`part-dog-happy-run-tail-night`. The model cannot send a `stage`: the validation refuses it.
+
+**The living picture.** `draw()` in `board.js` lets the parts appear one after the other, all within about 2.3 s, then tails wag, eyes blink, smoke rises, stars, rain, snow and
+waves move. Only `transform` and `opacity` change. A drawing that comes again stands still, and of an addition only the new parts appear. With
+`prefers-reduced-motion` nothing moves.
 
 The choice was measured on 2026-12-22 on a Mac with Sonnet 5.5 through the CLI, as the gateway calls it, six requests each (sun; house, tree and dog;
 fire engine; dinosaur on a beach; solar system; princess and castle at night). Medians:
@@ -144,8 +158,10 @@ bag_board:
 
 - `core/board/bag_api.py` only reads: bags (kept for a minute), one bag (always asked anew), catalog (10 minutes), GIFs (a day, 16 MiB in all). It runs in
   its own threads with short deadlines. When the service is away, an older answer is used where there is one. Nothing is polled.
-- `plugins_func/functions/bag_board.py` is the tool. It is offered while a board is connected, the service is configured and the robot has the four
-  `self_bag` tools it needs, and it comes with the `board_show` grant. The robot does every change, and its own words are what the model may claim.
+- `plugins_func/functions/bag_board.py` is the tool. It is offered where the service is configured, the robot has a valid board link and the four
+  `self_bag` tools it needs, and it comes with the `board_show` grant. It stays offered while the board is closed: a tool that comes and goes would write the most lasting
+  layer of the prompt anew ([PROMPT_LAYERS.md](PROMPT_LAYERS.md)). Then it prepares the page, asks for the board, and the page opens with the board (`board_offer.View`). What needs no
+  picture to be seen is left to the `self_bag` tools (`bag_view.CLOSED`). The robot does every change, and its own words are what the model may claim.
   The bag is read again afterwards. A change goes on when the child cuts the turn off, and a second one is refused until it is done.
 - A number means the page that was on the board when the child spoke. An unknown or outdated number is refused, never guessed.
 - Taking a picture off needs a yes to a question that the server asks and remembers, by the rules of `board_keep`. It is taken off the bag only. Nothing

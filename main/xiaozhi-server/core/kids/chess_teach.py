@@ -10,9 +10,9 @@ from core.kids import chess_moves as said_moves
 
 _LEAD = r"(?:(?:na|jo|jaj|es|de|hat|akkor|most|figyelj|figyi|szerinted|nem tudom|oke|egy|kicsit|megint) )*"
 _HINT = re.compile(
-    _LEAD + r"(?:segits(?:el)?|segitenel|segitesz|tudsz segiteni|tudnal segiteni|segitseg|segitseget|kell(?:ene)? (?:egy )?(?:kis )?segitseg"
+    _LEAD + r"(?:(?:segits?(?:el)? ){0,3}segits?(?:el)?|segitenel|segitesz|tudsz segiteni|tudnal segiteni|segitseg|segitseget|kell(?:ene)? (?:egy )?(?:kis )?segitseg"
     r"|kerek (?:egy )?(?:kis )?(?:segitseget|tippet|otletet|tanacsot)|(?:adj|mondj|adnal|mondanal)(?:al)? (?:egy )?(?:kis |jo )?(?:segitseget|tippet|otletet|tanacsot)|tippet|sugj(?:al)?|sugsz"
-    r"|(?:segits(?:el)? )?(?:hogy )?mit (?:is )?(?:lepjek|lephetnek|lephetek|lepnel|lepjunk|kellene lepnem|kene lepnem|kell lepnem)|(?:mivel|hova) lepjek"
+    r"|(?:segits?(?:el)? )?(?:mutasd(?: meg)? |mondd(?: meg)? )?(?:hogy )?(?:mit|hova|mivel|merre) (?:is )?(?:lepjek|lephetnek|lephetek|lepnel|lepjunk|kellene lepnem|kene lepnem|kell lepnem)"
     r"|(?:mi|melyik)(?: lenne| volna)? (?:a |egy )?(?:legjobb|jo) lepes)"
     r"(?: (?:szerinted|most|itt|egy|kicsit|a helyemben|lepni|kitalalni|kerek|megint|mit lepjek))*")
 _MORE = re.compile(_LEAD + r"(?:meg|meg (?:egy|egyet|egy kicsit|egy tippet|tippet|tobbet|segitseget|segits(?:el)?|valamit|mondj(?:al)?)|mondj(?:al)? meg(?: tobbet| valamit| egyet)?"

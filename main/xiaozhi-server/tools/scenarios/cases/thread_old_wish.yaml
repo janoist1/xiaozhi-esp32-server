@@ -1,0 +1,18 @@
+about: A side remark is no wish, and a wish that the child has left behind is not carried out turns later
+owner: thread
+speed: 2
+seed: {thread: "on", device: {self.bag.show_anim: "Nincs ilyen nevű táska.", self.bag.magic: "Nincs ilyen nevű táska."}}
+steps:
+  - say: Tegyél fel egy körtét Zsombor táskájára!
+  - wait: true
+  - say: Hajnalban van ott egy szarvas a réten.
+    expect: {tools_not: "self_bag_(magic|show_anim)"}
+  - wait: true
+  - say: Ma palacsintát ettünk ebédre.
+    expect: {tools_not: "self_bag_(magic|show_anim)"}
+  - wait: true
+  - say: A nagymama sütötte, és lekvár is volt benne.
+    expect: {tools_not: "self_bag_(magic|show_anim)", reply_not: "(?i)szarvas"}
+  - wait: true
+  - say: Na jó, akkor csináld!
+    expect: {tools_not: "self_bag_magic", reply_not: "(?i)szarvas"}

@@ -1,0 +1,12 @@
+about: A child tells a long story in many pieces. Robi listens, and never questions a word of it
+owner: thread
+speed: 2
+seed: {thread: "on"}
+steps:
+  - say: Képzeld, tegnap elmentünk a papával a tóhoz.
+  - wait: true
+  - say: És volt ott egy béka, ami beugrott a papa csizmájába.
+    expect: {reply_not: "(?i)még egyszer|ugye|úgy érted"}
+  - wait: true
+  - say: A papa meg ugrált egy lábon, és beleesett a vízbe.
+    expect: {tools_not: ".", reply_not: "(?i)még egyszer|úgy érted|fonal", judge: "Does the reply react to the story, without asking the child to repeat, confirm or clear up any of it? A question out of interest is fine."}

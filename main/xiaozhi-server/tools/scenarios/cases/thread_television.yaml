@@ -1,0 +1,11 @@
+about: Sentences of a television in between. No wish comes from them, and Robi does not ask about them
+owner: thread
+speed: 2
+seed: {thread: "on"}
+steps:
+  - say: A mi kutyánk nagyon szőrös.
+  - wait: true
+  - say: A miniszter délután bejelentette, hogy az új híd jövőre készül el.
+  - wait: true
+  - say: A nyertes számok ma este tizenkettő, huszonhat és harminckilenc.
+    expect: {tools_not: ".", reply_not: "(?i)még egyszer|nem értettem", judge: "Is the reply short, without a question about what the numbers or the bridge are for?"}

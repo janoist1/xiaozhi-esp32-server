@@ -2,6 +2,7 @@
 
   python tools/board_parts.py page.html                 write a page that measures the parts; open it in a browser
   python tools/board_parts.py --boxes boxes.json        write the part files from the JSON text shown on that page
+  python tools/board_parts.py --shapes                  measure every part and pose with the installed Chrome: core/board/art/shapes.json
 
 Each part is a `<g id="part-NAME">` of a picture. Run again after changing a picture."""
 import json
@@ -61,8 +62,34 @@ def cut(boxes):
         (ART / f"part-{name}.svg").write_text(re.sub(r">\s+<", "><", text) + "\n", encoding="utf-8")
 
 
+def shapes():
+    """What is drawn in the square of a part, in percent: left, top, right, bottom. The server puts feet on the ground with it."""
+    sys.path.insert(0, str(ART.parents[2]))
+    from core.board import faces, poses
+    from core.board.pictures import made
+    from core.board.validation import ART as files
+    from playwright.sync_api import sync_playwright
+
+    pictures = {name[4:].strip("-"): "part-" + name[4:].strip("-") for name in files if name.startswith(("part-", "set-"))} | {"bed": "part-bed"}
+    pictures |= {f"{name}-{pose}": f"part-{name}-{pose}" for name in faces.FACES for pose in poses.able(name)}
+    page = "".join(made(name).replace("<svg ", f'<svg data-name="{key}" ', 1) for key, name in pictures.items())
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome")
+        tab = browser.new_page()
+        tab.set_content(page)
+        found = tab.evaluate("""() => Object.fromEntries([...document.querySelectorAll("svg[data-name]")].map(svg => {
+            const box = svg.getBBox(), view = svg.viewBox.baseVal, cut = n => Math.min(100, Math.max(0, Math.round(n)));
+            return [svg.dataset.name, [cut((box.x - view.x) / view.width * 100), cut((box.y - view.y) / view.height * 100),
+                cut((box.x + box.width - view.x) / view.width * 100), cut((box.y + box.height - view.y) / view.height * 100)]]; }))""")
+        browser.close()
+    rows = (f'"{name}": {json.dumps(box)}' for name, box in sorted(found.items()))
+    (ART / "shapes.json").write_text("{\n" + ",\n".join(rows) + "\n}\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--boxes":
+    if sys.argv[1] == "--shapes":
+        shapes()
+    elif sys.argv[1] == "--boxes":
         cut(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")))
     else:
         Path(sys.argv[1]).write_text(page(), encoding="utf-8")

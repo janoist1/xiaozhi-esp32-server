@@ -10,7 +10,7 @@ from core.utils import tts_select
 
 log = logging.getLogger(__name__)
 DAYS, WEEKS = 14, 8
-PARTS = {"answer": "Válaszok", "dropped": "Eldobott gondolatok", "memory": "Emlékezet", "chess": "Sakk", "refresh": "Készenlét", "other": "Egyéb"}
+PARTS = {"answer": "Válaszok", "dropped": "Eldobott gondolatok", "memory": "Emlékezet", "chess": "Sakk", "thread": "Fonal", "refresh": "Készenlét", "other": "Egyéb"}
 TOKENS = {"input": "Új szöveg", "cache_read": "Újra felhasznált szöveg", "cache_write": "Eltárolt szöveg", "output": "Claude válasza"}
 UNMARKED = "-"  # The gateway's name for calls without a purpose: every program but this server.
 MACHINE = {  # metric -> (label, unit, whether the smallest value is the interesting one)

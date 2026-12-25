@@ -86,6 +86,9 @@ class Sandbox:
         if seed.get("memories"):
             notes = [{"id": str(n), "importance": 2, "open": False, "edited": False, **m, "date": str(m["date"])} for n, m in enumerate(seed["memories"])]
             self._json("memories.json", {"households": {"home": {"notes": notes, "digested_days": []}}})
+        if seed.get("thread"):  # "on" or "watch": core/thread_settings.py
+            (self.data / "admin").mkdir()
+            self._json("admin/thread_note.json", {"mode": seed["thread"]})
         for kind, wanted in (seed.get("next") or {}).items():
             self._json("humor.json" if kind == "riddles" else "kids_played.json", {DEVICE: {kind: used_up(kind, wanted)}})
 

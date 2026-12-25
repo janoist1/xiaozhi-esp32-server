@@ -29,7 +29,7 @@ class PromptLog:
         name = date.fromisoformat(day).isoformat() + ".jsonl.gz"
         return checked_path(self.root, name) if self.scoped else self.root / name
 
-    def write(self, day, turn_id, calls):
+    def write(self, day, turn_id, calls, thread=None):
         if self.keep_days <= 0 or not calls:
             return
         path = self.path(day)
@@ -51,7 +51,7 @@ class PromptLog:
         for call in calls:
             messages = [dict(m, content=share(m["content"])) if isinstance(m.get("content"), str) else m for m in redact(call["messages"])]
             rows.append(dict(call, messages=messages, tools=share(call["tools"])))
-        lines.append({"id": turn_id, "calls": rows})
+        lines.append({"id": turn_id, "calls": rows, **({"thread": redact(thread)} if thread else {})})
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             with gzip.open(path, "at", encoding="utf-8") as out:
@@ -87,6 +87,10 @@ class PromptLog:
                 return [dict(call, tools=whole(call["tools"]), messages=[dict(m, content=whole(m.get("content"))) for m in call["messages"]])
                         for call in line["calls"]]
         return None
+
+    def thread(self, day, turn_id):
+        """The thread note of a turn (core/thread_note), or None."""
+        return next((line.get("thread") for line in self._lines(day) if line.get("id") == turn_id), None)
 
     def delete(self, day, turn_ids):
         lines = self._lines(day)

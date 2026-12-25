@@ -9,7 +9,7 @@ from aiohttp import web
 
 from core import households, turn_settings, turn_stats
 from core.device_scope import private_logs
-from core.admin import audio, diagnostics, kids, model, tts, turn_end, usage, voices
+from core.admin import audio, diagnostics, kids, model, thread, tts, turn_end, usage, voices
 from core.admin.services import DrawingGone, Services, household_name
 from core.providers.tts.engines import EngineError
 from core.utils import llm_select, turn_record
@@ -26,7 +26,7 @@ TTS_PREVIEW_TIMEOUT = 20.0
 
 async def selected_service(request, legacy, scopes):
     # The language model, the end of a turn and the usage belong to the server, whichever robot is selected on the page.
-    if not request.path.startswith("/api/") or request.path in ("/api/model", "/api/turn-end", "/api/usage"):
+    if not request.path.startswith("/api/") or request.path in ("/api/model", "/api/turn-end", "/api/usage", "/api/thread"):
         return legacy
     query = request.query
     if any(len(query.getall(k, [])) > 1 for k in ("scope", "device", "device_id", "household", "session_id")):
@@ -417,6 +417,15 @@ def create_app(services, scopes=None, *, ota=None):
     async def usage_numbers(request):
         return web.json_response(await asyncio.to_thread(usage.view, scopes.config if scopes else services.config, scopes, request.query.get("by", "day")))
 
+    async def thread_switch(request):
+        if request.method == "PUT":
+            await asyncio.to_thread(thread.store, request[BODY])
+            log.info("Thread note: %s", request[BODY]["mode"])
+        return web.json_response(await asyncio.to_thread(thread.view))
+
+    get("thread-days", lambda service, _: thread.days(service, scopes.config if scopes else services.config))
+    for method in ("GET", "PUT"):
+        app.router.add_route(method, "/api/thread", thread_switch)
     app.router.add_get("/api/usage", usage_numbers)
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/turn-end", turn_end_settings)

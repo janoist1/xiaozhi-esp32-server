@@ -18,7 +18,7 @@ from itertools import islice
 
 import numpy as np
 
-from core import turn_repair, turn_settings, turn_stats, voiceid
+from core import thread_adapter, turn_repair, turn_settings, turn_stats, voiceid
 from core.ota import consent
 from config.logger import setup_logging
 from core.providers.asr.azure import (
@@ -336,6 +336,7 @@ class ASRProvider(ASRProviderBase):
 
         readers = (
             ("learned", 50, lambda: _learned_phrases(conn)),
+            ("thread", 47, lambda: thread_adapter.phrases(conn)),
             ("kids", 45, lambda: _kids_phrases(conn)),
             ("config", 40, lambda: self.config_phrases),
             ("prompt", 30, lambda: extract_prompt_phrases(getattr(conn, "prompt", None))),
@@ -541,6 +542,8 @@ class ASRProvider(ASRProviderBase):
                 settled = "whole" if direct.whole(text) else ""
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"turn_end: not judged ({type(exc).__name__})")
+        if text and (told := thread_adapter.heard(conn, text)) and situation in ("talk", "yes_no"):
+            settled = told
         turn.situation = situation
         wait_ms, kind = turn_end_wait(text, situation, settled, self.names, self.waits)
         if self.adapt and kind in STRETCHED:

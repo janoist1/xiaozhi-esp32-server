@@ -284,6 +284,23 @@ def tip(table, *motives, uci="g1f3"):  # noqa: F811
     table.service.tips = {"e2e4 e7e5": (uci, list(motives))}
 
 
+@pytest.mark.parametrize("text", ["Segíts segít.", "Segít.", "Segíts, mutasd, hogy hova lépjek!", "Mutasd meg, hova lépjek!", "Hova lépjek?", "Segíts, mit lépjek?"])
+def test_help_in_the_words_of_the_first_real_game(table, text):  # noqa: F811
+    learn(table, "e7e5", "b8c6")
+    table("e4")
+    tip(table, dict(kind="develops"))
+    table.real.llm.response_with_functions.reset_mock()
+    assert has(table(text), "chess.hint.piece.at") and not table.real.llm.response_with_functions.called
+
+
+def test_help_in_other_words_comes_through_the_model(table):  # noqa: F811
+    learn(table, "e7e5", "b8c6")
+    table("e4")
+    tip(table, dict(kind="develops"))
+    assert has(table("Jaj, én itt most teljesen elvesztem, kellene valami okosság!", [("chess_hint", {})]), "chess.hint.piece.at")
+    assert match(table).arrows == ("g1g1",)
+
+
 def test_three_steps_and_the_arrow(table):  # noqa: F811
     learn(table, "e7e5", "b8c6")
     table("e4")

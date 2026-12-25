@@ -1,0 +1,14 @@
+about: The topic a child has asked for is what the board opens with, and with two bags it asks which one
+owner: platform
+seed: {bags: 2}
+steps:
+  - say: Mutasd a táblán a karácsonyi képeket Bence táskájára!
+    expect: {tools: bag_board, says: [board.need.bag, board.open]}
+  - open_board: true
+    expect: {model_calls: 0, says: board.here, board_has: ["Bence táskája", "Mikulás"]}
+  - reconnect: true
+  - close_board: true
+  - say: Szeretnék képet választani a táskára. Mutasd meg, mik vannak!
+    expect: {tools: bag_board, says: [board.need.bag, board.open]}
+  - open_board: true
+    expect: {model_calls: 0, says: [board.here, bag.which], board_has: ["1\\. Lili táskája", "2\\. Bence táskája"]}

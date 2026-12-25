@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from core import board, kids
-from core.board import faces, poses
-from core.board.routes import MADE, MOODS, STATIC
+from core.board import faces, figures, parts, pictures, poses
+from core.board.routes import MADE
 from core.board.validation import ART, ASSETS, BACKS, Invalid, Scene
 from core.kids import boards, library
 from tools.board_parts import PARTS
@@ -16,6 +16,7 @@ TAGS = {SVG + tag for tag in ("svg defs linearGradient radialGradient stop g pat
 ATTRIBUTES = set("""viewBox id d cx cy r rx ry x y x1 y1 x2 y2 fx fy width height points transform fill fill-opacity fill-rule stroke
     stroke-width stroke-linecap stroke-linejoin stroke-opacity stroke-dasharray stroke-miterlimit opacity offset stop-color stop-opacity
     gradientUnits gradientTransform spreadMethod""".split())
+FALLING = ("sky-rain", "sky-snow")  # twice as high as the scene
 DRAW = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["☀️ 80 15 25", "🐕 30 70 25 flip"], "alt": "Kutya a réten"}
 
 
@@ -24,7 +25,7 @@ def test_pictures_are_plain_shapes(name):
     text = MADE.get(name) or ART[name].read_text(encoding="utf-8")
     assert "<!" not in text and "<?" not in text and len(text) <= 16384
     root = ET.fromstring(text)
-    assert root.tag == SVG + "svg" and (name.startswith("part-") or root.get("viewBox") == "0 0 800 600")
+    assert root.tag == SVG + "svg" and (name.startswith(("part-", "set-")) or name in FALLING or root.get("viewBox") == "0 0 800 600")
     ids = {node.get("id") for node in root.iter()}
     for node in root.iter():
         assert node.tag in TAGS and node.attrib.keys() <= ATTRIBUTES, (node.tag, node.attrib.keys())
@@ -36,27 +37,25 @@ def test_pictures_are_plain_shapes(name):
 def test_picture_set():
     for mode in ("learn", "quiz", "riddle"):
         assert sum(name.startswith(mode + "-") for name in ART) == 10
-    assert len(BACKS) == 15  # Eleven illustrations and four plain backdrops.
-    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', re.search(r"const ownParts = {(.*?)};", (STATIC / "board.js").read_text(), re.S)[1]))
-    parts = {name[5:] for name in ART if name.startswith("part-")}
-    assert parts <= set(own.values()) <= parts | {name[5:] for name in MADE} and PARTS.keys() <= parts
+    assert len(BACKS) == 16  # Twelve illustrations and four plain backdrops.
+    files = {name for name in ART if name.startswith(("part-", "set-"))}
+    used = {parts.file(name) for name in parts.EMOJIS.values()}
+    assert files - used == {"part-table", "part-townhouse"} and used - files == {"part-bed"} and PARTS.keys() <= {name[5:] for name in files}
+    assert not any(name.startswith("set-") for name in ASSETS["image"]) and (parts.ART / "LICENSE-fluent-emoji.txt").is_file()
+    drawn = {name.partition("-")[2] for name in files} | {"bed"} | {f"{name}-{pose}" for name in faces.FACES for pose in poses.able(name)}
+    assert parts.SHAPES.keys() == drawn  # Run tools/board_parts.py --shapes after a new part or pose.
 
 
 def test_moods():
-    page = (STATIC / "board.js").read_text()
-    characters = re.findall(r'"(\w+)"', re.search(r"const characters = new Set\((.*?)\);", page, re.S)[1])
-    children = re.findall(r'"(\w+)"', re.search(r"const children = new Set\((.*?)\);", page, re.S)[1])
-    assert {*characters, *children} == faces.FACES.keys()
     assert all(mood in board.DRAWING for mood in faces.MOODS)
-    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', page))
-    named = re.search(r"'(\W+) smile a little", "'" + board.DRAWING.split("75-95. ")[1])[1]
-    assert {own[emoji] for emoji in named} == faces.FACES.keys()  # What the model is told is what the page can do.
-    assert {own[emoji] for emoji in faces.CHARACTERS} == faces.FACES.keys() and {own[emoji] for emoji in faces.CHILDREN} == set(children)
+    named = re.search(r"mirror\. (\W+) smile a little", board.DRAWING)[1]
+    assert {parts.EMOJIS[emoji] for emoji in named} == faces.FACES.keys()  # What the model is told is what we can draw.
+    assert {parts.EMOJIS[emoji] for emoji in faces.CHARACTERS} == faces.FACES.keys() and {parts.EMOJIS[emoji] for emoji in faces.PEOPLE} == set(parts.TONED)
     assert set(faces.WORDS.values()) == set(faces.MOODS) and all(faces.fold(word) == word for word in faces.WORDS)
-    for name in children:  # The four colours are all there, and every tone is a picture of its own.
-        assert len({MOODS[f"part-{name}-{tone}-sad"] for tone in faces.SKIN}) == 3
+    for name in parts.TONED:  # The four colours are all there, and every tone is a picture of its own.
+        assert len({MADE[f"part-{name}-{tone}-sad"] for tone in faces.SKIN}) == 3
     for name in faces.FACES:
-        pictures = {ART["part-" + name].read_text(encoding="utf-8"), *(MOODS[f"part-{name}-{mood}"] for mood in faces.MOODS)}
+        pictures = {ART["part-" + name].read_text(encoding="utf-8"), *(MADE[f"part-{name}-{mood}"] for mood in faces.MOODS)}
         assert len(pictures) == 6 and all(text.count('id="face"') == 1 for text in pictures)
 
 
@@ -166,14 +165,10 @@ def test_the_backdrop_does_not_repeat_the_house():
 
 
 def test_poses():
-    page = (STATIC / "board.js").read_text()
     assert poses.SLEEPERS.keys() == faces.FACES.keys() and {"part-bed", "part-girl-dark-sad-kick", "part-robot-kick", "part-bear-sleepy-bed"} <= MADE.keys()
-    assert set(re.findall(r'"(\w+)"', re.search(r"kick: new Set\((.*?)\)", page)[1])) == poses.KICKERS.keys()
-    assert set(re.findall(r'"(\w+)"', re.search(r"const wet = new Set\((.*?)\)", page)[1])) == set(poses.WET)
-    own = dict(re.findall(r'"([^"\w]+)":\s*"([a-z-]+)"', page))
-    assert {own[emoji] for emoji in poses.KICKING} == poses.KICKERS.keys()
+    assert {parts.EMOJIS[emoji] for emoji in poses.KICKING} == poses.KICKERS.keys()
     for pose in poses.POSES:
-        assert f'"{pose}"' in board.DRAWING
+        assert pose == "hold" or re.search(rf"\b{pose}\b", board.DRAWING)
     assert faces.undrawn([dict(DRAW, parts=["🐱 50 60 50 kick", "👸 50 60 50 kick", "🦁 5 60 50 bed", "👦 50 60 50 not kick"])]) == ["kick", "bed"]
     two = ["👦 20 65 40 kick", "👧 80 65 40 kick", "⚽ 52 85 15"]  # One ball: one of them stands.
     assert faces.undrawn([dict(DRAW, parts=two)]) == ["a second kick"] and faces.undrawn([dict(DRAW, parts=[*two, "⚽ 30 85 15"])]) == []
@@ -187,9 +182,40 @@ def test_no_sun_in_the_rain():
     for back in poses.WET:
         text = MADE[f"story-{back}-rain"]
         assert "part-sun" not in text and "#FFC93C" not in text.split('id="part-cloud')[0] and "#7893A3" in text
-    assert set(re.findall(r'"(\w+)"', re.search(r"const sunny = new Set\((.*?)\)", (STATIC / "board.js").read_text())[1])) == set(poses.SUNNY)
     assert all("part-sun" not in MADE[f"story-{back}-sunless"] for back in poses.SUNNY)
-    assert sum("part-sun" in ART["story-" + back].read_text(encoding="utf-8") for back in poses.WET) == 4
+    assert sum("part-sun" in ART["story-" + back].read_text(encoding="utf-8") for back in poses.WET) == 5
+
+
+def test_every_pose_with_its_layers_and_lights():
+    for name in faces.FACES:
+        for pose in ("", *("-" + pose for pose in poses.able(name))):
+            whole = f"part-{name}-sad{pose}"
+            layers = [layer for layer in pictures.LAYERS if whole + "-" + layer in MADE]
+            wags = poses.has_tail(name, pose[1:])
+            assert layers == [*(["tail", "still"] if wags else []), "lids", *(["hands"] if pose == "-hold" else []), "rim"], whole
+            for layer in ["", *("-" + layer for layer in layers)]:
+                assert ET.fromstring(MADE[whole + layer]).get("viewBox") == ET.fromstring(MADE[whole]).get("viewBox")
+                assert len({MADE[f"{whole}{layer}{light}"] for light in ("", "-night", "-evening", "-rain", "-winter")}) == (1 if layer == "-rim" else 5)
+    assert figures.ABLE.keys() >= {"child", "girl", "robot", "cat", "dog", "dragon"}
+    assert MADE["part-sun-night"] == MADE["part-sun-rain"] and "#FFD56B" in MADE["part-house-night"]  # It shines, and somebody is at home.
+    for nothing in ("part-dog-night-sad part-dog-sad-sad part-sun-run part-apple-lids part-dog-wave-hands story-room-night story-meadow-rain-night "
+                    "sky sky-hail part- constructor").split() + [""]:
+        assert nothing not in MADE, nothing
+
+
+@pytest.mark.parametrize("written, tidy", [
+    ("👦 50 60 40 fut", "👦 50 60 40 run"), ("🐲 50 30 40 flying", "🐲 50 30 40 jump"), ("👧 50 60 40 happy waving", "👧 50 60 40 happy wave"),
+    ("🐱 50 20 15 on 2", "🐱 50 20 15 on 2"), ("👧 holds #3 50 60 40 happy", "👧 50 60 40 happy holds 3"), ("🦊 50 60 40 flip Behind 12", "🦊 50 60 40 flip behind 12"),
+    ("🐱 50 20 15 on 0", "🐱 50 20 15 on 0"), ("🐱 50 20 15 on", "🐱 50 20 15"), ("🐱 50 20 15 on 2 on 3", "🐱 50 20 15 on 2 on 3"), ("🐱 50 60 40 sit", "🐱 50 60 40")])
+def test_poses_and_relations_are_read(written, tidy):
+    assert faces.tidy(written) == tidy
+    assert faces.undrawn([dict(DRAW, parts=["🐶 50 60 40 sit"])]) == []
+
+
+def test_a_relation_follows_its_part():
+    ops = faces.tidied([dict(DRAW, parts=["🐱 50 20 15 on 3", "🌧️ 50 20 30", "🏠 50 50 50", "🐶 10 70 30 behind 4", "🦊 10 70 30 on 9"])])
+    assert ops[0]["parts"] == ["🌧️ 50 20 30", "🐱 50 20 15 on 3", "🏠 50 50 50", "🐶 10 70 30", "🦊 10 70 30"]  # Its number has moved, and who names itself or nobody means nothing.
+    Scene().apply(ops)
 
 
 def test_a_pose_that_is_taken_back():
@@ -230,7 +256,7 @@ def test_only_reviewed_pictures_are_served():
     found = get("part-sun")
     assert found.status == 200 and found.headers["Content-Type"] == "image/svg+xml" and "default-src 'none'" in found.headers["Content-Security-Policy"]
     sad = get("part-robot-sad")
-    assert sad.status == 200 and sad.body == MOODS["part-robot-sad"].encode() and sad.headers["Content-Type"] == "image/svg+xml"
+    assert sad.status == 200 and sad.body == MADE["part-robot-sad"].encode() and sad.headers["Content-Type"] == "image/svg+xml"
     assert get("story-meadow-rain").status == get("part-bear-sleepy-bed").status == 200
     assert get("story-forest-rain").status == get("part-cat-kick").status == get("part-sun-sad").status == get("part-robot-bored").status == 404
     assert [get(name).status for name in ("README", "../validation", "part-nothing", "")] == [404] * 4

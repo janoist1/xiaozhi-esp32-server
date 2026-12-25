@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from core import board
 from core.agent_policy import AgentPolicy
-from core.board import bag_api, bag_view, kept as _kept, routes  # noqa: F401  Loaded before patch.dict below.
+from core.board import bag_api, bag_change, bag_show, bag_view, download, kept as _kept, routes  # noqa: F401  Loaded before patch.dict below.
 from core.board.links import links
 from core.board.validation import Invalid, Scene
 from core.utils import spoken_history
@@ -35,7 +35,7 @@ def fresh(monkeypatch):
     for name in ("_answers", "_gifs", "_asking"):
         getattr(bag_api, name).clear()
     monkeypatch.setattr(board.hub, "boards", {})
-    monkeypatch.setattr(bag_view, "AGAIN", 0.01)
+    monkeypatch.setattr(bag_show, "AGAIN", 0.01)
 
     class March(date):
         @classmethod
@@ -116,7 +116,7 @@ def play(script, count=1, prepare=None):
 @pytest.mark.parametrize("config", OFF)
 def test_off_unless_it_is_configured(config):
     assert bag_api.api(config) is None
-    assert not bag_view.available(SimpleNamespace(config=config))
+    assert not bag_show.available(SimpleNamespace(config=config))
     app = web.Application()
     routes.register(app, config=config)
     assert not any("/pic/" in str(resource) for resource in app.router.resources())
@@ -151,22 +151,29 @@ def test_tool_and_prompt_only_when_all_is_there(tool, talk, on, has_robot_tools)
 
     plugin = importlib.import_module("plugins_func.functions.bag_board")
     module, conn, b = talk
+    works = [True]
+    patch.object(bag_show.links, "works", lambda *_: works[0]).start()
     if on:
         conn.config["bag_board"] = HTTPS["bag_board"]
     robot = Mock()
     robot.get_tools.return_value = {name: ToolDefinition(name, {"type": "function", "function": {"name": name}}, ToolType.DEVICE_MCP)
-                                    for name in (bag_view.NEEDS if has_robot_tools else bag_view.NEEDS[:1])}
+                                    for name in (bag_show.NEEDS if has_robot_tools else bag_show.NEEDS[:1])}
     conn.func_handler.tool_manager.register_executor(ToolType.DEVICE_MCP, robot)
     conn.llm.response_with_functions.side_effect = lambda *a, **k: iter([("Rendben.", None)])
     for connected in (False, True):
         viewer = b.subscribe() if connected else None
         conn.chat("Szia!")
         request = conn.llm.response_with_functions.call_args
-        offered = connected and on and has_robot_tools
-        assert (plugin.DESC in request.kwargs["functions"]) == offered
-        assert (bag_view.NAME in json.dumps(request.args[1], ensure_ascii=False)) == offered
+        offered = on and has_robot_tools
+        assert request.kwargs["functions"].count(plugin.DESC) == offered  # Open or closed: the lasting layer of the prompt stays as it is.
+        said = json.dumps(request.args[1], ensure_ascii=False)
+        assert ("while a board is connected use it" in said.lower()) == (offered and connected)
         if viewer:
             b.disconnect(viewer)
+    works[0] = False  # Nobody could open a board here.
+    conn.chat("Szia!")
+    assert plugin.DESC not in conn.llm.response_with_functions.call_args.kwargs["functions"]
+    patch.stopall()
 
 
 # --- the client ----------------------------------------------------------------------------------------------------------
@@ -289,7 +296,7 @@ def test_from_the_topics_to_a_picture_on_the_bag():
         await talk.ask("Vissza!", "back")
         await talk.ask("Az ötöst!", "topic", numbers=[5])
         assert talk.tiles() == ["Mikulás", "Hóember playing", "Karácsonyfa", "Ajándék", "Csengő", "Csillag"] and talk.op["title"] == "Karácsony"
-        assert "Hóember (playing on the bag now)" in bag_view.note(talk.conn)
+        assert "Hóember (playing on the bag now)" in bag_show.note(talk.conn)
         told = await talk.ask("Kérem a hármast!", "add", numbers=[3])
         assert talk.did() == [{"anim": "Karácsonyfa", "bag": "Lili"}] and not talk.did("list_anims")
         assert "Kész: Lili táskáján most ez megy: Karácsonyfa." in told and talk.tiles()[1:3] == ["Hóember on", "Karácsonyfa playing"]
@@ -330,11 +337,11 @@ def test_numbers_mean_what_the_child_saw():
         shown = talk.conn.bag_chooser.shown
         talk.say("Az egyest!")
         talk.conn.turn_t = {"speech_end": shown[-2].at, "llm_start": shown[-1].at + 1}
-        assert bag_view.seen(talk.conn, talk.conn.bag_chooser) is shown[-2]
+        assert bag_show.seen(talk.conn, talk.conn.bag_chooser) is shown[-2]
         talk.conn.turn_t = {"speech_end": shown[0].at - 60, "llm_start": time.monotonic()}  # The mark of an older turn says nothing.
-        assert bag_view.seen(talk.conn, talk.conn.bag_chooser) is shown[-1]
+        assert bag_show.seen(talk.conn, talk.conn.bag_chooser) is shown[-1]
         talk.board.publish(talk.conn.turn_count, [{"op": "clear"}, {"op": "text", "id": "t", "text": "Rajz"}])
-        assert (await talk.ask("Az egyest!", "add", numbers=[1])).startswith("unknown number") and bag_view.note(talk.conn) == ""
+        assert (await talk.ask("Az egyest!", "add", numbers=[1])).startswith("unknown number") and bag_show.note(talk.conn) == ""
         assert len(talk.did()) == 1
         for wrong in ("x", [None], {"n": 1}):
             assert (await talk.ask("Azt!", "add", numbers=wrong)).startswith("invalid")
@@ -422,7 +429,7 @@ def test_nothing_comes_off_without_a_heard_question_and_a_yes():
         assert question.startswith("A Maci a galériában megmarad.") and "one thing at a time" in (await talk.call("remove", numbers=[2])).result
         talk.answer(question)
         talk.say("Nem!")
-        assert "may be taken off" in bag_view.note(talk.conn)
+        assert "may be taken off" in bag_show.note(talk.conn)
         assert "said no" in (await talk.call("remove")).result
         await asked()  # Nobody heard the question.
         talk.answer(await asked("Igen!", text="Maci"))
@@ -443,18 +450,33 @@ def test_nothing_comes_off_without_a_heard_question_and_a_yes():
     play(script)
 
 
+@pytest.mark.parametrize("seconds, abort, gone", [(55, False, True), (65, False, False), (1, True, False)])
+def test_a_late_yes_and_a_question_that_was_cut_off(monkeypatch, seconds, abort, gone):
+    async def script(talk):
+        await talk.ask("Mi van rajta?", "on_bag")
+        talk.say("Vedd le az egyest!")
+        question = (await talk.call("remove", numbers=[1])).response
+        spoken_history.spoken(talk.conn, question.rpartition(". ")[2])  # The title may be spoken in another way than it is written.
+        spoken_history.finished(talk.conn, talk.conn.sentence_id)
+        if abort:
+            spoken_history.on_abort(talk.conn)
+        now = time.monotonic() + seconds
+        monkeypatch.setattr(spoken_history, "time", SimpleNamespace(monotonic=lambda: now))
+        talk.say("Igen!")
+        result = await talk.call("remove")
+        assert (talk.did("remove_anim") == [{"anim": "62", "bag": "Lili"}]) == gone and (result.response == question) != gone
+    play(script)
+
+
 @pytest.mark.parametrize("said, yes", [("Igen!", True), ("Igen, vedd le!", True), ("Jó, leveheted.", True), ("Igen, a pillangót!", True), ("Vedd le!", True), ("Igen, a macit!", False),
                                        ("Igen?", False), ("Nem.", False), ("Inkább ne!", False), ("Le!", False), ("Igen, de a másikat!", False), ("Hol van?", False)])
 def test_a_clear_yes(said, yes):
-    with patch.dict(sys.modules, {"config.logger": Mock()}):
-        assert importlib.import_module("plugins_func.functions.bag_board")._agrees(said, "Pillangó") == yes
+    assert bag_change._agrees(said, "Pillangó") == yes
 
 
 def test_only_the_bag_has_it():
-    with patch.dict(sys.modules, {"config.logger": Mock()}):
-        plugin = importlib.import_module("plugins_func.functions.bag_board")
     ch = bag_view.Chooser(None, bag=bag_api.Bag("NR_1", "", "64x64"))
-    assert plugin._question(ch, "Integető robot", False) == "Az Integető robot képből ez az egy van, a galériában nincs meg. Biztosan levegyem a táskáról?"
+    assert bag_change._question(ch, "Integető robot", False) == "Az Integető robot képből ez az egy van, a galériában nincs meg. Biztosan levegyem a táskáról?"
 
 
 def test_play_takes_what_is_on_the_bag():
@@ -513,13 +535,62 @@ def test_the_cloud_is_away_and_a_long_talk(monkeypatch):
         monkeypatch.setattr(Bags, "TOKEN", "another")
         assert (await talk.ask("Mi van rajta?", "on_bag")).startswith("failed") and talk.op == before
         monkeypatch.undo()
-        monkeypatch.setattr(bag_view, "AGAIN", 0.01)
+        monkeypatch.setattr(bag_show, "AGAIN", 0.01)
         for _ in range(70):  # More pictures than one session of the board may have.
             assert "on the board" in await talk.ask("Következő!", "next") + await talk.ask("Vissza!", "back")
-        assert talk.board.seq <= bag_view.FRAMES + 1 and len(talk.board.pictures) <= bag_view.PICTURES
+        assert talk.board.seq <= board.RENEW + 1 and len(talk.board.pictures) <= bag_show.PICTURES
         talk.board.disconnect(talk.viewer)
-        assert (await talk.ask("Nyisd ki!", "open")).startswith("no_viewer") and bag_view.note(talk.conn) == ""
+        assert (await talk.ask("Következő!", "next")).startswith("no_viewer") and bag_show.note(talk.conn) == ""
     play(script)
+
+
+def test_a_new_session_of_the_board_waits_for_its_second():
+    async def script(talk):
+        await talk.ask("Nyisd ki!", "open")
+        session, talk.board.seq = talk.board.session, 60
+        talk.say("Következő!")
+        talk.board.times.extend([time.monotonic()] * 4)
+        assert (await talk.call("next")).result.startswith("busy") and talk.board.session == session and talk.op["page"] == 1
+        await talk.ask("Következő!", "next")
+        assert talk.board.session != session and talk.board.seq == 1 and talk.op["page"] == 2
+        assert {item["pic"] for item in talk.op["items"]} == set(talk.board.pictures)  # Their keys are of the new session.
+    play(script)
+
+
+@pytest.mark.parametrize("count, action, wanted, view", [(1, "open", {}, "topics"), (1, "topic", {"text": "karácsony"}, "gallery"), (1, "on_bag", {}, "bag"), (2, "open", {}, "bags")])
+def test_a_closed_board_is_asked_for_and_the_page_opens_with_it(monkeypatch, count, action, wanted, view):
+    from core.kids import board_offer
+
+    async def script(talk):
+        monkeypatch.setattr(board_offer, "linked", lambda conn: True)
+        conn, talk.conn.loop = talk.conn, asyncio.get_running_loop()
+        talk.board.disconnect(talk.viewer)
+        for action_, numbers in (("add", None), ("remove", None), ("play", None), ("open", [1])):  # These need no board, or have none to mean.
+            assert (await talk.ask("Kérem!", action_, text="Maci", numbers=numbers)).startswith("no_viewer")
+        assert not board_offer.waiting(conn) and not talk.did()
+        talk.say("Mutasd a táblán!")
+        asked = await talk.call(action, **wanted)
+        assert asked.action == talk.tool.Action.RESPONSE and any(line in asked.response for line in board_offer.lines.catalog()["board.need.bag"])
+        assert "bags" not in talk.board.scene.items
+        talk.say("Nyisd már ki!")
+        assert (await talk.call(action, **wanted)).response in board_offer.lines.catalog()["board.need.again"]
+        waits = board_offer.waiting(conn).what
+        next(iter(talk.bags.bags.values()))["playlist"]["slots"] = [62]  # Changed while they were looking for the tablet.
+        talk.viewer = talk.board.subscribe()
+        text, heard, picture = waits.begin(conn)
+        assert text in board_offer.lines.catalog()["bag.which" if view == "bags" else "bag.pick"] and picture is None
+        await asyncio.to_thread(heard)
+        for _ in range(100):
+            await asyncio.to_thread(time.sleep, .01)  # The tests' asyncio.sleep() does not wait.
+            if talk.board.scene.items.get("bags") and (view != "bag" or talk.tiles()[0] == "Maci playing"):
+                break
+        assert talk.op["view"] == view
+        if view == "bag":
+            assert talk.tiles()[:2] == ["Maci playing", "Hóember on"]
+        assert "unknown number" not in await talk.ask("Az egyest!", "open", numbers=[1])
+        await talk.ask("Nyisd ki!", "open")
+        assert board_offer.waiting(conn) is None  # Shown by other means, so nothing opens a second time.
+    play(script, count=count)
 
 
 def test_a_new_conversation_begins_empty():
@@ -529,7 +600,7 @@ def test_a_new_conversation_begins_empty():
         other = Talk(talk.bags, talk.conn.config)
         talk.board.reset("next")  # The robot is back, with a new session.
         other.conn.session_id = "next"
-        assert not talk.board.pictures and keys and bag_view.note(other.conn) == bag_view.note(talk.conn) == ""
+        assert not talk.board.pictures and keys and bag_show.note(other.conn) == bag_show.note(talk.conn) == ""
         assert (await other.ask("Az egyest!", "add", numbers=[1])).startswith("unknown number")
         assert (await talk.ask("Nyisd ki!", "open")).startswith("stale")  # The old connection cannot write on it any more.
     play(script)
@@ -564,7 +635,7 @@ def test_the_page_gets_only_the_pictures_of_its_own_board(isolated, monkeypatch)
                 mine, foreign = await links.token("aa:bb"), await links.token("cc:dd")
                 b = board.hub.board("aa:bb")
                 board.hub.board("cc:dd")
-                keys = {name: bag_view._key(b, bag_api.Picture(name, name, True, "64x64", f"{base}/{name}")) for name in (*bodies, "moved")}
+                keys = {name: bag_show._key(b, bag_api.Picture(name, name, True, "64x64", f"{base}/{name}")) for name in (*bodies, "moved")}
 
                 async def get(token, key):
                     response = await page.get(f"/board/{token}/pic/{key}.gif")
@@ -582,6 +653,70 @@ def test_the_page_gets_only_the_pictures_of_its_own_board(isolated, monkeypatch)
                 new = await links.token("aa:bb", rotate=True)
                 assert new != mine
                 assert (await get(mine, keys["good"]))[0] == 404
+    asyncio.run(check())
+
+
+@asynccontextmanager
+async def source(reply):
+    """(a picture of a server that answers with reply(request), the requests)"""
+    asked, app = [], web.Application()
+
+    async def serve(request):
+        asked.append(request)
+        return await reply(request)
+    app.router.add_get("/{name:.*}", serve)
+    async with TestServer(app, host="127.0.0.1") as server:
+        yield bag_api.Picture("a", "a", True, "64x64", f"http://127.0.0.1:{server.port}/a"), asked
+
+
+def test_a_picture_is_loaded_once_for_all_who_wait():
+    async def check():
+        gate = asyncio.Event()
+
+        async def reply(request):
+            await gate.wait()
+            return web.Response(body=Bags.GIF)
+        async with source(reply) as (picture, asked):
+            waiting = [asyncio.create_task(bag_api.gif(picture)) for _ in range(3)]
+            while not asked:
+                await asyncio.sleep(.01)
+            waiting[0].cancel()  # This page was closed.
+            await asyncio.sleep(.01)
+            gate.set()
+            assert await asyncio.gather(*waiting[1:]) == [Bags.GIF] * 2 and waiting[0].cancelled()
+            assert await bag_api.gif(picture) == Bags.GIF and len(asked) == 1
+    asyncio.run(check())
+
+
+def test_a_picture_that_trickles_in_is_given_up(monkeypatch):
+    monkeypatch.setattr(download, "SECONDS", .2)
+
+    async def reply(request):
+        response = web.StreamResponse()
+        await response.prepare(request)
+        for _ in range(40):
+            await response.write(b"GIF89a" + b"x" * 4096)
+            await asyncio.to_thread(time.sleep, .05)  # The tests' asyncio.sleep() does not wait.
+        return response
+
+    async def check():
+        async with source(reply) as (picture, asked):
+            began = time.monotonic()
+            assert await bag_api.gif(picture) is None and time.monotonic() - began < 1.5
+            assert await bag_api.gif(picture) is None and len(asked) == 1  # Not asked at once again.
+    asyncio.run(check())
+
+
+def test_a_packed_answer_is_read_although_none_was_wanted():
+    async def reply(request):
+        response = web.json_response([dict(ble_name="NR_1", nick="Lili")])
+        response.enable_compression(web.ContentCoding.gzip)
+        return response
+
+    async def check():
+        async with source(reply) as (picture, asked):
+            assert [bag.nick for bag in await bag_api.bags(bag_api.Api(picture.url, "t"))] == ["Lili"]
+            assert asked[0].headers["Accept-Encoding"] == "identity"
     asyncio.run(check())
 
 

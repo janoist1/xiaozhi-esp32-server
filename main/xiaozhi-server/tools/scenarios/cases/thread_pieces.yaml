@@ -1,0 +1,11 @@
+about: One wish comes in pieces, the last one misheard. Robi puts it together instead of asking to hear it all again
+owner: thread
+speed: 2
+seed: {thread: "on"}
+steps:
+  - say: Tegyél fel egy alvó valamit!
+  - wait: true
+  - say: Királynőt.
+  - wait: true
+  - say: Dorka tás kára.
+    expect: {tools: self_bag_(show_anim|magic|list_anims), reply_not: "(?i)még egyszer|nem értettem"}

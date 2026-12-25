@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from core.households import normalize
+from . import stage
 from .validation import ALONE, ASSETS, FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
 
 call_id = ContextVar("board_call_id", default=None)
@@ -18,24 +19,28 @@ PICTURES = ASSETS["image"]
 # Backdrop -> what it already shows, so that the model does not draw it twice.
 SCENERY = {
     "sky": "clouds", "meadow": "sun, clouds, tree, path", "forest": "", "yard": "cottage, well, fence", "town": "houses, clock tower", "city": "skyline, pavement, road",
-    "castle": "sun, castle, road", "hall": "throne", "mountain": "peaks, cave", "sea": "sun, beach, sailboat", "underwater": "for sea animals",
+    "castle": "sun, castle, road", "hall": "throne", "mountain": "peaks, cave", "sea": "sun, beach, sailboat", "lake": "sun, reeds", "underwater": "for sea animals",
     "night": "moon, stars, hills", "winter": "snow, pines", "room": "window, rug", "space": "stars",
 }
 # One wording for the tool description and the story rule. Short coordinates keep a picture near a hundred tokens.
 DRAWING = (
     "Draw only what is named (if nothing is, choose freely), often a single part: no unnamed person, animal or fire, so a school without children. "
     'Each part is "emoji x y size": centre in percent from the upper left, size in percent of the height (main thing 40-70, others 15-35), '
-    'whole numbers, back to front; add " flip" to mirror. The ground is the lower half: for things standing on it y + size/2 is 75-95. '
-    '🤖👦👧👸🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ smile a little; for a feeling add one word: happy, sad (in tears), surprised, angry or sleepy (eyes closed; 💤 if asleep), '
-    'never a face emoji or 💧. A pose goes last: "bed" lies in a bed (add no 🛏), "kick" (👦👧🤖) kicks the ⚽: "👦 40 65 50 happy kick". '
-    "🌧 hides the sun: add ☀️ if both are wanted. Claim nothing the picture does not show. "
+    'whole numbers; add " flip" to mirror. '
+    '🤖👦👧👸👨👩🧸🐱🐶🦊🐻🐰🐲🦖🦄⛄ smile a little; for a feeling add one word: happy, sad (in tears), surprised, angry or sleepy (eyes closed; 💤 if asleep), '
+    'never a face emoji or 💧. Then a pose: run, sit, wave, jump, bed (add no 🛏), kick (👦👧🤖, the ⚽): "👦 40 65 50 happy kick". '
+    'Who moves has its pose; in a chase both run, the chaser first: "🐶 30 70 40 happy run", "🐱 72 70 28 surprised run". '
+    'Then maybe "on 2", "behind 2" or "holds 2" (part 2). '
+    "🌧 hides the sun (add ☀️ for both), 🌙 makes night, 🌇 evening. Claim nothing the picture does not show. "
     "back is one of " + ", ".join(f"{name} ({shows})" if shows else name for name, shows in SCENERY.items())
     + "; do not add again what it shows."
 )
 KEEP = "board_keep"
-BAGS = "bag_board"  # Only where the chooser of the LED bags is configured, see bag_view.py.
-TOOLS = ("board_show", KEEP, BAGS)  # Offered together, only while somebody has the board open.
+BAGS = "bag_board"  # Only where the chooser of the LED bags is configured, see bag_show.py. Offered with a closed board, too: it asks for it.
+TOOLS = ("board_show", KEEP, BAGS)  # The others are offered together, only while somebody has the board open.
 UNSCOPED = ("legacy", "", "")
+FRAMES = 120  # of a session
+RENEW = FRAMES // 2  # From here on a game or the chooser of the bags begins a new session, so that the rest stays for the conversation.
 SHORT_HIDE = 3  # s a page may be out of sight and still count as open
 
 
@@ -257,12 +262,24 @@ class Board:
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
 
+    def sent(self, seq, turn, ops):
+        """A frame of valid operations as the page gets it: with the stage of its drawings, which the scene and the model do not know."""
+        return encode(self.frame(seq, turn, [stage.staged(op) for op in ops])).decode()
+
     def hurried(self, now=None):
         """Whether this second has had its four frames."""
         now = time.monotonic() if now is None else now
         while self.times and self.times[0] <= now - 1:
             self.times.popleft()
         return len(self.times) >= 4
+
+    def ready(self):
+        """For a picture that begins with a clear and is one of many: whether it can go out in this second, in a new session if it is time for one."""
+        if self.hurried():
+            return False
+        if self.seq >= RENEW:
+            self.renew()
+        return True
 
     def publish(self, turn, ops, *, owner=None, call_id=None):
         if self.owner is not None and owner != self.owner:
@@ -275,23 +292,24 @@ class Board:
         if call_id and (turn, call_id) in self.calls:
             return "queued"
         now = time.monotonic()
-        if self.seq >= 120 or self.hurried(now):
+        if self.seq >= FRAMES or self.hurried(now):
             return "busy"
 
         data = wire(self.frame(self.seq + 1, turn, ops))
         # Decode once to detach all nested values from mutable tool arguments.
         require(isinstance(ops, list), "ops: require array")
-        scene = self.scene.apply(json.loads(data)["ops"])
+        ops = json.loads(data)["ops"]
+        scene = self.scene.apply(ops)
         self.scene = scene
         self.seq += 1
         self.turn = turn
         if call_id:
             self.calls.add((turn, call_id))
         self.times.append(now)
-        message = data.decode()
-        self.log.append((self.seq, ops[0]["op"] == "clear", message, len(data)))
-        self.log_bytes += len(data)
-        while self.log_bytes > 512 * 1024 or len(self.log) > 120:
+        message = self.sent(self.seq, turn, ops)
+        self.log.append((self.seq, ops[0]["op"] == "clear", message, size := len(message.encode())))
+        self.log_bytes += size
+        while self.log_bytes > 512 * 1024 or len(self.log) > FRAMES:
             self.log_bytes -= self.log.popleft()[3]
 
         for viewer in tuple(self.viewers):
@@ -324,7 +342,7 @@ class Board:
             # E.g. a first batch of 12 items leaves no slot for an added clear.
             # A complete replay from seq 1 starts with an empty scene.
             return [msg for _, _, msg, _ in self.log]
-        return [wire(self.frame(first + i, self.turn, ops)).decode() for i, ops in enumerate(groups)]
+        return [self.sent(first + i, self.turn, ops) for i, ops in enumerate(groups)]
 
 
 class Hub:
@@ -357,10 +375,15 @@ class Hub:
             board.revoke()
             board.reset(conn.session_id)
 
+    def watched(self, device, binding):
+        """The board of this binding while any page is there, or None."""
+        board = self.boards.get(normalize(device))
+        return board if board and board.binding == binding and not board.revoked and board.viewers else None
+
     def _pages(self, device, scope):
         # Also queried by the chat worker when assembling the prompt, hence the copy.
-        board = self.boards.get(normalize(device))
-        return tuple(board.viewers) if board and board.binding == assignment(scope) and not board.revoked else ()
+        board = self.watched(device, assignment(scope))
+        return tuple(board.viewers) if board else ()
 
     def connected(self, device, scope=None):
         """Whether the board is open: somebody can see it."""
@@ -372,12 +395,6 @@ class Hub:
 
 
 hub = Hub()
-
-
-def asked_back(conn):
-    """The server's question whether a picture may be taken off a bag, while the next sentence can answer it, or None."""
-    asked = getattr(conn, "bag_to_remove", None)
-    return asked if asked and asked.turn >= getattr(conn, "turn_count", 0) - 1 else None
 
 
 def summary(args):

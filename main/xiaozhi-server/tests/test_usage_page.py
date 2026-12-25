@@ -234,14 +234,14 @@ def test_an_adopted_draft_is_an_answer_and_the_rest_was_wasted():
         usage_machine.adopted()
     day = numbers(answer=row(2, 1.0), draft=row(8, 1.0, dropped=4, usd_dropped=0.2), memory_day=row(1, 0.3), memory_fade=row(1, 0.1), chess=row(1, 0.1), learning=row(1, 0.0), unmarked=row(5, 7.0))
     used = view(data=answer({TODAY: day}))["today"]
-    assert parts(used) == {"Válaszok": (5, 1.6, 64.0), "Eldobott gondolatok": (5, 0.4, 16.0), "Emlékezet": (2, 0.4, 16.0), "Sakk": (1, 0.1, 4.0), "Készenlét": (0, 0.0, 0.0), "Egyéb": (1, 0.0, 0.0)}
+    assert parts(used) == {"Válaszok": (5, 1.6, 64.0), "Eldobott gondolatok": (5, 0.4, 16.0), "Emlékezet": (2, 0.4, 16.0), "Sakk": (1, 0.1, 4.0), "Fonal": (0, 0.0, 0.0), "Készenlét": (0, 0.0, 0.0), "Egyéb": (1, 0.0, 0.0)}
     assert (used["calls"], used["usd"], used["others"]) == (14, 2.5, {"calls": 5, "usd": 7.0})
     assert [t["count"] for t in used["tokens"]] == [60, 600, 30, 120]
 
 
 def test_without_a_known_price_the_calls_are_compared():
     used = view(data=answer({TODAY: numbers(answer=row(3, 0.0), chess=row(1, 0.0))}))["today"]
-    assert [p["share"] for p in used["parts"]] == [75.0, 0.0, 0.0, 25.0, 0.0, 0.0]
+    assert [p["share"] for p in used["parts"]] == [75.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0]
 
 
 def test_days_and_iso_weeks():
@@ -334,4 +334,4 @@ def test_only_the_superadmin_and_only_known_periods():
 def test_no_other_site_shows_the_numbers():
     root = Path(__file__).resolve().parents[1] / "core"
     users = {str(p.relative_to(root)) for p in root.rglob("*.py") if "usage_machine" in p.read_text(encoding="utf-8")}
-    assert users == {"admin/usage.py", "early_start.py", "usage_machine.py"}
+    assert users == {"admin/thread.py", "admin/usage.py", "early_start.py", "usage_machine.py"}

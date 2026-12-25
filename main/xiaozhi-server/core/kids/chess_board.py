@@ -28,7 +28,6 @@ NOTICED = 1.5  # s after "Biztosan ezt szeretnéd lépni?" in which a tap is no 
 PAUSE = 0.7  # s the child's own move is seen before the robot's
 TAPPING = 120  # s after a move in which a robot that falls asleep by itself leaves the game open
 AGAIN = 0.3  # s until the board is asked again when it takes no more pictures in this second
-FRAMES = 60  # of the 120 frames of a board's session; then the game begins a new one, so that the rest stays for the conversation
 SAY_WITHIN = 20  # s after a tap; later the robot's move is old news
 RETRY = (5, 60)  # s between two questions to a service that is away, at first and at most
 
@@ -86,8 +85,7 @@ def _robot(place):
 
 
 def _target(place):
-    found = board.hub.boards.get(place[0])
-    return found if found and found.binding == place[1] and not found.revoked and found.viewers else None
+    return board.hub.watched(*place)
 
 
 def _picture(target):
@@ -131,10 +129,8 @@ def _same(match, other):
 
 
 def _publish(target, ops):
-    if target.seq >= FRAMES:
-        if target.hurried():
-            return "busy"
-        target.renew()
+    if not target.ready():
+        return "busy"
     try:
         return target.publish(max(1, target.turn), ops, owner=target.owner)
     except board.Invalid as exc:

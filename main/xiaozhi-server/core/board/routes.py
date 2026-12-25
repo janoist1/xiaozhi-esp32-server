@@ -20,13 +20,13 @@ else:
 from core.households import normalize
 from core.kids import chess, chess_board
 
-from . import UINT32, bag_api, chess_view, faces, hub, poses
+from . import UINT32, bag_api, chess_view, hub
 from .links import links
+from .pictures import Pictures
 from .validation import ART, HALF_MOVES, POSITION, UCI, unique_object
 
 STATIC = Path(__file__).parent / "static"
-MOODS = faces.moods(ART)
-MADE = MOODS | poses.pictures(ART, MOODS)  # every picture drawn from art/ at start
+MADE = Pictures()  # every picture drawn from art/
 SCOPES = web.AppKey("board_scopes", object)
 CHESS = web.AppKey("board_chess", dict)  # the configuration of the server, if it has a chess service, else empty
 PER_BOARD = 3
@@ -310,11 +310,12 @@ async def asset(request):
 async def art(request):
     name = request.match_info["name"]
     path = ART.get(name)
-    if path is None and name not in MADE:
+    text = None if path else MADE.get(name)
+    if path is None and text is None:
         return web.Response(status=404, headers=headers(request))
     # The same public pictures for everyone. A changed picture reaches an open tablet within the hour.
     about = {**headers(request), "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600"}
-    return web.FileResponse(path, headers=about) if path else web.Response(body=MADE[name].encode(), headers=about)
+    return web.FileResponse(path, headers=about) if path else web.Response(body=text.encode(), headers=about)
 
 
 async def view(request):
