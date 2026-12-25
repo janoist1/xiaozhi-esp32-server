@@ -332,3 +332,19 @@ def test_the_wait_is_noted_for_turns_that_it_can_serve(on):
         watch.kept, watch.why = False, ""
         early_start.ended(conn, watch), early_start.heard(conn, 2.5)
     assert noted == [("default", "on" if on else "off", 2.5)]
+
+
+def test_a_talk_that_opens_with_a_greeting_takes_its_draft(conn):
+    conn.turn_count = 0
+    early_start.start(conn, "Szia, tegnap elestem.")
+    chat(conn, "Szia, tegnap elestem.")
+    assert len(conn.llm.calls) == 1
+
+
+def test_no_draft_on_a_special_day():
+    from core import occasions
+    day = occasions.datetime.now().date()
+    with patch.dict(occasions.FIXED, {(day.month, day.day): ()}):
+        assert not heard(Model(), (0.2, 1, "Tegnap elestem."))[0].llm.calls
+    assert not heard(Model(), (0.2, 1, "Tegnap elestem."), occasion_day=day.isoformat())[0].llm.calls
+    assert heard(Model(), (0.2, 1, "Tegnap elestem."), occasion_day="2020-01-01")[0].llm.calls

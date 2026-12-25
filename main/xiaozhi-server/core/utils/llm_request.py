@@ -39,7 +39,7 @@ def tools(conn, sid, depth=0):
     return functions
 
 
-def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
+def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=None):
     """(messages, names of the advertised tools) for this history. An open board adds its tools to functions."""
     request = dialogue.get_llm_dialogue_with_memory(
         memory, conn.config.get("voiceprint", {}), speaker
@@ -71,7 +71,7 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None):
     if "start_mode" in advertised_tools and (waiting := entry.waiting(conn)):
         board.with_instruction(request, waiting)
     if not getattr(conn, "story_active", False) and (varied := variety.note(dialogue.dialogue, getattr(conn, "told_own_name", False),
-                                                                                  first=getattr(conn, "turn_count", 0) == 1)):
+                                                                                  first=getattr(conn, "turn_count", 0) == 1 if first is None else first)):
         board.with_instruction(request, varied)
     if special := occasions.note(conn, sid, dialogue.dialogue):
         board.with_instruction(request, special)

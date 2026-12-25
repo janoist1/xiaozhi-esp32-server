@@ -12,7 +12,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from core import turn_repair, turn_settings, turn_stats, voiceid
+from core import occasions, turn_repair, turn_settings, turn_stats, voiceid
 from core.agent_policy import isolated
 from core.kids import chess
 from core.utils import humor, llm_request
@@ -76,7 +76,7 @@ def _count(what, *args):
 
 def ended(conn, watch):
     """The turn goes to chat(). Only turns that a draft can serve are compared, with the switch on and off alike."""
-    conn.early_turn = {"on": watch.on, "used": False} if watch.kept and watch.why in ("", "busy") else None
+    conn.early_turn = {"on": watch.on} if watch.kept and watch.why in ("", "busy") else None
 
 
 def heard(conn, total):
@@ -104,7 +104,7 @@ class Watch:
             self.drop()
         if self.text is None and final and kind in _WHOLE and self.starts < MAX_STARTS and now - last_voice >= SILENCE:
             self.starts += 1
-            self.text, self.since, self.voice, self.why = text, now, last_voice, plain(conn, text) or ("local" if _local(conn, text) else "")
+            self.text, self.since, self.voice, self.why = text, now, last_voice, plain(conn, text) or ("occasion" if occasions.may_be_today(conn) else "local" if _local(conn, text) else "")
             if self.on and not self.why:
                 self.draft = start(conn, text)
                 self.why = "" if self.draft else "busy"
@@ -246,7 +246,8 @@ def start(conn, text):
     history = copy.copy(conn.dialogue)
     history.dialogue = [*conn.dialogue.dialogue, SimpleNamespace(role="user", content=text, tool_calls=None, tool_call_id=None, is_temporary=False)]
     functions = llm_request.tools(conn, "")
-    messages, _ = llm_request.messages(conn, history, "", functions, "" if getattr(conn, "memory", None) is not None else None)
+    messages, _ = llm_request.messages(conn, history, "", functions, "" if getattr(conn, "memory", None) is not None else None,
+                                       first=not getattr(conn, "turn_count", 0))  # chat() counts the turn at its start.
     draft = Draft(conn.llm, conn.session_id, messages, functions)
     conn.executor.submit(draft.read)
     conn.early_draft = conn.early_reader = draft
@@ -267,7 +268,5 @@ def adopt(conn, messages, functions, log):
         return None
     if answer:
         _count(turn_stats.early, _house(conn), "used")
-        if getattr(conn, "early_turn", None):
-            conn.early_turn["used"] = True
     log.info(f"early start: adopted, {time.monotonic() - draft.began:.2f} s ahead" if answer else "early start: dropped, another request or too late")
     return answer

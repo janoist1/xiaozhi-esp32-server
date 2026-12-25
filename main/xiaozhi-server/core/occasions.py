@@ -231,11 +231,19 @@ def _suitable(conn, query):
                 or board_offer.sleepy(conn) or direct.find(conn, query, requests) is not None)
 
 
+def may_be_today(conn):
+    """Whether the request of a turn may get a note that nobody can know before begin(). A birthday is known from the first turn of the day on."""
+    today = datetime.now().date()
+    return (today.month, today.day) in FIXED or getattr(conn, "occasion_day", None) == today.isoformat()
+
+
 def begin(conn, sid, query, speaker=None):
     """At the start of an ordinary turn, in its worker, before the model is asked. Reads and writes files. Never raises."""
     try:
         cut(conn)  # The last turn, when nothing has told us how it ended.
         conn.occasion = _begin(conn, sid, query, speaker) if isinstance(query, str) and query.strip() else None
+        if conn.occasion:
+            conn.occasion_day = conn.occasion.day
     except Exception as exc:
         conn.occasion = None
         log.warning("Occasions: nothing for this turn (%s)", type(exc).__name__)
