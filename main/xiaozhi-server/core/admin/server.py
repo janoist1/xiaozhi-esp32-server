@@ -186,7 +186,7 @@ def create_app(services, scopes=None, *, ota=None):
     get("overview", overview)
     get("days", lambda s, _: s.history.days())
     get("history", lambda s, q: s.turns(q))
-    get("memories", lambda s, _: s.memories.list())
+    get("memories", lambda s, _: s.memory_pages())
     get("family", lambda s, _: s.families())
     get("drawings", lambda s, _: s.kept_drawings())
     get("voices", lambda s, _: voices.summary(s))
@@ -289,8 +289,8 @@ def create_app(services, scopes=None, *, ota=None):
 
     async def memory(request):
         action = request.match_info.get("action", request.method)
-        await asyncio.to_thread(request[SERVICE].memory, action, request[BODY])
-        return web.json_response({"ok": True})
+        result = await asyncio.to_thread(request[SERVICE].memory, action, request[BODY])
+        return web.json_response({"ok": True, "result": result} if result else {"ok": True})
 
     async def tuning(request):
         # Runs on the server loop: the robot's MCP replies arrive on the same loop.
@@ -432,7 +432,8 @@ def create_app(services, scopes=None, *, ota=None):
     for method in ("PUT", "DELETE"):
         app.router.add_route(method, "/api/family", member)
         app.router.add_route(method, "/api/memories", memory)
-    app.router.add_post("/api/memories/{action:digest|reset|today}", memory)
+    app.router.add_put("/api/memories/{action:state}", memory)
+    app.router.add_post("/api/memories/{action:digest|reset|today|fade}", memory)
     return app
 
 

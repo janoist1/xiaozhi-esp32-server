@@ -50,7 +50,7 @@ about: What a person would expect, in one sentence
 owner: kids-modes            # who hears about a failure
 board: true                  # a board is open from the start
 speed: 2                     # optional: slower playback, see the limits below
-seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; next: <item id> forces a riddle, question or tale; portal: true turns the family portal on
+seed: {family: [{name: Zsófi, notes: [8 éves]}]}   # optional: known family members; memories: [{date, text}]: what Robi remembers; next: <item id> forces a riddle, question or tale; portal: true turns the family portal on
 steps:
   - say: Kérek egy kvíz kérdést.
     expect: {mode: quiz, model_calls: 0, reply: hány éves}

@@ -105,3 +105,10 @@ dialog h2{outline:0}
 dialog::backdrop{background:#0b1c1acc}
 .session small{display:block}
 #sessions+.actions{border-top:1px solid var(--line);padding-top:16px}
+
+.memory{align-self:start}
+.memory form{display:grid;gap:12px;margin-top:8px}
+.memory>details,#notes>details{margin-top:8px}
+.memory details>button{margin-top:14px}
+.memory .actions{gap:8px}
+.pale{color:var(--soft);background:transparent;border:1px solid var(--line)}

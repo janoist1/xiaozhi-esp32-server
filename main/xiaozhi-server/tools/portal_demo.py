@@ -16,14 +16,46 @@ from core import households
 from core.board import assignment, hub, routes as board_routes
 from core.device_scope import ScopeRegistry
 from core.portal import Sessions, routes
-from core.utils import tts_select
+from core.utils import memory_fade, tts_select
 from core.utils.history_store import atomic_json
 from tools.board_demo import FRAMES
 
 
+NOTES = [  # days ago, importance, part of the day, text, more
+    (1, 2, "délután", "Mira szeret pizzás példákkal számolni.", {}), (1, 1, "este", "Palkó a holdról kérdezett.", {}),
+    (1, 2, "este", "Palkó új mesét kért a sárkányról.", dict(open=True)), (2, 2, "reggel", "Mira izgult a zongoraóra előtt.", {}),
+    (5, 3, "", "Palkó levette a pótkerekeket a biciklijéről.", dict(pinned=True)), (6, 1, "", "Mira találós kérdéseket hallgatott.", {}),
+    (6, 2, "", "Palkó rajzot ígért Robinak.", dict(open=True)),
+]
+OLDER = [  # texts of one week or month, and the short memories made from them: text, numbers of the texts
+    ("W", 19, ["Mira elkezdett zongorázni.", "Mira eljátszotta a Boci, boci tarkát.", "Palkó a cápákról kérdezett.",
+               "Palkó várat épített a homokozóban.", "Mira a szivárványról kérdezett."],
+     [("Mira elkezdett zongorázni, és eljátszotta a Boci, boci tarkát.", (0, 1)), ("Palkó várat épített a homokozóban.", (3,))]),
+    ("", 75, ["Palkó óvodás lett.", "Palkó eleinte sírt az óvodában.", "Mira kapott egy teknőst, Pötyinek hívják.", "Mira a vulkánokról kérdezett."],
+     [("Palkó óvodás lett, eleinte sírt.", (0, 1)), ("Mira kapott egy teknőst, Pötyinek hívják.", (2,))]),
+]
+
+
+def memories(today):
+    def note(age, importance, text, **more):
+        return dict(dict(id=text, date=(today - timedelta(days=age)).isoformat(), importance=importance, text=text, open=False, edited=False), **more)
+
+    entry = dict(notes=[note(age, importance, text, when=when, **more) for age, importance, when, text, more in NOTES], digested_days=[], fade_log=[])
+    for kind, age, texts, short in OLDER:
+        notes = [note(age, 2, text) for text in texts]
+        entry["notes"] += notes
+        day = today - timedelta(days=age)
+        period = "{}-W{:02}".format(*day.isocalendar()[:2]) if kind else day.isoformat()[:7]
+        memory_fade.put(entry, period, notes, [dict(id=text, text=text, importance=2, of=[notes[i]["id"] for i in of],
+                                                    mark=memory_fade.mark([notes[i] for i in of])) for text, of in short])
+        entry["fade_log"].insert(0, dict(kind="done", at=f"{today - timedelta(days=age - 12)}T00:40:00", period=period, before=len(notes), after=len(short)))
+    entry["fade_log"].append(dict(kind="nothing", at=f"{today - timedelta(days=4)}T00:40:00", until=f"{today}T00:40:00"))
+    return entry
+
+
 def fixture():
     home = "sample"
-    setup = dict(devices={"sample": dict(name="Mikrobi a nappaliban", household=home)},
+    setup = dict(devices={"sample": dict(name="Mikrobi a nappaliban", household=home, grants=["family_memory"])},
                  households={home: {}}, profiles={})
     registry = ScopeRegistry(dict(_households=setup, memories=dict(enabled=False), portal=dict(trusted_proxies=["127.0.0.1"])))
     registry.portal = Sessions(registry)
@@ -34,9 +66,8 @@ def fixture():
     service.member("PUT", dict(household=home, name="Palkó"))
     service.learning.save_child(home, dict(name="Mira", grade=3, subjects=["matematika"]))
     service.learning.add_progress(home, "Mira", [dict(subject="matematika", topic="Törtek", status="practice")])
-    notes = [dict(id="sample", text="Mira szeret pizzás példákkal számolni.",
-                  importance=2, date=today.isoformat(), edited=False)]
-    atomic_json(service.memories.path, {"households": {home: dict(notes=notes, digested_days=[])}})
+    service.memories.enabled = True  # Only for the page: the worker has had its turn, and there is no model here.
+    atomic_json(service.memories.path, {"households": {home: memories(today)}})
     for age, hour, name, question, answer in [
         (1, 16, "Mira", "Melyik a legkisebb kétjegyű szám?", "A tíz. Mit kapsz, ha a kilenchez még egyet adsz?"),
         (0, 14, "", "Miért zöldek a levelek?", "A zöld színüket a klorofill adja."),

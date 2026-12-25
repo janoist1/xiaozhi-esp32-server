@@ -297,7 +297,8 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
         assert "characters" not in period
     assert all(v is None for k, v in data["usage"]["days"][1].items() if k != "date")
     assert data["children"]["names"] == [name + "ka"]
-    assert data["memories"] == [dict(id=name, date=DAY, text=name)]
+    note, = data["memories"]["notes"]
+    assert (note["id"], note["text"], note["used"]) == (name, name, False)  # Memories are switched off here.
     assert [r["person"] for r in data["history"]["items"]].count("Valaki") == 4
     found = await request(site, auth, "history/search", "POST", dict(q="NEGYED", person=name, date=DAY))
     row, = found["items"]
@@ -312,9 +313,13 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
             await request(site, auth, path, method, dict(household=other.scope.household), 400)
     await request(site, auth, "memories", "PUT", dict(id=hidden, text=name), 404)
     await request(site, auth, "memories", "PUT", dict(id=name, text="Új emlék"))
-    assert (await request(site, auth, "memories"))[0]["text"] == "Új emlék"
+    assert (await request(site, auth, "memories"))["notes"][0]["text"] == "Új emlék"
+    await request(site, auth, "memories/state", "PUT", dict(id=hidden, action="pin"), 404)
+    await request(site, auth, "memories/state", "PUT", dict(id=name, action="fade"), 400)
+    await request(site, auth, "memories/state", "PUT", dict(id=name, action="pin"))
+    assert (await request(site, auth, "memories"))["notes"][0]["pinned"]
     await request(site, auth, "memories", "DELETE", dict(id=name))
-    assert await request(site, auth, "memories") == []
+    assert (await request(site, auth, "memories"))["notes"] == []
     profile = dict(name=name + "ka", grade=8, enabled=False, homework="hints", subjects=["angol"])
     await request(site, auth, "children", "PUT", profile)
     await request(site, auth, "children", "PUT", dict(profile, grade=11), 400)
@@ -333,7 +338,7 @@ async def test_every_endpoint_scoped_and_edits(site, isolated):
     assert not (await request(site, auth, "history"))["items"]
     assert len((await request(site, theirs, "history"))["items"]) == 5
     assert (await request(site, theirs, "children"))["progress"][0]["child"] == hidden
-    assert (await request(site, theirs, "memories"))[0]["text"] == hidden
+    assert (await request(site, theirs, "memories"))["notes"][0]["text"] == hidden
     second = await cookie(site, svc)
     pending = await link(site, svc)
     await request(site, auth, "logout-all", "POST")
