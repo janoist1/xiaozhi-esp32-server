@@ -288,6 +288,11 @@ wake_short_replies: []   # e.g. ["Igen?", "Hallgatlak", "Mondd!"]
 # chess:
 #   url: http://127.0.0.1:8391
 
+# Choosing the LED bags' pictures by voice on the board (see docs/BOARD.md). Empty: the feature is off. The token is a secret and only reads.
+# bag_board:
+#   url: ""    # https address of the bags' service
+#   token: ""
+
 # Robi admin panel and local history (see ADMIN_PANEL.md).
 # admin:
 #   port: 8099

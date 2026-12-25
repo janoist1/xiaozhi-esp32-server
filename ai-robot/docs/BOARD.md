@@ -41,7 +41,7 @@ Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only vi
 
 A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. Page loads and WebSocket upgrades share a limit of 16 pending initial link checks. Excess requests and checks that exceed five seconds receive HTTP 503. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Each link also allows ten resumes per rolling minute across reconnects. Excess resumes close the socket with code 4008. Upgrades, sends, pings, pongs and explicit closes each have a five-second deadline.
 
-Supported operations are clear, text, markdown, math, shape, svg, diagram, image, draw, quiz, grid and highlight. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`, and optionally `headers: true`: letters above and numbers on the left, and cells that are not marked stay empty. `cells` still holds their names (A1, B1, ...), because a page opened before the update ignores the field and shows them. Only the server's games use a grid, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. An `image` is one of the ready pictures in `core/board/art/`; a picture has no parts to highlight.
+Supported operations are clear, text, markdown, math, shape, svg, diagram, image, draw, quiz, grid and highlight; chess and tiles come only from the server. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`, and optionally `headers: true`: letters above and numbers on the left, and cells that are not marked stay empty. `cells` still holds their names (A1, B1, ...), because a page opened before the update ignores the field and shows them. Only the server's games use a grid, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. An `image` is one of the ready pictures in `core/board/art/`; a picture has no parts to highlight.
 
 ## Pictures
 
@@ -101,6 +101,33 @@ the child hears only the sentence. That predates `draw` and belongs in the gatew
 
 The server draws riddles itself and paces the scenes of a story with the playback. See [KIDS_MODES.md](KIDS_MODES.md). A `text` that starts with an emoji is shown as a large picture with a caption.
 
+## The LED bags' pictures
+
+Children choose, put on and take off the bags' animations by voice ("Nyisd ki a varázstáskát!", "Kérem a hármast!", "Vedd le a kettest!"). The board shows
+up to six numbered tiles: the bags, the topics, the pictures of a topic or a search, or what is on a bag. Nothing is tapped. The spoken and shown name is
+`NAME` in `core/board/bag_view.py`; nothing else depends on it.
+
+```yaml
+bag_board:
+  url: https://bags.example.org   # with an empty url or token there is no tool, no prompt text and no picture route
+  token: "..."                    # secret, read only
+```
+
+- `core/board/bag_api.py` only reads: bags (kept for a minute), one bag (always asked anew), catalog (10 minutes), GIFs (a day, 16 MiB in all). It runs in
+  its own threads with short deadlines. When the service is away, an older answer is used where there is one. Nothing is polled.
+- `plugins_func/functions/bag_board.py` is the tool. It is offered while a board is connected, the service is configured and the robot has the four
+  `self_bag` tools it needs, and it comes with the `board_show` grant. The robot does every change, and its own words are what the model may claim.
+  The bag is read again afterwards. A change goes on when the child cuts the turn off, and a second one is refused until it is done.
+- A number means the page that was on the board when the child spoke. An unknown or outdated number is refused, never guessed.
+- Taking a picture off needs a yes to a question that the server asks and remembers, by the rules of `board_keep`. It is taken off the bag only. Nothing
+  is ever deleted from the gallery or the family's own pictures. The built-in animations (slots 50-61) are one tile that can be played, not removed.
+- The operation is `{"op":"tiles","id":"bags","view":"topics|gallery|bag|bags","title","bag","page","pages","round","items":[{"n","name","pic","state"}]}` with
+  1-9 items and the states `""`, `on`, `playing`, `busy`. It stands alone, and only the server sends it: `board_show` refuses it.
+- `pic` is a random key. `GET /board/{token}/pic/{key}.gif` answers only for keys that the server has put on that very board. The server loads the GIF
+  itself: https, from the configured service or the public gallery, no redirect, at most 512 KiB. The page never learns an address or the token.
+
+Scenarios: `bag_board_*`.
+
 ## Standalone demo
 
 From the repository root, with the server dependencies available, run
@@ -110,6 +137,7 @@ cd main/xiaozhi-server && python3 tools/board_demo.py --port 8013
 ```
 
 The script binds only to 127.0.0.1 and prints an ephemeral URL. The first viewer starts the fixture and four more steps spaced 1.5 seconds apart. Restart the script for a fresh walkthrough.
+`--bags FOLDER` shows the four views of the LED bags' chooser in turn, with the GIFs of a gallery folder (`index.json`, `64x64/*.gif`).
 
 ## Drawings: replace or add
 
