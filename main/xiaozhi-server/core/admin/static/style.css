@@ -88,3 +88,12 @@ article section + section { border-top: 1px solid var(--line); padding-top: .6re
 .wait small { grid-column: 1 / -1 }
 .folded > .stack { margin-top: .6rem }
 .folded summary { min-height: 34px; padding: .3rem 0 }
+.bar { display: grid; gap: .1rem .8rem; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline }
+.bar strong { font-size: .88rem; text-align: right }
+.bar progress { grid-column: 1 / -1; width: 100% }
+summary:has(.bar) { display: block; color: inherit }
+.stack > .row > h3, article > h3 { margin: 0; font-size: 1rem }
+.grid > section { align-content: start }
+.grid > section + section { border-top: 0; padding-top: 0 }
+.narrow :is(th, td) { white-space: normal }
+details details > .stack { padding-left: 1rem }

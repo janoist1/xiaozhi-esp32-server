@@ -39,6 +39,7 @@ def _own_socket(stream):
 
 class LLMProvider(LLMProviderBase):
     can_cut = True  # ai-robot: response_with_functions(opened=...), see core/early_start.py
+    can_mark = True  # ai-robot: purpose=..., see llm_select.marked()
 
     def __init__(self, config):
         self.model_name = config.get("model_name")
@@ -139,10 +140,12 @@ class LLMProvider(LLMProviderBase):
             logger.bind(tag=TAG).info(f"为域名 {domain} 禁用思考模式，参数: {params}")
             break
 
-    def _apply_chat_template_kwargs(self, request_params: dict):
+    def _apply_chat_template_kwargs(self, request_params: dict, purpose=None):
         """透传 chat_template_kwargs 到 extra_body(仅 vLLM/SGLang 等自托管 OpenAI 兼容后端识别, 云服务会忽略)"""
-        if self.keep_warm and llm_select.is_current(self.model_name):
-            request_params["extra_headers"] = {"X-Gateway-Keep-Warm": "1"}
+        if self.keep_warm:  # ai-robot: only a gateway gets these; a header, so that the request itself stays the same
+            request_params["extra_headers"] = {"X-Gateway-Purpose": purpose or "other"}
+            if llm_select.is_current(self.model_name):
+                request_params["extra_headers"]["X-Gateway-Keep-Warm"] = "1"
         if self.chat_template_kwargs:
             request_params.setdefault("extra_body", {})["chat_template_kwargs"] = self.chat_template_kwargs
 
@@ -169,7 +172,7 @@ class LLMProvider(LLMProviderBase):
 
         # 禁用思考模式
         self._apply_thinking_disabled(request_params)
-        self._apply_chat_template_kwargs(request_params)
+        self._apply_chat_template_kwargs(request_params, kwargs.get("purpose"))
 
         responses = self.client.chat.completions.create(**request_params)
 
@@ -217,7 +220,7 @@ class LLMProvider(LLMProviderBase):
 
         # 禁用思考模式
         self._apply_thinking_disabled(request_params)
-        self._apply_chat_template_kwargs(request_params)
+        self._apply_chat_template_kwargs(request_params, kwargs.get("purpose"))
 
         if opened:
             request_params["extra_headers"] = {**request_params.get("extra_headers", {}), "Connection": "close"}

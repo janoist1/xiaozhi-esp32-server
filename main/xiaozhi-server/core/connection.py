@@ -1633,7 +1633,8 @@ class ConnectionHandler:
         over = threading.Event()
 
         def ask():
-            answers = self.llm.response_with_functions(self.session_id, messages, functions=functions) if functions is not None else self.llm.response(self.session_id, messages)
+            mark = llm_select.marked(self.llm, "chess")
+            answers = self.llm.response_with_functions(self.session_id, messages, functions=functions, **mark) if functions is not None else self.llm.response(self.session_id, messages, **mark)
             said = ""
             try:
                 for part in answers:
@@ -1982,11 +1983,11 @@ class ConnectionHandler:
                     if depth == 0:
                         llm_responses = early_start.adopt(self, messages, functions, self.logger.bind(tag=TAG))
                 llm_responses = llm_responses or self.llm.response_with_functions(
-                    self.session_id, messages, functions=functions,
+                    self.session_id, messages, functions=functions, **llm_select.marked(self.llm, "answer"),
                 )
             else:
                 turn_record.asked(self, current_sentence_id, messages, functions)
-                llm_responses = self.llm.response(self.session_id, messages)
+                llm_responses = self.llm.response(self.session_id, messages, **llm_select.marked(self.llm, "answer"))
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):
                 return True

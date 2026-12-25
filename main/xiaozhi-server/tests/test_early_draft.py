@@ -87,6 +87,25 @@ def test_the_same_request_is_asked_once_and_the_answer_is_the_same(conn):
     assert [vars(m) for m in conn.tts.tts_text_queue.queue] == with_draft
 
 
+def test_the_gateway_learns_what_each_call_is_for(conn):
+    """ai-robot/docs/USAGE.md; the purpose is no part of the comparison."""
+    purposes = []
+
+    class Marking(Model):
+        can_mark = True
+
+        def response_with_functions(self, session_id, messages, functions=None, purpose=None):
+            purposes.append(purpose)
+            return super().response_with_functions(session_id, messages, functions)
+
+    conn.llm = Marking()
+    early_start.start(conn, "Tegnap elestem.")
+    chat(conn)
+    assert purposes == ["draft"]
+    chat(conn, "Ma reggel.")
+    assert purposes == ["draft", "answer"]
+
+
 def test_the_answer_goes_on_after_it_was_adopted(conn):
     conn.llm = Model(gate=threading.Event())
     early_start.start(conn, "Tegnap elestem.")

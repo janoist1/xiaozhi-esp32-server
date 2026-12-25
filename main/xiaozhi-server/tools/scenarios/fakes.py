@@ -61,7 +61,8 @@ class Gateway:
                 return {**env, "LANG": "C.UTF-8", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                         "DISABLE_PROMPT_CACHING": "1"}  # As on the live gateway: only its own breakpoints count.
 
-        self.claude = LoggedInClaude({"claude_oauth_token": "signed-in", "claude_model": self.model, "claude_pool": 2}, str(folder))
+        self.claude = LoggedInClaude({"claude_oauth_token": "signed-in", "claude_model": self.model, "claude_pool": 2}, str(folder),
+                                     importlib.import_module("gateway.usage").Usage(str(folder)))
         await self.claude.start()
 
     def about(self):

@@ -13,7 +13,7 @@ const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
   ["Áttekintés", overview], ["Robot", robotPage], ["Előzmények", historyPage], ["Prompt", promptPage], ["Emlékek", memories],
-  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Beszédvég", turnEndPage], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
+  ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Beszédvég", turnEndPage], ["Fogyasztás", usagePage], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
   ["Tábla", boards], ["Rajzok", drawings], ["Napló", logs], ["Beállítások", settings]
 ];
 let active = 0, generation = 0, interval;
@@ -1137,6 +1137,75 @@ async function turnEndPage(view) {
       row(remove("Számok nullázása", "Ennek a háztartásnak a számai törlődnek, és nem hozhatók vissza. Mehet?", "turn-stats", {})));
   } else numbers.append(empty());
   view.append(numbers);
+}
+
+// What the robot uses, for the whole server. Numbers only: core/admin/usage.py
+let usageBy = "day";
+async function usagePage(view) {
+  const data = await api("usage?by=" + usageBy);
+  const number = (value, digits = 0) => value.toLocaleString("hu-HU", {maximumFractionDigits: digits});
+  const usd = value => value.toLocaleString("hu-HU", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " USD";
+  const units = {
+    bytes: v => v >= 2 ** 30 ? number(v / 2 ** 30, 1) + " GB" : number(v / 2 ** 20) + " MB", percent: v => number(v, 1) + "%",
+    rate: v => number(v / 1024, 1) + " kB/mp", number: v => number(v, 1), celsius: v => number(v) + " °C"};
+  const bar = (label, text, part) => el("div", "bar", el("span", "", label), el("strong", "", text),
+    Object.assign(el("progress"), {max: 100, value: Math.min(100, part), ariaLabel: label}));
+  const fold = (label, ...items) => el("details", "folded", el("summary", "", label), el("div", "stack", ...items));
+  const table = (heads, rows) => el("table", "", el("tr", "", ...heads.map(h => el("th", "", h))),
+    ...rows.map(r => el("tr", "", ...r.map(v => el("td", "", v)))));
+  const shares = used => used.parts.map(p => bar(p.label, number(p.share, 1) + "% · " + number(p.calls) + " hívás", p.share));
+
+  for (const text of data.warnings) view.append(el("p", "warning", text));
+  view.append(row(...[["day", "Napi"], ["week", "Heti"]].map(([by, label]) => {
+    const choose = button(label, () => { usageBy = by; return refresh(); }, by === data.by ? "primary" : "");
+    choose.setAttribute("aria-pressed", by === data.by);
+    return choose;
+  })));
+
+  const claude = card(title("Claude"));
+  if (data.problem) claude.append(el("p", "", data.problem));
+  const until = ts => new Date(ts * 1000).toLocaleString("hu-HU", {weekday: "long", hour: "2-digit", minute: "2-digit"});
+  const windows = [["five_hour", "5 órás keret"], ["week", "Heti keret"]].filter(([name]) => data.windows[name]).map(([name, label]) => {
+    const {full, resets} = data.windows[name];
+    return full === null ? small(label + ": azóta újraindult, a következő válasznál derül ki, hol tart.")
+      : bar(label, full + "%" + (resets ? " · újraindul: " + until(resets) : ""), full);
+  });
+  if (windows.length) claude.append(...windows,
+    small("Ez az egész előfizetés, a fejlesztés is benne van. Az utolsó robotválasz idején mért érték."));
+  if (!data.problem) {
+    claude.append(el("p", "", "Robi része a heti keretből: ", el("strong", "", data.share === null ? "még nem ismert" : "kb. " + number(data.share, 1) + "%")));
+    claude.append(el("div", "grid", ...[["Ma", data.today], ["Ez a hét", data.week]].map(([label, used]) => el("section", "stack",
+      row(el("h3", "", label), el("strong", "", number(used.calls) + " hívás · " + usd(used.usd))),
+      ...(used.calls ? [...shares(used), fold("Részletek", table(["Szöveg", "Token"], used.tokens.map(t => [t.label, number(t.count)])),
+        ...(used.others.calls ? [small("Más programok ugyanezen az átjárón, a fentiekben nincs benne: " + number(used.others.calls) + " hívás, " + usd(used.others.usd) + ".")] : []))]
+        : [small("Még nem volt hívás.")])))));
+    claude.append(small("Az összeg API-áras érték: becslés, az előfizetésben nem külön fizeted. Az arányok ebből az értékből készülnek. " +
+      "Eldobott gondolat: Robi előre elkezdte a választ, de a gyerek folytatta. Készenlét: óránként egy apró hívás, hogy a következő beszélgetés olcsóbban és gyorsabban induljon."));
+    const most = Math.max(...data.periods.map(p => p.claude.usd));
+    claude.append(fold(data.by === "day" ? "Az elmúlt 14 nap" : "Az elmúlt 8 hét", small("Koppints egy sorra, és látszik, mire ment el."), ...data.periods.map(p =>
+      p.claude.calls ? fold(bar(p.label, number(p.claude.calls) + " hívás · " + usd(p.claude.usd), most ? 100 * p.claude.usd / most : 0), ...shares(p.claude))
+        : small(p.label + ": nem volt hívás"))));
+    claude.lastChild.open = true;
+  }
+  view.append(claude);
+
+  const longest = Math.max(...data.periods.map(p => p.minutes));
+  view.append(card(title("Beszéd"), small("Ennyi beszédet írt át szöveggé a felismerő" + (data.speech ? ", és ennyi betűt mondott ki Robi." : ".")),
+    ...(longest ? data.periods.map(p => bar(p.label, number(p.minutes, 1) + " perc" + (data.speech ? " · " + number(p.characters) + " betű" : ""), 100 * p.minutes / longest))
+      : [small("Ebben az időszakban nem volt beszéd.")])));
+
+  const pi = card(title("Raspberry Pi"));
+  if (data.now.length) pi.append(row(...data.now.map(n => badge(n.label + ": " + units[n.unit](n.value)))));
+  const cell = (r, state) => r[state] ? [r[state].average, r[state].extreme].map(v => units[r.unit](v).replaceAll(" ", "\u00a0")).join(" / ") : "–";
+  const measured = data.periods.filter(p => p.machine.length).map(p => [p.label, Object.assign(
+    table(["Átlag / csúcs", "Pihenve", "Beszélgetés közben"], p.machine.map(r => [r.label, cell(r, "rest"), cell(r, "talk")])), {className: "narrow"})]);
+  if (measured.length) {
+    const [[label, latest], ...older] = measured;
+    pi.append(el("h3", "", label), latest,
+      small("Csúcs: a legnagyobb percnyi érték, a szabad memóriánál és a szabad helynél a legkisebb. A processzor egy mag százalékában értendő; a gépnek négy magja van."));
+    if (older.length) pi.append(fold(data.by === "day" ? "Korábbi napok" : "Korábbi hetek", ...older.map(([name, numbers]) => fold(name, numbers))));
+  } else pi.append(small("Még nincs mérés. Az első percek után itt lesznek a számok."));
+  view.append(pi);
 }
 
 // What an owner looks for first: how the robot speaks and which model thinks for it.
