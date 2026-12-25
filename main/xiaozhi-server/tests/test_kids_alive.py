@@ -2560,11 +2560,14 @@ def test_the_nearest_band_with_the_topic_wins_and_none_above_is_searched(fresh):
             assert relaxed == (near is None) and kids.fits(near or band, item), (topic, band["id"])
 
 
+@pytest.mark.parametrize("viewer", [False, True])
 @pytest.mark.parametrize("second, heard", [("😁 De jó neked!", "De jó neked!"), ("😁", None), (RuntimeError("down"), None)])
-def test_an_answer_without_words_is_asked_for_once_more(talk, second, heard):  # noqa: F811
+def test_an_answer_without_words_is_asked_for_once_more(talk, second, heard, viewer):  # noqa: F811
     from core.utils.self_talk import FALLBACK
 
-    real, _, _ = talk
+    real, b, _ = talk
+    if viewer:
+        b.subscribe()
     asked = []
 
     def answer(session, messages, functions=None, **more):

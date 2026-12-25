@@ -1995,11 +1995,11 @@ class ConnectionHandler:
             queue_llm_error()
             return None
 
+        self._asked = (current_sentence_id, messages, functions)  # for _words_after_none()
         if "board_show" in advertised_tools:
             return self._board_response(llm_responses, advertised_tools, response_message, queue_llm_error,
                                         depth, speaker, current_sentence_id)
 
-        self._asked = (current_sentence_id, messages, functions)  # for _words_after_none()
         # Keep the no-board stream and dispatch in sync with 065b053d.
         # Only unsolicited board_show calls need privacy and permission checks.
         tool_call_flag = False
