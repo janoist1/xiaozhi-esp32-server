@@ -3,7 +3,7 @@ owner: server
 seed: {portal: true}
 steps:
   - say: Kérek belépő számot!
-    expect: {model_calls: 0, reply: 'belépő számot\W+\d\d, \d\d, \d\d, \d\d, \d\d'}
+    expect: {model_calls: 0, reply: 'belépő számot\W+\d\d, \d\d(?!, \d)'}
   - say: Léptess ki mindenkit!
     expect: {model_calls: 0, reply: mindenkit kiléptettem, tools_not: .}
   - say: Mondd még egyszer a számot!

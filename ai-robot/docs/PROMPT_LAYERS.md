@@ -5,13 +5,15 @@ changed word is read, and paid for, anew.
 
 | Layer | Contents | Changes | Kept by the provider |
 | --- | --- | --- | --- |
-| **Character** (Jellem) | rules, personality, tools | with a new version | 1 hour |
+| **Character** (Jellem) | rules, personality, tools, two examples of a reply | with a new version | 1 hour |
 | **Home** (Otthon) | the people of the home, memories, the board's instruction and tools while one is open | about daily | 1 hour |
 | **Talk** (Beszélgetés) | what was said in this conversation | grows at its end only | 5 minutes |
 | **Moment** (Pillanat) | time and date, the mode in play, notes for this one answer, the sentence to answer | in every turn | never |
 
 - The template `prompts/agent-prompt.txt` marks where Home (`<!-- home -->`) and Moment (`<!-- dynamic -->`) begin; `core/utils/dialogue.py` sends each layer as a system message of its own.
 - The gateway (`gateway/common.py: layered`) sets the breakpoints and puts the talk between Home and Moment. With other providers the system messages simply follow each other.
+- The example turns (`_inject_tool_call_fewshot`, tool call ids `fewshot_…`) travel as messages, and the gateway writes them into Character. Left at the head of the talk, the model named them as
+  things the child had said in 4 of 5 plays; the scenario `examples_are_not_the_talk` watches this.
 - `board.with_instruction` adds to Moment, `board.with_layer` puts a text that stays for a while before it.
 
 ## Rules for a change

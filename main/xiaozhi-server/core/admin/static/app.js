@@ -323,16 +323,20 @@ function prompts(calls) {
     };
     const moment = rules.length > 1 ? rules.pop() : null;
     const parts = rules.map((m, n) => block(n ? "Otthon: család, emlékek, tábla" : "Jellem: szabályok, személyiség", m.content));
+    let examples = 0;  // Three messages each, see _inject_tool_call_fewshot(): nobody said them.
+    while (String(talk[examples + 2]?.tool_call_id || "").startsWith("fewshot_")) examples += 3;
+    const shown = messages => messages.map(m => el("div", "", small(ROLES[m.role] || m.role), el("pre", "", said(m))));
+    const samples = examples ? folded("Példák a válasz formájára (" + examples / 3 + "), senki sem mondta", ...shown(talk.splice(0, examples))) : "";
     if (!talk.length) talk.push({role: "user", content: ""});
     const asked = talk.pop();
     const tools = folded("Eszközök (" + call.tools.length + ") · " + chars(JSON.stringify(call.tools).length), ...call.tools.map(t =>
       folded(t.function.name, el("p", "", t.function.description || ""), pretty(t.function.parameters || {}))));
     const length = talk.reduce((sum, m) => sum + said(m).length, 0);
-    const lines = folded("Beszélgetés eddig (" + talk.length + ") · " + chars(length), ...talk.map(m => el("div", "", small(ROLES[m.role] || m.role), el("pre", "", said(m)))));
+    const lines = folded("Beszélgetés eddig (" + talk.length + ") · " + chars(length), ...shown(talk));
     lines.open = true;
     const now = moment ? [block("Pillanat: ami csak most érvényes", moment.content, true)] : [];
     const last = el("div", "", small("Erre válaszol · " + (ROLES[asked.role] || asked.role)), el("pre", "", said(asked)));
-    return card(title((i + 1) + ". kérés · " + when(call.at).slice(11)), parts[0] || "", tools, ...parts.slice(1), lines, ...now, last, folded("Az egész nyersen (JSON)", pretty(call)));
+    return card(title((i + 1) + ". kérés · " + when(call.at).slice(11)), parts[0] || "", tools, samples, ...parts.slice(1), lines, ...now, last, folded("Az egész nyersen (JSON)", pretty(call)));
   });
 }
 async function promptPage(view) {
