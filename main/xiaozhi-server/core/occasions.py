@@ -22,7 +22,7 @@ from core.kids import board_offer, listener as who, state
 from core.utils import humor, turn_record
 from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
 from core.utils.hu_normalize import day_words
-from core.utils.memory_digest import MONTHS, SHORT
+from core.utils.memory_fade import MONTHS, SHORT
 from core.utils.spoken_history import spoken_texts
 from core.utils.stop_phrases import fold
 from plugins_func.functions import family_core

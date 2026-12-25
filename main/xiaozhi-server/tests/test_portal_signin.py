@@ -19,7 +19,7 @@ from tests.test_portal import API, BASE, BOARD, GUARDS, config, cookie, link, lo
 
 PROXY = "192.0.2.7"
 WRONG = json.dumps({"error": routes.FAILED})
-PROTECTED = [("DELETE", "history"), ("PUT", "memories"), ("DELETE", "memories"), ("PUT", "children"), ("DELETE", "children"),
+PROTECTED = [("DELETE", "history"), ("PUT", "memories"), ("PUT", "memories/state"), ("DELETE", "memories"), ("PUT", "children"), ("DELETE", "children"),
              ("DELETE", "progress"), ("GET", "board"), ("GET", "board/qr"), ("POST", "board/create"), ("POST", "board/rotate")]
 
 
@@ -159,7 +159,7 @@ async def test_a_page_of_one_family_never_acts_on_another(home):
         for method, name, body in [*((m, n, {"confirm": "TÖRLÉS"}) for m, n in PROTECTED if m != "GET"), ("POST", "logout", {}), ("POST", "logout-all", {}),
                                    ("DELETE", "sessions", {"id": "x"}), ("POST", "history/search", {}), ("POST", "approve", approve)]:
             assert (await home.public.request(method, API + name, json=body, headers=headers)).status == 409, (name, wrong)
-        for name in others - {"overview", "history/search", "progress"}:
+        for name in others - {"overview", "history/search", "progress", "memories/state"}:
             assert (await home.public.get(API + name, headers=headers)).status == 409, (name, wrong)
         assert (await home.public.get(API + "overview", headers=headers)).status == (200 if wrong is None else 409)
     assert home.sessions.path.read_bytes() == before

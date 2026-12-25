@@ -41,7 +41,7 @@ function keepDrafts() {
     text.readOnly = true;
     text.rows = lines.length + 1;
     // With the robot's name: another family's page may be the next one here.
-    el("draftList").append(field(el("name").textContent + " · " + form.querySelector("h2").textContent, text));
+    el("draftList").append(field(el("name").textContent + " · " + (form.dataset.name || form.querySelector("h2").textContent), text));
   }
   if (forms.length) el("drafts").hidden = false;
   return forms.length > 0;
@@ -155,7 +155,7 @@ function purpose(method, path, data) {
   if (path === "history") return data.id ? "Beszélgetés törlése" :
     data.date ? "Egy nap beszélgetéseinek törlése" : "Összes beszélgetés törlése";
   return {
-    "PUT memories":"Emlék mentése", "DELETE memories":"Emlék törlése",
+    "PUT memories":"Emlék mentése", "DELETE memories":"Emlék törlése", "PUT memories/state":"Emlék módosítása",
     "PUT children":"Gyerekprofil mentése", "DELETE children":"Gyerekprofil törlése",
     "DELETE progress":"Gyakorlás törlése", "GET board":"Tábla megnyitása",
     "POST board/create":"Táblalink készítése", "POST board/rotate":"Új táblalink készítése"
@@ -425,22 +425,55 @@ function field(label, node) {
   return wrapper;
 }
 
-function memories(notes) {
+function folded(label, ...nodes) {
+  const node = make("details");
+  node.append(make("summary", label), ...nodes);
+  return node;
+}
+
+function memories({groups, notes, log}) {
   el("notes").replaceChildren();
-  if (!notes.length) el("notes").textContent = "Nincs mentett emlék.";
-  for (const note of notes) {
-    const form = make("form", null, "card");
-    const text = make("textarea", note.text);
-    text.required = true;
-    text.maxLength = 160;
-    const save = make("button", "Mentés", "primary");
-    form.append(make("h2", day(note.date)), field("Emlék szerkesztése", text),
-      box("actions", save, remove("Törlés", "Törlöd ezt az emléket?", "memories", {id:note.id})));
-    form.oninput = () => { form.edited = true; };
-    form.onsubmit = action(save, () =>
-      change("memories", "PUT", {id:note.id, text:text.value}, "Emlék mentve."));
-    el("notes").append(form);
+  if (!notes.length) el("notes").append(make("p", "Még nincs emlék. A nap beszélgetéseiből éjfél után készülnek."));
+  for (const [group, [name, hint]] of Object.entries(groups)) {
+    const cards = notes.filter(note => note.group === group).map(note => memory(note, group));
+    if (!cards.length) continue;
+    const list = box("two", ...cards);
+    el("notes").append(group === "silent" ? folded(name + " (" + cards.length + ")", make("p", hint), list) :
+      box("day", make("h2", name), make("p", hint)), ...(group === "silent" ? [] : [list]));
   }
+  if (log.length) el("notes").append(folded("Mikor rövidítette az emlékeit?",
+    ...log.map(entry => box("entry", make("small", entry.when), make("div", entry.text)))));
+}
+
+function memory(note, group) {
+  const marks = box("line", make("small", note.when));
+  if (note.pinned) marks.append(make("span", "Nem felejti el", "tag"));
+  if (group !== "silent" && !(note.pinned && note.used)) marks.append(make("span", note.used ? "Eszébe juthat" : "Most nem jut eszébe", note.used ? "tag" : "tag pale"));
+  const card = box("card memory", marks, make("div", note.text));
+  if (note.note) card.append(make("small", note.note));
+  const mark = (label, action, message) => button(label, () => change("memories/state", "PUT", {id:note.id, action}, message));
+  if (note.sources.length) card.append(folded("Ebből lett (" + note.sources.length + ")",
+    ...note.sources.map(source => box("entry", make("small", source.date), make("div", source.text))),
+    button("Eredetik visszaállítása", () => {
+      if (confirm("A rövid emlék helyett újra az eredetiek lesznek meg. Ezeket már nem rövidíti le. Folytatod?"))
+        return change("memories/state", "PUT", {id:note.id, action:"restore"}, "Az eredetik visszakerültek.");
+    })));
+  const form = make("form");
+  form.dataset.name = "Emlék";
+  const text = make("textarea", note.text);
+  text.required = true;
+  text.maxLength = 160;
+  const save = make("button", "Mentés", "primary");
+  form.append(field("Emlék szerkesztése", text), box("actions", save,
+    ...(group === "silent" ? [mark("Hozza szóba újra", "back", "Újra szóba hozhatja.")] :
+      [note.pinned ? mark("Halványulhat", "unpin", "Idővel halványulhat.") : mark("Ne felejtse el", "pin", "Nem felejti el."),
+        mark("Felejtse el", "quiet", "Többé nem hozza szóba.")]),
+    remove("Törlés", note.sources.length ? "Törlöd ezt az emléket és azokat is, amelyekből készült? Nem hozható vissza." :
+      "Törlöd ezt az emléket? Nem hozható vissza.", "memories", {id:note.id})));
+  form.oninput = () => { form.edited = true; };
+  form.onsubmit = action(save, () => change("memories", "PUT", {id:note.id, text:text.value}, "Emlék mentve."));
+  card.append(folded("Módosítás", form));
+  return card;
 }
 
 function choice(items, selected) {

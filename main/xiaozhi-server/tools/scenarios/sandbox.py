@@ -79,6 +79,9 @@ class Sandbox:
             day = self.now.date().isoformat()
             members = [{"source": "introduced", "facts": [], "heard": [], "updated": day, "age_set": day, **m} for m in seed["family"]]
             self._json("family.json", {"households": {"home": {"members": members}}})
+        if seed.get("memories"):
+            notes = [{"id": str(n), "importance": 2, "open": False, "edited": False, **m, "date": str(m["date"])} for n, m in enumerate(seed["memories"])]
+            self._json("memories.json", {"households": {"home": {"notes": notes, "digested_days": []}}})
         for kind, wanted in (seed.get("next") or {}).items():
             self._json("humor.json" if kind == "riddles" else "kids_played.json", {DEVICE: {kind: used_up(kind, wanted)}})
 

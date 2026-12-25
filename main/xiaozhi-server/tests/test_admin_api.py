@@ -209,6 +209,12 @@ def test_archived_search_and_memory_roundtrip(services):
         body = dict(target, id=note["id"], text="Túra.", importance=3)
         assert (await client.put("/api/memories", headers=GUARD, json=body)).status == 200
         assert services.memories.list()["home"]["notes"][0]["edited"]
+        assert (await client.put("/api/memories/state", headers=GUARD, json=dict(body, action="pin"))).status == 200
+        assert (await client.put("/api/memories/state", json=dict(body, action="pin"))).status == 403
+        page = (await client.json("/api/memories"))["home"]
+        assert page["notes"][0]["pinned"] and page["closed"] == [day]
+        response = await client.post("/api/memories/fade", headers=GUARD, json=dict(household="home"))
+        assert json.loads(response.text)["result"] == "nothing"
         assert (await client.delete("/api/memories", headers=GUARD, json=body)).status == 200
         assert (await client.post("/api/memories/reset", headers=GUARD, json=target)).status == 200
         assert services.memories.list()["home"]["digested_days"] == []

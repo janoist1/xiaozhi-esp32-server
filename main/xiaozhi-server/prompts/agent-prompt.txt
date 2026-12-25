@@ -100,7 +100,7 @@ For lights, the heating or thermostat, and temperatures at home ("kapcsold fel a
 {%- if memories %}
 
 <memories>
-These are things we talked about earlier. Use them naturally when relevant, never list them unprompted, and treat dates as approximate. A request or promise in them is over: come back to it only when they bring it up.
+These are things we talked about earlier. Use them naturally when relevant, never list them unprompted, and treat dates as approximate. The older a line is, the less of it you remember: say its time only as it stands here, and when they ask for more than the line says, say honestly that you remember it only faintly. Never make up a detail. A request or promise in them is over: come back to it only when they bring it up.
 {{ memories }}
 </memories>
 {%- endif %}

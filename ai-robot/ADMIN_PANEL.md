@@ -139,9 +139,9 @@ Paths are relative to `main/xiaozhi-server`. The add-on maps `data/` to persiste
   12,000 characters of recent user and robot text, and tool names. This may send
   family information to an external provider. Disable memories to stop automatic
   summaries and prompt injection. Model failures are retried on the next run.
-  Up to eight short Hungarian notes per day are kept. Higher importance and newer
-  notes get space first. Older dates become less precise in the next conversation.
-  Reset and re-summarization preserve manual edits. Deleting history leaves existing
+  Up to eight short Hungarian notes per day are kept. How they fade, are condensed at
+  night and are deleted: [docs/MEMORIES.md](docs/MEMORIES.md).
+  Reset and re-summarization preserve what a person has touched. Deleting history leaves existing
   notes and family entries intact. Delete those separately if needed.
 * `data/family.json` is the family tool's atomic store. Its existing override is
   `plugins.family_memory.file` or `FAMILY_MEMORY_FILE`. The limits are 24 members,

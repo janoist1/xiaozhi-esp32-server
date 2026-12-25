@@ -7,30 +7,22 @@ import pytest
 from jinja2 import Template
 
 from core.utils.history_store import HistoryStore
-from core.utils.memory_digest import MemoryDigest, date_label, render
+from core.utils.memory_digest import MemoryDigest
+from core.utils.memory_fade import render
 from tests.ai_robot_paths import ROOT, load_module
 
 
 TODAY = date(2026, 12, 20)
 
 
-@pytest.mark.parametrize("day,expected", [
-    ("2026-12-20", "ma"), ("2026-12-19", "tegnap"), ("2026-12-15", "kedden (dec. 15.)"),
-    ("2026-12-03", "dec. 3."), ("2026-11-02", "november elején"),
-    ("2026-11-12", "november közepén"), ("2026-10-25", "október végén"),
-    ("2026-07-12", "2026 nyarán"), ("2025-12-01", "2025 telén"),
-])
-def test_labels(day, expected):
-    assert date_label(day, TODAY) == expected
-
-
 def test_budget_order_and_template():
-    notes = [dict(date="2026-12-19", importance=1, text="Régi"),
-             dict(date="2026-12-20", importance=1, text="Friss"),
-             dict(date="2026-10-02", importance=3, text="Fontos")]
-    expected = "- ma: Friss\n- október elején: Fontos"
-    assert render(notes, len(expected), TODAY) == expected
-    assert render(notes, 2, TODAY) == ""
+    entry = dict(notes=[dict(id="1", date="2026-12-19", importance=1, text="Régi"),
+                        dict(id="2", date="2026-12-20", importance=2, text="Friss"),
+                        dict(id="3", date="2026-10-02", importance=3, text="Fontos")])
+    expected = "- ma: Friss\n- tegnap: Régi"
+    assert render(entry, len(expected), TODAY) == expected
+    assert render(entry, 1500, TODAY) == expected + "\n- még ősszel: Fontos"
+    assert render(entry, 2, TODAY) == ""
     template = Template((ROOT / "prompts/agent-prompt.txt").read_text(encoding="utf-8"))
     assert "<memories>" not in template.render(memories="")
     rendered = template.render(memories=expected)
@@ -170,12 +162,12 @@ def test_digest_today_partial(digest):
 
 def test_unfinished_requests_run_out():
     def note(text, day, **more):
-        return dict(text=text, importance=2, date=day, edited=False, **more)
+        return dict(id=text, text=text, importance=2, date=day, edited=False, **more)
     today = date(2026, 12, 26)
     notes = [note("Viola gyémántot kért a táskájára.", "2026-12-24", open=True), note("Peti új mesét kért.", "2026-12-25", open=True),
              note("Robi megígérte a hullámot.", "2026-12-24"), note("Együtt ünnepeltek.", "2026-12-24", open=False),
              note("Robi megígérte, hogy segít.", "2026-12-24", open=False), dict(note("Robi ígérete: marad.", "2026-12-20"), edited=True)]
-    shown = render(notes, today=today)
+    shown = render(dict(notes=notes), today=today)
     assert "gyémánt" not in shown and "hullám" not in shown
     assert all(text in shown for text in ("új mesét", "ünnepeltek", "segít", "marad"))
     assert len(notes) == 6  # Nothing is deleted.

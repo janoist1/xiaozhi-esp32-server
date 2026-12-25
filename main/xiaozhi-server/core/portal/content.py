@@ -137,18 +137,15 @@ def usage(service, scope, _):
 
 
 def memories(service, scope, _):
-    notes = service.memories.list().get(scope.household, {}).get("notes", [])
-    return [dict(id=n["id"], date=n["date"], text=n["text"]) for n in reversed(notes)]
+    return service.memories.page(scope.household)
 
 
 def update_memory(service, scope, body):
-    with service.memories.lock:
-        notes = service.memories.list().get(scope.household, {}).get("notes", [])
-        note = next((n for n in notes if n["id"] == body["id"]), None)
-        if not note:
-            raise KeyError()
-        service.memory("PUT", dict(household=scope.household, id=note["id"], date=note["date"],
-                                   importance=note["importance"], text=body["text"]))
+    service.memory("PUT", dict(household=scope.household, id=body["id"], text=body["text"]))
+
+
+def mark_memory(service, scope, body):
+    service.memory("state", dict(household=scope.household, id=body["id"], action=body["action"]))
 
 
 def delete_memory(service, scope, body):
@@ -191,6 +188,7 @@ ACTIONS = {
     ("DELETE", "history"): delete_history,
     ("GET", "memories"): memories,
     ("PUT", "memories"): update_memory,
+    ("PUT", "memories/state"): mark_memory,
     ("DELETE", "memories"): delete_memory,
     ("GET", "children"): children,
     ("PUT", "children"): save_child,

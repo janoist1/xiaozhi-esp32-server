@@ -27,7 +27,7 @@ says "Szülői belépés". Design, limits and what is left open: [PORTAL_SIGNIN.
 The owner's one-time link or QR code in the private panel still works for 10 minutes, with the same session. Share it only with the household. Removing or reassigning the robot ends access.
 Rotate a shared board link separately on **Tábla**.
 
-The portal uses existing history, memories and learning stores. Turn totals reflect saved conversations, excluding wake events. Speech time and AI calls come from usage counters. Spoken character counts are left out until the metrics carry the household. A dash means no data.
+The portal uses existing history, memories and learning stores. **Emlékek** shows how the memories fade ([MEMORIES.md](MEMORIES.md)). Turn totals reflect saved conversations, excluding wake events. Speech time and AI calls come from usage counters. Spoken character counts are left out until the metrics carry the household. A dash means no data.
 
 Protect `data/admin/portal.json`. It holds the family codes, hashes of tokens and PINs, and assignment metadata. If damaged, access stops. Stop the server, remove the damaged file and restart: every robot gets a new family code. Do not restore an older file, its sessions could be valid again. A file of the version before is read as "nobody is signed in".
 

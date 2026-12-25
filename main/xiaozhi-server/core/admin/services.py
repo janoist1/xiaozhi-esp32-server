@@ -37,6 +37,7 @@ class Services:
         self.history = HistoryStore(config, self.devices)
         try:
             self.memories = MemoryDigest(config, self.history, path=store_path(config, "memories.json"), scope=scope)
+            self.memories.busy = lambda: any(row["state"] == "talking" for row in self.devices.view().values())
             self.family = self.memories.family
             if self.history.voice_archive:
                 from core.voiceid.service import VoiceService
@@ -184,8 +185,17 @@ class Services:
             self.memories.digest(household, body["date"], force=True)
         elif action == "today":
             self.memories.digest(household, date.today().isoformat(), force=True, partial=True)
+        elif action == "fade":
+            return self.memories.fade(household, force=True)
+        elif action == "state":
+            self.memories.mark(household, body["id"], body["action"])
         else:
             self.memories.change(household, body["id"], body if action == "PUT" else None)
+
+    def memory_pages(self):
+        entries = self.memories.list()
+        return {h: dict(self.memories.page(h), digested_days=entries.get(h, {}).get("digested_days", []), closed=list(entries.get(h, {}).get("closed", {})))
+                for h in dict.fromkeys([*self.families(), *entries])}
 
 
 def household_name(body):

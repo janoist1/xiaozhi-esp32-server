@@ -390,46 +390,84 @@ function householdPicker(view, names, draw) {
 }
 
 async function memories(view) {
-  const [all, days, families, info] = await Promise.all([api("memories"), api("days"), api("family"), api("overview")]);
-  const names = [...new Set([...Object.keys(families), ...days.flatMap(day => day.households)])];
-  householdPicker(view, names, (content, household) => {
-    const data = all[household] || {notes: [], digested_days: []};
-    const options = days.filter(d => d.households.includes(household) && d.date < info.today)
-      .map(d => [d.date, d.date + (data.digested_days.includes(d.date) ? " · kész" : "")]);
-    if (options.length) {
-      const date = select(options);
-      const run = button("Újra összefoglal", async () => {
-        if (!confirm("A gépi emlékek helyére új összefoglaló készül. A kézi módosítások megmaradnak. Folytatod?")) return;
-        statusLine.textContent = "Összefoglalás folyamatban…";
-        await change("memories/digest", "POST", {household, date: date.value});
-      }, "primary");
-      content.append(el("div", "filters", field("Lezárt nap", date), run, button("Alaphelyzet", () => {
-        if (confirm("Törlöd a nap gépi emlékeit? Mikrobi a következő feldolgozáskor újra összefoglalja."))
-          return change("memories/reset", "POST", {household, date: date.value});
-      })));
+  const [all, days, info] = await Promise.all([api("memories"), api("days"), api("overview")]);
+  householdPicker(view, Object.keys(all), (content, household) => {
+    const data = all[household];
+    content.append(small("Mikrobi úgy emlékszik, mint egy ember: a friss dolgokra részletesen, a régiekből csak a lényeg marad meg."));
+    if (!data.notes.length) content.append(small("Még nincs emlék. A nap beszélgetéseiből éjfél után készülnek."));
+    for (const [group, [name, hint]] of Object.entries(data.groups)) {
+      const notes = data.notes.filter(note => note.group === group);
+      if (!notes.length) continue;
+      const cards = notes.map(note => memory(household, note, group));
+      content.append(group === "silent" ? folded(name + " (" + notes.length + ")", small(hint), ...cards) :
+        el("div", "stack", el("div", "", title(name), small(hint)), ...cards));
     }
-    // Today so far: not marked done, so after midnight the whole day is summarized again.
-    if (days.some(d => d.date === info.today && d.households.includes(household))) {
-      content.append(el("div", "filters", button("Összefoglalás most (mai nap)", async () => {
-        if (!confirm("Összefoglalom a mai beszélgetéseket. Éjfél után a teljes napból újra elkészül, a kézi módosítások megmaradnak. Folytatod?")) return;
-        statusLine.textContent = "Összefoglalás folyamatban…";
-        await change("memories/today", "POST", {household});
-      }, "primary")));
-    }
-    if (!data.notes.length) content.append(small(
-      "Még nincs emlék. A nap beszélgetéseiből éjfél után, az első óránkénti feldolgozáskor készülnek el."));
-    for (const note of data.notes.sort((a, b) => b.date.localeCompare(a.date))) {
-      const text = Object.assign(el("textarea"), {value: note.text, maxLength: 160});
-      const date = input("date", note.date, {max: info.today});
-      const importance = select([[1, "1 · Alacsony"], [2, "2 · Közepes"], [3, "3 · Magas"]], note.importance);
-      const target = {household, id: note.id};
-      content.append(card(row(field("Dátum", date), field("Fontosság", importance)),
-        field(note.edited ? "Emlék · szerkesztve" : "Emlék", text),
-        row(button("Mentés", () => change("memories", "PUT", {...target, text: text.value,
-          date: date.value, importance: Number(importance.value)}), "primary"),
-        remove("Törlés", "Törlöd ezt az emléket?", "memories", target))));
-    }
+    content.append(folded("Mikor rövidítette az emlékeit?", ...data.log.map(entry => el("div", "", small(entry.when), el("div", "", entry.text))),
+      ...(data.log.length ? [] : [small("Még nem volt ilyen éjszaka.")])));
+    content.append(memoryWork(household, data, days, info));
   });
+}
+const folded = (label, ...items) => el("details", "folded", el("summary", "", label), el("div", "stack", ...items));
+
+function memory(household, note, group) {
+  const target = {household, id: note.id};
+  const mark = (label, action) => button(label, () => change("memories/state", "PUT", {...target, action}));
+  const text = Object.assign(el("textarea"), {value: note.text, maxLength: 160});
+  const marks = row(small(note.when));
+  if (group !== "silent" && !(note.pinned && note.used)) marks.append(badge(note.used ? "Eszébe juthat" : "Most nem jut eszébe", !note.used));
+  if (note.pinned) marks.append(badge("Nem felejti el"));
+  const box = card(marks, el("div", "", note.text));
+  if (note.note) box.append(small(note.note));
+  if (note.sources.length) box.append(folded("Ebből lett (" + note.sources.length + ")",
+    ...note.sources.map(source => el("div", "", small(source.date), el("div", "", source.text))),
+    row(button("Eredetik visszaállítása", () => {
+      if (confirm("A rövid emlék helyett újra az eredetiek lesznek meg. Ezeket már nem rövidíti le. Folytatod?"))
+        return change("memories/state", "PUT", {...target, action: "restore"});
+    }))));
+  box.append(folded("Módosítás", field("Emlék", text),
+    row(button("Mentés", () => change("memories", "PUT", {...target, text: text.value}), "primary"),
+      ...(group === "silent" ? [mark("Hozza szóba újra", "back")] :
+        [note.pinned ? mark("Halványulhat", "unpin") : mark("Ne felejtse el", "pin"), mark("Felejtse el", "quiet")]),
+      remove("Törlés", note.sources.length ? "Törlöd ezt az emléket és azokat is, amelyekből készült? Nem hozható vissza." :
+        "Törlöd ezt az emléket? Nem hozható vissza.", "memories", target))));
+  return box;
+}
+
+function memoryWork(household, data, days, info) {
+  const work = folded("Karbantartás", small("Éjfél után mindez magától megtörténik."));
+  const box = work.lastChild;
+  const answers = {nothing: "Most nincs mit rövidíteni.", busy: "Mikrobi éppen beszélget, próbáld később!", off: "Az emlékek ki vannak kapcsolva.",
+    waiting: "Előbb az elmúlt napok összefoglalója kell.", failed: "Nem sikerült, minden megmaradt."};
+  const now = button("Régi emlékek rövidítése most", async () => {
+    statusLine.textContent = "Rövidítés folyamatban…";
+    const {result} = await api("memories/fade", "POST", {household});
+    await refresh();
+    statusLine.textContent = answers[result] || "";
+  }, "primary");
+  box.append(row(now));
+  // Today so far: not marked done, so after midnight the whole day is summarized again.
+  if (days.some(d => d.date === info.today && d.households.includes(household))) {
+    box.append(row(button("A mai nap összefoglalása most", async () => {
+      if (!confirm("Összefoglalom a mai beszélgetéseket. Éjfél után a teljes napból újra elkészül, amihez hozzányúltál, megmarad. Folytatod?")) return;
+      statusLine.textContent = "Összefoglalás folyamatban…";
+      await change("memories/today", "POST", {household});
+    })));
+  }
+  // A day with a deleted or corrected memory is not read again.
+  const options = days.filter(d => d.households.includes(household) && d.date < info.today && !data.closed.includes(d.date))
+    .map(d => [d.date, d.date + (data.digested_days.includes(d.date) ? " · kész" : "")]);
+  if (options.length) {
+    const date = select(options);
+    box.append(row(field("Lezárt nap", date), button("Újra összefoglal", async () => {
+      if (!confirm("A gépi emlékek helyére új összefoglaló készül. Amihez hozzányúltál, megmarad. Folytatod?")) return;
+      statusLine.textContent = "Összefoglalás folyamatban…";
+      await change("memories/digest", "POST", {household, date: date.value});
+    }), button("Alaphelyzet", () => {
+      if (confirm("Törlöd a nap gépi emlékeit? Mikrobi a következő feldolgozáskor újra összefoglalja."))
+        return change("memories/reset", "POST", {household, date: date.value});
+    })));
+  }
+  return work;
 }
 
 async function family(view) {
