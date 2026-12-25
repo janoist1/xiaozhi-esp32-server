@@ -99,7 +99,7 @@ def test_off_is_the_same_request_letter_by_letter(talk):
             settle(talk)
         return [json.dumps(call, ensure_ascii=False) for call in talk.llm.calls]
 
-    with patch.object(llm_request, "thread_adapter", NS(block=lambda *_: "")):  # as if there were no such module
+    with patch.object(llm_request, "thread_adapter", NS(block=lambda *_: "", may_be_quiet=lambda *_: False)):  # as if there were no such module
         before = requests()
     assert len(before) == 2
     for mode in ("off", "watch"):
@@ -274,3 +274,28 @@ def test_a_damaged_file_means_off():
         Path(thread_settings.PATH).write_text(text)
         thread_settings.reset_cache()
         assert thread_settings.mode() == "off"
+
+
+# --- Others talk to each other -------------------------------------------------------------------------------------------
+
+OTHERS = notes.Note(aside=True, others=2)
+TALK = "És akkor mondtam neki, hogy ezt így nem lehet, vigye el szombaton."
+
+
+@pytest.mark.parametrize("text, mode, quiet", [(TALK, "on", True), (TALK, "watch", False), (TALK, "off", False), ("Aha. Robi, hány lába van egy póknak? Jó, hagyd.", "on", False),
+                                               ("Mik Robi, hogy áll a varázslás?", "on", False), ("Mikrobival beszélgetek.", "on", True)])
+def test_he_may_be_quiet_only_when_nobody_says_his_name(talk, text, mode, quiet):
+    thread_settings.store(mode)
+    talk.thread_note = holding(OTHERS)
+    play(talk, text)
+    assert thread_adapter.may_be_quiet(talk, "parent") is quiet and not thread_adapter.may_be_quiet(talk, "other") and not thread_adapter.may_be_quiet(talk, "")
+    assert (f"reply with {notes.QUIET_MARK} alone" in last_request(talk)) is quiet
+    settle(talk)
+
+
+def test_in_a_game_he_always_answers(talk):
+    thread_settings.store("on")
+    talk.thread_note = holding(OTHERS)
+    assert "reply with" in thread_adapter.block(talk, "parent", TALK) and thread_adapter.may_be_quiet(talk, "parent")
+    talk.story_active = True
+    assert thread_adapter.block(talk, "parent", TALK) == "" and not thread_adapter.may_be_quiet(talk, "parent")

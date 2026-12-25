@@ -2799,7 +2799,11 @@ class ConnectionHandler:
         if self._turn_cancelled(current_sentence_id):
             return True
         if not any(c.isalnum() for c in "".join(response_message)):
-            if not self._say_judged(current_sentence_id) and depth == 0 and not acted and not self.tts.get_tts_text(current_sentence_id):
+            if depth == 0 and not acted and thread_adapter.may_be_quiet(self, current_sentence_id):
+                self.logger.bind(tag=TAG).info("Others are talking: no reply")
+                turn_record.flag(self, current_sentence_id, "quiet")
+                response_message[:] = [thread_adapter.QUIET_MARK]
+            elif not self._say_judged(current_sentence_id) and depth == 0 and not acted and not self.tts.get_tts_text(current_sentence_id):
                 # A rare answer without a word and without an error. Silence would leave the child waiting.
                 self.logger.bind(tag=TAG).warning("The model answered without a word")
                 text = self._words_after_none(current_sentence_id)

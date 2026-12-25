@@ -11,7 +11,7 @@ from core import voiceid
 from core.portal import voice as portal_voice  # ai-robot
 from core.utils import humor, turn_record  # ai-robot: local turn observation
 from core.utils.dialogue import Message
-from core.utils.exit_phrases import is_exit_phrase, is_greeting_only
+from core.utils.exit_phrases import is_exit_phrase, is_greeting_only, is_sleep_order
 from core.providers.tts.dto.dto import ContentType
 from core.handle.helloHandle import checkWakeupWords
 from plugins_func.register import Action, ActionResponse
@@ -41,7 +41,7 @@ async def handle_user_intent(conn: "ConnectionHandler", text, speaker=None):
     # Match Hungarian before remove_punctuation_and_length removes word boundaries.
     if (
         conn.config.get("exit_phrase_fallback", True)
-        and is_exit_phrase(text)
+        and (is_exit_phrase(text) or is_sleep_order(text))
         and not (is_greeting_only(text) and not _has_user_turn(conn))
     ):
         humor.retire(conn)

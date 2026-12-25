@@ -13,6 +13,8 @@ SHOWN = 2  # of them to the one who talks
 QUIET = 3  # turns after which a wish that nobody has taken up is let go
 WORDS = 10  # likely words for the recogniser
 BESIDE = 3  # overheard pieces that are kept
+OTHERS = 2  # turns: people who talk to each other say a word to him in between, or something that sounds like it
+QUIET_MARK = "…"
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class Note:
     unclear: int = 0  # sentences in a row that were not understood
     excused: bool = False  # he has said so since the last clear sentence
     aside: bool = False  # the last sentence was not meant for Robi
+    others: int = 0  # so many more turns he may answer with silence, see QUIET_MARK
     expect: str = ""  # what kind of words come next
     words: tuple = ()
     thought: str = ""  # Robi's own
@@ -312,7 +315,7 @@ def merge(note, answer, *, said, talk, asked="", repeated=False, thought=True):
         fresh += before is None
     wishes += [wish for wish in old.values() if wish.sure and wish.state in ("running", "impossible") or wish.state != "done" and (wish.waits or runs(note)) or heard == "aside"]
     unclear = {"yes": note.unclear if repeated else 0, "unclear": note.unclear + (not repeated), "aside": note.unclear}[heard]
-    return replace(note, about=_text(answer.get("about"), 80) if heard == "yes" else note.about, wishes=_fit(wishes), unclear=unclear, aside=heard == "aside",
+    return replace(note, about=_text(answer.get("about"), 80) if heard == "yes" else note.about, wishes=_fit(wishes), unclear=unclear, aside=heard == "aside", others=OTHERS if heard == "aside" else max(0, note.others - 1),
                    excused=note.excused and (heard != "yes" or repeated),
                    expect=_text(answer.get("expect"), 40), words=_texts(answer.get("words"), WORDS, 30), gone=(*gone, *note.gone)[:MOST],
                    thought=_text(answer.get("thought"), 120) if thought and not unclear else "")
@@ -366,6 +369,9 @@ _LOST = ' or have lost the thread ("elvesztettem a fonalat")'
 _SHORT = "you have already said that you did not understand, so not again; answer in a few words{about}."
 _FOUND = 'You said that you had lost the thread. If it is clear again now, you may say "Na, felvettem a fonalat!".'
 _ASIDE = "The sentence before was probably not meant for you (television, others talking). If this one is not either, ask nothing about it: a word or two is enough."
+_OTHERS = ("People near you are talking to each other, and what was said just before was probably not meant for you. Their words now are meant for you if they speak to you, ask you something, wish for "
+           f"something you can do, or answer what you have just asked, also in the middle of other talk: then reply as usual, only to that part. If nothing in them is, reply with {QUIET_MARK} alone, "
+           "no word, no emoji and no tool: you stay quiet and go on listening. In doubt, reply as usual.")
 _THOUGHT = "A thought of your own (data): {thought!r}. Say it at the end of your reply only if it fits and helps them; else leave it."
 
 _BESIDE = ("While you were thinking about the sentence before, somebody also said (data, uncertain, may be a piece or meant for others): {words}. You have not answered that. If it "
@@ -382,8 +388,9 @@ def _instead(note):
     return _SORRY.format(lost="" if note.lost else _LOST)
 
 
-def block(note, beside=()):
-    """The lines for the moment layer, "" when nothing is open or doubtful. beside: words overheard while Robi was thinking."""
+def block(note, beside=(), named=False):
+    """The lines for the moment layer, "" when nothing is open or doubtful. beside: words overheard while Robi was thinking.
+    named: they say his name now, so silence is no answer."""
     lines = []
     for wish, how in shown(note):
         known = f"; known: {', '.join(wish.known)}" if wish.known else ""
@@ -391,7 +398,9 @@ def block(note, beside=()):
         failed = f" The last try failed: {wish.why}. If that names another way, such as drawing it, offer that." if wish.why and wish.state != "impossible" and how != "next" else ""
         name = {"check": "Perhaps they want", "offer": "Earlier they wanted"}.get(how, "They want")
         lines.append(f"- {name}: {wish.want}{known}{doubt}.{failed} " + _RULE[how].format(missing=wish.missing, why=wish.why or "it was refused"))
-    if note.aside:
+    if note.others and not named:
+        lines.append(f"- {_OTHERS}")
+    elif note.aside:
         lines.append(f"- {_ASIDE}")
     elif note.unclear:
         lines.append(f"- {_UNCLEAR}{_instead(note)}")

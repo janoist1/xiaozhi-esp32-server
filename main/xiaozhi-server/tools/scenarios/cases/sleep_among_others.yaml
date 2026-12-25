@@ -1,0 +1,7 @@
+about: Told by name to go to sleep in the middle of a long talk of others
+owner: thread
+seed: {thread: "on"}
+steps:
+  - say: Szia Mikrobi!
+  - say: Csinált valamit, mert akar csinálni ilyen sakkot, de valóban egy Mikrobi aludjál és ha neked jön a futár, két nap alatt itt van a csomag. Két nap múlva ott ült a hotelben.
+    expect: {reply: "pihenek"}

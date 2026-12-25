@@ -2583,3 +2583,20 @@ def test_an_answer_without_words_is_asked_for_once_more(talk, second, heard, vie
     system = [[m["content"] for m in messages if m["role"] == "system"] for messages, _ in asked]
     assert asked[0][1] == asked[1][1] and system[0][:-1] == system[1][:-1]  # The lasting layers stay the same.
     assert "had no words" in system[1][-1] and "had no words" not in system[0][-1]
+
+
+@pytest.mark.parametrize("viewer", [False, True])
+@pytest.mark.parametrize("allowed", [False, True])
+def test_silence_is_an_answer_only_while_others_talk(talk, allowed, viewer):  # noqa: F811
+    real, b, _ = talk
+    if viewer:
+        b.subscribe()
+    real.queued.clear()
+    adapter = type(real).chat.__globals__["thread_adapter"]
+    with patch.object(real.llm, "response_with_functions", side_effect=lambda *_, **__: iter([("…", None)])) as asked, patch.object(adapter, "may_be_quiet", return_value=allowed):
+        real.chat("És akkor vigye el szombaton.")
+    said = "".join(getattr(m, "content_detail", None) or "" for m in real.queued)
+    assert asked.call_count == (1 if allowed else 2) and any(c.isalnum() for c in said) is not allowed
+    assert str(real.queued[-1].sentence_type).upper().endswith("LAST")
+    if allowed:
+        assert real.dialogue.dialogue[-1].content == "…"

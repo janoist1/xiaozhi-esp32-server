@@ -107,6 +107,10 @@ def test_only_a_clear_request_is_playful(query, active):
     assert fire(player(story_active=active), query) in lines.catalog()["filler"]
 
 
+def test_no_phrase_while_others_talk_to_each_other():
+    assert fire(player(thread_quiet="s"), "Vigye el szombaton.") is None and fire(player(thread_quiet="older"), "Miért kék az ég?")
+
+
 def test_no_phrase_twice_then_silence():
     here = player()
     said = [fire(here) for _ in range(6)]

@@ -21,7 +21,7 @@ import re
 import threading
 import time
 
-from core import board, direct, turn_settings
+from core import board, direct, thread_adapter, turn_settings
 from core.kids import lines, modes, state
 from core.utils import humor, spoken_history, thinking_look, turn_record  # ai-robot: local turn observation
 from core.utils.stop_phrases import fold
@@ -220,6 +220,8 @@ def _fire(conn, st):
         key = "filler.look"
     elif st["acted"]:
         key = "filler.done" if st["sure"] else None  # Silence is better than a wrong phrase.
+    elif thread_adapter.may_be_quiet(conn, st["sid"]):
+        key = None  # Perhaps nobody has asked him anything.
     else:
         key = _moment(conn, st["query"], st["tale_goes_on"])
     if key is None:

@@ -99,7 +99,16 @@ def test_a_second_wish_does_not_push_out_the_one_being_made():
 def test_a_television_wishes_for_nothing_and_takes_nothing_away():
     note = merge(notes.Note(wishes=(ASKED,)), kept("aside", dict(want="új híd")))
     assert note.wishes == (ASKED,) and note.aside and note.unclear == 0
-    assert "ask nothing about it" in notes.block(note)
+    assert "ask nothing about it" in notes.block(note, named=True)
+
+
+def test_while_others_talk_silence_is_an_answer_for_two_more_turns():
+    note, quiet = merge(notes.Note(), kept("aside")), []
+    for heard in ("yes", "aside", "yes", "unclear", "yes"):
+        quiet.append(f"reply with {notes.QUIET_MARK} alone" in notes.block(note))
+        assert "reply with" not in notes.block(note, named=True)  # Somebody says his name.
+        note = merge(note, kept(heard))
+    assert quiet == [True, True, True, True, False] and notes.load(notes.data(note)) == note
 
 
 def test_never_say_it_again_twice():

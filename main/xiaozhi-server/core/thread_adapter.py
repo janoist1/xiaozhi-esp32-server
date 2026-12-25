@@ -14,6 +14,7 @@ from core.agent_policy import isolated
 from core.kids import state
 from core.providers.asr import turn_end
 from core.thread_note import Thread
+from core.thread_note.note import QUIET_MARK, fold
 from core.thread_note.thread import PICKED_UP
 from core.utils import llm_select, turn_record
 from core.utils.humor import _transcript
@@ -21,6 +22,7 @@ from core.utils.humor import _transcript
 log = logging.getLogger(__name__)
 SPARE = 40  # calls that must be left under the household's limit
 LINE = 300  # characters of the talk that the keeper reads from each sentence
+_NAME = re.compile(r"\b(?:mik ?)?robi\b")
 _left = {}  # (scope, device) -> (what Thread.leave() gave, when)
 _lock = threading.Lock()
 
@@ -62,18 +64,26 @@ def _elsewhere(conn):
 
 
 @_quietly("")
-def block(conn, sid):
-    """For the moment layer of the request. sid: "" for a request that is made early."""
+def block(conn, sid, said=""):
+    """For the moment layer of the request. sid: "" for a request that is made early. said: the child's words."""
+    conn.thread_quiet = None
     if _elsewhere(conn):
         return ""
     mode = thread_settings.mode()
-    view = _of(conn).view(sent=bool(sid))
+    view = _of(conn).view(sent=bool(sid), named=bool(_NAME.search(fold(_transcript(said) or ""))))
     if sid:
         late, conn.thread_late = getattr(conn, "thread_late", None) or [], []
         turn_record.thread(conn, sid, {"mode": mode, "note": view.note, "text": view.block, "ms": late})
         if view.block and mode == "watch":
             log.info("thread note, only watched: %s", ", ".join(view.decisions) or "a remark")
+    if view.quiet and sid and mode == "on":
+        conn.thread_quiet = sid
     return view.block if mode == "on" else ""
+
+
+def may_be_quiet(conn, sid):
+    """Whether silence is an answer in this turn: others talk to each other near the robot."""
+    return bool(sid) and getattr(conn, "thread_quiet", None) == sid
 
 
 @_quietly("")

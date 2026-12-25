@@ -41,6 +41,17 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", _fold_accents(text.lower())))
 
 
+# In the middle of other talk only with his name beside it: "... és szóval, Mikrobi, aludjál, és ha jön ...". "Robi, ne aludj!" and "Alszol, Robi?" do not match.
+_ORDER = r"(?:aludj(?:al)?|menj(?:el)?(?: \w+)? (?:aludni|pihenni)|pihenj(?:el)?(?: le)?)"
+_LITTLE = r"(?: (?:most|mar|akkor|na|jo|te|is|kerlek|legyszi|szepen))"
+_SLEEP_ORDER = re.compile(rf"\b(?:mik ?)?robi{_LITTLE}{{0,3}} {_ORDER}\b|(?<!\bne )(?<!\bnehogy )\b{_ORDER}{_LITTLE}{{0,2}} (?:mik ?)?robi\b")
+
+
+def is_sleep_order(text: str) -> bool:
+    """Whether he is told by name to go to sleep, wherever it stands in these words."""
+    return any(_SLEEP_ORDER.search(_words(part)) for part in re.findall(r"[^.!?？]+[.!]?(?![.!]*[?？])", text))
+
+
 def is_exit_phrase(text: str) -> bool:
     """Keep questions and utterances with extra words in the normal chat flow."""
     if "?" in text or "？" in text:

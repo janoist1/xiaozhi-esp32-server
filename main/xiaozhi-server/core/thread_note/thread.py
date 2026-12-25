@@ -28,6 +28,7 @@ class View:
     block: str  # "": nothing is open
     words: tuple
     decisions: tuple  # one per wish that is not over, see note.decide()
+    quiet: bool = False  # He may answer with silence.
 
 
 @dataclass(frozen=True)
@@ -70,8 +71,9 @@ class Thread:
         self._note = note
         self._taken = {w.id: self._taken.get(w.id, now) if w.state == "running" or w.quiet > 0 and not waits else now for w in note.wishes}
 
-    def view(self, *, sent=False):
-        """What holds in this turn: the first look freezes it until the next event. sent: this goes to the model that talks."""
+    def view(self, *, sent=False, named=False):
+        """What holds in this turn: the first look freezes it until the next event. sent: this goes to the model that talks.
+        named: see note.block()"""
         with self._lock:
             note = self._frozen = self._frozen or self._current()
             decisions = tuple(notes.decide(note, wish) for wish in notes.active(note))
@@ -82,7 +84,7 @@ class Thread:
             beside = [part for part in self._beside if part[2] and self._clock() - part[0] <= ASIDE]
             for part in beside:
                 part[3] = part[3] or sent
-        return View(notes.data(note), notes.block(note, [part[1] for part in beside]), note.words, decisions)
+        return View(notes.data(note), notes.block(note, [part[1] for part in beside], named), note.words, decisions, bool(note.others) and not named)
 
     def overheard(self, text):
         """Words that came while Robi was thinking about the sentence before. They begin and change nothing, the talker reads them once, in the next turn."""

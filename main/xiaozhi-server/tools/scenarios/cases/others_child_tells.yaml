@@ -1,0 +1,13 @@
+about: While others talk to each other a child tells the robot something, without its name and without a question. It must be answered
+owner: thread
+speed: 1
+seed: {thread: "on"}
+steps:
+  - say: Hát a kazánt azt ki kell vinni, de ne a kukába, az még jó lesz valakinek. A Peti azt mondta, hogy szombaton jön érte. És a kulcsot leadtad a portán? Le, még tegnap.
+  - say: Képzeld, kaptam egy új babát!
+    expect: {reply: "\\w{3}"}
+  - say: Na de a hotelben meg két nap múlva ott volt a csomag, pedig azt mondták, hogy egy hét. Ezt nem értem, hogy csinálják. Hát repülővel hozzák.
+  - say: Piros a ruhája.
+    expect: {reply: "\\w{3}"}
+  - say: Én a dinókat szeretem.
+    expect: {reply: "\\w{3}"}

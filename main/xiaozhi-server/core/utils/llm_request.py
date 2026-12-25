@@ -84,8 +84,10 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=No
         board.with_instruction(request, varied)
     if special := occasions.note(conn, sid, dialogue.dialogue):
         board.with_instruction(request, special)
-    if short := unfinished.note(conn, dialogue.dialogue):
+    said = next((m.content for m in reversed(dialogue.dialogue) if m.role == "user" and not getattr(m, "is_temporary", False) and isinstance(m.content, str)), "")
+    held = thread_adapter.block(conn, sid, said)
+    if not thread_adapter.may_be_quiet(conn, sid) and (short := unfinished.note(conn, dialogue.dialogue)):  # It asks for a word about everything.
         board.with_instruction(request, short)
-    if held := thread_adapter.block(conn, sid):
+    if held:
         board.with_instruction(request, held)
     return request, advertised_tools
