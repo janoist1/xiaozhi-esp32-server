@@ -36,6 +36,7 @@ def board_text(items):
     for item in items:
         for key in ("text", "question", "tex", "alt"):
             parts.append(str(item.get(key, "")))
+        parts += [f"{tile['n']}. {tile['name']} {tile['state']}".strip() for tile in item.get("items", [])] + [str(item.get("title", "")), str(item.get("bag", ""))]
         parts += item.get("choices", []) + [str(n.get("label", "")) for n in item.get("nodes", [])] + [str(c) for c in item.get("cells", [])]
         parts += [" ".join(word for word in str(part).split(" ") if not word.isdigit()) for part in item.get("parts", [])]  # With its mood.
     return "\n".join(filter(None, parts))

@@ -17,7 +17,7 @@ from core.kids import library
 from core.utils import humor
 
 from . import HERE, ROOT
-from .fakes import Home
+from .fakes import Bags, Home
 from .robot import DEVICE
 
 OWN = {"data", "tmp", ".venv", "__pycache__", "tests"}
@@ -59,6 +59,10 @@ class Sandbox:
         self.now = datetime.fromisoformat(str((seed or {}).get("now") or FIRST_DAY))  # "2027-01-01 10:00" for a special day
         self.portal = str(bool((seed or {}).get("portal"))).lower()
         self.chess = os.environ.get("CHESS_URL", "") if (seed or {}).get("chess") else ""
+        self.bags = None
+        if count := (seed or {}).get("bags"):  # so many LED bags in the family
+            self.bags = services.bags[name] = Bags(count)
+            self.bags.base = f"{services.base}/bags/{name}"
         self.process = self.log = None
         self.ws_port = self.http_port = self.admin_port = 0
         self._create(seed or {})
@@ -100,6 +104,8 @@ class Sandbox:
             gateway=self.services.base + "/v1", home=f"{self.services.base}/home/{self.name}")
         if self.chess:  # Only for the cases that ask for it: the others have the live robot's settings.
             config += f"chess: {json.dumps({'url': self.chess})}\n"
+        if self.bags:
+            config += f"bag_board: {json.dumps({'url': self.bags.base, 'token': Bags.TOKEN})}\n"
         (self.data / ".config.yaml").write_text(config, encoding="utf-8")
         # A clean environment: no key of the parent process can reach the server.
         env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "TZ", "DYLD_FALLBACK_LIBRARY_PATH", "EARLY_START") if key in os.environ}

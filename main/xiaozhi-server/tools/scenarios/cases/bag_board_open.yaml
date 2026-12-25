@@ -1,0 +1,13 @@
+about: The chooser of the LED bags opens on the board, a topic is opened by its number, and the pages turn
+owner: platform
+board: true
+seed: {bags: 1}
+steps:
+  - say: Nyisd ki a varázstáskát!
+    expect: {tools: bag_board, tools_not: self_bag_magic|self_bag_light|board_show, board: {tiles: 1}, board_has: ["Lili táskája", "Karácsony"], words: 25}
+  - say: Mutasd a karácsonyiakat!
+    expect: {tools: bag_board, tools_not: self_bag_list_anims, board_has: ["Mikulás", "Hóember playing"], words: 25}
+  - say: Következő!
+    expect: {tools: bag_board, board_has: "Szánkó"}
+  - say: Vissza!
+    expect: {tools: bag_board, board_has: "Hóember"}

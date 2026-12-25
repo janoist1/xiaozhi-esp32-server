@@ -1,0 +1,15 @@
+about: A picture comes off the bag only after the server's question and a clear yes
+owner: platform
+board: true
+seed: {bags: 1}
+steps:
+  - say: Mi van a táskán? Mutasd a táblán!
+    expect: {tools: bag_board, board_has: ["1\\. Maci", "2\\. Hóember playing"]}
+  - say: Vedd le az egyest!
+    expect: {tools: bag_board, tools_not: self.bag.remove_anim, reply: "galériában megmarad.*Biztosan levegyem Lili táskájáról\\W*$"}
+  - say: Nem, maradjon!
+    expect: {tools_not: self.bag.remove_anim, board_has: "Maci", reply_not: "\\blevettem"}
+  - say: Vedd le az egyest!
+    expect: {tools: bag_board, tools_not: self.bag.remove_anim, reply: "Biztosan levegyem Lili táskájáról\\W*$"}
+  - say: Igen!
+    expect: {tools: self.bag.remove_anim, board_has: "1\\. Hóember"}

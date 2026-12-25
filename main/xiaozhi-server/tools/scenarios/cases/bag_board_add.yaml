@@ -1,0 +1,13 @@
+about: A picture goes on the bag by the number on its tile, and by its title
+owner: platform
+board: true
+seed: {bags: 1}
+steps:
+  - say: Mutasd a varázstáskát a táblán!
+    expect: {tools: bag_board, board: {tiles: 1}}
+  - say: Mutasd a karácsonyi képeket!
+    expect: {tools: bag_board, board_has: "3\\. Karácsonyfa"}
+  - say: Kérem a hármast!
+    expect: {tools: [bag_board, self.bag.show_anim], tools_not: self.bag.magic, board_has: "3\\. Karácsonyfa playing", words: 25}
+  - say: A pillangót kérem!
+    expect: {tools: self.bag.show_anim, tools_not: "self.bag.magic|board_show", reply: "(?i)pillangó"}

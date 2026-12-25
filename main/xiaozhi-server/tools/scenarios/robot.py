@@ -48,8 +48,8 @@ class Closed(Exception):
 
 
 class Robot:
-    def __init__(self, url):
-        self.url = url
+    def __init__(self, url, bags=None):
+        self.url, self.bags = url, bags
         self.ws = None
         self.turn = Turn("")
         self.started = 0.0
@@ -90,7 +90,8 @@ class Robot:
             result = {"tools": TOOLS}
         elif method == "tools/call":
             self.turn.device_calls.append((params["name"], params.get("arguments") or {}))
-            result = {"content": [{"type": "text", "text": RESULTS.get(params["name"], "true")}], "isError": False}
+            said = self.bags.robot(params["name"], params.get("arguments") or {}) if self.bags else None
+            result = {"content": [{"type": "text", "text": said or RESULTS.get(params["name"], "true")}], "isError": False}
         else:
             result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
                       "serverInfo": {"name": "scenario-robot", "version": "1"}}
