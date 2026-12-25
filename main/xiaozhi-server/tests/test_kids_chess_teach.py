@@ -290,9 +290,10 @@ def test_three_steps_and_the_arrow(table):  # noqa: F811
     tip(table, dict(kind="check"), dict(kind="attacks", piece="p", at="e5"), dict(kind="develops"))
     first = table("Segíts!")
     assert has(first, "chess.hint.piece.at") and "a g1 mezőn álló huszárodat" in first and has(first, "chess.hint.more") and sentences(first) == 2
-    assert "f3" not in first and not match(table).arrows
+    assert "f3" not in first and match(table).arrows == ("g1g1",)  # The piece lights up.
     second = table("Még!")
     assert has(second, "chess.hint.attacks") and "gyalogomat" in second and "f3" not in second
+    assert match(table).arrows[0] == "g1g1" and {"f3f3", "h3h3"} <= set(match(table).arrows)  # And where it can go.
     again(table)  # It is not forgotten.
     third = table("Még!")
     assert has(third, "chess.hint.move") and "huszárral f3-ra" in third and match(table).arrows == ("g1f3",)

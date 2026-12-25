@@ -183,6 +183,7 @@ async def no_voice_close_connect(conn: "ConnectionHandler", have_voice):
             and no_voice_time > 1000 * close_connection_no_voice_time
         ):
             conn.close_after_chat = True
+            conn.slept_by_itself = True
             conn.client_abort = False
             end_prompt = conn.config.get("end_prompt", {})
             if end_prompt and end_prompt.get("enable", True) is False:

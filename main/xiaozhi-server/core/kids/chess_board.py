@@ -8,6 +8,7 @@ A place is (device, binding), as the board's link proved it. What says "worker" 
 import asyncio
 import hashlib
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 
 NOTICED = 1.5  # s after "Biztosan ezt szeretnéd lépni?" in which a tap is no answer yet: nobody has taken in the question
 PAUSE = 0.7  # s the child's own move is seen before the robot's
+TAPPING = 120  # s after a move in which a robot that falls asleep by itself leaves the game open
 AGAIN = 0.3  # s until the board is asked again when it takes no more pictures in this second
 FRAMES = 60  # of the 120 frames of a board's session; then the game begins a new one, so that the rest stays for the conversation
 SAY_WITHIN = 20  # s after a tap; later the robot's move is old news
@@ -216,7 +218,25 @@ def gone(conn):
     device = normalize(getattr(conn, "device_id", None))
     if device and _robots.get(device) is conn:
         del _robots[device]
-        _refresh(place_of(conn))
+        if not _put_away(conn):
+            _refresh(place_of(conn))
+
+
+def _put_away(conn):
+    """The talk has ended, so an open game leaves the board and waits, stored, until the child asks for it. Not after a lost connection, and not when the
+    robot fell asleep by itself while somebody was tapping."""
+    key = getattr(conn, "chess_key", None)
+    match = chess.store.peek(key) if key else None
+    if not match or match.state != chess.OPEN or not getattr(conn, "close_after_chat", False):
+        return False
+    if getattr(conn, "slept_by_itself", False) and time.time() - match.moved < TAPPING:
+        return False
+    away = replace(match, state=chess.PAUSED, asked="", options=(), arrows=())
+    if not chess.store.swap(key, match, away):
+        return False
+    _show(place_of(conn), key, away, None, "", True)
+    threading.Thread(target=chess.store.save, args=(key,), daemon=True).start()  # The executor of the connection is about to end.
+    return True
 
 
 def _refresh(place):

@@ -460,6 +460,25 @@ def test_a_damaged_file_costs_only_the_damaged_game(table):
     assert table.real.active_riddle is None
 
 
+@pytest.mark.parametrize("ended, by_itself, idle, kept", [(True, False, 5, False), (True, True, 300, False), (True, True, 5, True), (False, False, 5, True)])
+def test_a_game_left_behind_is_put_away(table, ended, by_itself, idle, kept):
+    from core.kids import chess_board
+
+    begin(table, "e7e5", "b8c6")
+    table("e4")
+    real, key = table.real, table.real.chess_key
+    now = chess.store.peek(key)
+    assert chess.store.swap(key, now, replace(now, moved=now.moved - idle))
+    real.close_after_chat, real.slept_by_itself = ended, by_itself
+    assert chess_board._put_away(real) is not kept
+    assert (chess.store.peek(key).state == chess.OPEN) is kept and len(chess.store.peek(key).moves) == 2
+    if not kept:
+        real.active_riddle, real.close_after_chat = None, False
+        assert chess.kept(real) is None
+        table("Folytassuk a sakkot!")
+        assert moves(table) == "e2e4 e7e5"
+
+
 def test_a_wake_word_keeps_the_game(table):
     begin(table, "e7e5", "b8c6")
     table("e4")

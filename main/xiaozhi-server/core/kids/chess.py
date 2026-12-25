@@ -55,7 +55,7 @@ class Match:
     risk: tuple = ()  # what the move would lose that the robot asks about with "sure", see chess_service.risk()
     sure_at: int = -6  # how many half moves were made when it last asked so
     hint: int = 0  # how many hints were given for this position
-    arrows: tuple = ()  # what the board points at in this position: "g1f3"
+    arrows: tuple = ()  # what the board points at in this position: "g1f3"; "g1g1" marks one square
     taught: bool = False  # whether this robot has told what is different in "tanuló"
 
 
@@ -763,11 +763,19 @@ def _helped(conn, base, now, again=False):
     text = steps[at]()
     if at == len(steps) - 1 and now.mode == LEARN:
         now = replace(now, arrows=(move["uci"][:4],))
-    elif at == 0 and len(steps) > 1 and lines.of(conn).teach("chess.hint.more"):
+    else:
+        now = replace(now, arrows=_marked(move, known["legal"], ways=at > 0))
+    if at == 0 and len(steps) > 1 and lines.of(conn).teach("chess.hint.more"):
         text = f'{text} {_say(conn, "chess.hint.more")}'
     if again:
         text = f'{_say(conn, "chess.help.again")} {text}'
     return Step(text, base, replace(now, hint=at + 1))
+
+
+def _marked(move, legal, *, ways):
+    """The squares a hint lights up: the piece, and with ways also where it can go. Never which of them is meant."""
+    start = move["uci"][:2]
+    return tuple(dict.fromkeys([start * 2, *(m["uci"][2:4] * 2 for m in legal if ways and m["uci"][:2] == start)]))
 
 
 def _why(conn, match):
