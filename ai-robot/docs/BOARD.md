@@ -11,7 +11,7 @@ selected_module:
   Intent: function_call
 ```
 
-- Public GET `/board/{token}`, assets `/board/static/board.js` and `/board/static/board.css`, WebSocket `/board/{token}/live`. Keep token paths out of proxy logs.
+- Public GET `/board/{token}` and `/board/{token}/manifest.webmanifest`, assets `/board/static/board.js`, `board.css` and `icon.png`, WebSocket `/board/{token}/live`. Keep token paths out of proxy logs.
 - Private GET `/api/boards` returns device, name, URL and an SVG QR code per row. With no valid public address, `url` and `qr` are null and `hint` gives the configuration instruction. Without Segno, `qr` is null. POST `/api/boards/rotate` accepts `{"device":"aa:bb:cc:dd:ee:ff"}` with the usual JSON and `X-Robi-Admin: 1` headers.
 
 Both admin endpoints use the selected `scope`. Tokens in `data/admin/board.json` are bound to a device, scope, household, profile and assignment generation. Keep `data/admin/board.generations.json` alongside it. The server persists generation changes first so restoring an older token file cannot undo revocation. Links without generations expire on upgrade. If the link store is unreadable, all links are disabled. Open **Tábla** and create new links. Removing or reassigning a device invalidates its link, disconnects viewers and clears the scene and replay log. The server checks the allowlist on reload, periodically for idle tabs and on public page and WebSocket requests.
@@ -37,11 +37,29 @@ An isolated robot needs an explicit `board_show` entry in its device's `grants` 
 
 `board_show({"ops":[{"op":"clear"},{"op":"text","id":"title","text":"Törtek"}]})` accepts only operations. The authenticated robot connection starts a board session and supplies the device and turn. The tool queues a validated batch without waiting for paint. A spoken preamble yields RECORD. A silent call, unavailable viewer, invalid batch or busy board yields REQLLM. A batch that is ready before the first sound of its reply waits for that sound; if the reply is cut off first, it is dropped.
 
-Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The only viewer messages are `{"v":1,"resume":0}` (or the last applied sequence) and `{"v":1,"ack":1}` after paint. Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
+Each WS text message carries one `{v:1,session,seq,turn,ops}` frame. The viewer messages are `{"v":1,"resume":0}` (or the last applied sequence), `{"v":1,"ack":1}` after paint, a tap in a game of chess, and `{"v":1,"seen":1}` or `0`: whether the page is visible, after the socket opens and at every change. The page sends `seen` only if the server put `data-seen="1"` on `<body>`, because a server that does not know it ends the connection. Use 1–12 operations per batch, at most 8 KiB, four batches per second and 120 per session. Clear goes first. IDs upsert within their original type.
 
 A robot reconnect starts a new session. Connected tabs receive a clear batch at sequence 1, turn 1. Page loads and WebSocket upgrades share a limit of 16 pending initial link checks. Excess requests and checks that exceed five seconds receive HTTP 503. The server accepts up to three viewers per board and 32 total, including upgrades in progress. Excess upgrades receive HTTP 429. Each viewer can resume once per second with a burst of two. Each link also allows ten resumes per rolling minute across reconnects. Excess resumes close the socket with code 4008. Upgrades, sends, pings, pongs and explicit closes each have a five-second deadline.
 
 Supported operations are clear, text, markdown, math, shape, svg, diagram, image, draw, quiz, grid and highlight. A grid is `{id, columns (2-4), cells (1-16 short texts), marked (cell indexes)}`, and optionally `headers: true`: letters above and numbers on the left, and cells that are not marked stay empty. `cells` still holds their names (A1, B1, ...), because a page opened before the update ignores the field and shows them. Only the server's games use a grid, the model is not told about it. Vector assets are `pizza4` (clockwise from upper right), `halves` (right first), `tenframe` (reading order) and `line10` (0–10). Parts start at 1. An `image` is one of the ready pictures in `core/board/art/`; a picture has no parts to highlight.
+
+## The page
+
+One slim bar (title, the note about AI, connection sign, full-screen button) and the **stage**, `<main id="stage">`, which has the rest of the screen and is a
+size container. A new view is a direct child of the stage with the class `view`: it fills the stage, and `hidden` takes it away (chess does this). Inside,
+measure with `cqw`, `cqh` and `cqmin` and ask `@container stage (orientation:portrait)`; never use the size of the window. A view that is not made of
+pictures, words or a quiz must also count as content where `render()` decides `idle`, or the waiting picture stays on top.
+
+Pictures (`#drawing`), words (`#copy`) and a quiz share the stage; the classes `pictures`, `words`, `questions` on it say what is there. Every child of
+`#drawing` is a size container of its own. `fit()` in `board.js` then picks the largest letters with which everything has room; at 1.15rem it stops and the
+stage scrolls. A picture alone gets a blurred copy of itself around it, because it is 4:3 and the screen is not.
+
+Without content the page shows Mikrobi waiting; a title that comes alone is his line. After 30 s without a connection he sleeps. Both pictures are loaded from the start.
+
+**Full screen** needs a touch. The waiting picture asks for one until it has worked once, afterwards there is only the button in the bar. An iPhone has no
+such function: there the page says how to put the board on the home screen, where it opens without browser bars. Its manifest names the secret address.
+It is served only under that address, and the page links it only on those devices, because Chrome on Android sends the manifest of an app that it installs to
+Google. After the link is rotated the icon on the home screen opens nothing and has to be made again. The screen stays on while the page is visible.
 
 ## Pictures
 
@@ -109,7 +127,7 @@ From the repository root, with the server dependencies available, run
 cd main/xiaozhi-server && python3 tools/board_demo.py --port 8013
 ```
 
-The script binds only to 127.0.0.1 and prints an ephemeral URL. The first viewer starts the fixture and four more steps spaced 1.5 seconds apart. Restart the script for a fresh walkthrough.
+The script binds only to 127.0.0.1 and prints an ephemeral URL. The first viewer starts the fixture and four more steps spaced 1.5 seconds apart. Restart the script for a fresh walkthrough. `--scene grid` shows one kind of content only (`--help` lists them), to look at it in every size of screen.
 
 ## Drawings: replace or add
 

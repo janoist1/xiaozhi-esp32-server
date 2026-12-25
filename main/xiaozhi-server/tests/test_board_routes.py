@@ -71,7 +71,7 @@ def test_page_live_and_admin(isolated):
                 row, = await (await private.get("/api/boards")).json()
             assert row["qr"] is None and row["url"] == "https://robot.example/board/" + await links.token("robot")
             path = "/board/" + await links.token("robot")
-            for bad in ("/board/unknown", "/board/unknown/live", "/board/static/other"):
+            for bad in ("/board/unknown", "/board/unknown/live", "/board/unknown/manifest.webmanifest", "/board/static/manifest.webmanifest", "/board/static/other"):
                 response = await public.get(bad)
                 assert response.status == 404 and not await response.read()
             assert (await public.get("/api/boards")).status == 404
@@ -88,6 +88,14 @@ def test_page_live_and_admin(isolated):
                 assert response.headers["X-Content-Type-Options"] == "nosniff"
                 assert "microphone=()" in response.headers["Permissions-Policy"]
                 await response.read()
+            assert (await public.get("/board/static/icon.png")).content_type == "image/png"
+            # The manifest names the secret address: only that address has it, and the page does not offer it to every browser.
+            manifest = await public.get(path + "/manifest.webmanifest")
+            assert manifest.status == 200 and manifest.content_type == "application/manifest+json"
+            assert {name: manifest.headers[name] for name in ("Cache-Control", "Referrer-Policy", "Content-Security-Policy")} == {
+                "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": page.headers["Content-Security-Policy"]}
+            assert "manifest-src 'self'" in page.headers["Content-Security-Policy"]
+            assert (await manifest.json(content_type=None))["start_url"] == path and "manifest" not in body
 
             b = hub.board("robot")
             b.session = "lesson_demo"
@@ -119,6 +127,7 @@ def test_page_live_and_admin(isolated):
                 assert (await ws.receive(timeout=2)).type == WSMsgType.CLOSE
                 assert (await public.get(path)).status == 404
                 assert (await public.get(path + "/live")).status == 404
+                assert (await public.get(path + "/manifest.webmanifest")).status == 404
     asyncio.run(check())
 
 

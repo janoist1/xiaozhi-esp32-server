@@ -2,27 +2,39 @@
 <html lang="hu">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mikrobi">
   <title>Mikrobi táblája</title>
+  <link rel="icon" href="/board/static/icon.png">
+  <link rel="apple-touch-icon" href="/board/static/icon.png">
   <link rel="stylesheet" href="/board/static/board.css">
   <script defer src="/board/static/board.js"></script>
 </head>
-<body>
+<body class="idle">
   <header>
-    <div class="logo"><span class="face" aria-hidden="true"></span>Mikrobi táblája</div>
-    <div id="status" role="status" class="link offline">Kapcsolódás…</div>
-  </header>
-  <main aria-live="polite">
-    <div class="row"><h1 id="title">Várjuk Mikrobit…</h1>
-      <div class="voice"><span class="waves" aria-hidden="true"><i></i><i></i><i></i></span>Hangosan válaszolj!</div>
+    <div class="heading">
+      <h1 id="title">Mikrobi táblája</h1>
+      <p>Mikrobi mesterséges intelligencia, tévedhet.</p>
     </div>
+    <div id="status" role="status" class="offline"><span>Kapcsolódás…</span></div>
+    <button id="enlarge" type="button" aria-label="Teljes képernyő" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Teljes képernyő</span>
+    </button>
+  </header>
+  <main id="stage" aria-live="polite">
     <section class="lesson" aria-label="Magyarázat">
       <div id="drawing"></div>
       <div id="copy" class="copy"></div>
     </section>
     <div id="quizzes"></div>
+    <section id="waiting" class="view">
+      <p id="line">Várjuk Mikrobit…</p>
+      <button id="invite" type="button" hidden>Koppints ide a teljes képernyőhöz!</button>
+      <p id="install" hidden>Teljes képernyőhöz koppints a Megosztás gombra
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>, aztán erre: <b>Főképernyőhöz adás</b>.</p>
+    </section>
   </main>
-  <footer><p>Mikrobi mesterséges intelligencia, tévedhet.</p></footer>
 </body>
 </html>

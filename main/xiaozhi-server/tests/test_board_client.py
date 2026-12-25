@@ -6,8 +6,8 @@ import subprocess
 import pytest
 
 from core.board.routes import STATIC
-from core.board.validation import ASSETS
-from tools.board_demo import EXTRA, FRAMES
+from core.board.validation import ASSETS, Scene
+from tools.board_demo import EXTRA, FRAMES, SCENES, scene
 
 
 def test_client():
@@ -19,16 +19,21 @@ def test_client():
     script = r"""
 const assert = require("node:assert/strict");
 const {frames, extra, assets} = JSON.parse(process.argv[1]);
+const PHONE = false;
 const nodes = {}, timers = [], paints = [], sockets = [];
 class Element {
   constructor(tag) {
     this.tag = tag;
     this.children = [];
     this.attrs = {};
+    this.dataset = {};
+    this.style = {setProperty: (name, value) => { this.attrs[name] = value; }};
+    this.names = new Set();
     this.classList = {
-      add: cls => this.className = (this.className || "") + " " + cls,
-      remove: () => {},
-      toggle: (cls, on) => this.toggled = {...this.toggled, [cls]: on}
+      add: cls => { this.className = (this.className || "") + " " + cls; this.names.add(cls); },
+      remove: cls => this.names.delete(cls),
+      contains: cls => this.names.has(cls),
+      toggle: (cls, on) => on ? this.names.add(cls) : this.names.delete(cls)
     };
   }
   setAttribute(key, value) { this.attrs[key] = value; }
@@ -41,13 +46,22 @@ class Element {
        ...n.querySelectorAll(selector)] : []);
   }
 }
+const listeners = {}, listen = (type, fn) => { (listeners[type] ??= []).push(fn); };
+const asked = [], full = PHONE ? {} : {requestFullscreen(options) { asked.push(options); return Promise.resolve(); }};
 const document = {
   body: new Element("body"),
+  head: new Element("head"),
+  documentElement: full,
+  fullscreenEnabled: !PHONE,
+  fullscreenElement: null,
+  hidden: false,
+  addEventListener: listen,
   getElementById: id => nodes[id] ??= new Element("div"),
   createElement: tag => new Element(tag),
   createElementNS: (ns, tag) => new Element(tag)
 };
-const listeners = {}, window = {addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }};
+const window = {addEventListener: listen, matchMedia: () => ({matches:false})};
+class ResizeObserver { observe() {} }
 const location = {origin:"https://example.org", href:"https://example.org/board/key", pathname:"/board/key", protocol:"https:"};
 class WebSocket {
   static OPEN = 1;
@@ -66,7 +80,8 @@ const clearTimeout = () => {};
 let ticks = [], beeps = 0, clock = Date.now();
 Date.now = () => clock;
 const setInterval = fn => { ticks = [fn]; return 1; }, clearInterval = () => { ticks = []; };
-const navigator = {}, serverAhead = 600000;
+const locks = [];
+const navigator = {wakeLock:{request: async () => { const lock = {addEventListener: (type, fn) => { lock.release = fn; }}; locks.push(lock); return lock; }}, ...(PHONE && {standalone:false})}, serverAhead = 600000;
 const fetch = async () => ({headers:{get:() => new Date(clock + serverAhead).toUTCString()}});
 class AudioContext {
   constructor() { this.state = "suspended"; this.currentTime = 0; }
@@ -99,7 +114,13 @@ timers[1].fn();
 sockets[1].onopen();
 assert.deepEqual(sockets[1].sent, [{v:1,resume:4}]);
 sockets[1].frame({v:1,session:"new",seq:1,turn:1,ops:[{op:"clear"}]});
-assert.equal(nodes.title.textContent, "Várjuk Mikrobit…");
+assert.equal(nodes.title.textContent, "Mikrobi táblája");
+assert.equal(nodes.line.textContent, "Várjuk Mikrobit…");
+assert(document.body.names.has("idle"));
+render([{op:"text", id:"title", text:"Kérdezhetek?"}]);  // A title alone does not leave an empty board.
+assert(document.body.names.has("idle"));
+assert.equal(nodes.line.textContent, "Kérdezhetek?");
+render([{op:"clear"}]);
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
 sockets[1].frame(frames[0]);
 assert.equal(nodes.drawing.children.length, 0);
@@ -140,10 +161,13 @@ for (const [back, parts, picture] of [["meadow", ["🌧️ 50 20 30"], "meadow-r
   assert.equal(nodes.drawing.querySelectorAll(".scene")[0].children[0].attrs.href, "/board/static/art/story-" + picture + ".svg");
 }
 const cells = ["X", "B1", "C1", "A2", "O", "C2", "A3", "B3", "C3"], game = {op:"grid", id:"cells", columns:3, cells, marked:[0, 4]};
-const drawn = () => nodes.drawing.children[0].children;
+const drawn = () => nodes.drawing.children[0].children[0].children;
 render([{op:"clear"}, game]);  // Without the field as before.
 assert.deepEqual(drawn().map(n => n.children[0]), cells);
-assert.equal(nodes.drawing.children[0].className, "grid columns3");
+assert.equal(nodes.drawing.children[0].children[0].className, "grid");
+assert.deepEqual(nodes.drawing.children[0].children[0].attrs, {"--columns":3, "--rows":3, "--chars":2});
+assert(!document.body.names.has("idle"));
+assert.equal(nodes.stage.className.split(" ")[0], "pictures");
 render([{op:"clear"}, {...game, headers:true}]);
 assert.deepEqual(drawn().map(n => n.children[0] ?? "."), ["", "A", "B", "C", "1", "X", ".", ".", "2", ".", "O", ".", "3", ".", ".", "."]);
 assert(drawn().filter(n => n.className === "header").every(n => n.attrs["aria-hidden"] === "true"));
@@ -153,6 +177,7 @@ assert.equal(drawn().filter(n => n.className === "header").map(n => n.children[0
 const question = {op:"quiz", id:"q", question:"Mi?", choices:["a", "b", "c"]};
 render([{op:"clear"}, question]);
 assert.equal(nodes.title.textContent, "Kvíz");
+assert.equal(nodes.stage.className.split(" ")[0], "questions");
 assert.equal(nodes.quizzes.children.length, 1);
 render([{op:"image", id:"c", asset:"quiz-space", alt:"Kvíz"}]);
 assert.equal(nodes.quizzes.children.length, 0);
@@ -205,14 +230,15 @@ render([{op:"clear"}, {op:"text", id:"t", text:"Cica"}]);
 assert.equal(table.hidden, true);
 render([{op:"clear"}, position]);
 assert.equal(table.hidden, false);
-assert.equal(document.body.toggled.playing, true);  // The heading makes room for the board.
+assert(!document.body.names.has("idle"));
 assert.equal(nodes.quizzes.earlier, table);  // The same frame: it did not load again.
 sockets[1].onclose({});
 assert.equal(told.at(-1)[0].legal, null);  // No tapping without a connection.
 timers.findLast(t => t.fn.name === "connect").fn();
-timers.findLast(t => t.fn.name === "blank").fn();
+timers.findLast(t => t.fn.name === "lose").fn();
+assert(document.body.names.has("lost") && document.body.names.has("idle"));
+assert.match(nodes.line.textContent, /Nincs kapcsolat/);
 assert.equal(table.hidden, true);
-assert.equal(document.body.toggled.playing, false);
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
 (async () => {
   // This tablet is ten minutes behind the server.
@@ -232,8 +258,58 @@ assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.
   assert.equal(ticks.length, 0);
   render([{op:"text", id:"title", text:"Újra"}]);
   assert.equal(beeps, 3);  // Rings once.
+
+  // One large invitation until the page has filled the screen once, then only the button in the bar.
+  assert.deepEqual([nodes.invite.hidden, nodes.enlarge.hidden, nodes.install.hidden], [false, false, true]);
+  assert.equal(document.head.children.length, 0);  // Chrome would send the manifest away.
+  nodes.waiting.onclick();
+  assert.equal(asked.length, 1);
+  document.fullscreenElement = full;
+  listeners.fullscreenchange[0]();
+  assert.deepEqual([nodes.invite.hidden, nodes.enlarge.hidden], [true, true]);
+  document.fullscreenElement = null;
+  listeners.fullscreenchange[0]();
+  assert.deepEqual([nodes.invite.hidden, nodes.enlarge.hidden], [true, false]);
+  nodes.waiting.onclick();
+  assert.equal(asked.length, 1);
+  nodes.enlarge.onclick();
+  assert.equal(asked.length, 2);
+
+  // Awake while visible, and the server hears of it only if it has said that it understands.
+  const turn = hidden => { document.hidden = hidden; listeners.visibilitychange.forEach(fn => fn()); }, live = sockets.at(-1);
+  live.onopen();
+  assert(!document.body.names.has("lost"));
+  assert.equal(nodes.line.textContent, "Várjuk Mikrobit…");
+  assert.equal(locks.length, 1);
+  locks[0].release();
+  turn(true);
+  assert.equal(locks.length, 1);
+  turn(false);
+  assert.equal(locks.length, 2);
+  assert(sockets.every(socket => socket.sent.every(message => !("seen" in message))));
+  document.body.dataset.seen = "1";
+  turn(true);
+  turn(false);
+  assert.deepEqual(live.sent.slice(-2), [{v:1,seen:0}, {v:1,seen:1}]);
+  live.onclose({});
+  document.hidden = true;
+  timers.findLast(t => t.fn.name === "connect").fn();
+  sockets.at(-1).onopen();
+  assert.deepEqual(sockets.at(-1).sent, [{v:1,seen:0}, {v:1,resume:0}]);
 })().catch(error => { console.error(error); process.exit(1); });
 """
-    result = subprocess.run([node, "-e", script, json.dumps(dict(frames=FRAMES, extra=EXTRA, assets=ASSETS["svg"]))],
-                            capture_output=True, text=True, timeout=10)
-    assert result.returncode == 0, result.stderr
+    data = json.dumps(dict(frames=FRAMES, extra=EXTRA, assets=ASSETS["svg"]))
+    # An iPhone has no full screen: no dead button, but the way to the home screen.
+    phone = script.partition(source)[0].replace("PHONE = false", "PHONE = true") + source + r"""
+assert.deepEqual([nodes.invite.hidden, nodes.enlarge.hidden, nodes.install.hidden], [true, true, false]);
+nodes.waiting.onclick();
+assert.deepEqual(document.head.children.map(n => [n.rel, n.href]), [["manifest", "/board/key/manifest.webmanifest"]]);
+"""
+    for code in (script, phone):
+        result = subprocess.run([node, "-e", code, data], capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("name", SCENES)
+def test_demo_scenes_are_valid(name):
+    Scene().apply(scene(name))

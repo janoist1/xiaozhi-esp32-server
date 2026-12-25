@@ -44,6 +44,40 @@ EXTRA = [
      {"op": "quiz", "id": "quiz", "question": "Melyik bolygón élünk?", "choices": ["a Földön", "a Marson", "a Jupiteren"]}],
 ]
 
+# One content at a time, to look at it in every size of screen: --scene NAME.
+SCENES = {
+    "idle": [{"op": "clear"}],
+    "title": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Kérdezhetek valamit?"}],
+    "drawing": EXTRA[4],
+    "quiz-picture": EXTRA[5],
+    "quiz": [{"op": "clear"}, {"op": "quiz", "id": "quiz", "question": "Melyik állat alszik télen a barlangjában?", "choices": ["a medve", "a gólya", "a delfin"]}],
+    "text": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Találós kérdés"},
+             {"op": "markdown", "id": "question", "text": "Nappal alszik, éjjel lát,\nfán keresi vacsoráját."},
+             {"op": "markdown", "id": "hint1", "text": "**1. tipp:** Nagy, kerek szeme van."}],
+    "long": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Hogyan lesz az eső?"},
+             *({"op": "markdown", "id": f"p{i}", "text": text} for i, text in enumerate([
+                 "A nap felmelegíti a tengerek, a tavak és a folyók vizét. A víz egy része **láthatatlan párává** válik, és felszáll a levegőbe.",
+                 "Odafent sokkal hidegebb van. A pára lehűl, és apró vízcseppek lesznek belőle. Sok millió ilyen csepp együtt: ez a **felhő**.",
+                 "A cseppek ütköznek, összeolvadnak, és egyre nehezebbek lesznek. Amikor a levegő már nem tartja meg őket, **esni kezd az eső**.",
+                 "Az esővíz patakokba, folyókba és a talajba jut, végül visszatér a tengerbe, és minden kezdődik elölről."]))],
+    "tale": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Mese"}, {"op": "text", "id": "scene", "text": "🐻🌲 A medve elindul az erdőbe"}],
+    "grid": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Memóriajáték"},
+             {"op": "grid", "id": "cells", "columns": 4, "cells": ["1", "🐱", "3", "4", "5", "🍎", "7", "8", "9", "🐱", "11", "12"], "marked": [1, 5, 9]}],
+    "tictactoe": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Amőba"},
+                  {"op": "grid", "id": "cells", "columns": 3, "cells": ["X", "B1", "C1", "A2", "O", "C2", "A3", "B3", "X"], "marked": [0, 4, 8], "headers": True}],
+    "countdown": [{"op": "clear"}, {"op": "text", "id": "title", "text": "Fogmosás"}, {"op": "countdown", "id": "clock", "ends": 0, "total": 150}],
+    "countdown-drawing": [*EXTRA[4], {"op": "countdown", "id": "clock", "ends": 0, "total": 150}],
+    "lesson": [op for frame in FRAMES for op in frame["ops"]],
+    "math": EXTRA[0],
+    "shapes": [{"op": "clear"}, *EXTRA[1]],
+    "diagram": EXTRA[2],
+}
+
+
+def scene(name):
+    """A clock runs from now."""
+    return [{**op, "ends": int((time.time() + op["total"]) * 1000)} if op["op"] == "countdown" else op for op in SCENES[name]]
+
 
 def new_game():
     """The robot is asleep here, so its moves are only shown."""
@@ -54,7 +88,7 @@ def new_game():
     chess.store.swap(key, None, chess.Match(moved=time.time()))
 
 
-async def main(port, host="127.0.0.1", chess_url=""):
+async def main(port, host="127.0.0.1", chess_url="", only=None):
     token = secrets.token_urlsafe(24)
     routes.links._tokens = {DEVICE: dict(token=token, binding=list(UNSCOPED))}
     board = hub.board(DEVICE)
@@ -69,7 +103,7 @@ async def main(port, host="127.0.0.1", chess_url=""):
         if chess_url:
             new_game()
             await asyncio.Future()
-        steps = [(f["turn"], f["ops"]) for f in FRAMES] + list(enumerate(EXTRA, 3))
+        steps = [(1, scene(only))] if only else [(f["turn"], f["ops"]) for f in FRAMES] + list(enumerate(EXTRA, 3))
         for turn, ops in steps:
             while not board.viewers:
                 await asyncio.sleep(.1)
@@ -86,11 +120,12 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8013)
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside Docker")
     parser.add_argument("--chess", default="", metavar="URL", help="a chess service: play by tapping")
+    parser.add_argument("--scene", choices=SCENES, help="show only this")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         if args.chess:
             os.chdir(folder)  # The game is stored under data/.
         try:
-            asyncio.run(main(args.port, args.host, args.chess))
+            asyncio.run(main(args.port, args.host, args.chess, args.scene))
         except KeyboardInterrupt:
             pass

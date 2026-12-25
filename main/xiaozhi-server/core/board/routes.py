@@ -44,7 +44,7 @@ def headers(request, frames=False):
         sockets = f" ws://{host} wss://{host}"
     return {
         "Content-Security-Policy": (
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; "
             f"connect-src 'self'{sockets}; {framed}frame-ancestors 'none'; base-uri 'none'; "
             "object-src 'none'; form-action 'none'"
         ),
@@ -239,6 +239,16 @@ def lookup_finished(task):
         task.exception()  # Cleanup can fail after the request deadline.
 
 
+def manifest(request):
+    """For the board on a home screen, without browser bars. It names the secret address, so only that address has it."""
+    page = f"/board/{request.match_info['token']}"
+    return web.json_response({
+        "name": "Mikrobi táblája", "short_name": "Mikrobi", "lang": "hu", "start_url": page, "scope": page, "display": "standalone",
+        "background_color": "#edf3ef", "theme_color": "#edf3ef",
+        "icons": [{"src": "/board/static/icon.png", "sizes": "512x512", "type": "image/png"}],
+    }, content_type="application/manifest+json", headers=headers(request))
+
+
 async def handle(request):
     if len(pending_lookups) >= LOOKUP_LIMIT:
         return web.Response(status=503, headers=headers(request))
@@ -257,12 +267,14 @@ async def handle(request):
         return web.Response(status=404, headers=headers(request))
     if request.path.endswith("/live"):
         return await live(request, *target)
+    if request.path.endswith("/manifest.webmanifest"):
+        return manifest(request)
     return web.FileResponse(STATIC / "index.html", headers=headers(request, frames=bool(request.app[CHESS])))
 
 
 async def asset(request):
     name = request.match_info["name"]
-    if name not in ("board.css", "board.js"):
+    if name not in ("board.css", "board.js", "icon.png"):
         return web.Response(status=404, headers=headers(request))
     return web.FileResponse(STATIC / name, headers=headers(request))
 
@@ -335,4 +347,5 @@ def register(app, scopes=None, config=None):
     if app[CHESS]:
         app.router.add_get("/board/chess/{name:.*}", view)
     app.router.add_get("/board/{token}", handle)
+    app.router.add_get("/board/{token}/manifest.webmanifest", handle)
     app.router.add_get("/board/{token}/live", handle, allow_head=False)

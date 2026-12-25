@@ -113,13 +113,15 @@ function draw({back, parts, alt}) {
       svg("text", {"font-size": size * .86, "text-anchor": "middle", dy: ".35em"}, emoji);
     scene.append(svg("g", {transform: "translate(" + x*8 + " " + y*6 + ")" + (flip ? " scale(-1 1)" : "")}, node));
   }
-  return el("figure", "", scene);
+  return el("figure", "", ambient("story-" + back + weather(back, parts)), scene);
 }
+// A picture that has the stage for itself is 4:3 and the screen is not: the same picture, blurred, fills the sides.
+const ambient = name => Object.assign(el("img", "ambient"), {src: artwork(name), alt: ""});
 
 function asset(op, part) {
   const node = op.op === "svg" ? templates[op.asset](op.alt) :
     Object.assign(el("img", "scene"), {src: artwork(op.asset), alt: op.alt});
-  const figure = el("figure", "", node);
+  const figure = el("figure", "", ...(op.op === "image" ? [ambient(op.asset)] : []), node);
   if (part) {
     node.querySelectorAll(".piece").forEach((item, index) => {
       item.classList.add(index + 1 === part ? "selected" : "muted");
@@ -203,14 +205,16 @@ function diagram({id, nodes, edges, alt}) {
 }
 
 function grid(op) {
-  const box = el("div", "grid columns" + op.columns), marked = new Set(op.marked);
+  const box = el("div", op.headers ? "grid headed" : "grid"), marked = new Set(op.marked);
+  box.style.setProperty("--columns", op.columns);
+  box.style.setProperty("--rows", Math.ceil(op.cells.length / op.columns));
+  box.style.setProperty("--chars", Math.max(...op.cells.map(text => [...text].length)));
   const header = text => {
     const node = el("div", "header", text);
     node.setAttribute("aria-hidden", "true");  // Each cell says its own name.
     return node;
   };
   if (op.headers) {
-    box.className += " headed";
     box.append(header(""), ...[..."ABCD".slice(0, op.columns)].map(header));
   }
   op.cells.forEach((text, i) => {
@@ -224,11 +228,11 @@ function grid(op) {
     if (marked.has(i) || !op.headers) cell.append(text);
     box.append(cell);
   });
-  return box;
+  return el("div", "", box);
 }
 
 // The server's clock counts: a tablet can be minutes off.
-let skew = 0, skewKnown = false, ticking, sound, wakeLock;
+let skew = 0, skewKnown = false, ticking, sound;
 function askServerClock() {
   if (skewKnown) return;
   skewKnown = true;
@@ -251,10 +255,6 @@ function chime() {
     tone.stop(start + .6);
   });
 }
-function letSleep() {
-  wakeLock?.then(lock => lock?.release()).catch(() => {});
-  wakeLock = undefined;
-}
 const rung = new Set();
 function countdown(op) {
   askServerClock();
@@ -274,12 +274,10 @@ function countdown(op) {
     ring.hidden = !left || op.total < 60 || sound?.state === "running";
     if (left) return;
     clearInterval(ticking);
-    letSleep();
     // An old picture loaded again later stays silent.
     if (!rung.has(op.ends) && Date.now() + skew - op.ends < 5000) chime();
     rung.add(op.ends);
   }
-  wakeLock ??= navigator.wakeLock?.request("screen").catch(() => null);
   clearInterval(ticking);
   ticking = setInterval(draw, 250);
   box.append(time, bar, ring);
@@ -309,7 +307,7 @@ function picture(text) {
 
 // The game of chess. The board itself is a page of the chess service in a frame without an origin: it cannot read the address of this page, which is
 // a secret. It only gets the position and sends back what was tapped; the server decides.
-const chess = {frame: null, box: null, op: null, ready: false, online: false, tapped: -Infinity, send: null, reload: null};
+const chess = {frame: null, box: null, op: null, ready: false, online: false, tapped: -Infinity, reload: null};
 const uci = text => ({from: text.slice(0, 2), to: text.slice(2, 4), promotion: text[4] ?? null});
 function tellChess() {
   const op = chess.op;
@@ -332,13 +330,12 @@ function showChess(op) {
     chess.frame.setAttribute("sandbox", "allow-scripts");
     chess.frame.setAttribute("referrerpolicy", "no-referrer");
     chess.frame.setAttribute("title", "Sakktábla");
-    chess.box = el("section", "chess", chess.frame);
+    chess.box = el("section", "chess view", chess.frame);
     byId("quizzes").before(chess.box);  // It stays there, hidden: a frame that is moved loads again.
     window.addEventListener("message", heardChess);
   }
   if (!chess.box) return;
   chess.box.hidden = !op;
-  document.body.classList.toggle("playing", !!op);
   if (!op) return;
   if (chess.ready) tellChess();
   else if (!chess.frame.src) loadChess();
@@ -354,11 +351,12 @@ function heardChess(event) {
     // The server ends the connection when more than two taps come in a second.
     if (chess.op?.legal?.includes(move) && chess.online && now - chess.tapped > 600) {
       chess.tapped = now;
-      chess.send({tap: move, n: chess.op.n, pos: chess.op.pos});
+      tell({tap: move, n: chess.op.n, pos: chess.op.pos});
     } else tellChess();
   }
 }
 
+const WAITING = "Várjuk Mikrobit…";
 const items = new Map(), highlights = new Map();
 function render(ops) {
   for (const op of ops) {
@@ -374,7 +372,7 @@ function render(ops) {
   }
   clearInterval(ticking);
   const figures = [], copy = [], quizzes = [], alts = [];
-  let shapes, title, caption, game = null;
+  let shapes, bounds, title, caption, game = null, letters = 0;
   for (const op of items.values()) {
     switch (op.op) {
       case "text":
@@ -385,14 +383,17 @@ function render(ops) {
         const p = el("p");
         op.text.split("**").forEach((text, i) => p.append(i % 2 ? el("strong", "", text) : text));
         copy.push(p);
+        letters += op.text.length;
         break;
       }
       case "math": copy.push(formula(op)); break;
       case "shape":
         if (!shapes) {
           shapes = drawing("0 0 1000 1000", "", "shapes");
-          figures.push(shapes);
+          figures.push(el("figure", "", shapes));
+          bounds = [1000, 1000, 0, 0];
         }
+        bounds = [Math.min(bounds[0], op.x), Math.min(bounds[1], op.y), Math.max(bounds[2], op.x + op.w), Math.max(bounds[3], op.y + op.h)];
         shapes.append(shape(op));
         alts.push(op.alt);
         break;
@@ -412,17 +413,110 @@ function render(ops) {
         break;
     }
   }
-  if (![...items.values()].some(op => op.op === "countdown")) letSleep();
-  if (shapes) shapes.setAttribute("aria-label", alts.join(" "));
-  // A picture and a quiz share the upper area. Without either the quiz takes the whole sheet.
-  const quizOnly = quizzes.length && !figures.length && !copy.length;
+  if (shapes) {
+    const [left, top, right, bottom] = bounds;
+    shapes.setAttribute("viewBox", [left - 3, top - 3, right - left + 6, bottom - top + 6].join(" "));
+    shapes.setAttribute("aria-label", alts.join(" "));
+  }
+  // A picture and a quiz share the upper area. Without either the quiz takes the whole stage.
+  const asks = quizzes.length > 0;
   if (figures.length && !copy.length) copy.push(...quizzes.splice(0));
-  byId("title").textContent = title || caption || (quizOnly && "Kvíz") || (items.size ? "Nézd csak!" : "Várjuk Mikrobit…");
+  const idle = !figures.length && !copy.length && !quizzes.length && !game;
+  // A title alone is what Mikrobi says beside its picture.
+  byId("line").textContent = title || WAITING;
+  const heading = idle ? "Mikrobi táblája" : title || caption || (asks ? "Kvíz" : "Nézd csak!");
+  byId("title").textContent = heading;
+  byId("title").className = heading.length > 40 ? "long" : "";
   byId("drawing").replaceChildren(...figures);
   byId("copy").replaceChildren(...copy);
   byId("quizzes").replaceChildren(...quizzes);
+  document.body.classList.toggle("idle", idle);
+  byId("stage").className = [figures.length && "pictures", copy.length && "words", letters > 240 && "reading", quizzes.length && "questions"].filter(Boolean).join(" ");
   showChess(game);
+  fit();
 }
+
+// The largest letters with which everything has room, without breaking a word.
+function fit() {
+  const stage = byId("stage"), size = value => stage.style.setProperty("--fit", value);
+  const texts = [...stage.querySelectorAll("p,h2,.choice,.number,.math,.picture")];
+  const tooBig = () => stage.scrollHeight > stage.clientHeight || texts.some(text => text.scrollWidth > text.clientWidth);
+  stage.classList.add("measuring");
+  size(1);
+  if (tooBig()) {
+    let low = .1, high = 1;
+    for (let i = 0; i < 7; i++) {
+      const middle = (low + high) / 2;
+      size(middle);
+      if (tooBig()) high = middle;
+      else low = middle;
+    }
+    size(low);
+  }
+  stage.classList.remove("measuring");
+}
+new ResizeObserver(fit).observe(byId("stage"));
+
+// The waiting pictures fill the stage in any shape, so what is important stands in the middle.
+for (const [name, back, parts] of [["awake", "meadow", ["🤖 50 53 50"]], ["asleep", "night", ["🤖 50 53 50 sleepy"]]]) {
+  const scene = draw({back, parts, alt: ""}).querySelectorAll(".scene")[0];
+  scene.setAttribute("preserveAspectRatio", "xMidYMid slice");
+  scene.setAttribute("class", "scene " + name);
+  scene.setAttribute("aria-hidden", "true");
+  byId("line").before(scene);
+}
+
+// Full screen. A browser allows it only after a touch, so the page asks for one: large over the waiting picture until it has worked once,
+// then only with the button in the bar.
+const root = document.documentElement;
+const enter = root.requestFullscreen ?? root.webkitRequestFullscreen;
+const canFill = !!enter && !!(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
+const appModes = ["fullscreen", "standalone"].map(mode => window.matchMedia("(display-mode: " + mode + ")"));
+let wasFull = false;
+function showFullscreen() {
+  const full = !!(document.fullscreenElement ?? document.webkitFullscreenElement) || !!navigator.standalone || appModes.some(mode => mode.matches);
+  wasFull ||= full;
+  const inviting = canFill && !wasFull;
+  byId("enlarge").hidden = full || !canFill;
+  byId("invite").hidden = !inviting;
+  // Only Safari on iPhone and iPad knows navigator.standalone, and only there the words of this hint are right.
+  byId("install").hidden = full || canFill || !("standalone" in navigator);
+  document.body.classList.toggle("inviting", inviting);
+}
+function fillScreen() {
+  Promise.resolve(enter.call(root, {navigationUI: "hide"})).catch(() => {});
+  stayAwake();
+}
+byId("enlarge").onclick = fillScreen;
+byId("waiting").onclick = () => { if (canFill && !wasFull) fillScreen(); };
+for (const type of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(type, showFullscreen);
+for (const mode of appModes) mode.addEventListener?.("change", showFullscreen);
+showFullscreen();
+if (!byId("install").hidden) {
+  // For the home screen. Not in the page for every browser: Chrome on Android would send its content, with the secret address, to a server of Google.
+  document.head.append(Object.assign(el("link"), {rel: "manifest", href: location.pathname + "/manifest.webmanifest"}));
+}
+
+// The screen stays on while the board is visible. The browser takes the lock back whenever the page is hidden.
+let wakeLock = null;
+async function stayAwake() {
+  if (wakeLock || document.hidden || !navigator.wakeLock) return;
+  wakeLock = navigator.wakeLock.request("screen");
+  try {
+    (await wakeLock).addEventListener("release", () => { wakeLock = null; });
+  } catch {
+    wakeLock = null;  // Refused, for example with a low battery. The next touch or return asks again.
+  }
+}
+stayAwake();
+
+// The server wants to know whether somebody can see the board, if it says so. An older one would end the connection.
+let tell = () => {};
+const tellSeen = () => { if (document.body.dataset.seen === "1") tell({seen: document.hidden ? 0 : 1}); };
+document.addEventListener("visibilitychange", () => {
+  tellSeen();
+  stayAwake();
+});
 
 const retired = new Set();
 let session = null, seq = 0, delay = 500, blankTimer;
@@ -430,6 +524,15 @@ function blank() {
   render([{op:"clear"}]);
   seq = 0;
   session = null;
+}
+function lose() {
+  blank();
+  document.body.classList.add("lost");
+  byId("line").textContent = "Nincs kapcsolat. Mindjárt újra próbálom!";
+}
+function online(on) {
+  byId("status").className = on ? "" : "offline";
+  byId("status").replaceChildren(el("span", "", on ? "Kapcsolódva" : "Kapcsolódás…"));
 }
 function connect() {
   const url = new URL(location.pathname + "/live", location.href);
@@ -442,10 +545,14 @@ function connect() {
   ws.onopen = () => {
     clearTimeout(blankTimer);
     blankTimer = undefined;
-    byId("status").classList.remove("offline");
-    byId("status").textContent = "Kapcsolódva";
+    online(true);
+    if (document.body.classList.contains("lost")) {
+      document.body.classList.remove("lost");
+      byId("line").textContent = WAITING;
+    }
     chess.online = true;
-    chess.send = send;
+    tell = send;
+    tellSeen();
     send({resume:seq});
   };
   ws.onmessage = event => {
@@ -481,10 +588,9 @@ function connect() {
   ws.onclose = event => {
     chess.online = false;
     tellChess();
-    byId("status").classList.add("offline");
-    byId("status").textContent = "Megszakadt a kapcsolat. Újracsatlakozás…";
+    online(false);
     if (event.code === 4001) blank();
-    blankTimer ??= setTimeout(blank, 30000);
+    blankTimer ??= setTimeout(lose, 30000);
     setTimeout(connect, 500 + Math.random() * (Math.min(8000, delay * 2) - 500));
     delay = Math.min(8000, delay * 2);
   };
