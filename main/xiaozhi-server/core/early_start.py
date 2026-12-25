@@ -12,7 +12,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from core import occasions, turn_repair, turn_settings, turn_stats, usage_machine, voiceid
+from core import board, occasions, turn_repair, turn_settings, turn_stats, usage_machine, voiceid
 from core.agent_policy import isolated
 from core.kids import chess
 from core.utils import humor, llm_request, llm_select
@@ -40,7 +40,7 @@ def plain(conn, text):
         ("game", lambda: game is not None and not getattr(game, "expired", False)),
         ("lesson", lambda: getattr(conn, "lesson", None)),
         ("tale", lambda: getattr(conn, "story_active", False)),
-        ("question", lambda: getattr(conn, "kids_question", None) or getattr(conn, "kids_group", None) or getattr(conn, "drawing_to_delete", None)
+        ("question", lambda: getattr(conn, "kids_question", None) or getattr(conn, "kids_group", None) or getattr(conn, "drawing_to_delete", None) or board.asked_back(conn)
             or getattr(kids_board, "wish", None) or getattr(kids_board, "offered", None)),
         ("routed", lambda: humor.current_move(conn, text).action != "ordinary" or chess.answers(conn, text)),
     )

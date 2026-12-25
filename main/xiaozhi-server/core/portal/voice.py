@@ -9,6 +9,7 @@ import re
 import time
 import uuid
 
+from core import board
 from core.kids import routines
 from core.ota import consent
 from core.utils import follow_up, humor, private_speech, turn_record
@@ -72,7 +73,7 @@ def holds(conn):
 def _asking(conn):
     """The server itself has asked something, and the next sentence is the answer."""
     question, drawing = getattr(conn, "kids_question", None), getattr(conn, "drawing_to_delete", None)
-    return bool(consent.blocked(conn) or question and not question.expired or drawing and drawing[0] == getattr(conn, "turn_count", 0))
+    return bool(consent.blocked(conn) or question and not question.expired or drawing and drawing[0] == getattr(conn, "turn_count", 0) or board.asked_back(conn))
 
 
 def _lasts(seconds):

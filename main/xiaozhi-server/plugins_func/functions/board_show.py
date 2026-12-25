@@ -1,6 +1,7 @@
 """Publish a typed board batch on the robot's event loop."""
 from core import board
 from core.board import faces
+from core.board.validation import ALONE
 from core.kids import boards as kids_boards, chess_board
 from plugins_func.register import Action, ActionResponse, ToolType, register_function
 
@@ -66,7 +67,7 @@ async def board_show(conn, /, ops=None, **extra):
             result = "stale"
         else:
             board.require(isinstance(ops, list) and 1 <= len(ops) <= 12, "ops: require 1-12 operations")
-            board.require(all(not isinstance(op, dict) or op.get("op") != "chess" for op in ops), "op: unknown operation")
+            board.require(all(not isinstance(op, dict) or op.get("op") not in ALONE for op in ops), "op: unknown operation")
             if chess_board.shown(conn) and kids_boards.keeps(conn):
                 return ActionResponse(Action.REQLLM, "not shown: the chess board stays there until they ask for a drawing. Answer aloud, without another call.")
             undrawn = faces.undrawn(ops)

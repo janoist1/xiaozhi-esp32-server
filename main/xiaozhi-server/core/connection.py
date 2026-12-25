@@ -147,6 +147,8 @@ class ConnectionHandler:
     _humor_closed = False
     device_key_verified = False  # The robot proved its own key, whether or not updates are on.
     drawing_to_delete = None  # the server's open question, see board_keep
+    bag_to_remove = None  # another one, see bag_board and board.asked_back()
+    bag_chooser = None  # what the board shows of the LED bags, see core/board/bag_view.py
 
     @cached_property
     def _turn_lock(self):
@@ -2859,7 +2861,7 @@ class ConnectionHandler:
             if result.action == Action.RESPONSE:
                 text = voiceid.output(self, result.response or result.result)
                 # ai-robot: drop the sentences the model already said before the call (e.g. a greeting).
-                if streamed_text and tool_call_data["name"] != board.KEEP:  # Its question is said whole, or no yes counts.
+                if streamed_text and tool_call_data["name"] not in (board.KEEP, board.BAGS):  # Its question is said whole, or no yes counts.
                     from core.utils.spoken_dedupe import unspoken_part
 
                     text = unspoken_part(text, streamed_text)

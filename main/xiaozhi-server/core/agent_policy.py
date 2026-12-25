@@ -18,8 +18,8 @@ class AgentPolicy:
         if self.legacy:
             return True
         source = getattr(source, "value", source)
-        if raw_name == "board_keep":
-            raw_name = "board_show"  # One grant for the board and the drawings kept from it.
+        if raw_name in ("board_keep", "bag_board"):
+            raw_name = "board_show"  # One grant for the board and all that is on it.
         if source in ("http", "detect") and raw_name == "departures":
             return "get_departures" in self.grants
         return source == "server_plugin" and (

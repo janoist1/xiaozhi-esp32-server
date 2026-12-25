@@ -119,8 +119,8 @@ class ToolManager:
 
             # 执行工具
             logged = board.summary(arguments) if tool_name == "board_show" else arguments
-            if tool_name == board.KEEP:
-                logged = arguments.get("action")  # The rest names a child and a drawing.
+            if tool_name in (board.KEEP, board.BAGS):
+                logged = arguments.get("action")  # The rest names a child and a drawing or a bag.
             self.logger.info(f"Executing tool {tool_name} with {logged}")
             result = await executor.execute(self.conn, tool_name, arguments, speaker=speaker)
             logged = board.outcome(result.result) if tool_name == "board_show" else result

@@ -27,9 +27,11 @@ FIELDS = {
     "draw": "id back parts alt",
     "countdown": "id ends total",
     "chess": "id n fen pos last check side legal note",  # Only from the server (core/kids/chess_board.py): board_show refuses it.
+    "tiles": "id view title bag page pages items",  # Only from the server (core/board/bag_view.py), too.
     "highlight": "target part",
 }
-OPTIONAL = {"grid": "headers", "chess": "arrows"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
+ALONE = ("chess", "tiles")  # from the server only, with nothing else on the board
+OPTIONAL = {"grid": "headers", "chess": "arrows", "tiles": "round"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
 # "emoji x y size[ flip][ mood][ pose]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
 # unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood or pose on a part without it plain.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
@@ -43,6 +45,7 @@ MATH = re.compile(r"\\(?:times|div|cdot|frac)(?![A-Za-z])|[0-9A-Za-z+\-*/=×÷·
 FEN = re.compile(r"[pnbrqkPNBRQK1-8]{1,8}(?:/[pnbrqkPNBRQK1-8]{1,8}){7} [wb] (?:-|[KQkq]{1,4}) (?:-|[a-h][36]) \d{1,4} \d{1,4}", re.A)
 UCI = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?", re.A)
 POSITION = re.compile(r"[0-9a-f]{12}", re.A)  # the mark of a picture, which a tap sends back
+PICTURE = re.compile(r"[0-9a-f]{32}", re.A)  # the key of a picture that only the server can resolve, for one board
 HALF_MOVES = 600  # the most that the chess service takes
 
 MERGED = 32  # operations in one frame: the server joins the batches of a reply that wait for its first sound
@@ -159,6 +162,23 @@ def chess(op):
         plain(op["note"], "note", 200)
 
 
+def tiles(op):
+    require(op["view"] in ("topics", "gallery", "bag", "bags"), "view: topics, gallery, bag or bags")
+    plain(op["title"], "title", 60)
+    if op["bag"] != "":
+        plain(op["bag"], "bag", 80)
+    require(all(type(op[key]) is int for key in ("page", "pages")) and 1 <= op["page"] <= op["pages"] <= 999, "page, pages: 1-999")
+    require(type(op.get("round", False)) is bool, "round: true or false")
+    items = op["items"]
+    require(isinstance(items, list) and 1 <= len(items) <= 9, "items: require 1-9 tiles")
+    for number, item in enumerate(items, 1):
+        fields(item, "n name pic state", "item")
+        require(type(item["n"]) is int and item["n"] == number, "n: 1, 2, 3 in order")
+        plain(item["name"], "name", 80)
+        require(item["pic"] == "" or isinstance(item["pic"], str) and bool(PICTURE.fullmatch(item["pic"])), "pic: a key or nothing")
+        require(item["state"] in ("", "on", "playing", "busy"), "state: on, playing, busy or nothing")
+
+
 def validate_item(op, kind):
     if "alt" in op:
         plain(op["alt"], "alt", 180)
@@ -203,6 +223,8 @@ def validate_item(op, kind):
         require(type(op["total"]) is int and 1 <= op["total"] <= 3600, "total: 1-3600 seconds")
     elif kind == "chess":
         chess(op)
+    elif kind == "tiles":
+        tiles(op)
     elif kind == "quiz":
         plain(op["question"], "question", 180)
         choices = op["choices"]
@@ -249,7 +271,7 @@ class Scene:
                 if old and old.get("asset") != op.get("asset"):
                     scene.highlights.pop(key, None)
                 require(len(scene.items) <= 32, "scene: maximum 32 items")
-        require(len(scene.items) == 1 or all(item["op"] != "chess" for item in scene.items.values()), "chess: stands alone")
+        require(len(scene.items) == 1 or all(item["op"] not in ALONE for item in scene.items.values()), "chess, tiles: stand alone")
         require(len(encode(scene.ops())) <= 65536, "scene: exceeds 64 KiB")
         return scene
 
