@@ -9,7 +9,7 @@ from aiohttp import web
 
 from core import households, turn_settings, turn_stats
 from core.device_scope import private_logs
-from core.admin import audio, diagnostics, kids, model, tts, turn_end, voices
+from core.admin import audio, diagnostics, kids, model, tts, turn_end, usage, voices
 from core.admin.services import DrawingGone, Services, household_name
 from core.providers.tts.engines import EngineError
 from core.utils import llm_select, turn_record
@@ -25,8 +25,8 @@ TTS_PREVIEW_TIMEOUT = 20.0
 
 
 async def selected_service(request, legacy, scopes):
-    # The language model and the end of a turn are settings of the server, whichever robot is selected on the page.
-    if not request.path.startswith("/api/") or request.path in ("/api/model", "/api/turn-end"):
+    # The language model, the end of a turn and the usage belong to the server, whichever robot is selected on the page.
+    if not request.path.startswith("/api/") or request.path in ("/api/model", "/api/turn-end", "/api/usage"):
         return legacy
     query = request.query
     if any(len(query.getall(k, [])) > 1 for k in ("scope", "device", "device_id", "household", "session_id")):
@@ -413,6 +413,10 @@ def create_app(services, scopes=None, *, ota=None):
             await asyncio.to_thread(turn_stats.reset, house)
         return web.json_response(await asyncio.to_thread(turn_end.stats, house))
 
+    async def usage_numbers(request):
+        return web.json_response(await asyncio.to_thread(usage.view, scopes.config if scopes else services.config, scopes, request.query.get("by", "day")))
+
+    app.router.add_get("/api/usage", usage_numbers)
     for method in ("GET", "PUT", "DELETE"):
         app.router.add_route(method, "/api/turn-end", turn_end_settings)
     for method in ("GET", "DELETE"):

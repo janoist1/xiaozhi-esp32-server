@@ -79,6 +79,11 @@ def is_current(model_name):
     return bool(match) and match[2] == (choice() or _configured)
 
 
+def marked(llm, purpose):
+    """The argument that tells the gateway what a call is for, or {} for a provider that cannot pass it on. ai-robot/docs/USAGE.md"""
+    return {"purpose": purpose} if getattr(llm, "can_mark", False) is True else {}
+
+
 def split(options, name):
     """(prefix, model id) of an entry that the choice can apply to, else None."""
     match = SONNET.fullmatch(str(options.get("model_name") or ""))

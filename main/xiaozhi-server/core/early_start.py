@@ -12,10 +12,10 @@ import threading
 import time
 from types import SimpleNamespace
 
-from core import occasions, turn_repair, turn_settings, turn_stats, voiceid
+from core import occasions, turn_repair, turn_settings, turn_stats, usage_machine, voiceid
 from core.agent_policy import isolated
 from core.kids import chess
-from core.utils import humor, llm_request
+from core.utils import humor, llm_request, llm_select
 from core.utils.exit_phrases import is_exit_phrase
 
 SILENCE = 0.4  # s without a voice before a start
@@ -147,6 +147,7 @@ class Draft:
         self.done = threading.Event()  # The reader has left its worker.
         self._llm = llm
         more = {"opened": self._opened} if getattr(llm, "can_cut", False) is True else {}
+        more.update(llm_select.marked(llm, "draft"))
         self._ask = lambda: llm.response_with_functions(session_id, messages, functions=functions, **more)
         self._socket = None  # of this call alone, see _cut()
         self._parts = queue.Queue()  # ("part", ...) and at last ("end", None) or ("error", exception)
@@ -268,5 +269,6 @@ def adopt(conn, messages, functions, log):
         return None
     if answer:
         _count(turn_stats.early, _house(conn), "used")
+        _count(usage_machine.adopted)
     log.info(f"early start: adopted, {time.monotonic() - draft.began:.2f} s ahead" if answer else "early start: dropped, another request or too late")
     return answer

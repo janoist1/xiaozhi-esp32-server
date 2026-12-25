@@ -131,6 +131,7 @@ def finish(conn, sid=None, aborted=False):
 
 # Key by scope, normalized device and socket session for ingress audio tuning.
 _live = {}
+_connections = 0  # robots that have connected since the start
 
 
 class AmbiguousTarget(ValueError):
@@ -143,10 +144,18 @@ def _key(conn):
 
 
 def connected(conn):
+    global _connections
     key = _key(conn)
     if key[1]:
         with _lock:
             _live[key] = conn
+            _connections += 1
+
+
+def activity():
+    """(how many robots have connected since the start, is one connected now)"""
+    with _lock:
+        return _connections, bool(_live)
 
 
 def live_sessions(device, scope=None):

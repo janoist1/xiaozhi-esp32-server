@@ -137,7 +137,7 @@ class MemoryDigest:
             self.llm, self.llm_choice = provider, choice
         return self.llm
 
-    def ask(self, system, prompt):
+    def ask(self, system, prompt, purpose="other"):
         """One background call with the digest's provider, owner check and metering."""
         with self.lock:
             if not self._can_digest():
@@ -145,7 +145,7 @@ class MemoryDigest:
             scope, provider = self.scope, self._provider()
         if scope and not scope.current():
             raise ValueError("Inactive robot")
-        return provider.response_no_stream(system, prompt)
+        return provider.response_no_stream(system, prompt, **llm_select.marked(provider, purpose))
 
     def available(self):
         """May generated notes about the family be used on this robot right now?"""
@@ -328,7 +328,7 @@ class MemoryDigest:
             prompt += "Beszélgetések [napszak, kérdés, válasz, eszközök]:\n"
             if scope and not scope.current():
                 raise ValueError("Inactive robot")
-            raw = provider.response_no_stream(SYSTEM, prompt + _transcript(turns, 12000 - len(prompt)))
+            raw = provider.response_no_stream(SYSTEM, prompt + _transcript(turns, 12000 - len(prompt)), **llm_select.marked(provider, "memory_day"))
             items = _parse(raw)
             if not isinstance(items, list):
                 raise ValueError("Invalid digest")
@@ -420,7 +420,7 @@ class MemoryDigest:
         sentences = None
         try:
             system, prompt, ordered = memory_fade.request(period, notes)
-            sentences = memory_fade.check(_parse(self.ask(system, prompt)), period, ordered, _validate, [m["name"] for m in self.family.members(household)])
+            sentences = memory_fade.check(_parse(self.ask(system, prompt, "memory_fade")), period, ordered, _validate, [m["name"] for m in self.family.members(household)])
         except Exception as exc:
             log.warning("Condensing memories failed (%s)", type(exc).__name__)
         with self.lock:

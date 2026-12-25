@@ -9,6 +9,7 @@ from core.utils.util import get_local_ip, validate_mcp_endpoint
 from core.demo.admission import DemoAdmission
 from core.device_auth import device_auth
 from core.device_scope import ScopeRegistry
+from core import usage_machine
 from core.http_server import SimpleHttpServer
 from core.ota import create_ota
 from core.admin.server import serve as serve_admin  # ai-robot: separate ingress site
@@ -87,6 +88,7 @@ async def main():
     ota_server = SimpleHttpServer(config, scopes=scopes, demo=demo, ota=ota)
     ota_task = asyncio.create_task(ota_server.start())
     admin_task = asyncio.create_task(serve_admin(config, scopes, ota=ota))  # ai-robot: private port only
+    usage_task = asyncio.create_task(usage_machine.run(scopes))  # ai-robot: a sample a minute for the admin page
 
     read_config_from_api = config.get("read_config_from_api", False)
     port = int(config["server"].get("http_port", 8003))
@@ -151,12 +153,13 @@ async def main():
         stdin_task.cancel()
         ws_task.cancel()
         admin_task.cancel()  # ai-robot: drain local history on shutdown
+        usage_task.cancel()  # ai-robot: writes its last numbers
         if ota_task:
             ota_task.cancel()
 
         # 等待任务终止（必须加超时）
         await asyncio.wait(
-            [stdin_task, ws_task, ota_task, admin_task],  # ai-robot: include ingress cleanup
+            [stdin_task, ws_task, ota_task, admin_task, usage_task],  # ai-robot: include ingress cleanup
             timeout=3.0,
             return_when=asyncio.ALL_COMPLETED,
         )
