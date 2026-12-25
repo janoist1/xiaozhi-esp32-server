@@ -755,7 +755,7 @@ def test_without_an_address_the_page_is_as_before(room):
     async def body(r):
         token = await links.token("robot")
         page = await r.http.get(f"/board/{token}")
-        assert page.status == 200 and "frame-src" not in page.headers["Content-Security-Policy"]
+        assert page.status == 200 and "frame-src 'self'" in page.headers["Content-Security-Policy"]  # Ready for a service that comes later.
         assert (await r.http.get("/board/chess/view.js")).status == 404
         tablet = await r.open()
         await tablet.ws.send_str('{"v":1,"tap":"e2e4","n":0,"pos":"0123456789ab"}')
