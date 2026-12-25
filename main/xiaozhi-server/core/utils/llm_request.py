@@ -2,6 +2,7 @@
 ended, so everything is read from the connection and the given history, and nothing of the turn is changed here."""
 from core import board, occasions
 from core.agent_policy import isolated
+from core.board import bag_view
 from core.kids import board_offer, boards, entry, modes, state
 from core.learning import lesson
 from core.utils import story_mode, unfinished, variety
@@ -53,9 +54,12 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=No
         if boards.telling(conn):
             board.with_instruction(request, boards.STORY_INSTRUCTION)
         else:
-            board.with_layer(request, board.INSTRUCTION)
+            chooses = board.BAGS in advertised_tools
+            board.with_layer(request, board.INSTRUCTION + ("\n" + bag_view.INSTRUCTION if chooses else ""))
             if drawn := board.drawing_note(conn.device_id, getattr(conn, "scope", None)):
                 board.with_instruction(request, drawn.strip())
+            if chooses and (tiles := bag_view.note(conn)):
+                board.with_instruction(request, tiles)
     else:
         request = board.without_board_calls(request)
     if playing := state.block(conn):

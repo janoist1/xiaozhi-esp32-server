@@ -20,7 +20,7 @@ import re
 import threading
 import time
 
-from core import direct, turn_settings
+from core import board, direct, turn_settings
 from core.kids import lines, modes, state
 from core.utils import humor, spoken_history, thinking_look, turn_record  # ai-robot: local turn observation
 from core.utils.stop_phrases import fold
@@ -127,6 +127,8 @@ def _start(conn, st, delay):
 
 def _acts(call):
     name = call.get("name")
+    if name == board.BAGS:  # Turning a page is quick, and nothing is done by it.
+        return any(action in str(call.get("arguments")) for action in ('"add"', '"play"'))
     if name == "home_control":
         return '"status"' not in str(call.get("arguments"))
     return name in _ACTS

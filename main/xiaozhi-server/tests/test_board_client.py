@@ -240,6 +240,26 @@ assert(document.body.names.has("lost") && document.body.names.has("idle"));
 assert.match(nodes.line.textContent, /Nincs kapcsolat/);
 assert.equal(table.hidden, true);
 assert.equal(nodes.drawing.children.length + nodes.copy.children.length + nodes.quizzes.children.length, 0);
+const matchMedia = () => ({matches: false});
+const pics = n => String(n).repeat(32), choice = {op:"tiles", id:"bags", view:"gallery", title:"Karácsony", bag:"Lili táskája", page:1, pages:2, round:true, items:[
+  {n:1, name:"Mikulás", pic:pics(1), state:"on"}, {n:2, name:"Hóember", pic:pics(2), state:"playing"}, {n:3, name:"Fa", pic:"", state:""}]};
+render([{op:"clear"}, choice]);
+const chosen = () => nodes.drawing.children[0].children, tile = n => chosen()[1].children[n - 1].children;
+assert.equal(nodes.title.textContent, "Lili táskája");
+assert.equal(chosen()[1].children.length, 3);
+assert.deepEqual([tile(1)[0].children[0], tile(1)[2].children[0], tile(1)[3].attrs["aria-label"]], ["1", "Mikulás", "a táskán"]);
+assert.equal(tile(2)[3].attrs["aria-label"], "most megy");
+assert.equal(tile(3).length, 3);
+const loaded = tile(1)[1].children[0].children[0];
+assert.equal(loaded.src, "/board/key/pic/" + pics(1) + ".gif");
+assert.equal(tile(1)[1].children[0].className, "led round");
+assert.equal(chosen()[2].children[0], "Mondd: „kérem a hármast!” vagy „következő!”");
+render([{op:"clear"}, {...choice, page:2, items:[{...choice.items[0], state:"busy"}]}]);
+assert.equal(tile(1)[1].children[0].children[0], loaded);  // Not loaded again when only a mark changes.
+assert.equal(chosen()[2].children[0], "Mondd: „kérem az egyest!” vagy „vissza!”");
+render([{op:"clear"}, {...choice, view:"bag", page:1, pages:1, items:choice.items.slice(0, 2)}]);
+assert.equal(tile(1).length, 3);
+assert.equal(chosen()[2].children[0], "Mondd: „csak a kettes menjen!”");
 (async () => {
   // This tablet is ten minutes behind the server.
   render([{op:"clear"}, {op:"countdown", id:"c", ends:clock + serverAhead + 90000, total:90}]);

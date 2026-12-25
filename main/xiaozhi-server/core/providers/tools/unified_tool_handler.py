@@ -5,6 +5,7 @@ from core.agent_policy import allowed, isolated
 from typing import Dict, List, Any, Optional
 from config.logger import setup_logging
 from core import board
+from core.board import bag_view
 from core.kids import boards as kids_boards, chess
 from plugins_func.loadplugins import auto_import_modules
 
@@ -131,7 +132,8 @@ class UnifiedToolHandler:
     def get_board_functions(self) -> List[Dict[str, Any]]:
         tools = self.tool_manager.get_all_tools()
         return [tools[name].description for name in board.TOOLS
-                if name in tools and tools[name].tool_type == ToolType.SERVER_PLUGIN]
+                if name in tools and tools[name].tool_type == ToolType.SERVER_PLUGIN
+                and (name != board.BAGS or all(need in tools for need in bag_view.NEEDS))]
 
     def current_support_functions(self) -> List[str]:
         """获取当前支持的函数名称列表"""

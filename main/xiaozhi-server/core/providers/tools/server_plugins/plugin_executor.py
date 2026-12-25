@@ -5,6 +5,7 @@ import functools
 from copy import deepcopy
 from contextvars import copy_context
 from core import board, kids
+from core.board import bag_view
 from core.kids import chess
 from core.agent_policy import CHESS_TOOLS, allowed
 from concurrent.futures import ThreadPoolExecutor
@@ -145,6 +146,8 @@ class ServerPluginExecutor(ToolExecutor):
             if not allowed(self.conn, ToolType.SERVER_PLUGIN, func_name):
                 continue
             if func_name == "tts_voice" and not tts_voice_enabled:
+                continue
+            if func_name == board.BAGS and not bag_view.available(self.conn):
                 continue
             if func_name == "firmware_update" and not firmware_update_enabled(self.conn):
                 continue

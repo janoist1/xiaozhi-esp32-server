@@ -1,0 +1,11 @@
+about: With two bags the board shows them as tiles and Robi asks which one; another bag can be named at any time
+owner: platform
+board: true
+seed: {bags: 2}
+steps:
+  - say: Nyisd ki a varázstáskát!
+    expect: {tools: bag_board, board_has: ["1\\. Lili táskája", "2\\. Bence táskája"], reply: "(?i)melyik|kié|kinek"}
+  - say: A kettest!
+    expect: {tools: bag_board, board_has: ["Bence táskája", "Kerek"]}
+  - say: Mi van Lili táskáján?
+    expect: {tools: bag_board, board_has: ["Lili táskája", "Hóember playing"]}

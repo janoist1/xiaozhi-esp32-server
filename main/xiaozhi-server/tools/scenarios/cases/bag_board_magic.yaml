@@ -1,0 +1,12 @@
+about: '"Varázsolj ..." still makes a new picture, also beside the chooser that is called by a similar word'
+owner: platform
+board: true
+seed: {bags: 1}
+steps:
+  - say: Varázsolj a táskára egy szörföző zsiráfot!
+    expect: {tools: self_bag_magic, tools_not: bag_board}
+  - reconnect: true
+  - say: Nyisd ki a varázstáskát!
+    expect: {tools: bag_board, tools_not: self_bag_magic}
+  - say: Varázsolj Lili táskájára egy lila sárkányt!
+    expect: {tools: self_bag_magic, tools_not: bag_board}

@@ -1,0 +1,11 @@
+about: '"Kapcsold be a varázstáskát" is about the light of the bag, not about the chooser on the board'
+owner: platform
+board: true
+seed: {bags: 1}
+steps:
+  - say: Kapcsold be a varázstáskát!
+    expect: {tools: self_bag_light, tools_not: bag_board|self_bag_magic}
+  - say: Nyisd ki a varázstáskát!
+    expect: {tools: bag_board, tools_not: self_bag_light}
+  - say: Kapcsold ki a varázstáska fényét!
+    expect: {tools: self_bag_light, tools_not: bag_board|self_bag_magic}

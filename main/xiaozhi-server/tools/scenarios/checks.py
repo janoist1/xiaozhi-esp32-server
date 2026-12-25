@@ -36,6 +36,7 @@ def board_text(items):
     for item in items:
         for key in ("text", "question", "tex", "alt"):
             parts.append(str(item.get(key, "")))
+        parts += [f"{tile['n']}. {tile['name']} {tile['state']}".strip() for tile in item.get("items", [])] + [str(item.get("title", "")), str(item.get("bag", ""))]
         parts += item.get("choices", []) + [str(n.get("label", "")) for n in item.get("nodes", [])] + [str(c) for c in item.get("cells", [])]
         parts += [" ".join(word for word in str(part).split(" ") if not word.isdigit()) for part in item.get("parts", [])]  # With its mood.
     return "\n".join(filter(None, parts))
@@ -219,7 +220,7 @@ def always(seen):
     said = [] if tale else seen.turn.sentences
     problems = [f"said twice in one reply: {s!r}" for s in dict.fromkeys(said) if len(s) >= 12 and said.count(s) > 1]
     problems += [f"spoken text has {what}: {found.group()!r}" for what, pattern in (
-        ("Chinese characters", r"[\u4e00-\u9fff]+"), ("markup or a tool call", r"</?\w+>|\*\*|tool_call|board_(?:show|keep)"),
+        ("Chinese characters", r"[\u4e00-\u9fff]+"), ("markup or a tool call", r"</?\w+>|\*\*|tool_call|board_(?:show|keep)|bag_board"),
         ("the error sentence", r"kicsit elakadtam")) if (found := re.search(pattern, seen.turn.reply))]
     return problems
 

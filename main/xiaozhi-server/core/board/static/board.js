@@ -357,6 +357,64 @@ function heardChess(event) {
 }
 
 const WAITING = "Várjuk Mikrobit…";
+
+// The chooser of the LED bags' pictures. A child says a number, nothing here is tapped.
+const numerals = ["egyes", "kettes", "hármas", "négyes", "ötös", "hatos", "hetes", "nyolcas", "kilences"];
+let bagPictures = new Map();  // Kept while only a mark changes, so that nothing flickers or begins again.
+function bagPicture(key) {
+  const img = el("img"), src = location.pathname + "/pic/" + key + ".gif";
+  let again = true;
+  img.alt = "";
+  img.onerror = () => {
+    if (again) setTimeout(() => { img.src = src; }, 3500);
+    else img.replaceWith("✨");
+    again = false;
+  };
+  img.src = src;
+  return img;
+}
+// A moving picture cannot be stopped, but a canvas gets only its first frame.
+function still(img) {
+  const canvas = el("canvas"), paint = () => {
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+  };
+  if (img.complete && img.naturalWidth) paint();
+  else img.addEventListener("load", paint, {once: true});
+  return canvas;
+}
+function hint({view, page, pages, items}) {
+  const name = numerals[Math.min(3, items.length) - 1], article = /^[eö]/.test(name) ? "az " : "a ";
+  const say = view === "bag" ? "csak " + article + name + " menjen!" : "kérem " + article + name + "t!";
+  return "Mondd: „" + say + "”" + (page < pages ? " vagy „következő!”" : page > 1 ? " vagy „vissza!”" : "");
+}
+const marks = {playing: ["▶", "most megy"], on: ["✓", "a táskán"], busy: ["", "dolgozom rajta"]};
+function chooser(op) {
+  const kept = new Map(), grid = el("ol", "tiles"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const {n, name, pic, state} of op.items) {
+    const led = el("div", op.round ? "led round" : "led"), screen = el("div", "screen", led);
+    if (pic) {
+      const img = bagPictures.get(pic) ?? bagPicture(pic);
+      kept.set(pic, img);
+      led.append(calm ? still(img) : img);
+    } else led.append(op.view === "bags" ? "🎒" : "✨");
+    screen.setAttribute("aria-hidden", "true");
+    const tile = el("li", state, el("b", "", String(n)), screen, el("span", "name", name));
+    // All of a bag is on it, so that mark would say nothing there.
+    if (state && !(op.view === "bag" && state === "on")) {
+      const mark = el("span", "mark", marks[state][0]);
+      mark.setAttribute("role", "img");
+      mark.setAttribute("aria-label", marks[state][1]);
+      tile.append(mark);
+    }
+    grid.append(tile);
+  }
+  bagPictures = kept;
+  const about = el("p", "about", op.bag ? op.title : "", el("span", "", op.pages > 1 ? op.page + " / " + op.pages : ""));
+  return el("section", "chooser", about, grid, el("p", "say", hint(op)));
+}
+
 const items = new Map(), highlights = new Map();
 function render(ops) {
   for (const op of ops) {
@@ -410,6 +468,10 @@ function render(ops) {
       case "chess":
         game = op;
         caption ??= "Sakk";
+        break;
+      case "tiles":
+        figures.push(chooser(op));
+        caption ??= op.bag || op.title;
         break;
     }
   }

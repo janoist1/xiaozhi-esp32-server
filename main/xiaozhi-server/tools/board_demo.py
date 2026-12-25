@@ -1,6 +1,8 @@
-"""Run the board alone with a fictional lesson, or with a game of chess against a chess service, and an ephemeral local link."""
+"""Run the board alone with a fictional lesson, with a game of chess against a chess service, or with the chooser of the LED bags, and an ephemeral
+local link."""
 import argparse
 import asyncio
+import json
 import os
 import secrets
 import sys
@@ -88,13 +90,45 @@ def new_game():
     chess.store.swap(key, None, chess.Match(moved=time.time()))
 
 
-async def main(port, host="127.0.0.1", chess_url="", only=None):
+async def show_bags(folder):
+    """The four views of the chooser in turn, with the animations of a gallery folder and invented bags."""
+    from core.board import bag_api, bag_view as view
+
+    index, size = json.loads((folder / "index.json").read_text(encoding="utf-8")), "64x64"
+    titles = {item["id"]: item["title"] for item in index["items"]}
+
+    def tile(key, title="", kind="picture"):
+        picture = bag_api.Picture(key, titles[key], False, size, "demo:" + key)
+        bag_api.keep(picture, (folder / size / f"{key}.gif").read_bytes())
+        return view.Tile(bag_api.name(title or titles[key], "Kép"), kind, key, picture)
+
+    lili, bence = bag_api.Bag("one", "Lili", size), bag_api.Bag("two", "Bence", size, True)
+    topics = [tile(view.TOPICS[pack["id"]], pack["title"], "topic") for pack in index["packs"] if view.TOPICS.get(pack["id"]) in titles][:view.SIZE]
+    pictures = [tile(item["id"]) for item in index["items"] if index["packs"][0]["id"] in item["packs"]][:view.SIZE]
+    slots = tuple(bag_api.Slot(62 + n, t.value, False, t.name) for n, t in enumerate(pictures[:3]))
+    ch = view.Chooser(None, bag=lili, state=bag_api.State(slots, frozenset({63})))
+    busy = view.Page("gallery", bag_api.name(index["packs"][0]["title"], "Képek"), pictures, 1, 3, lili)
+    conn = SimpleNamespace(device_id=DEVICE, session_id=None, turn_count=1)
+    while True:
+        for page in (view.bags([lili, bence]), view.Page("topics", view.NAME, topics, 1, 2, lili), busy, view.Page("bag", "Ez van rajta", pictures[:3], bag=lili)):
+            while not hub.board(DEVICE).viewers:
+                await asyncio.sleep(.1)
+            ch.busy = (lili, pictures[3]) if page is busy else None
+            if await view.show(conn, ch, page) != "queued":
+                raise RuntimeError("Demo batch failed")
+            await asyncio.sleep(6)
+
+
+async def main(port, host="127.0.0.1", chess_url="", only=None, bags=None):
     token = secrets.token_urlsafe(24)
     routes.links._tokens = {DEVICE: dict(token=token, binding=list(UNSCOPED))}
     board = hub.board(DEVICE)
     board.session = FRAMES[0]["session"]
     app = web.Application()
-    routes.register(app, config={"chess": {"url": chess_url}} if chess_url else None)
+    config = {"chess": {"url": chess_url}} if chess_url else {}
+    if bags:  # Nothing is asked from there: the pictures come from the folder.
+        config["bag_board"] = {"url": "https://demo.invalid", "token": "demo"}
+    routes.register(app, config=config)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
@@ -103,6 +137,9 @@ async def main(port, host="127.0.0.1", chess_url="", only=None):
         if chess_url:
             new_game()
             await asyncio.Future()
+        if bags:
+            board.reset()
+            await show_bags(bags)
         steps = [(1, scene(only))] if only else [(f["turn"], f["ops"]) for f in FRAMES] + list(enumerate(EXTRA, 3))
         for turn, ops in steps:
             while not board.viewers:
@@ -121,11 +158,12 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside Docker")
     parser.add_argument("--chess", default="", metavar="URL", help="a chess service: play by tapping")
     parser.add_argument("--scene", choices=SCENES, help="show only this")
+    parser.add_argument("--bags", type=Path, metavar="FOLDER", help="the chooser of the LED bags, with the animations of this gallery folder")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         if args.chess:
             os.chdir(folder)  # The game is stored under data/.
         try:
-            asyncio.run(main(args.port, args.host, args.chess, args.scene))
+            asyncio.run(main(args.port, args.host, args.chess, args.scene, args.bags and args.bags.resolve()))
         except KeyboardInterrupt:
             pass

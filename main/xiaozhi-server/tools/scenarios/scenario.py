@@ -98,7 +98,7 @@ class Player:
 
     async def _meet(self):
         self.rows = len(self.sandbox.rows())
-        self.robot = Robot(self.sandbox.robot_url)
+        self.robot = Robot(self.sandbox.robot_url, self.sandbox.bags)
         if self.case.get("board"):
             await self._open_board()
         await self.robot.connect()

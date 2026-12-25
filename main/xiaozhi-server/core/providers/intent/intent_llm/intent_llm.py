@@ -252,7 +252,7 @@ class IntentProvider(IntentProviderBase):
             if "function_call" in intent_data:
                 function_data = intent_data["function_call"]
                 function_name = function_data.get("name")
-                if function_name in ("board_show", "board_keep"):
+                if function_name in ("board_show", "board_keep", "bag_board"):
                     # Board calls belong to live function calling, never the intent cache.
                     return '{"function_call": {"name": "continue_chat"}}'
                 function_args = function_data.get("arguments", {})

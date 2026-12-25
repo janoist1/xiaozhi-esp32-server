@@ -1,5 +1,6 @@
 """Public board routes, independent of the admin listener. A page only reads, except for one thing: it may tap a move in the game of chess
-that it shows (core/kids/chess_board.py), and only where a chess service is configured."""
+that it shows (core/kids/chess_board.py), and only where a chess service is configured.
+Where the chooser of the LED bags is configured, the page gets their pictures from here, too: it never sees where they come from."""
 import asyncio
 import json
 import logging
@@ -16,9 +17,10 @@ if sys.version_info >= (3, 11):
 else:
     from async_timeout import timeout
 
+from core.households import normalize
 from core.kids import chess, chess_board
 
-from . import UINT32, chess_view, faces, hub, poses
+from . import UINT32, bag_api, chess_view, faces, hub, poses
 from .links import links
 from .validation import ART, HALF_MOVES, POSITION, UCI, unique_object
 
@@ -250,10 +252,14 @@ def manifest(request):
 
 
 async def handle(request):
-    if len(pending_lookups) >= LOOKUP_LIMIT:
+    key = request.match_info.get("key")
+    if key is not None and not any(key in board.pictures for board in hub.boards.values()):
+        return web.Response(status=404, headers=headers(request))
+    if key is None and len(pending_lookups) >= LOOKUP_LIMIT:
         return web.Response(status=503, headers=headers(request))
     lookup = asyncio.create_task(links.resolve(request.match_info["token"], request.app[SCOPES]))
-    pending_lookups.add(lookup)
+    if key is None:  # A page asks for six pictures at once. Only who knows their random keys comes this far, so they take no place from the pages.
+        pending_lookups.add(lookup)
     lookup.add_done_callback(lookup_finished)
     try:
         target = await asyncio.wait_for(asyncio.shield(lookup), DEADLINE)
@@ -265,11 +271,26 @@ async def handle(request):
         return web.Response(status=503, headers=headers(request))
     if target is None:
         return web.Response(status=404, headers=headers(request))
+    if key is not None:
+        return await picture(request, key, *target)
     if request.path.endswith("/live"):
         return await live(request, *target)
     if request.path.endswith("/manifest.webmanifest"):
         return manifest(request)
     return web.FileResponse(STATIC / "index.html", headers=headers(request, frames=bool(request.app[CHESS])))
+
+
+async def picture(request, key, device, binding):
+    """A picture of a bag. Only the keys that the server has put on this very board lead anywhere."""
+    def known():
+        board = hub.boards.get(normalize(device))
+        return board.pictures.get(key) if board and board.binding == binding and not board.revoked else None
+
+    found = known()
+    body = await bag_api.gif(found) if found else None
+    if body is None or known() is None:  # The link may have been taken back while the picture was loading.
+        return web.Response(status=404, headers=headers(request))
+    return web.Response(body=body, headers={**headers(request), "Content-Type": "image/gif"})
 
 
 async def asset(request):
@@ -346,6 +367,8 @@ def register(app, scopes=None, config=None):
     app.router.add_get("/board/static/art/{name}.svg", art)
     if app[CHESS]:
         app.router.add_get("/board/chess/{name:.*}", view)
+    if bag_api.api(config):
+        app.router.add_get("/board/{token}/pic/{key}.gif", handle)
     app.router.add_get("/board/{token}", handle)
     app.router.add_get("/board/{token}/manifest.webmanifest", handle)
     app.router.add_get("/board/{token}/live", handle, allow_head=False)

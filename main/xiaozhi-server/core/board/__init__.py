@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from itertools import count
 
 from core.households import normalize
-from .validation import ASSETS, FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
+from .validation import ALONE, ASSETS, FIELDS, Invalid, Scene, arguments, encode, require, unique_object, wire
 
 call_id = ContextVar("board_call_id", default=None)
 
@@ -33,7 +33,8 @@ DRAWING = (
     + "; do not add again what it shows."
 )
 KEEP = "board_keep"
-TOOLS = ("board_show", KEEP)  # Offered together, only while somebody has the board open.
+BAGS = "bag_board"  # Only where the chooser of the LED bags is configured, see bag_view.py.
+TOOLS = ("board_show", KEEP, BAGS)  # Offered together, only while somebody has the board open.
 UNSCOPED = ("legacy", "", "")
 
 
@@ -142,6 +143,7 @@ class Board:
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
         self.scene = Scene()
+        self.pictures = {}  # key -> picture of a bag that this board may load
         self.reply, self.drawings = Reply(None), set()  # what the model showed in its last reply; IDs it ever used for a drawing
         self.log = deque()
         self.times = deque()
@@ -194,8 +196,8 @@ class Board:
         if not isinstance(ops, list) or not ops or not all(isinstance(op, dict) for op in ops):
             return ops
         scene = self.scene.apply(held) if held else self.scene
-        if ops[0] != {"op": "clear"} and any(op["op"] == "chess" for op in scene.items.values()):
-            ops = [{"op": "clear"}, *ops]  # The game of chess stands alone.
+        if ops[0] != {"op": "clear"} and any(op["op"] in ALONE for op in scene.items.values()):
+            ops = [{"op": "clear"}, *ops]  # These stand alone.
         if self.reply.turn != turn:
             self.reply = Reply(turn)
         cleared = ops[0] == {"op": "clear"}
@@ -341,6 +343,12 @@ class Hub:
 
 
 hub = Hub()
+
+
+def asked_back(conn):
+    """The server's question whether a picture may be taken off a bag, while the next sentence can answer it, or None."""
+    asked = getattr(conn, "bag_to_remove", None)
+    return asked if asked and asked.turn >= getattr(conn, "turn_count", 0) - 1 else None
 
 
 def summary(args):
