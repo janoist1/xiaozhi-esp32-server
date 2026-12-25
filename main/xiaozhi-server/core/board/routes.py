@@ -22,7 +22,7 @@ from core.kids import chess, chess_board
 
 from . import UINT32, bag_api, chess_view, faces, hub, poses
 from .links import links
-from .validation import ART, HALF_MOVES, PICTURE, POSITION, UCI, unique_object
+from .validation import ART, HALF_MOVES, POSITION, UCI, unique_object
 
 STATIC = Path(__file__).parent / "static"
 MOODS = faces.moods(ART)
@@ -242,10 +242,14 @@ def lookup_finished(task):
 
 
 async def handle(request):
-    if len(pending_lookups) >= LOOKUP_LIMIT:
+    key = request.match_info.get("key")
+    if key is not None and not any(key in board.pictures for board in hub.boards.values()):
+        return web.Response(status=404, headers=headers(request))
+    if key is None and len(pending_lookups) >= LOOKUP_LIMIT:
         return web.Response(status=503, headers=headers(request))
     lookup = asyncio.create_task(links.resolve(request.match_info["token"], request.app[SCOPES]))
-    pending_lookups.add(lookup)
+    if key is None:  # A page asks for six pictures at once. Only who knows their random keys comes this far, so they take no place from the pages.
+        pending_lookups.add(lookup)
     lookup.add_done_callback(lookup_finished)
     try:
         target = await asyncio.wait_for(asyncio.shield(lookup), DEADLINE)
@@ -257,21 +261,20 @@ async def handle(request):
         return web.Response(status=503, headers=headers(request))
     if target is None:
         return web.Response(status=404, headers=headers(request))
-    if "key" in request.match_info:
-        return await picture(request, *target)
+    if key is not None:
+        return await picture(request, key, *target)
     if request.path.endswith("/live"):
         return await live(request, *target)
     return web.FileResponse(STATIC / "index.html", headers=headers(request, frames=bool(request.app[CHESS])))
 
 
-async def picture(request, device, binding):
+async def picture(request, key, device, binding):
     """A picture of a bag. Only the keys that the server has put on this very board lead anywhere."""
     def known():
         board = hub.boards.get(normalize(device))
         return board.pictures.get(key) if board and board.binding == binding and not board.revoked else None
 
-    key = request.match_info["key"]
-    found = known() if PICTURE.fullmatch(key) else None
+    found = known()
     body = await bag_api.gif(found) if found else None
     if body is None or known() is None:  # The link may have been taken back while the picture was loading.
         return web.Response(status=404, headers=headers(request))

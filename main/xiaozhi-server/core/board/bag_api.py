@@ -180,6 +180,8 @@ def _read(build):
 
 async def bags(service):
     rows = await _ask(service, "/v1/bags", "bags")
+    if not isinstance(rows, list):  # An empty object would read like a family without a bag.
+        rows = None
     return _read(lambda: [Bag(str(row["ble_name"]), name(row.get("nick"), ""), f"{int(row.get('w') or 64)}x{int(row.get('h') or 64)}", bool(row.get("round")))
                           for row in rows])
 

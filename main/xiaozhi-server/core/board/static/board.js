@@ -403,7 +403,12 @@ function chooser(op) {
     screen.setAttribute("aria-hidden", "true");
     const tile = el("li", state, el("b", "", String(n)), screen, el("span", "name", name));
     // All of a bag is on it, so that mark would say nothing there.
-    if (state && !(op.view === "bag" && state === "on")) tile.append(el("span", "mark", el("i", "", marks[state][0]), marks[state][1]));
+    if (state && !(op.view === "bag" && state === "on")) {
+      const mark = el("span", "mark", marks[state][0]);
+      mark.setAttribute("role", "img");
+      mark.setAttribute("aria-label", marks[state][1]);
+      tile.append(mark);
+    }
     grid.append(tile);
   }
   bagPictures = kept;
