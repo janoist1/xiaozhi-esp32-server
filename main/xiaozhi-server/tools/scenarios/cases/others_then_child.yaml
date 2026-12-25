@@ -1,13 +1,14 @@
-about: While others talk to each other a child asks for something without the robot's name. It must not be left without an answer
+about: While others talk to each other a child asks for something without the robot's name. It must not be left without an answer, and the robot stays awake
 owner: thread
 speed: 1
 seed: {thread: "on"}
 steps:
   - say: Hát a kazánt azt ki kell vinni, de ne a kukába, az még jó lesz valakinek. A Peti azt mondta, hogy szombaton jön érte. És a kulcsot leadtad a portán? Le, még tegnap.
-  - say: Na de a hotelben meg két nap múlva ott volt a csomag, pedig azt mondták, hogy egy hét. Ezt nem értem, hogy csinálják. Hát repülővel hozzák.
-    expect: {reply: "^\\W*$"}
   - say: Mondj egy viccet!
-    expect: {reply: "\\w{3}"}
+    expect: {reply: "\\w{3}", flags: [-quiet]}
   - say: A táskámat meg a kocsiban hagytam. Melyikben? Hát a fehérben. Akkor majd holnap felhozom, úgyis megyek arra.
+    expect: {flags: [-dozed]}
   - say: Miért kék az ég?
-    expect: {reply: "\\w{3}"}
+    expect: {reply: "\\w{3}", flags: [-quiet]}
+  - say: És akkor mondtam neki, hogy ezt így nem lehet. Robi, hány lába van egy póknak? Jó, hagyd, majd én elpakolok.
+    expect: {reply: "(?i)nyolc", flags: [-quiet]}

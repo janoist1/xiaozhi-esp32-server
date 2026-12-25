@@ -33,6 +33,9 @@ With the switch on, the likely words also go to the recogniser, and when Robi ha
 The keeper marks a sentence that was not meant for Robi (`heard: "aside"`). For the next `OTHERS` = 2 turns the talking model may then answer with "…" alone: nothing is said, the
 robot goes on listening, the turn gets the history flag `quiet`, and no waiting phrase comes. The model decides from the words of the turn, and in doubt it speaks. The server does not
 offer silence when the sentence holds his name ("robi", "mikrobi"), nor in games, lessons and tales. So the first sentence of others may still get a reply.
+
+**He goes to sleep** without a word when he has answered with silence and the sentence before was not for him either (`may_doze()`; flags `quiet` and `dozed`, `slept_by_itself`). Not if his name was heard since. The wake word, or a drawing that is ready, wakes him, and the first sentence after that is always for him. Off: settings page "Beszédvég", "Elalvás, ha nem hozzá beszélnek".
+
 Measured on the real talks of 2026-12-24/25: none of about 60 sentences for Robi was marked, 7 of others were. Scenarios: `others_talk`, `others_then_child`, `others_child_tells`.
 
 "Mikrobi, aludj" ends the talk without the model wherever it stands in a sentence (`is_sleep_order` in `core/utils/exit_phrases.py`), only with his name beside it.

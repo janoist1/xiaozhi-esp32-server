@@ -105,7 +105,7 @@ each:
 ```
 
 Checks are in `checks.py`: `reply`, `reply_not`, `says` (any prepared wording of a line, such as `quiz.next`), `asks` (which question about the person: `name`, `again`, `confirm`, `age` or `"no"`), `words` (at most), `new_opening` (no earlier reply began so), `tools`, `tools_not`, `board_has`, `board_not`, `notes`, `home`, `home_not`
-(regular expressions, one or a list), `item` (the prepared item or game and its move, such as `ask_age`), `mode`, `age`, `model_calls` (at most), `first_s` (at most), `board` (`empty` or least counts
+(regular expressions, one or a list), `item` (the prepared item or game and its move, such as `ask_age`), `mode`, `age`, `model_calls` (at most), `flags` (of the history, `-name` for one that must be missing), `first_s` (at most), `board` (`empty` or least counts
 such as `{quiz: 1, choices: 3}`), `scenes`, `solution_hidden`, `family_has`, `family_lacks`. `judge` asks the model a yes/no question
 and costs a call: use it only for what a pattern cannot decide. Some things always fail, for example a sentence said twice in a
 reply, Chinese characters, or a tool call read aloud.

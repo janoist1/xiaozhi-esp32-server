@@ -1,4 +1,4 @@
-about: People talk to each other near the robot. After the first time it stays quiet, and answers as soon as somebody speaks to it
+about: People talk to each other near the robot. After the first time it stays quiet and goes to sleep, and answers again when it is called
 owner: thread
 speed: 1
 seed: {thread: "on"}
@@ -6,11 +6,9 @@ steps:
   - say: Szia Mikrobi, mondj egy viccet!
     expect: {reply: "\\w"}
   - say: Hát a kazánt azt ki kell vinni, de ne a kukába, az még jó lesz valakinek. A Peti azt mondta, hogy szombaton jön érte. És a kulcsot leadtad a portán? Le, még tegnap.
+    expect: {flags: [-dozed]}
   - say: Na de a hotelben meg két nap múlva ott volt a csomag, pedig azt mondták, hogy egy hét. Ezt nem értem, hogy csinálják. Hát repülővel hozzák, azért ilyen drága.
-    expect: {reply: "^\\W*$"}
-  - say: Kérsz még kávét? Aha, egy felet. A cukor ott van melletted.
-    expect: {reply: "^\\W*$"}
-  - say: És akkor mondtam neki, hogy ezt így nem lehet. Robi, hány lába van egy póknak? Jó, hagyd, majd én elpakolok.
-    expect: {reply: "(?i)nyolc"}
-  - say: És egy hangyának?
-    expect: {reply: "(?i)hat"}
+    expect: {reply: "^\\W*$", flags: [quiet, dozed]}
+  - reconnect: true
+  - say: Hány lába van egy póknak?
+    expect: {reply: "(?i)nyolc", flags: [-quiet]}

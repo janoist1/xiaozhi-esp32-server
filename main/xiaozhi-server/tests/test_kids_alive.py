@@ -2600,3 +2600,16 @@ def test_silence_is_an_answer_only_while_others_talk(talk, allowed, viewer):  # 
     assert str(real.queued[-1].sentence_type).upper().endswith("LAST")
     if allowed:
         assert real.dialogue.dialogue[-1].content == "…"
+        assert not getattr(real, "close_after_chat", False)
+
+
+def test_he_falls_asleep_behind_his_silence(talk):  # noqa: F811
+    real, _, _ = talk
+    adapter = type(real).chat.__globals__["thread_adapter"]
+    try:
+        with patch.object(real.llm, "response_with_functions", side_effect=lambda *_, **__: iter([("…", None)])), patch.object(adapter, "may_be_quiet", return_value=True), \
+                patch.object(adapter, "may_doze", return_value=True):
+            real.chat("És akkor vigye el szombaton.")
+        assert real.close_after_chat and real.slept_by_itself
+    finally:
+        real.close_after_chat = real.slept_by_itself = False

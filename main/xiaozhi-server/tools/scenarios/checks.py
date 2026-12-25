@@ -129,6 +129,12 @@ def age(seen, wanted):
     return [] if found == wanted else [f"the mode used age {found}, not {wanted}"]
 
 
+def flags(seen, wanted):
+    """Flags of the turn in the history, "-name" for one that must not be there."""
+    have = {name for name, on in (seen.turn.row.get("flags") or {}).items() if on}
+    return [f"flags {sorted(have)}, wanted {name}" for name in wanted if (name.lstrip("-") in have) == name.startswith("-")]
+
+
 def model_calls(seen, limit):
     return [] if seen.calls <= limit else [f"{seen.calls} model calls, at most {limit} expected"]
 
@@ -210,7 +216,7 @@ def home_not(seen, patterns):
     return _absent(patterns, " ".join(f"{name}:{data.get('entity_id')}" for name, data in seen.home), "smart home calls")
 
 
-CHECKS = {f.__name__: f for f in (reply, reply_not, says, asks, words, new_opening, tools, tools_not, mode, item, age, model_calls, first_s, board, board_has, board_not, drawings, scenes,
+CHECKS = {f.__name__: f for f in (reply, reply_not, says, asks, words, new_opening, tools, tools_not, mode, item, age, model_calls, flags, first_s, board, board_has, board_not, drawings, scenes,
                                   solution_hidden, family_has, family_lacks, notes, home, home_not)}
 
 

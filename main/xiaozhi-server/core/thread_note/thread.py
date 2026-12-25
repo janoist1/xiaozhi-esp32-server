@@ -10,7 +10,7 @@ in   heard()  the child has said something more       out  whether that settles 
 Every method may be called from any thread, and none but run() waits for anything."""
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import keeper, note as notes
 
@@ -174,6 +174,7 @@ class Thread:
         """left: from leave(), `ago` seconds before."""
         thread = cls(clock)
         if left and ago <= PICKED_UP:
-            thread._note, thread._missed, thread._thought_at = notes.load(left["note"]), left["missed"], clock() - ago - left["thought_ago"]
+            thread._note, thread._missed, thread._thought_at = replace(notes.load(left["note"]), aside=False, others=0), left["missed"], clock() - ago - left["thought_ago"]
+            # Somebody has just called him, so the next sentence is for him.
             thread._taken = {int(key): clock() - ago - since for key, since in left["taken_ago"].items()}
         return thread

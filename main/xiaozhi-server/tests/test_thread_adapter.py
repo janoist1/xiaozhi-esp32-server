@@ -299,3 +299,25 @@ def test_in_a_game_he_always_answers(talk):
     assert "reply with" in thread_adapter.block(talk, "parent", TALK) and thread_adapter.may_be_quiet(talk, "parent")
     talk.story_active = True
     assert thread_adapter.block(talk, "parent", TALK) == "" and not thread_adapter.may_be_quiet(talk, "parent")
+
+
+@pytest.mark.parametrize("before, said_since, page, sleeps", [(True, "", {}, True), (False, "", {}, False), (True, "Vigye el holnap.", {}, True), (True, "Mik Robi, várj!", {}, False),
+                                                              (True, "", {"doze": False}, False)])
+def test_he_goes_to_sleep_after_two_sentences_of_others(talk, before, said_since, page, sleeps):
+    thread_settings.store("on")
+    talk.thread_note = holding(notes.Note(aside=before, others=2 if before else 1))
+    thread_adapter.block(talk, "parent", TALK)
+    if said_since:
+        thread_adapter.overheard(talk, said_since)
+    with patch.object(thread_adapter.turn_settings, "chosen", lambda: {"waits": {}, **page}):
+        assert thread_adapter.may_be_quiet(talk, "parent") and thread_adapter.may_doze(talk, "parent") is sleeps
+        assert not thread_adapter.may_doze(talk, "other")
+
+
+def test_somebody_who_wakes_him_is_answered(talk):
+    thread_settings.store("on")
+    talk.thread_note = holding(notes.Note(aside=True, others=2, about="kazán"))
+    thread_adapter.leave(talk)
+    talk.thread_note = None
+    assert "reply with" not in thread_adapter.block(talk, "parent", "Mondj egy viccet!") and not thread_adapter.may_be_quiet(talk, "parent")
+    assert talk.thread_note.note.about == "kazán"

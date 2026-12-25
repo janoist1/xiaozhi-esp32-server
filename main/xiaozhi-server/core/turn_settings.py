@@ -15,7 +15,8 @@ PATH = "data/admin/turn_end.json"
 LIMITS = (400, 8000)  # ms: below, everybody is cut off; above, the robot seems to be deaf
 FILLER = 4500  # ms without a sound since the last word: "Hm, gondolkodom..." (core/thinking_filler.py)
 FILLER_LIMITS = (2500, 15000)
-SWITCHES = ("overhear", "repair", "adapt", "early")  # overhear counts before repair; early: core/early_start.py, whose configuration is `early_start` and not here
+SWITCHES = ("overhear", "repair", "adapt", "early", "words", "doze")  # overhear counts before repair; early: core/early_start.py, whose configuration is `early_start` and not here
+ON = ("words", "doze")  # unless the configuration or the page says no
 
 _lock = threading.Lock()
 _write_lock = threading.Lock()  # not _lock: a slow disk must not hold up a turn
@@ -95,13 +96,18 @@ def defaults(params):
     """({"waits": all of them, "filler", and the SWITCHES} without the page, what was wrong in the configuration)."""
     params = params if isinstance(params, dict) else {}
     waits, wrong = tuned(params.get("waits"))
-    return {"waits": waits, "filler": FILLER, **{name: params.get(name) is True for name in SWITCHES}}, wrong
+    return {"waits": waits, "filler": FILLER, **{name: params.get(name, name in ON) is True for name in SWITCHES}}, wrong
 
 
 def effective(params):
     """What counts now. params: turn_end of the recogniser's configuration."""
     base, page = defaults(params)[0], chosen()
     return {**base, **page, "waits": {**base["waits"], **page["waits"]}}
+
+
+def dozes():
+    """Not a matter of the recogniser, so only the page counts."""
+    return chosen().get("doze", True)
 
 
 def filler_s():

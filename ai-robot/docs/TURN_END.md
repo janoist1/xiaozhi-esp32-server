@@ -71,7 +71,7 @@ Without the switch that log is all, and no model is called. With the switch `ear
 
 ## The settings page
 
-Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the start of the waiting phrase, and the switches `overhear`, `repair`, `adapt` and `early`. Parents and demo users have no such page or route. Code: `core/turn_settings.py` (what counts), `core/admin/turn_end.py` (labels, messages), `/api/turn-end` and `/api/turn-stats`.
+Admin page (superadmin only), tab "Beszédvég": every wait in seconds, the start of the waiting phrase, and the switches `overhear`, `repair`, `adapt`, `early`, `words` and `doze`. Parents and demo users have no such page or route. Code: `core/turn_settings.py` (what counts), `core/admin/turn_end.py` (labels, messages), `/api/turn-end` and `/api/turn-stats`.
 
 - **What counts, first to last:** the page (`data/admin/turn_end.json`), `turn_end` of the recogniser in the configuration, the code. The page keeps only what was changed there, so everything else still follows the configuration. "Default" on the page is the value without the page.
 - **When:** from the next turn, without a restart. A turn that has begun ends by the old values.
@@ -125,6 +125,14 @@ Azure is about 0.7 s behind the sound. So a silence alone does not end the turn:
 - there is no text at all, but 0.4 s of voice.
 
 Every new text is judged again. Otherwise (noise in the room, or text that never comes) the turn ends 0.5 s after its wait, but not before 2.5 s of silence (`max_wait_ms`). A turn lasts at most 30 s. The log line of a turn shows with `ahead=` how far the voice reached past the text at the decision.
+
+## Among people who talk (on by default)
+
+The voice detector hears the others too, so there is no silence, and the turn used to run into the 30 s. With `words` (settings page "Mondatvég zajban", or `turn_end.words: false`) the turn also ends when the *words* are over although the voices go on: the text is final and no new word has come for 1.2 s if his name was said, or for 1.6 s in a turn of 8 s or more without it. It is never shorter than the wait the words and the situation ask for. The log line says `by words`. What follows at once is not counted as a cut-off.
+
+Measured on 205 real recordings of 2026-12-24/25 with the live recogniser: 16 of the 19 that ran into the limit now end after 16 s on average (all 19 together); of the 186 others 19 end while words still follow, most of them words of other people. Continuous talk without a pause still lasts 30 s.
+
+`doze` is in [THREAD.md](THREAD.md).
 
 When the stream brings nothing at all for a recording of 1.5 s or more, REST reads it once more. Within 2 s after another turn this happens only if that turn had words and the robot was still silent: then it is the second half of a turn that was cut, and not the echo of the robot.
 

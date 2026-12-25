@@ -34,6 +34,8 @@ SWITCHES = {
     "repair": ("Folytatás gondolkodás közben", "Ha a gyerek még Robi első hangja előtt folytatja, a két rész egy kérdés lesz, és Robi újrakezdi a választ. A hallgatózás mellett nem számít. Közben a gomb megnyomása bezárja a beszélgetést."),
     "adapt": ("Alkalmazkodó várakozás", "Aki közben továbbmondta, annak Robi abban a beszélgetésben hosszabban vár, legfeljebb 1,8-szor annyit."),
     "early": ("Előre gondolkodás", "Robi már a várakozás alatt elkezdi kitalálni a választ, és eldobja, ha a gyerek folytatja. Sima beszélgetésben gyorsít; az eldobott válasz is fogyaszt a keretből. Lent látszik, mennyit számít."),
+    "words": ("Mondatvég zajban", "Ha körülötte mások beszélnek, nem vár csendre: akkor is válaszol, ha elfogytak a szavak. Ha elhangzott a neve, 1,2 másodperc után, különben 8 másodperctől és 1,6 másodperc után. Kikapcsolva zajban akár 30 másodpercig is várhat."),
+    "doze": ("Elalvás, ha nem hozzá beszélnek", "Ha egymás után két mondat nem neki szólt, szó nélkül elalszik, és a nevére ébred. Csak bekapcsolt Fonallal működik, játék, tanulás és mese közben nem."),
 }
 WAITS = {**SITUATIONS, **WORDS, **OTHER}
 

@@ -108,6 +108,51 @@ class StreamTurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.conn.turn_t["eot"], 2.51)
         self.assertIn("eot=failed/1500ms", self.stream.logger.info.call_args.args[0])
 
+    async def among_voices(self, text, ticks, last_words=1, start=1, **settings):
+        """The voice never ends, the last word came at last_words. When the turn has ended, or None."""
+        self.provider._settle = Mock()
+        self.provider.by_words = settings.get("on", True)
+        turn = await self.frame(start)
+        self.now.return_value = last_words
+        self.final(text)
+        left = iter(ticks)
+
+        async def tick(_):
+            at = next(left, None)
+            if at is None:
+                turn.watchdog.cancel()
+                return await asyncio.sleep(0)
+            self.now.return_value = turn.last_voice = at
+            turn.audio_bytes = round((at - start) * 32000)
+            turn.speech_end = at - start
+
+        with patch.object(self.stream, "asyncio", wraps=asyncio) as loop:
+            loop.sleep = tick
+            try:
+                await turn.watchdog
+            except asyncio.CancelledError:
+                return None
+        return self.conn.turn_t.get("eot")
+
+    async def test_among_voices_the_turn_ends_when_the_words_do(self):
+        self.assertEqual(await self.among_voices("Mikrobi, mondj egy viccet!", [1.9, 2.1, 2.19, 2.21, 2.3]), 2.21)
+        self.assertIn("by words", self.stream.logger.info.call_args.args[0])
+        self.assertIsNone(self.provider._last_judged)  # What follows at once is no second half.
+        self.assertEqual(self.provider._last_word_end, -self.stream.math.inf)
+
+    async def test_without_his_name_only_a_long_turn_ends_by_words(self):
+        self.assertEqual(await self.among_voices("Mondj egy viccet!", [3, 5, 8.9, 9.1, 9.5]), 9.1)
+
+    async def test_words_that_need_a_longer_wait_get_it(self):
+        self.assertEqual(await self.among_voices("Robi, várj, gondolkodom", [3, 5.4, 5.6, 7]), 5.6)
+
+    async def test_switched_off_only_silence_ends_the_turn(self):
+        self.assertIsNone(await self.among_voices("Mikrobi, mondj egy viccet!", [3, 9, 20], on=False))
+
+    async def test_an_unfinished_text_never_ends_by_words(self):
+        with patch.object(self, "final", lambda text: self.provider._turn.result.update(SimpleNamespace(result=SimpleNamespace(text=text, reason="Success", offset=0, duration=0)), False)):
+            self.assertIsNone(await self.among_voices("Mikrobi, mondj egy", [3, 9, 20]))
+
     async def test_continuation_after_complete_turn_starts_with_preroll_and_is_logged_as_a_cutoff(self):
         turn = await self.frame(1)
         self.final("Mi a téma?")

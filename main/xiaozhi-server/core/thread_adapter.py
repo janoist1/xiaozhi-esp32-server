@@ -9,7 +9,7 @@ import threading
 import time
 from functools import wraps
 
-from core import households, thread_settings
+from core import households, thread_settings, turn_settings
 from core.agent_policy import isolated
 from core.kids import state
 from core.providers.asr import turn_end
@@ -66,11 +66,11 @@ def _elsewhere(conn):
 @_quietly("")
 def block(conn, sid, said=""):
     """For the moment layer of the request. sid: "" for a request that is made early. said: the child's words."""
-    conn.thread_quiet = None
+    conn.thread_quiet, conn.thread_called = None, False
     if _elsewhere(conn):
         return ""
     mode = thread_settings.mode()
-    view = _of(conn).view(sent=bool(sid), named=bool(_NAME.search(fold(_transcript(said) or ""))))
+    view = _of(conn).view(sent=bool(sid), named=named(_transcript(said)))
     if sid:
         late, conn.thread_late = getattr(conn, "thread_late", None) or [], []
         turn_record.thread(conn, sid, {"mode": mode, "note": view.note, "text": view.block, "ms": late})
@@ -79,6 +79,17 @@ def block(conn, sid, said=""):
     if view.quiet and sid and mode == "on":
         conn.thread_quiet = sid
     return view.block if mode == "on" else ""
+
+
+def named(text):
+    """Whether his name is among the words, also as the recogniser likes to write it."""
+    return bool(_NAME.search(fold(text or "")))
+
+
+@_quietly(False)
+def may_doze(conn, sid):
+    """He has answered this turn with silence: whether he goes to sleep. The sentence before was not for him either, and nobody has said his name since."""
+    return may_be_quiet(conn, sid) and turn_settings.dozes() and _of(conn).note.aside and not getattr(conn, "thread_called", False)
 
 
 def may_be_quiet(conn, sid):
@@ -101,6 +112,7 @@ def listens():
 @_quietly(None)
 def overheard(conn, text):
     """The child has said this while Robi was thinking (core/turn_repair.py). No turn: it only counts in the next one."""
+    conn.thread_called = getattr(conn, "thread_called", False) or named(text)
     _of(conn).overheard(text[:LINE])
 
 

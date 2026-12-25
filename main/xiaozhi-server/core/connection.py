@@ -2803,6 +2803,10 @@ class ConnectionHandler:
                 self.logger.bind(tag=TAG).info("Others are talking: no reply")
                 turn_record.flag(self, current_sentence_id, "quiet")
                 response_message[:] = [thread_adapter.QUIET_MARK]
+                if thread_adapter.may_doze(self, current_sentence_id):
+                    self.logger.bind(tag=TAG).info("Nobody talks to him: he goes to sleep")
+                    turn_record.flag(self, current_sentence_id, "dozed")
+                    self.close_after_chat = self.slept_by_itself = True  # Closed behind LAST.
             elif not self._say_judged(current_sentence_id) and depth == 0 and not acted and not self.tts.get_tts_text(current_sentence_id):
                 # A rare answer without a word and without an error. Silence would leave the child waiting.
                 self.logger.bind(tag=TAG).warning("The model answered without a word")

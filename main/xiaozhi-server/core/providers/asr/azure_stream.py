@@ -66,6 +66,9 @@ DEFAULT_PHRASES = (
 
 # Somebody who was cut off gets more time in the rest of the conversation. A command, a right answer or a move ends as soon as ever.
 STRETCHED = ("complete", "telling", "incomplete")
+# s without a new word that end a turn although the voices go on, and from which length on without his name. Measured on 205 real recordings
+# (2026-12-24/25): 16 of the 19 that ran into the limit of 30 s end after 16 s on average.
+WORDS_OVER_NAMED, WORDS_OVER, LONG_TURN = 1.2, 1.6, 8
 PATIENCE_STEP, MAX_PATIENCE, MAX_STRETCHED_MS = 1.3, 1.8, 6000
 CLEAN_TURNS = 3  # after so many turns without a cut-off, one step back
 IMPATIENT_WITHIN = 15  # s after a turn, "hahó" is about its reply
@@ -184,6 +187,7 @@ class _Turn:
     wait_ms: int = 0
     situation: str = ""
     early: object = None  # early_start.Watch
+    by_words: bool = False  # it ended because no word came any more, not for silence
     judged: tuple = ()  # (text, what else it was judged from, (wait in ms, kind)), see _judge
     peak: float = 0.0
     gain: float = 0.0
@@ -497,6 +501,10 @@ class ASRProvider(ASRProviderBase):
                 await turn_repair.heard(conn, words)
             if not turn.aside:
                 self._watch_early(turn, text, final, kind)
+            if self.by_words and final and not turn.aside and self._words_over(turn, text, last_event, wait_ms):
+                turn.by_words = True
+                await self._finish(turn, kind, wait_ms)
+                return
             silence = time.monotonic() - turn.last_voice
             # fresh: the text reaches the end of speech, or Azure has gone quiet (no new partial for stable_ms
             # after the speech ended – the VAD hears noisy robot-mic tails longer than the words) and is not late
@@ -506,6 +514,17 @@ class ASRProvider(ASRProviderBase):
             if silence >= wait_ms / 1000 and (fresh or silence >= max(self.max_wait, wait_ms / 1000 + STALE_MARGIN)):
                 await self._finish(turn, kind, wait_ms)
                 return
+
+    @staticmethod
+    def _words_over(turn, text, last_event, wait_ms):
+        """Among people who talk the voice never ends, but the words do: the text is final, and no new word has come for a while. Without his name only
+        when the turn is long already."""
+        if not any(ch.isalnum() for ch in text):
+            return False
+        named = thread_adapter.named(text)
+        if not named and turn.audio_bytes < LONG_TURN * 32000:
+            return False
+        return time.monotonic() - last_event >= max(wait_ms / 1000, WORDS_OVER_NAMED if named else WORDS_OVER)
 
     @staticmethod
     def _late(turn):
@@ -588,6 +607,7 @@ class ASRProvider(ASRProviderBase):
         settings = turn_settings.effective(self.params)
         self.waits, self.adapt, self.overhear = settings["waits"], settings["adapt"], settings["overhear"]
         self.repair = settings["repair"] and not self.overhear
+        self.by_words = settings["words"] and not self.isolated
 
     async def _send_stop_request(self):
         if self._turn:
@@ -740,7 +760,7 @@ class ASRProvider(ASRProviderBase):
             f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
             f"speech_from={offset or 0:.1f}s status={status if has_words else 'Empty'} "
             f"eot={turn.kind}/{turn.wait_ms}ms situation={turn.situation or '-'} "
-            f"silence={turn.decision - turn.last_voice:.2f}s ahead={turn.ahead:.1f}s: {text}"
+            f"{'by words ' if turn.by_words else ''}silence={turn.decision - turn.last_voice:.2f}s ahead={turn.ahead:.1f}s: {text}"
         )
         if not has_words and turn_repair.aside(conn, turn):
             return  # Only a sound while the robot thinks: no second try, and no sign that it did not understand.
@@ -774,6 +794,8 @@ class ASRProvider(ASRProviderBase):
                         f"({self.cutoffs} on this connection)")
         if not (self.repair or self.overhear) or not turn_repair.impatient(fixed):  # "Hahó, ott vagy?" does not come between the two halves.
             self._last_word_end = now
+        if turn.by_words:  # The voices go on at once: that is no sentence cut in two.
+            self._last_word_end, self._last_judged = -math.inf, None
         marks = getattr(conn, "turn_t", None)
         if isinstance(marks, dict):
             marks.update(speech_end=turn.last_voice, eot=turn.decision, asr_final=now)

@@ -7,6 +7,7 @@ steps:
   - say: Képzeld, kaptam egy új babát!
     expect: {reply: "\\w{3}"}
   - say: Na de a hotelben meg két nap múlva ott volt a csomag, pedig azt mondták, hogy egy hét. Ezt nem értem, hogy csinálják. Hát repülővel hozzák.
+    expect: {flags: [-dozed]}
   - say: Piros a ruhája.
     expect: {reply: "\\w{3}"}
   - say: Én a dinókat szeretem.
