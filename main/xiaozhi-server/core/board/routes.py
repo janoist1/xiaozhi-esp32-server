@@ -39,7 +39,8 @@ pending_lookups = set()
 
 
 def headers(request, frames=False):
-    """frames: for the page itself, which shows the chess board in a frame."""
+    """frames: for the page itself, which shows the chess board in a frame. Also without a chess service: a page that is open when
+    the service comes would block the frame until somebody reloads it."""
     host = request.host
     sockets, framed = "", "frame-src 'self'; " if frames else ""
     if re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::\d+)?", host):
@@ -283,7 +284,7 @@ async def handle(request):
         return await live(request, *target)
     if request.path.endswith("/manifest.webmanifest"):
         return manifest(request)
-    return web.FileResponse(STATIC / "index.html", headers=headers(request, frames=bool(request.app[CHESS])))
+    return web.FileResponse(STATIC / "index.html", headers=headers(request, frames=True))
 
 
 async def picture(request, key, device, binding):

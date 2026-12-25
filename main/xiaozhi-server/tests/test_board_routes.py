@@ -93,7 +93,8 @@ def test_page_live_and_admin(isolated):
             manifest = await public.get(path + "/manifest.webmanifest")
             assert manifest.status == 200 and manifest.content_type == "application/manifest+json"
             assert {name: manifest.headers[name] for name in ("Cache-Control", "Referrer-Policy", "Content-Security-Policy")} == {
-                "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": page.headers["Content-Security-Policy"]}
+                "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": page.headers["Content-Security-Policy"].replace("frame-src 'self'; ", "")}
+            assert "frame-src 'self'" in page.headers["Content-Security-Policy"]  # Also without a chess service: it may come while the page is open.
             assert "manifest-src 'self'" in page.headers["Content-Security-Policy"]
             assert (await manifest.json(content_type=None))["start_url"] == path and "manifest" not in body
 
