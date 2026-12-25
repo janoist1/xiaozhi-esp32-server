@@ -8,9 +8,11 @@ from config.logger import setup_logging
 TAG = __name__
 logger = setup_logging()
 
-# ai-robot: what a robot's own description lacks: tool -> (the tool it is mistaken for, words to add). Here, so that it needs no new firmware.
+# ai-robot: what a robot's own description lacks: tool -> (the tool that must be there too, words to add). Here, so that it needs no new firmware.
 _NOTES = {"self_camera_take_photo": ("self_bag_scan", " Not for the LED bag: \"Látod a táskát?\" and \"Itt van a táska?\" ask whether Bluetooth finds "
-                                                      "it: self_bag_scan.")}
+                                                      "it: self_bag_scan."),
+          "self_bag_magic": ("self_bag_magic", " If they name no picture (\"Varázsolj valamit a táskámra!\"), do not call it and invent none: ask once what it should be. "
+                                               "Choose yourself only when they leave it to you (\"találj ki valamit\", \"lepj meg\", \"mindegy\").")}
 
 
 class MCPClient:

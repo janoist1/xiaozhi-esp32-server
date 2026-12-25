@@ -55,14 +55,17 @@ class Thread:
     def _current(self):
         """The note without the wishes that time has let go."""
         now = self._clock()
-        old = [w.id for w in self._note.wishes if now - self._taken.get(w.id, now) > (RUNNING if w.state == "running" and w.sure else SILENT)]
-        return notes.let_go(self._note, *old)
+        note = notes.let_go(self._note, *self._older(now, RUNNING, lambda wish: wish.state == "running"))
+        return note if notes.runs(note) else notes.let_go(note, *self._older(now, SILENT, lambda wish: wish.state != "running"))
+
+    def _older(self, now, seconds, which):
+        return [wish.id for wish in self._note.wishes if which(wish) and now - self._taken.get(wish.id, now) > seconds]
 
     def _set(self, note):
-        """A new note. A wish of this turn is young again."""
-        now = self._clock()
+        """A new note. A wish of this turn is young again, and so is one that waits for a drawing."""
+        now, waits = self._clock(), notes.runs(note)
         self._note = note
-        self._taken = {w.id: self._taken.get(w.id, now) if w.quiet > 0 or w.state == "running" and w.id in self._taken else now for w in note.wishes}
+        self._taken = {w.id: self._taken.get(w.id, now) if w.state == "running" or w.quiet > 0 and not waits else now for w in note.wishes}
 
     def view(self, *, sent=False):
         """What holds in this turn: the first look freezes it until the next event. sent: this goes to the model that talks."""

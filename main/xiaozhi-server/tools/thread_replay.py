@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.thread_note import Thread, figures, note as notes  # noqa: E402
 
-VERBS = {"act": "acts", "ask": "asks", "guess": "takes the likeliest or lets go", "check": "makes sure first", "offer": "may offer it once", "rest": "keeps quiet about it",
+VERBS = {"act": "acts", "ask": "asks", "next": "begins it after the running one", "left": "says what is still needed", "check": "makes sure first", "offer": "may offer it once", "rest": "keeps quiet about it",
          "say": "says that it cannot work", "wait": "leaves it running"}
 
 
@@ -58,7 +58,7 @@ def replay(rows, ask, say=print):
             say(f"    held: {wish['want']} ({', '.join(wish['known'])})" + (f", missing: {wish['missing']}" if wish["missing"] else "") + f" -> {VERBS[how]}")
             found[how] += 1
         if note["unclear"]:
-            say(f"    not understood before: {note['unclear']}; " + next(line for line in view.block.splitlines() if "were not understood" in line).split("Instead ")[1])
+            say(f"    not understood before: {note['unclear']}; " + next(line for line in view.block.splitlines() if "were not understood" in line).split(": ", 1)[1])
         found["block"] += bool(view.block)
         found["say it again, avoided"] += bool(note["unclear"]) and notes.asks_again(reply)
         found["turns"] += 1

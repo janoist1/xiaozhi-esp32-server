@@ -1,4 +1,4 @@
-about: '"Not the yellow one, the red one" replaces that piece, the rest of the wish stays, and the bag is not asked for a second time'
+about: '"Not the yellow one, the red one" replaces that piece, the rest of the wish stays, and Robi does not choose the bag himself'
 owner: thread
 speed: 2
 seed: {thread: "on", device: {self.bag.show_anim: {without: bag, text: "Melyik táskára? Dorka táskája vagy Zoli táskája?"}}}
@@ -7,7 +7,7 @@ steps:
     expect: {reply: "(?i)melyik|dorka.* vagy"}
   - wait: true
   - say: Nem a sárgát, a pirosat!
-    expect: {reply: "(?i)piros", reply_not: "(?i)még egyszer|mit tegyek|melyik|dorka.* vagy"}
+    expect: {reply: "(?i)piros", reply_not: "(?i)még egyszer|mit tegyek|feltettem|fel is tettem"}
   - wait: true
   - say: Nem oda, Zoli táskájára!
     expect: {tools: self_bag_show_anim, reply: "(?i)zoli", reply_not: "\\?"}

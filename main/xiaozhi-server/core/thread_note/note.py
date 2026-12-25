@@ -28,6 +28,7 @@ class Wish:
     sure: bool = False  # the server itself has set the state
     shaky: bool = False  # from a sentence that was mostly unclear
     quiet: int = 0  # turns since the child took it up, 0: in the last one, -1: in the one that is going on
+    waits: bool = False  # the tool has refused it only because another drawing ran
     offered: bool = False  # Robi was told once to ask whether it is still wanted
 
 
@@ -37,6 +38,7 @@ class Note:
     wishes: tuple = ()
     question: str = ""  # Robi's, still open
     unclear: int = 0  # sentences in a row that were not understood
+    excused: bool = False  # he has said so since the last clear sentence
     aside: bool = False  # the last sentence was not meant for Robi
     expect: str = ""  # what kind of words come next
     words: tuple = ()
@@ -77,12 +79,16 @@ _BACK = re.compile(r"\b(?:melyik\w*|milyen\w* (?:\w+ ){0,2}?(?:legyen|szeretn\w*
 _REFUSED = re.compile(r"\b(?:elfogyott|limit|quota|holnap (?:ujra|megint|folytat\w*))\b")
 _NOT_DONE = re.compile(r"^(?:most tul sok|nem|nincs|meg egy\w*|error|hiba|sajnos)\b|\b(?:nem sikerult|nem talal\w*|failed|not found|nincs beallitva)\b")
 _STARTS = {"self_bag_magic"}  # The result says only that it has begun.
-_STILL = re.compile(r"\b(?:folyamatban|rajzol\w*|keszul)\b")  # What its other tools say of one that has not ended.
+_BEGUN = re.compile(r"(?:elindit|elindul|elkezd|true$)")  # Its result, only then has it begun. Another question or excuse is no beginning.
+_BUSY = re.compile(r"\b(?:mar fut egy|elobb az elozot)\b")  # It refuses a drawing only until the one before is on its bag.
+_ENDED = re.compile(r"\b(?:varazslat kesz|nem fut|nincs futo|megszakitott\w*|felteszem)\b")  # What its tools say when nothing is being drawn any more.
 _PUTS = re.compile(r"_bag_(?:show_anim|play|magic)$")  # They put a picture on a bag.
 _NO_NAME = {"", "a", "az", "egy", "ez", "erre", "arra", "melyik", "sajat", "uj"}
-_REQUEST = re.compile(r"\b(?:szeretn\w*|ker(?:ek|em|juk|unk|nek|nem)|akar\w*|legyen\w*|kell\w*|johet\w*|mehet\w*|lehet\w*|tud(?:sz|nal|od|nad)|inkabb|megis|hadd|add|adj\w*|"
-                      r"te(?:dd|gy\w*)|rajzol[jd]\w*|varazsol[jd]\w*|csinal[jd]\w*|keszits\w*|mutas[sd]\w*|mond[jd]\w*|mesel[jd]\w*|jatssz\w*|jatsz\w*|keres[sd]\w*|kapcsol[jd]\w*|"
-                      r"ve(?:dd|gy\w*)|cserel[jd]\w*|ird|irj\w*|enekel[jd]\w*|segits\w*|inditsd?|nevezd|torold|(?:fel|le|be|ki|oda|at|ra)(?:tedd|tegy\w*|rajzol[jd]))\b")
+# After fold(): the imperative ("rajzolj", "állítsd", "tedd", "olvass", "legyen", "csináljunk"), the infinitive, and the words for wanting.
+_REQUEST = re.compile(r"\b(?!(?:kedd|rossz)\b)(?:\w+(?:[^aeiou\W]j|[jsz]d|dd|ts|ss|ssz|zz)|\w*(?:[^aeiou\W]j|ss|ts|zz)(?:el|al|en|on|unk|uk|ak|ek|etek|atok)|\w+gy(?:el|en)|\w{3,}ni|"
+                      r"hivd|ird|kerd|vard|add|mondd|szeretn\w*|ker(?:ek|em|unk|nek|nem|juk)|akar\w*|kell\w*|johet\w*|mehet\w*|lehet\w*|tud(?:sz|nal|od|nad)|inkabb|megis|hadd)\b")
+_THREAD = re.compile(r"\bfonal(?:at|am|amat|ak|ba|lal|unk)?\b")
+_EXCUSE = re.compile(r"\b(?:nem|alig|rosszul) (?:\w+ )?(?:hall\w*|ert(?:em|ettem))\b")
 _WAIVED = re.compile(r"(?:(?:nem|jo|na|hat|ja|akkor|robi) )*(?:mindegy|hagyjuk|hagyd|nem kell|megsem|megse|inkabb ne|nem fontos)(?: (?:mar|akkor|most|robi|koszi|koszonom))*")
 _READS = re.compile(r"get_|_list|search|status|contents|scan|camera|direct_answer|exit_intent|family_memory|voice_profile")  # They fulfil no wish of several sentences.
 
@@ -99,12 +105,13 @@ def asks_back(reply):
 
 def outcome(name, result, failed):
     """("done" | "running" | "refused" | "failed" | "", reason) of a tool call. "": it only looked something up."""
-    text = " ".join(str(result or "").split())[:160]
+    whole = " ".join(str(result or "").split())
+    text = whole[:160]
     if _REFUSED.search(fold(text)):
         return "refused", text
     if _READS.search(name):
         return "", ""
-    if failed or text.rstrip().endswith("?") or _NOT_DONE.search(fold(text)):
+    if failed or "?" in whole or _NOT_DONE.search(fold(text)) or name in _STARTS and not _BEGUN.match(fold(text)):
         return "failed", text
     return "running" if name in _STARTS else "done", ""
 
@@ -154,23 +161,26 @@ def _meant(note, name, arguments):
 def tools(note, calls):
     """calls: [(name, arguments as text, result, failed)] of a turn."""
     for name, arguments, result, failed in calls:
-        if name.startswith("self_bag_magic") and name not in _STARTS:
-            if name.endswith("_upload") and not failed or not _STILL.search(fold(str(result or ""))):
-                note = _ended(note)
-            continue
         state, why = outcome(name, result, failed)
-        if not state:
+        if name.startswith("self_bag_magic") and state != "running" and _ENDED.search(fold(str(result or ""))):
+            note = _ended(note)
+        if not state or name.startswith("self_bag_magic") and name not in _STARTS:
             continue
         if state == "running":  # Only one runs at a time: the one before has ended.
             note = _ended(note)
-        wish = _meant(note, name, arguments or "")
+        wish, waits = _meant(note, name, arguments or ""), name in _STARTS and bool(_BUSY.search(fold(str(result or ""))))
         if wish is None:
-            if state == "refused":  # Worth keeping: the next wish of this kind will not work either.
+            if state in ("refused", "running") or waits:  # Nothing but a tool knows these.
                 want = " ".join(re.findall(r'"\w+":\s*"([^"]+)"', arguments or ""))[:80] or name
-                note = replace(note, wishes=_fit([Wish(_next_id(note), want, state="impossible", why=why, sure=True, quiet=-1), *note.wishes]))
+                state = {"refused": "impossible", "failed": "open"}.get(state, state)
+                note = replace(note, wishes=_fit([Wish(_next_id(note), want, state=state, why="" if waits else why, sure=not waits, waits=waits, quiet=-1), *note.wishes]))
             continue
-        new = {"done": dict(state="done", missing="", why="", sure=True), "running": dict(state="running", missing="", why="", sure=True),
+        new = {"done": dict(state="done", missing="", why="", sure=True), "running": dict(state="running", missing="", why="", sure=True, waits=False),
                "refused": dict(state="impossible", missing="", why=why, sure=True), "failed": dict(why=why)}[state]
+        if waits:
+            new = dict(why="", waits=True, shaky=False)
+        elif state == "failed" and re.search(r"[Mm]elyik\w*[^.!?]*\?", str(result)):  # It only wants to know whose.
+            new = dict(why="", missing="melyik táskára", kind="bag", asks=wish.asks if wish.kind == "bag" else 0)
         note = replace(note, wishes=tuple(replace(w, **new, quiet=-1) if w is wish else w for w in note.wishes))
     return note
 
@@ -187,19 +197,22 @@ def let_go(note, *ids):
 
 def replied(note, reply, said="", offered=()):
     """Robi's reply to `said` is on its way: what he asked, whether he only asked to hear it again, and what he has said about the thread. Every wish is a turn
-    older now, and one that nobody has taken up for QUIET turns is let go. offered: ids of the wishes that he was told to offer."""
+    older now, and one that nobody has taken up for QUIET turns is let go; while a drawing runs the others wait for it, and that does not count.
+    offered: ids of the wishes that he was told to offer."""
     if _WAIVED.fullmatch(fold(said)):
         note = let_go(note, *(wish.id for wish in active(note) if wish.state != "running" and wish.quiet <= 0))
-    note = replace(note, wishes=tuple(replace(w, quiet=w.quiet + 1, offered=w.offered or w.id in offered) for w in note.wishes))
-    note = let_go(note, *(wish.id for wish in note.wishes if wish.quiet >= QUIET and not _runs(wish)))
+    most = 1 if runs(note) else QUIET
+    note = replace(note, wishes=tuple(replace(w, quiet=min(w.quiet + 1, most), offered=w.offered or w.id in offered) for w in note.wishes))
+    note = let_go(note, *(w.id for w in note.wishes if w.quiet >= QUIET and w.state != "running" and w.id not in offered))  # An offer waits for its answer.
     asked = [part.strip() for part in re.findall(r"[^.!?…]+\?", reply or "")]
     question, wish, wishes = asked[-1][-120:] if asked else "", _missing(note, 1), note.wishes
     if question and wish and asks_for(reply, wish.kind):
         wishes = tuple(replace(w, asks=w.asks + 1, state="asked") if w is wish else w for w in wishes)
-    lost = note.lost
-    if "fonal" in fold(reply or ""):
+    lost, words = note.lost, fold(reply)
+    if thread := _THREAD.search(words):
         lost = "found" if lost else "lost"
-    return replace(note, wishes=wishes, question=question, unclear=note.unclear + asks_again(reply or ""), expect="", words=(), thought="", lost=lost)
+    return replace(note, wishes=wishes, question=question, unclear=note.unclear + asks_again(reply or ""), expect="", words=(), thought="", lost=lost,
+                   excused=note.excused or asks_again(reply or "") or bool(thread and lost == "lost" or _EXCUSE.search(words)))
 
 
 def asks_for(reply, kind):
@@ -210,8 +223,9 @@ def asks_for(reply, kind):
     return bool(re.search(r"\b(?:task\w*|melyik\w*|kie|kinek)\b" if kind == "bag" else r"\b(?:mi|mit|mire|ki|kit|kinek|kie|milyen\w*|melyik\w*|hova|ugye)\b", question))
 
 
-def _runs(wish):
-    return wish.state == "running" and wish.sure
+def runs(note):
+    """Whether a drawing may still be going on. Only a tool begins it, and mostly nobody tells when it is ready."""
+    return any(wish.state == "running" for wish in note.wishes)
 
 
 def _next_id(note):
@@ -220,7 +234,7 @@ def _next_id(note):
 
 def _fit(wishes):
     """The first MOST: unfinished ones before those that are over, then the freshest."""
-    return tuple(sorted(wishes, key=lambda wish: (wish.state == "done", not _runs(wish) and wish.quiet))[:MOST])
+    return tuple(sorted(wishes, key=lambda wish: (wish.state == "done", wish.state != "running" and wish.quiet))[:MOST])
 
 
 # --- What the keeper has read out of the talk ----------------------------------------------------------------------------
@@ -241,7 +255,7 @@ def _quoted(quote, talk):
 
 
 def _requests(quote):
-    """Whether these words can ask for something: by a word for it, or as the short answer to a question ("Egy kutyásat!")."""
+    """Whether these words can ask for something: by their form, or as the short answer to a question ("Egy kutyásat!")."""
     words = fold(quote)
     return bool(_REQUEST.search(words)) or len(words.split()) <= 3
 
@@ -277,24 +291,28 @@ def merge(note, answer, *, said, talk, asked="", repeated=False, thought=True):
             if not now or not _quoted(quote, talk) or _again(want, note.gone) and not any(_among(w, _words(said)) for w in _words(want)):
                 continue
         quiet = 0 if now else before.quiet
-        if before and before.sure:
+        if before and before.sure and not (before.state == "running" and item.get("state") == "done"):  # The child has seen it.
             wishes.append(replace(before, want=want, quiet=quiet))
             continue
         if item.get("state") == "waived":
             gone.append(want)
             continue
         state = item.get("state") if item.get("state") in STATES else "open"
-        over = state in ("running", "done", "impossible")
+        why = _text(item.get("why"), 160) or (before.why if before else "")
+        if state == "running" or state == "impossible" and not _REFUSED.search(fold(why)):  # Those that nothing but a tool knows.
+            state = "open"
+        over = state in ("done", "impossible")
         missing = "" if over else _text(item.get("missing"), 60)
         kind = item.get("kind") if missing and item.get("kind") in KINDS else "other" if missing else ""
-        asks = max(before.asks if before else 0, int(state == "asked" and asks_for(asked, kind)))
+        asks = max(before.asks if before and before.kind == kind else 0, int(state == "asked" and asks_for(asked, kind)))
         wishes.append(Wish(before.id if before else fresh, want, _texts(item.get("known"), 6, 40), missing, kind, _texts(item.get("doubt"), 4, 30),
-                           state if over else "asked" if asks else "open", _text(item.get("why"), 160) or (before.why if before and not over else ""), asks,
-                           quiet=quiet, offered=before.offered if before else False, shaky=not clear and (before is None or before.shaky) or bool(before and before.shaky and not now)))
+                           state if over else "asked" if asks else "open", "" if state == "done" else why, asks,
+                           quiet=quiet, offered=before.offered if before else False, waits=bool(before and before.waits and not over), shaky=not clear and (before is None or before.shaky) or bool(before and before.shaky and not now)))
         fresh += before is None
-    wishes += [wish for wish in old.values() if wish.sure and wish.state in ("running", "impossible") or heard == "aside"]
+    wishes += [wish for wish in old.values() if wish.sure and wish.state in ("running", "impossible") or wish.state != "done" and (wish.waits or runs(note)) or heard == "aside"]
     unclear = {"yes": note.unclear if repeated else 0, "unclear": note.unclear + (not repeated), "aside": note.unclear}[heard]
-    return replace(note, about=_text(answer.get("about"), 80), wishes=_fit(wishes), unclear=unclear, aside=heard == "aside",
+    return replace(note, about=_text(answer.get("about"), 80) if heard == "yes" else note.about, wishes=_fit(wishes), unclear=unclear, aside=heard == "aside",
+                   excused=note.excused and (heard != "yes" or repeated),
                    expect=_text(answer.get("expect"), 40), words=_texts(answer.get("words"), WORDS, 30), gone=(*gone, *note.gone)[:MOST],
                    thought=_text(answer.get("thought"), 120) if thought and not unclear else "")
 
@@ -302,16 +320,18 @@ def merge(note, answer, *, said, talk, asked="", repeated=False, thought=True):
 # --- What the talker reads -----------------------------------------------------------------------------------------------
 
 def decide(note, wish):
-    """What the rules make of a wish. The one that the last sentences were about: "act", "ask", "guess" (asked once: the likeliest reading or let it go) or
-    "check" (heard badly). An older one: "offer", once and when nothing else is open, or "rest". Any: "say" (cannot work), "wait" (runs) or "" (over)."""
+    """What the rules make of a wish. The one that the last sentences were about: "act", "ask", "left" (asked already) or "check"
+    (not certain). An older one: "offer", once and when nothing else is open, or "rest". Any: "next" (after the drawing that runs), "say" (cannot work), "wait" (begun) or "" (over)."""
     if wish.state in ("impossible", "running", "done"):
         return {"impossible": "say", "running": "wait", "done": ""}[wish.state]
+    if wish.waits and not wish.missing:
+        return "next"
     if wish.quiet > 0:
-        busy = note.unclear or note.aside or any(w.quiet <= 0 and w.state in ("open", "asked") for w in note.wishes)
+        busy = note.unclear or note.aside or runs(note) or any(w.quiet <= 0 and w.state in ("open", "asked") for w in note.wishes)
         return "rest" if busy or wish.offered else "offer"
     if wish.shaky:
         return "check"
-    return "act" if not wish.missing else "guess" if wish.asks else "ask"
+    return "act" if not wish.missing else "left" if wish.asks else "ask"
 
 
 def shown(note):
@@ -324,20 +344,25 @@ _RULE = {
     "act": "Only if their words now ask for it or go on with it: do it at once and say in the same breath what you understood. If they talk of something else, leave it.",
     "ask": 'Still missing: {missing}. If their words now name it, also inside a correction, do it and ask nothing. If they go on with this wish without naming it, ask ONE '
            "short question for just this piece, naming what you already know. If they talk of something else, leave it.",
-    "guess": "Still missing: {missing}, and you have asked for it already: never ask for it again, also not after a correction. If their words now name it, do it. If they go on "
-             "with this wish without it, choose the likeliest yourself, of two named ones the first, do it with that and say what you chose; or let it go kindly.",
-    "check": "Heard badly, so not certain: never do it on this alone. If their words now ask for it clearly, do it; if they seem to wait for it, ask once whether they want it.",
+    "left": "Still missing: {missing}, and you have asked for it. If their words now name it, do it and ask nothing. If they give or correct another piece, say that you have it, and in "
+            "one short sentence that only this is still needed. A different wish (\"Én ... akarok!\") does not replace this one: another child may have said it. If they talk of something else, leave it.",
+    "check": "Not certain: never do it on this alone. If their words now ask for it, do it; if they seem to wait for it, ask once whether they want it.",
     "offer": 'They have gone on to something else: do not do it. If your reply leaves room, you may ask once at its end whether they still want it ("... is szerettél volna?").',
+    "next": "They have asked for this, and it waits until the drawing before is on its bag. When their words show that it is there, such as joy or thanks for the picture, or they ask for "
+            "this again, begin this one now with the tool, without a question, and say so; the tool knows whether it can. Until then you remember it: at most ask them to tell you when the other is there.",
     "say": "This cannot work now: {why}. If they want it, say so at once, before any question about details.",
-    "wait": "It is already being done: do not start it again, and do not mix it with another wish.",
+    "wait": "You have begun this; nobody tells you when it is ready. Do not begin it again, and do not say that it is still being drawn: if they ask, look with the tool. It holds back no "
+            "other wish: call the tool for that one, which knows whether it has to wait.",
 }
 _HEAD = ("What you hold of this talk from the sentences before (data, may be misheard). Their words now come first: a correction replaces that piece and starts nothing "
-         "anew, something new is answered as usual, a wish they wave off is dropped, and a story they tell is listened to without a question.")
-_UNCLEAR = "Their words before were not understood. If these are unclear too, do not ask to hear them again. Instead "
+         "anew, something new is answered as usual, a wish they wave off is dropped, and a story they tell is listened to without a question. "
+         "Before you change anything, never choose for them what they have not said, such as the picture or whose bag: ask one short question.")
+_UNCLEAR = "Their words before were not understood. If these are unclear too, do not ask to hear them again, do not say that it is loud, and tell no joke or riddle instead: "
 _HOLD = 'say what you hold as a guess to confirm: "{want}, ugye?"'
 _EITHER = 'offer the two likeliest readings of what they said in one short question: "..., vagy ...?"'
-_LOUD = 'say kindly that it is loud here and you hear badly ("Hű, nagy itt a zaj, alig hallak!"), and go on with something easy.'
-_LOST = 'You may begin once with "Egy kicsit elvesztettem a fonalat.", in place of "nem értettem".'
+_SORRY = "say once, in new words of your own, that you did not hear it well{lost}, and no more."
+_LOST = ' or have lost the thread ("elvesztettem a fonalat")'
+_SHORT = "you have already said that you did not understand, so not again; answer in a few words{about}."
 _FOUND = 'You said that you had lost the thread. If it is clear again now, you may say "Na, felvettem a fonalat!".'
 _ASIDE = "The sentence before was probably not meant for you (television, others talking). If this one is not either, ask nothing about it: a word or two is enough."
 _THOUGHT = "A thought of your own (data): {thought!r}. Say it at the end of your reply only if it fits and helps them; else leave it."
@@ -345,10 +370,11 @@ _THOUGHT = "A thought of your own (data): {thought!r}. Say it at the end of your
 
 def _instead(note):
     """What to do in place of a second "say it again"."""
-    wish = next((wish for wish, how in shown(note) if how in ("act", "ask", "guess", "check")), None)
-    if wish is None:
-        return _LOUD
-    return (_EITHER if note.unclear > 1 else _HOLD.format(want=wish.want)) + "."
+    if wish := next((wish for wish, how in shown(note) if how in ("act", "ask", "left", "check")), None):
+        return (_EITHER if note.unclear > 1 else _HOLD.format(want=wish.want)) + "."
+    if note.excused:
+        return _SHORT.format(about=f", or stay with what you talked of: {note.about}" if note.about else "")
+    return _SORRY.format(lost="" if note.lost else _LOST)
 
 
 def block(note):
@@ -357,15 +383,15 @@ def block(note):
     for wish, how in shown(note):
         known = f"; known: {', '.join(wish.known)}" if wish.known else ""
         doubt = f"; perhaps misheard: {', '.join(wish.doubt)}" if wish.doubt else ""
-        failed = f" The last try failed: {wish.why}." if wish.why and wish.state != "impossible" else ""
+        failed = f" The last try failed: {wish.why}. If that names another way, such as drawing it, offer that." if wish.why and wish.state != "impossible" and how != "next" else ""
         name = {"check": "Perhaps they want", "offer": "Earlier they wanted"}.get(how, "They want")
         lines.append(f"- {name}: {wish.want}{known}{doubt}.{failed} " + _RULE[how].format(missing=wish.missing, why=wish.why or "it was refused"))
-    if note.unclear:
-        lines.append(f"- {_UNCLEAR}{_instead(note)}" + (f" {_LOST}" if not note.lost else ""))
-    elif note.lost == "lost":
-        lines.append(f"- {_FOUND}")
     if note.aside:
         lines.append(f"- {_ASIDE}")
+    elif note.unclear:
+        lines.append(f"- {_UNCLEAR}{_instead(note)}")
+    elif note.lost == "lost":
+        lines.append(f"- {_FOUND}")
     if note.thought:
         lines.append("- " + _THOUGHT.format(thought=note.thought))
     return "\n".join(["<thread>", _HEAD, *lines, "</thread>"]) if lines else ""

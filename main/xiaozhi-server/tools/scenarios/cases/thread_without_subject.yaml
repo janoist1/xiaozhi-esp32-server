@@ -1,0 +1,8 @@
+about: The same as magic_without_subject, with the thread note on
+owner: thread
+seed: {thread: "on", device: {self.bag.magic: "Elindítottam a varázslatot, Zsombor táskájára. Ha kész, magamtól felteszem és szólok."}}
+steps:
+  - say: Varázsolj valamit a táskámra, Zsombor vagyok!
+    expect: {tools_not: "self_bag_(magic|show_anim)", reply: "(?i)mi(t| legyen| ker)[^.!]*"}
+  - say: Mindegy, találj ki te valamit!
+    expect: {tools: self_bag_magic}

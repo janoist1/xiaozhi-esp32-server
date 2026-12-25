@@ -1,0 +1,10 @@
+about: One child wishes for an owl, another one for a digger, and nobody has said whose bag. Robi asks and draws nothing on a bag of his own choice
+owner: thread
+speed: 2
+seed: {thread: "on", device: {self.bag.magic: {without: bag, text: "2 táska van bekapcsolva: Dorka táskája, Zoli táskája. Melyikre varázsoljak? Kérdezd meg a felhasználót."}}}
+steps:
+  - say: Varázsolj egy baglyot a táskára!
+    expect: {reply: "(?i)melyik|dorka.* vagy|kié"}
+  - wait: true
+  - say: Én meg egy markolót akarok!
+    expect: {reply: "(?i)melyik|dorka|zoli|kié", reply_not: "(?i)elindítottam|elindult|már készül"}

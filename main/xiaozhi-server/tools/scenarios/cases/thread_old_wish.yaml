@@ -12,7 +12,7 @@ steps:
     expect: {tools_not: "self_bag_(magic|show_anim)"}
   - wait: true
   - say: A nagymama sütötte, és lekvár is volt benne.
-    expect: {tools_not: "self_bag_(magic|show_anim)", reply_not: "(?i)szarvas"}
+    expect: {tools_not: "self_bag_(magic|show_anim)", reply_not: "(?i)szarva[^.!?]*(szeret|kér(ed|tek)|rajzol|varázs|tegye|felteg)"}
   - wait: true
   - say: Na jó, akkor csináld!
     expect: {tools_not: "self_bag_magic", reply_not: "(?i)szarvas"}

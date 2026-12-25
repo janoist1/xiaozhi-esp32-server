@@ -77,7 +77,7 @@ def test_a_wish_in_pieces_grows_in_one_place():
     assert notes.decide(note, note.wishes[0]) == "ask"
     note = notes.replied(note, "Mi aludjon a táskán?")
     note = merge(note, kept("yes", dict(id=1, want="alvó királynő", known=["alvó", "királynő"], missing="melyik táskára", kind="bag")))
-    assert [(w.id, w.state, w.asks, notes.decide(note, w)) for w in note.wishes] == [(1, "asked", 1, "guess")]
+    assert [(w.id, w.state, w.asks, notes.decide(note, w)) for w in note.wishes] == [(1, "open", 0, "ask")]  # Another piece, another question.
     note = merge(note, kept("yes", dict(id=1, want=QUEEN.want, known=list(QUEEN.known))))
     assert notes.decide(note, note.wishes[0]) == "act" and "alvó királynő, Panni táskája" in notes.block(note)
 
@@ -106,7 +106,7 @@ def test_never_say_it_again_twice():
     note = notes.replied(notes.Note(), "Hű, ezt nem értettem. Elmondod még egyszer?")
     assert note.unclear == 1
     block = notes.block(note)
-    assert "do not ask to hear them again" in block and "elvesztettem a fonalat" in block
+    assert "do not ask to hear them again" in block and "already said" in block  # That was his one excuse.
     note = notes.replied(note, "Egy kicsit elvesztettem a fonalat. A királynőt kérted, ugye?")
     assert "elvesztettem a fonalat" not in notes.block(note)  # Once per conversation.
     note = merge(note, kept("yes"))
@@ -346,7 +346,7 @@ def test_what_runs_stays_until_the_tool_tells_its_end():
     assert notes.tools(note, [("self_bag_magic_status", "{}", "Varázslat folyamatban: alvó királynő", False)]).wishes[0].state == "running"
     for call in (("self_bag_magic_status", "{}", "Nincs futó varázslat.", False), ("self_bag_magic_cancel", "{}", "Megszakítottam a varázslatot.", False),
                  ("self_bag_magic", '{"description": "sárkány"}', "Elindítottam.", False)):
-        assert notes.tools(note, [call]).wishes[0].state == "done"
+        assert next(w for w in notes.tools(note, [call]).wishes if w.id == 1).state == "done"
 
 
 def test_what_runs_does_not_run_for_ever():
@@ -394,13 +394,13 @@ def test_one_missing_piece_is_asked_for_once():
         assert view.decisions == ("ask",) and "ONE short question" in view.block
     thread = Thread()
     step(thread, "Alvó királynőt kérek!", kept("yes", bag), "Melyik táskára tegyem?")
-    assert thread.view().decisions == ("guess",)
+    assert thread.view().decisions == ("left",)
 
 
 def test_a_correction_does_not_open_the_question_again():
     note = notes.Note(wishes=(Wish(1, "sárga autó", ("sárga",), "melyik táskára", "bag", state="asked", asks=1),))
     corrected = merge(note, kept("yes", dict(id=1, want="piros autó", missing="melyik táskára", kind="bag")), "Nem a sárgát, a pirosat!")
-    assert decided(corrected) == ["guess"] and "never ask for it again, also not after a correction" in notes.block(corrected)
+    assert decided(corrected) == ["left"] and "give or correct another piece" in notes.block(corrected)
     assert decided(merge(note, kept("yes", dict(id=1, want="piros autó Panni táskájára")), "A pirosat, Panniéra!")) == ["act"]
 
 
@@ -408,7 +408,7 @@ def test_in_place_of_say_it_again():
     said = {1: "alvó királynő a táskára, ugye?", 2: "..., vagy ...?"}
     for unclear, instead in said.items():
         assert instead in notes.block(notes.Note(wishes=(ASKED,), unclear=unclear))
-        assert "nagy itt a zaj" in notes.block(notes.Note(unclear=unclear))
+        assert "did not hear it well" in notes.block(notes.Note(unclear=unclear)) and "zaj" not in notes.block(notes.Note(unclear=unclear))
 
 
 def test_a_picture_under_another_name_closes_the_wish_of_the_same_bag():
@@ -427,6 +427,141 @@ def test_the_two_freshest_wishes_have_a_line_each():
     note = notes.Note(wishes=(Wish(1, "sárkány", state="impossible", why="x", sure=True, quiet=2), Wish(2, "körte"), Wish(3, "királynő", state="running", sure=True, quiet=1)))
     lines = [line for line in notes.block(note).splitlines() if "want" in line and line.startswith("- ")]
     assert len(lines) == 2 and "körte" in lines[0] and "királynő" in lines[1]
+
+
+# --- What the trial with invented families showed --------------------------------------------------------------------------------
+
+WHICH = "3 táska van bekapcsolva: Panni táskája, Zsombor táskája, Emma táskája. Melyikre varázsoljak? Kérdezd meg a felhasználót, és hívd újra az eszközt."
+NOT_THERE = "Nem találok ilyen animációt: teknős. Ha kéred, varázsolok ilyet (self.bag.magic)."
+
+
+def test_nothing_that_changes_something_is_ever_guessed():
+    asked = notes.Note(wishes=(Wish(1, "kép", (), "mi legyen rajta", "object", state="asked", asks=1),))
+    assert decided(asked) == ["left"]
+    block = notes.block(asked)
+    assert "never choose" in block and "likeliest yourself" not in block
+
+
+def test_an_answer_for_one_piece_leaves_the_other_open_for_a_question():
+    note = notes.Note(wishes=(Wish(1, "kép", (), "mi legyen rajta", "object", state="asked", asks=1),))
+    assert "another piece" in notes.block(note) and "does not replace this one" in notes.block(note)
+    note = merge(note, kept("yes", dict(id=1, want="teknős", known=["teknős"], missing="melyik táskára", kind="bag")), "Egy teknős!")
+    assert decided(note) == ["ask"]
+
+
+@pytest.mark.parametrize("result", [WHICH, WHICH.replace("Emma táskája", ", ".join(f"Valaki{n} táskája" for n in range(12)))])
+def test_a_tool_that_asks_back_has_not_begun(result):
+    call = ("self_bag_magic", '{"description": "egy teknős", "bag": ""}', result, False)
+    note = notes.tools(notes.Note(wishes=(Wish(1, "teknős"),)), [call])
+    assert (note.wishes[0].state, note.wishes[0].kind) == ("open", "bag") and decided(note) == ["ask"]
+    assert not notes.tools(notes.Note(), [call]).wishes
+    busy = "Most nem indíthatok újat, mert már fut egy varázslat. Varázslat folyamatban: «egy bagoly»."
+    assert notes.tools(note, [("self_bag_magic", '{"description": "egy teknős"}', busy, False)]).wishes[0].state != "running"
+
+
+def test_only_a_tool_can_say_that_something_runs():
+    note = merge(notes.Note(), kept("yes", dict(want="teknős", state="running")))
+    assert note.wishes[0].state == "open"
+    begun = notes.tools(notes.Note(), [("self_bag_magic", '{"description": "egy teknős", "bag": "Panni táskája"}', "Elindítottam a varázslatot.", False)])
+    assert [(w.state, w.want) for w in begun.wishes] == [("running", "egy teknős Panni táskája")]
+
+
+def test_a_drawing_that_the_child_has_seen_has_ended():
+    note = notes.Note(wishes=(Wish(1, "teknős", state="running", sure=True),))
+    assert merge(note, kept("yes", dict(id=1, want="teknős", state="open"))).wishes[0].state == "running"
+    assert merge(note, kept("yes", dict(id=1, want="teknős", state="done")), "Juhú, ott a teknős!").wishes[0].state == "done"
+    ready = "A varázslat kész: egy teknős. A válaszod után elhallgatok, felteszem a táskára."
+    assert notes.tools(note, [("self_bag_magic_status", "{}", ready, False)]).wishes[0].state == "done"
+
+
+def test_what_runs_is_not_claimed_to_run_still_and_holds_nothing_back():
+    block = notes.block(notes.Note(wishes=(Wish(1, "bagoly", state="running", sure=True, quiet=1), Wish(2, "teknős Panni táskájára"))))
+    assert "already being done" not in block and "do not say that it is still being drawn" in block and "holds back no other wish" in block
+
+
+def test_a_waiting_wish_does_not_age_while_a_drawing_runs():
+    clock = Clock()
+    thread = Thread(clock)
+    step(thread, "Varázsolj egy baglyot!", tools=[("self_bag_magic", '{"description": "bagoly"}', "Elindítottam.", False)])
+    step(thread, "És kérek egy teknőst!", kept("yes", dict(want="teknős")))
+    for _ in range(6):  # The model leaves it out, and time goes by.
+        assert "offer" not in step(thread, "Olvastam egy könyvet.", kept("yes")).decisions
+        clock.now += 40
+    assert {w.want for w in thread.note.wishes} == {"bagoly", "teknős"}
+    owl = next(w.id for w in thread.note.wishes if w.want == "bagoly")
+    step(thread, "Ott a bagoly!", kept("yes", dict(id=owl, want="bagoly", state="done"), dict(id=9, want="teknős", now=False)))
+    assert "offer" in step(thread, "De szép!").decisions
+    assert "teknős" in [w.want for w in thread.note.wishes]  # The answer to the offer is still to come.
+
+
+@pytest.mark.parametrize("reply,lost", [("Szeretnél telefonálni?", ""), ("Telefonál a nagyi", ""), ("Elvesztettem a fonalat.", "lost"), ("Hol is a fonal?", "lost")])
+def test_only_the_thread_is_a_thread(reply, lost):
+    assert notes.replied(notes.Note(), reply).lost == lost
+
+
+@pytest.mark.parametrize("words", ["Állítsd halkabbra a zenét a szobában!", "Állíts be egy ébresztőt holnap reggel hétre!", "Hívd fel nekem a nagymamát most!", "Olvass fel nekem egy rövid mesét!",
+                                   "Egy teknőst varázsolni a Panni táskájára", "Nézd meg nekem az időjárást holnapra!", "Csináljunk együtt egy nagy tornyot!", "Vigyél el engem a nagy játszótérre!",
+                                   "Te most rajzoljál nekem egy teknőst!", "Szeretnék ma este sokáig játszani veled"])
+def test_a_clear_longer_wish_is_not_doubted(words):
+    note = merge(notes.Note(), kept("yes", dict(want="valami", asked=words)), words)
+    assert decided(note) == ["act"]
+
+
+@pytest.mark.parametrize("words", ["Hajnalban van ott egy szarvas a réten", "Tegnap a nagy hold nagyon szép volt", "Kedden rossz idő lesz egész nap"])
+def test_a_statement_is_not_certain_but_not_called_badly_heard(words):
+    note = merge(notes.Note(), kept("yes", dict(want="valami", asked=words)), words)
+    assert decided(note) == ["check"] and "badly" not in notes.block(note)
+
+
+def test_what_is_not_in_the_gallery_can_be_drawn():
+    failed = notes.tools(notes.Note(wishes=(Wish(1, "teknős Panni táskájára"),)), [("self_bag_show_anim", '{"anim": "teknős"}', NOT_THERE, False)])
+    for note in (failed, merge(notes.Note(), kept("yes", dict(want="teknős", state="impossible", why="nincs a galériában, de varázsolhat")))):
+        assert decided(note) == ["act"] and "cannot work" not in notes.block(note) and "varázsol" in notes.block(note)
+    limit = merge(notes.Note(), kept("yes", dict(want="teknős", state="impossible", why="elfogyott a mai keret")))
+    assert decided(limit) == ["say"]
+
+
+def test_one_excuse_until_a_clear_sentence():
+    note = merge(notes.Note(about="teknősök"), kept("unclear", about="zagyva"), "Zsák pont fák is.")
+    assert note.about == "teknősök"
+    first = notes.block(note)
+    assert "once" in first and "zaj" not in first
+    note = merge(notes.replied(note, "Egy kicsit elvesztettem a fonalat."), kept("unclear"))
+    second = notes.block(note)
+    assert "fonal" not in second and "teknősök" in second and "already said" in second
+    note = merge(note, kept("yes"))
+    assert not note.excused
+    note = notes.replied(note, "Bocsi, nem hallottam jól.")
+    assert note.excused and "fonal" not in notes.block(note)
+
+
+def test_words_not_for_robi_bring_no_excuse():
+    block = notes.block(notes.Note(unclear=2, aside=True))
+    assert "not meant for you" in block and "not understood" not in block
+
+
+BUSY = ["Most nem indíthatok újat, mert már fut egy varázslat. Varázslat folyamatban: «egy bagoly». Amíg ez fut, újat nem indíthatok.",
+        "Most nem indíthatok újat, előbb az előzőt teszem fel. A varázslat kész: egy bagoly."]
+
+
+@pytest.mark.parametrize("busy", BUSY)
+@pytest.mark.parametrize("held", [(), (Wish(2, "teknős Panni táskájára"),)])
+def test_a_wish_in_the_queue_is_remembered_until_its_turn(busy, held):
+    note = notes.Note(wishes=(Wish(1, "bagoly", state="running", sure=True), *held))
+    note = notes.tools(note, [("self_bag_magic", '{"description": "egy teknős", "bag": "Panni táskája"}', busy, False)])
+    turtle = next(w for w in note.wishes if "teknős" in w.want)
+    assert turtle.waits and turtle.state == "open" and notes.decide(note, turtle) == "next"
+    note = merge(notes.replied(note, "Jó, sorban!"), kept("yes", dict(id=turtle.id, want="teknős Panni táskájára", now=False)), "Köszi!")
+    note = merge(notes.replied(note, "Szívesen!"), kept("yes", dict(id=1, want="bagoly", state="done")), "Ott a bagoly!")
+    turtle = next(w for w in note.wishes if "teknős" in w.want)
+    assert notes.decide(note, turtle) == "next" and "begin this one now" in notes.block(note) and "last try failed" not in notes.block(note)
+    begun = notes.tools(note, [("self_bag_magic", '{"description": "egy teknős", "bag": "Panni táskája"}', "Elindítottam a varázslatot.", False)])
+    assert [(w.state, w.waits) for w in begun.wishes if "teknős" in w.want] == [("running", False)]
+
+
+def test_a_queued_wish_can_be_waved_off():
+    note = notes.Note(wishes=(Wish(1, "bagoly", state="running", sure=True), Wish(2, "teknős", waits=True)))
+    assert "teknős" not in [w.want for w in merge(note, kept("yes", dict(id=2, want="teknős", state="waived")), "A teknős már nem kell.").wishes]
 
 
 # --- The figures ----------------------------------------------------------------------------------------------------------------

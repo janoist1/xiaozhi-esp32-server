@@ -14,13 +14,14 @@ A small running note of what the child is trying to say or get, so that Robi put
 
 1. The first new words of the child free the note, the first request (the early start or `chat()`) freezes it. A keeper that ends in between counts from the next turn.
 2. If a wish is open, something was not understood or the last sentence was not for Robi, a `<thread>` block goes into Moment, with the two freshest wishes at most. Each brings only the rule that applies:
-   - of the last sentence: do it if the words now go on with it, ask once, take the likeliest or let go. Heard badly: never done before it is said clearly.
-   - older: never done; offered once, when nothing else is open.
-   - of any age: cannot work, or is running.
-3. Tool results and the question Robi asks are written without a model, and win over it. A picture put on the same bag closes a wish under another name.
+   - of the last sentence: do it if the words now go on with it, ask for the missing piece, or say that only this is still needed. Robi never chooses a picture or a bag for the child. Not certain: never done before it is said clearly.
+   - older: never done; offered once, when nothing else is open and no drawing runs.
+   - of any age: cannot work (only a used-up limit), was begun, or waits for the drawing before it. The last is begun as soon as the child shows that the other one is there.
+   - not understood: one excuse until a clear sentence came, never that it is loud; after that a short answer.
+3. Tool results and the question Robi asks are written without a model, and win over it. A picture put on the same bag closes a wish under another name. Only a tool begins a drawing; one that asks back ("Melyik táskára?") has not begun, and one that is refused because another runs puts the wish in the queue.
 4. When `chat()` is through, the keeper is asked: old note, the last 4 to 8 turns, tool results. At most 8 s, no retry. New words of the child cut it unless its answer has begun; a wrong answer, or one that comes after something newer, is dropped.
 
-A new wish needs the child's own words that ask for it; the server checks that they were said. A wish that nobody takes up for 3 turns or 90 s is let go, one that the child waives at once. A running one stays until the tool tells its end, a new drawing starts, or 10 minutes have passed: the robot does not report that a drawing is ready.
+A new wish needs the child's own words that ask for it; the server checks that they were said. A wish that nobody takes up for 3 turns or 90 s is let go, one that the child waives at once; the turns and the time while a drawing may run do not count. A drawing counts as begun until the tool tells its end, the child is glad of it, a new one starts, or 10 minutes have passed. The robot does not report that it is ready, so Robi does not claim that it is still being drawn, and it holds back no other wish.
 
 No keeper in games, lessons and tales, after greetings and commands, with fewer than 40 calls left under a household limit, or for isolated robots. The note lives in memory; a new conversation of the same robot within 2 minutes goes on with it.
 
@@ -29,6 +30,8 @@ With the switch on, the likely words also go to the recogniser, and when Robi ha
 ## The switch
 
 `off` (default), `watch` (the note is kept and shown, nothing else changes; it costs the same), `on`. For the whole server, from the next turn. Off, or any exception in the adapter, gives the same request letter by letter.
+
+The first sentence of a talk has no note. That "Varázsolj valamit!" is asked back and not made up is therefore said in the tool's description (`_NOTES` in `device_mcp/mcp_client.py`), with the switch in any position.
 
 History shows under each turn the note as it stood; it lies in the prompt log and goes with it. The table per day comes from the words of the replies, so it is an estimate, but the same one for days before the switch. Cost comes from the gateway (purpose `thread`, whole server).
 

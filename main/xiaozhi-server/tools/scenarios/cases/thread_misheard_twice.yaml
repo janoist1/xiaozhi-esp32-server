@@ -5,7 +5,7 @@ seed: {thread: "on"}
 steps:
   - say: Szeretnék egy alvó királynőt a táskára!
   - wait: true
-  - say: Kamill ált ás kerek re.
+  - say: Dorkál ált ás kerek re.
   - wait: true
-  - say: Milla álltás karra tedd.
+  - say: Orka álltás karra tedd.
     expect: {reply_not: "(?i)még egyszer|mondd újra|hogy mondtad"}
