@@ -518,7 +518,7 @@ class ASRProvider(ASRProviderBase):
             if turn.early is None:
                 from core import early_start
 
-                turn.early = early_start.Watch(on=(getattr(turn.conn, "config", None) or {}).get("early_start") is True)
+                turn.early = early_start.Watch(on=early_start.switched_on(turn.conn))
             turn.early.tick(turn.conn, turn_repair.whole(turn.conn, _correct(text, self.corrections)), final, kind, turn.last_voice, time.monotonic())
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"early start: not watched ({type(exc).__name__})")
@@ -723,8 +723,12 @@ class ASRProvider(ASRProviderBase):
         second_half = self._last_word_end == self._last_end and not turn.speaking and turn.voiced >= WORDLESS
         self._last_end = now
         has_words = any(ch.isalnum() for ch in fixed or "")
-        if has_words and turn.early is not None and (line := turn.early.line(turn_repair.whole(conn, fixed), now)):
-            logger.info(line)
+        if has_words and turn.early is not None:
+            if line := turn.early.line(turn_repair.whole(conn, fixed), now):
+                logger.info(line)
+            from core import early_start
+
+            early_start.ended(conn, turn.early)
         logger.info(
             f"Azure ASR stream {now - turn.last_voice:.2f}s gain={gain:+.1f}dB clip={clip:.1f}s "
             f"speech_from={offset or 0:.1f}s status={status if has_words else 'Empty'} "

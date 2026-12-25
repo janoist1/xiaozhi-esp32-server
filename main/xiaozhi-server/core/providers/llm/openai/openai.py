@@ -1,3 +1,5 @@
+import socket
+
 import httpx
 import openai
 from openai.types import CompletionUsage
@@ -26,7 +28,18 @@ THINKING_DISABLED_MODEL_EXCLUSIONS = {
 }
 
 
+def _own_socket(stream):
+    """The plain socket under a streamed answer, or None. ai-robot."""
+    try:
+        sock = stream.response.extensions["network_stream"].get_extra_info("socket")
+    except Exception:
+        return None
+    return sock if type(sock) is socket.socket else None  # A TLS socket must not be touched from another thread.
+
+
 class LLMProvider(LLMProviderBase):
+    can_cut = True  # ai-robot: response_with_functions(opened=...), see core/early_start.py
+
     def __init__(self, config):
         self.model_name = config.get("model_name")
         # 可选实例级思考强度: off/disabled/none/disable | low/medium/high | 空/其他=按域名默认
@@ -180,7 +193,8 @@ class LLMProvider(LLMProviderBase):
         finally:
             responses.close()
 
-    def response_with_functions(self, session_id, dialogue, functions=None, **kwargs):
+    def response_with_functions(self, session_id, dialogue, functions=None, opened=None, **kwargs):
+        """opened (ai-robot): called with the socket of this answer. The connection then serves no other request, so that whoever cuts it hits this one only."""
         dialogue = self.normalize_dialogue(dialogue)
 
         request_params = {
@@ -205,9 +219,13 @@ class LLMProvider(LLMProviderBase):
         self._apply_thinking_disabled(request_params)
         self._apply_chat_template_kwargs(request_params)
 
+        if opened:
+            request_params["extra_headers"] = {**request_params.get("extra_headers", {}), "Connection": "close"}
         stream = self.client.chat.completions.create(**request_params)
 
         try:
+            if opened and (sock := _own_socket(stream)):
+                opened(sock)
             for chunk in stream:
                 if getattr(chunk, "choices", None):
                     delta = chunk.choices[0].delta

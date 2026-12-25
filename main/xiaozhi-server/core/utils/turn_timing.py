@@ -88,6 +88,9 @@ def report(conn, *, sid=None):
         from core.utils import turn_record
         latency = _breakdown(times)
         turn_record.timing(conn, times.get("sid"), latency, "filler" in times)
+        if getattr(conn, "early_turn", None):
+            from core import early_start
+            early_start.heard(conn, latency["total"])
         parts = []
         previous = times.get("speech_end")
         for name, label in _STEPS:

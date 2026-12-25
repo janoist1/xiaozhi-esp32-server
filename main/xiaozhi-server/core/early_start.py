@@ -1,17 +1,18 @@
 """The model starts before the end of the turn is certain, so that a long wait for the child is not felt as a slow robot.
 
 Watch follows one turn of the recogniser and says when a start is possible. The start is the recogniser's final piece: a partial still lacks the capital and
-the full stop, so its request would never equal the real one. With `early_start: true` in the configuration a Draft then asks the model and keeps the answer
+the full stop, so its request would never equal the real one. With the switch "early" (settings page, or `early_start: true` in the configuration) a Draft then asks the model and keeps the answer
 to itself: no sound, caption, tool, history or game. chat() runs as always, and only when its own request is the same, letter by letter, does it read the
 draft instead of asking again. Whatever goes wrong here costs a model call and never changes an answer. Without the switch there is only the log line."""
 import copy
 import json
 import queue
+import socket
 import threading
 import time
 from types import SimpleNamespace
 
-from core import turn_repair, voiceid
+from core import turn_repair, turn_settings, turn_stats, voiceid
 from core.agent_policy import isolated
 from core.kids import chess
 from core.utils import humor, llm_request
@@ -56,6 +57,35 @@ def _local(conn, text):
         return False
 
 
+def switched_on(conn):
+    """The switch on the settings page, else `early_start: true` in the configuration."""
+    page = turn_settings.chosen().get("early")
+    return (getattr(conn, "config", None) or {}).get("early_start") is True if page is None else page
+
+
+def _house(conn):
+    return getattr(getattr(conn, "scope", None), "household", None) or turn_stats.NO_HOUSEHOLD
+
+
+def _count(what, *args):
+    try:
+        what(*args)
+    except Exception:
+        pass  # Counting must never cost a turn.
+
+
+def ended(conn, watch):
+    """The turn goes to chat(). Only turns that a draft can serve are compared, with the switch on and off alike."""
+    conn.early_turn = {"on": watch.on, "used": False} if watch.kept and watch.why in ("", "busy") else None
+
+
+def heard(conn, total):
+    """The first sound of the reply is out, total seconds after the last word."""
+    turn, conn.early_turn = getattr(conn, "early_turn", None), None
+    if turn and total is not None:
+        _count(turn_stats.early, _house(conn), "on" if turn["on"] else "off", total)
+
+
 class Watch:
     """One turn: when a start would have been made, and whether the turn ended with the same text."""
 
@@ -64,6 +94,7 @@ class Watch:
         self.starts = 0
         self.text = self.since = self.voice = None
         self.why = ""
+        self.kept = False  # The turn ended with the words of the last start.
         self.ended = False  # line() has judged it, and the draft is chat()'s now
 
     def tick(self, conn, text, final, kind, last_voice, now):
@@ -91,12 +122,12 @@ class Watch:
     def line(self, text, now):
         """The log line at the end of the turn, without its words, or "". A draft of other words is dropped here; chat() decides about the rest."""
         self.ended = True
+        self.kept = self.text is not None and text == self.text
         if text != self.text:
             self.drop()
         if not self.starts:
             return ""
-        kept = self.text is not None and text == self.text
-        return (f"early start{'' if self.on else ' (not made)'}: {self.starts} possible, " + (f"the last one kept, {now - self.since:.2f} s earlier" if kept else "none kept")
+        return (f"early start{'' if self.on else ' (not made)'}: {self.starts} possible, " + (f"the last one kept, {now - self.since:.2f} s earlier" if self.kept else "none kept")
                 + (", but no draft: the last one still runs" if self.why == "busy" else f", but not plain talk: {self.why}" if self.why else ""))
 
 
@@ -115,15 +146,36 @@ class Draft:
         self.key, self.began = _key(llm, messages, functions), time.monotonic()
         self.done = threading.Event()  # The reader has left its worker.
         self._llm = llm
-        self._ask = lambda: llm.response_with_functions(session_id, messages, functions=functions)
+        more = {"opened": self._opened} if getattr(llm, "can_cut", False) is True else {}
+        self._ask = lambda: llm.response_with_functions(session_id, messages, functions=functions, **more)
+        self._socket = None  # of this call alone, see _cut()
         self._parts = queue.Queue()  # ("part", ...) and at last ("end", None) or ("error", exception)
         self._lock, self._state, self._failed = threading.Lock(), "running", False
 
-    def drop(self):
-        """The reading thread closes its own stream at the next part; nobody closes it from outside."""
+    def _opened(self, sock):
+        """From the provider, on the reading thread: the connection of this call, which no other call uses before or after its end."""
         with self._lock:
-            if self._state == "running":
-                self._state = "dropped"
+            self._socket = sock
+        if self._over():
+            self._cut()
+
+    def _cut(self):
+        """Ends the call at once. The reading thread, which may wait for the next part for seconds, wakes up and closes its own stream."""
+        with self._lock:
+            sock, self._socket = self._socket, None
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # Already over.
+
+    def drop(self):
+        """Without a socket the reading thread notices it at the next part; nobody closes its stream from outside."""
+        with self._lock:
+            if self._state != "running":
+                return
+            self._state = "dropped"
+        self._cut()
 
     def _over(self, enough=True):
         with self._lock:
@@ -159,12 +211,12 @@ class Draft:
     def adopt(self, key):
         """Itself, as chat() would get the answer from the model, or None. A draft that has already failed is not taken: then the real call is made."""
         with self._lock:
-            if self._state != "running" or self._failed or key != self.key or time.monotonic() - self.began > KEPT:
-                if self._state == "running":
-                    self._state = "dropped"
-                return None
-            self._state = "adopted"
-        return self
+            fits = self._state == "running" and not self._failed and key == self.key and time.monotonic() - self.began <= KEPT
+            if fits:
+                self._state = "adopted"
+        if not fits:
+            self.drop()
+        return self if fits else None
 
     def __iter__(self):
         return self
@@ -198,6 +250,7 @@ def start(conn, text):
     draft = Draft(conn.llm, conn.session_id, messages, functions)
     conn.executor.submit(draft.read)
     conn.early_draft = conn.early_reader = draft
+    _count(turn_stats.early, _house(conn), "drafts")
     return draft
 
 
@@ -212,5 +265,9 @@ def adopt(conn, messages, functions, log):
         draft.drop()
         log.warning(f"early start: not compared ({type(exc).__name__})")
         return None
+    if answer:
+        _count(turn_stats.early, _house(conn), "used")
+        if getattr(conn, "early_turn", None):
+            conn.early_turn["used"] = True
     log.info(f"early start: adopted, {time.monotonic() - draft.began:.2f} s ahead" if answer else "early start: dropped, another request or too late")
     return answer

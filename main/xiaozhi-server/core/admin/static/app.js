@@ -1030,6 +1030,12 @@ async function turnEndPage(view) {
   const numbers = card(title("Számok ebben a háztartásban"),
     small("Csak számok, szöveg és hang nélkül" + (stats.since ? ", " + when(new Date(stats.since * 1000).toISOString()) + " óta (UTC)" : "") +
       ". „Folytatta”: Robi túl hamar vette befejezettnek. „Sürgette”: „hahó, ott vagy?” várakozás közben. A folytatások nagy része csak bekapcsolt „" + data.switches[0].label + "” mellett látszik."));
+  const early = stats.early, seconds = value => value === null ? "–" : mp(value);
+  if (early.on.turns || early.off.turns)
+    numbers.append(small("Előre gondolkodás: ennyi idő telt el az utolsó szótól Robi hangjáig, csak azokban a fordulókban, ahol számíthat." +
+      (early.drafts ? " Előre elkezdett válasz: " + early.drafts + ", ebből felhasználta: " + early.used + "." : "")),
+      el("table", "", el("tr", "", ...["Kapcsoló", "Fordulók", "Jellemző várakozás", "Tízből kilenc ez alatt"].map(h => el("th", "", h))),
+        ...[["Be", early.on], ["Ki", early.off]].map(([name, r]) => el("tr", "", ...[name, String(r.turns), seconds(r.median), seconds(r.slow)].map(v => el("td", "", v))))));
   if (stats.rows.length) {
     numbers.append(el("table", "", el("tr", "", ...["Helyzet", "Mondat", "Fordulók", "Folytatta", "Összefűzve", "Sürgette", ...spans.map(s => "Szünet " + s)].map(h => el("th", "", h))),
       ...stats.rows.map(r => el("tr", "", ...[r.situation, r.kind, r.turns, r.cut, r.joined, r.slow, ...r.pauses].map(v => el("td", "", String(v)))))),

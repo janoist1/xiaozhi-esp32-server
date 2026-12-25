@@ -2,6 +2,8 @@
 
 data/admin/turn_stats.json: {household: {"since": ts, "counts": {"talk/telling": {"turns": 12, "cut": 2, "joined": 1, "slow": 0, "pauses": [0, 1, 1, 0, 0]}}}}
 turns: ended by the rules. cut: the child went on. joined: of these, answered as one turn. slow: "Hahó, ott vagy?" while waiting for the reply.
+early (beside counts): {"drafts": 9, "used": 7, "on": [2.8, ...], "off": [4.1, ...]}: answers begun early and taken; seconds from the last word to the first
+sound of the reply, for turns that such a start can serve, with the switch on and off; the last KEPT of each.
 pauses: how long the child had been silent before it went on, see PAUSES."""
 import json
 import threading
@@ -14,6 +16,7 @@ PATH = "data/admin/turn_stats.json"
 PAUSES = (1.0, 1.5, 2.0, 3.0)  # s; the last bucket holds everything longer
 NO_HOUSEHOLD = "default"  # as core/device_scope.py calls it without a household list
 SAVE_EVERY = 60  # s; a crash loses no more than this
+KEPT = 300
 _FIELDS = ("turns", "cut", "joined", "slow")
 
 _lock = threading.Lock()
@@ -35,6 +38,10 @@ def _clean(raw):
             except (KeyError, TypeError, ValueError):
                 pass
         data[str(house)] = {"since": item.get("since") if isinstance(item, dict) else None, "counts": counts}
+        early = item.get("early") if isinstance(item, dict) else None
+        if isinstance(early, dict):
+            data[str(house)]["early"] = {**{name: early[name] for name in ("drafts", "used") if type(early.get(name)) is int},
+                                         **{name: [s for s in early[name] if type(s) in (int, float)][-KEPT:] for name in ("on", "off") if isinstance(early.get(name), list)}}
     return data
 
 
@@ -58,6 +65,18 @@ def add(household, situation, kind, *fields, pause=None):
             row[field] += 1
         if pause is not None:
             row["pauses"][sum(pause >= edge for edge in PAUSES)] += 1
+        _dirty += 1
+
+
+def early(household, what, seconds=None):
+    """what: "drafts" or "used" counts one; "on" or "off" notes the seconds of one turn. Only memory, as add()."""
+    global _dirty
+    with _lock:
+        row = _load().setdefault(str(household), {"since": int(time.time()), "counts": {}}).setdefault("early", {})
+        if seconds is None:
+            row[what] = row.get(what, 0) + 1
+        else:
+            row[what] = [*row.get(what, ()), round(seconds, 2)][-KEPT:]
         _dirty += 1
 
 

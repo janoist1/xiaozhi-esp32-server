@@ -1,4 +1,6 @@
 """The owner's settings for the end of a turn (tab "Beszédvég"). Server-wide, see core/turn_settings.py."""
+from statistics import median
+
 from core import turn_settings, turn_stats
 
 # In the order of the page: name -> (label, what it means).
@@ -30,6 +32,7 @@ OTHER = {"filler": ("Várakozó mondat kezdete", "Ennyi csend után szólal meg 
 SWITCHES = {
     "repair": ("Folytatás gondolkodás közben", "Ha a gyerek még Robi első hangja előtt folytatja, a két rész egy kérdés lesz. Közben a gomb megnyomása bezárja a beszélgetést."),
     "adapt": ("Alkalmazkodó várakozás", "Aki közben továbbmondta, annak Robi abban a beszélgetésben hosszabban vár, legfeljebb 1,8-szor annyit."),
+    "early": ("Előre gondolkodás", "Robi már a várakozás alatt elkezdi kitalálni a választ, és eldobja, ha a gyerek folytatja. Sima beszélgetésben gyorsít; az eldobott válasz is fogyaszt a keretből. Lent látszik, mennyit számít."),
 }
 WAITS = {**SITUATIONS, **WORDS, **OTHER}
 
@@ -50,6 +53,7 @@ def view(config):
     if params is None:
         return {"available": False}
     base, page = turn_settings.defaults(params)[0], turn_settings.chosen()
+    base["early"] = config.get("early_start") is True
 
     def row(name, label, note):
         default = base["filler"] if name == "filler" else base["waits"][name]
@@ -103,6 +107,13 @@ def household(service):
     return getattr(getattr(service, "scope", None), "household", None) or turn_stats.NO_HOUSEHOLD
 
 
+def _waits(values):
+    """How many, the median, and what nine of ten stay under, in seconds."""
+    values = sorted(values)
+    return {"turns": len(values), "median": round(median(values), 1) if values else None,
+            "slow": round(values[int(0.9 * (len(values) - 1))], 1) if values else None}
+
+
 def stats(house):
     data = turn_stats.read(house)
     rows = []
@@ -110,4 +121,6 @@ def stats(house):
         situation, _, kind = key.partition("/")
         rows.append({"situation": SITUATIONS.get(situation, (situation,))[0], "kind": _KINDS.get(kind, kind), **counts})
     rows.sort(key=lambda row: (-row["cut"], -row["turns"]))
-    return {"since": data["since"], "edges": list(turn_stats.PAUSES), "rows": rows}
+    early = data.get("early") or {}
+    return {"early": {"on": _waits(early.get("on", ())), "off": _waits(early.get("off", ())), "drafts": early.get("drafts", 0), "used": early.get("used", 0)},
+            "since": data["since"], "edges": list(turn_stats.PAUSES), "rows": rows}

@@ -1,6 +1,7 @@
 """The early start with a draft: what the model answers early may only save time, never change anything. Real chat(), real threads, a model made of lists."""
 import asyncio
 import re
+import socket
 import sys
 import threading
 import time
@@ -280,3 +281,54 @@ def test_only_a_plain_true_switches_it_on(config):
 def test_the_server_comes_with_it_switched_off():
     root = Path(__file__).parents[1]
     assert not [name for name in ("config.yaml", "config_from_api.yaml") if re.search(r"^\s*early_start\s*:", (root / name).read_text(encoding="utf-8"), re.M)]
+
+
+@pytest.mark.parametrize("config,page,on", [({}, None, False), (dict(early_start=True), None, True), ({}, True, True), (dict(early_start=True), False, False)])
+def test_the_settings_page_counts_before_the_configuration(config, page, on):
+    with patch.object(early_start.turn_settings, "chosen", lambda: {"waits": {}, **({} if page is None else {"early": page})}):
+        assert early_start.switched_on(NS(config=config)) is on
+
+
+def test_a_dropped_draft_wakes_its_reader_at_once(conn):
+    ours, theirs = socket.socketpair()
+
+    class Hanging:
+        model_name, can_cut = "test", True
+
+        def response_with_functions(self, session_id, messages, functions=None, opened=None):
+            opened(ours)
+            if ours.recv(1) == b"":
+                raise ConnectionError
+            yield "x", None
+
+    conn.llm = Hanging()
+    draft = early_start.start(conn, "Tegnap elestem.")
+    assert not draft.done.wait(0.2)
+    draft.drop()
+    assert draft.done.wait(1) and early_start.start(conn, "Tegnap elestem. És fáj.")
+    ours.close(), theirs.close()
+
+
+def test_an_answer_that_was_taken_is_never_cut(conn):
+    ours, theirs = socket.socketpair()
+    draft = early_start.Draft(Model(), "s", [], None)
+    draft._opened(ours)
+    assert draft.adopt(draft.key)
+    draft.drop()
+    theirs.sendall(b"x")
+    assert ours.recv(1) == b"x"
+    ours.close(), theirs.close()
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_wait_is_noted_for_turns_that_it_can_serve(on):
+    noted = []
+    with patch.object(early_start.turn_stats, "early", lambda *args: noted.append(args)):
+        conn, watch = NS(early_turn=None, scope=None), early_start.Watch(on=on)
+        watch.kept = True
+        early_start.ended(conn, watch), early_start.heard(conn, 2.5), early_start.heard(conn, 9)
+        watch.why = "game"
+        early_start.ended(conn, watch), early_start.heard(conn, 2.5)
+        watch.kept, watch.why = False, ""
+        early_start.ended(conn, watch), early_start.heard(conn, 2.5)
+    assert noted == [("default", "on" if on else "off", 2.5)]

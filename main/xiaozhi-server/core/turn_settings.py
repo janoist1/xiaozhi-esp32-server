@@ -15,7 +15,7 @@ PATH = "data/admin/turn_end.json"
 LIMITS = (400, 8000)  # ms: below, everybody is cut off; above, the robot seems to be deaf
 FILLER = 4500  # ms without a sound since the last word: "Hm, gondolkodom..." (core/thinking_filler.py)
 FILLER_LIMITS = (2500, 15000)
-SWITCHES = ("repair", "adapt")
+SWITCHES = ("repair", "adapt", "early")  # early: core/early_start.py, whose configuration is `early_start` and not here
 
 _lock = threading.Lock()
 _write_lock = threading.Lock()  # not _lock: a slow disk must not hold up a turn
@@ -42,7 +42,7 @@ def _clean(raw):
 
 
 def chosen():
-    """What is set on the page: {"waits": {...}} and, if set, filler, repair and adapt. Do not change it."""
+    """What is set on the page: {"waits": {...}} and, if set, filler, repair, adapt and early. Do not change it."""
     global _chosen
     with _lock:
         if _chosen is None:
@@ -92,7 +92,7 @@ def reset_cache():
 
 
 def defaults(params):
-    """({"waits": all of them, "filler", "repair", "adapt"} without the page, what was wrong in the configuration)."""
+    """({"waits": all of them, "filler", "repair", "adapt", "early"} without the page, what was wrong in the configuration)."""
     params = params if isinstance(params, dict) else {}
     waits, wrong = tuned(params.get("waits"))
     return {"waits": waits, "filler": FILLER, **{name: params.get(name) is True for name in SWITCHES}}, wrong

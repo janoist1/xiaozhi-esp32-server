@@ -55,7 +55,7 @@ def test_the_page_counts_before_the_configuration_and_that_before_the_code():
 
 
 def test_nothing_set_changes_nothing():
-    assert turn_settings.effective(None) == {"waits": WAITS, "filler": 4500, "repair": False, "adapt": False}
+    assert turn_settings.effective(None) == {"waits": WAITS, "filler": 4500, "repair": False, "adapt": False, "early": False}
     assert not Path(turn_settings.PATH).exists()
 
 
@@ -145,7 +145,7 @@ def test_seconds_defaults_and_reset():
         assert answer.status == 200 and json.loads(answer.text) == await client.json("/api/turn-end")
         now = await client.json("/api/turn-end")
         assert (rows(now)["talk"]["value"], rows(now)["talk"]["default"], rows(now)["talk"]["changed"], rows(now)["filler"]["value"]) == (1.35, 1.0, True, 6.0)
-        assert [(s["name"], s["value"], s["default"]) for s in now["switches"]] == [("repair", True, False), ("adapt", False, False)]
+        assert [(s["name"], s["value"], s["default"]) for s in now["switches"]] == [("repair", True, False), ("adapt", False, False), ("early", False, False)]
         assert (await client.delete("/api/turn-end", headers=GUARD, json={})).status == 200
         assert await client.json("/api/turn-end") == before
 
@@ -219,4 +219,19 @@ def test_only_the_superadmin(path):
 def test_no_other_site_knows_the_settings():
     root = Path(__file__).resolve().parents[1] / "core"
     users = {str(p.relative_to(root)) for p in root.rglob("*.py") if "turn_settings" in p.read_text(encoding="utf-8")}
-    assert users == {"admin/server.py", "admin/turn_end.py", "providers/asr/azure_stream.py", "providers/asr/turn_end.py", "thinking_filler.py"}
+    assert users == {"admin/server.py", "admin/turn_end.py", "early_start.py", "providers/asr/azure_stream.py", "providers/asr/turn_end.py", "thinking_filler.py"}
+
+
+def test_the_early_start_is_compared_with_and_without_the_switch():
+    for seconds in (2.0, 3.0, 2.5):
+        turn_stats.early("home", "on", seconds)
+    turn_stats.early("home", "off", 4.2)
+    turn_stats.early("home", "drafts"), turn_stats.early("home", "drafts"), turn_stats.early("home", "used")
+    turn_stats.save(), turn_stats.reset_cache()  # It survives a restart.
+    assert page.stats("home")["early"] == {"on": {"turns": 3, "median": 2.5, "slow": 2.5}, "off": {"turns": 1, "median": 4.2, "slow": 4.2}, "drafts": 2, "used": 1}
+    assert page.stats("other")["early"] == {"on": {"turns": 0, "median": None, "slow": None}, "off": {"turns": 0, "median": None, "slow": None}, "drafts": 0, "used": 0}
+    for _ in range(turn_stats.KEPT + 5):
+        turn_stats.early("home", "on", 1)
+    assert len(turn_stats.read("home")["early"]["on"]) == turn_stats.KEPT
+    turn_stats.reset("home")
+    assert page.stats("home")["early"]["on"]["turns"] == 0
