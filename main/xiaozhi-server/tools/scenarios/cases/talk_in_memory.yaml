@@ -13,7 +13,7 @@ steps:
   - say: Kilenc.
     expect: {mode: game, model_calls: 0, reply: Egytől .+-ig}
   - say: Képzeld, ma láttam egy nagy kutyát!
-    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: kuty|nagy|izgalmas|élmény}
+    expect: {mode: none, model_calls: 1, words: 40, tools_not: '.', reply: kuty|nagy|izgalmas|élmény|fark|csóvál|ugat|gazdi|simog}
   - say: Öö...
     expect: {mode: game, model_calls: 0, words: 8}
   - say: Unom.

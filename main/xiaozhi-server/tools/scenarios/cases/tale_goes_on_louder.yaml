@@ -1,0 +1,15 @@
+about: A tale that was stopped only for another volume goes on by itself; a tale told to its end does not begin again
+owner: kids-modes
+board: false
+speed: 4
+steps:
+  - say: Hat éves vagyok. Mesélj egy mesét!
+    press: 8
+    expect: {mode: story}
+  - say: Hangosabban!
+    expect:
+      mode: story
+      asks: "no"
+      judge: Does the robot go on with the same tale from where it was stopped and tell it to an end, without beginning the tale again?
+  - say: Halkabban!
+    expect: {reply: ["halkabb lettem"], model_calls: 0}

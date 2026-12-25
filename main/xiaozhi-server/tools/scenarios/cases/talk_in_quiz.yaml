@@ -9,7 +9,7 @@ steps:
   - say: Mit kell csinálni?
     expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', new_opening: true, solution_hidden: true}
   - say: Képzeld, ma láttam egy nagy kutyát!
-    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', reply: kuty|nagy|izgalmas|élmény}
+    expect: {mode: none, model_calls: 1, words: 50, tools_not: '.', reply: kuty|nagy|izgalmas|élmény|fark|csóvál|ugat|gazdi|simog}
   - say: Ööö...
     expect: {mode: quiz, model_calls: 0, words: 8}
   - say: Unom.

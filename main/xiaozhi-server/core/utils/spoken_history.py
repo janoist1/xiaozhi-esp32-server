@@ -91,10 +91,13 @@ def on_abort(conn):
         truncate(conn, sid)
 
 
-def after_put(conn, sid):
-    """Called after a reply of turn `sid` is put into the dialogue: an abort may have come first."""
+def after_put(conn, sid, unfinished=False):
+    """Called after a reply of turn `sid` is put into the dialogue: an abort may have come first. unfinished: the model was still
+    writing, so the reply was cut even when all of it so far was heard."""
     if sid is not None and getattr(conn, "_spoken_aborted_sid", None) == sid:
         truncate(conn, sid)
+        if unfinished and (replies := _turn_replies(conn.dialogue)) and not replies[-1].content.rstrip().endswith(INTERRUPTED):
+            replies[-1].content = f"{replies[-1].content.rstrip()} {INTERRUPTED}"
 
 
 def _turn_replies(dialogue):

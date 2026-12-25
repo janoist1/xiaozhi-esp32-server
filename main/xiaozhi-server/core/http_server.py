@@ -101,7 +101,7 @@ class SimpleHttpServer:
             if port:
                 app = web.Application(middlewares=[self._robot_privacy])
                 app[SIGNED_FIRMWARE] = mode(self.config) != "off"
-                board_routes.register(app, self.scopes)
+                board_routes.register(app, self.scopes, self.config)
                 if self.config.get("portal") and getattr(self.scopes, "portal", None):
                     from core.portal import routes as portal_routes
                     app[PORTAL_ROUTES] = portal_routes.register(app, self.config, self.scopes)

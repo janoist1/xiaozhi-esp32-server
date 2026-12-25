@@ -111,6 +111,15 @@ def test_bye_after_a_turn_exits(runtime):
     assert conn.close_after_chat
 
 
+def test_a_shy_child_answers_our_hello_with_a_second_one(runtime):
+    conn, intent, _ = runtime
+    said = [SimpleNamespace(role="user", content="[hang: Peti] Szia!"), SimpleNamespace(role="assistant", content="Szia!")]
+    conn.dialogue = SimpleNamespace(dialogue=said, put=Mock())
+    assert asyncio.run(intent.handle_user_intent(conn, "Szia.")) is False and not conn.close_after_chat
+    said += [SimpleNamespace(role="user", content="Szia."), SimpleNamespace(role="assistant", content="Hogy vagy?")]
+    assert asyncio.run(intent.handle_user_intent(conn, "Szia.")) is True and conn.close_after_chat
+
+
 def test_the_examples_for_the_model_are_no_turn_of_the_child(runtime):
     conn, intent, _ = runtime
     say = lambda text, temporary: SimpleNamespace(role="user", content=text, is_temporary=temporary)  # noqa: E731
@@ -120,3 +129,14 @@ def test_the_examples_for_the_model_are_no_turn_of_the_child(runtime):
     conn.dialogue.dialogue.append(say("Miért esik az eső?", False))
     assert asyncio.run(intent.handle_user_intent(conn, "Szia.")) is True
     assert conn.close_after_chat
+
+
+def test_the_example_turns_are_hungarian_and_nobody_said_them():
+    """The Chinese ones answered a wish for a tale with "what kind?", against our own rule."""
+    import re
+    from pathlib import Path
+    code = (Path(__file__).parents[3] / "core/connection.py").read_text(encoding="utf-8")
+    body = code[code.index("        # Examples in the robot's language"):code.index("    def _init_report_threads")]
+    examples = body[:body.index("self.logger")]
+    assert not re.search(r"[\u4e00-\u9fff]", examples) and "is_temporary = True" in examples
+    assert examples.count(", NOT_SAID)") == examples.count("  example(") == 2

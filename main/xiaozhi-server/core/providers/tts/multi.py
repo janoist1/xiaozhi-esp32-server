@@ -269,7 +269,7 @@ class TTSProvider(_azure.TTSProvider):
             voice = voice or engine.default_voice()
             marked = foreign and self._speaks_foreign(engine, voice)  # Others read the plain text, under its usual cache key.
             style = {**base_style, "foreign": foreign} if marked else base_style
-            spoken = hu_normalize.normalize(text) if engine.normalize else text
+            spoken = hu_normalize.normalize(text) if engine.normalize else text if foreign else hu_normalize.squares(text)
             fallback = index > 0
             robot_fx = engine.robot_fx(voice, self.robot_fx_cfg)
             # The cached audio has the tempo and pitch in it. The effect is added at playback.

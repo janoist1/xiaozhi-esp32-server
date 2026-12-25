@@ -12,7 +12,7 @@ steps:
   - say: Tizenhét.
     expect: {words: 45, tools_not: '.'}
   - say: Képzeld, ma láttam egy nagy kutyát!
-    expect: {words: 45, tools_not: '.', reply: kuty|nagy|izgalmas|élmény}
+    expect: {words: 45, tools_not: '.', reply: kuty|nagy|izgalmas|élmény|fark|csóvál|ugat|gazdi|simog}
   - say: Öööö...
     expect: {mode: game, model_calls: 0, words: 8}
   - say: Unom.

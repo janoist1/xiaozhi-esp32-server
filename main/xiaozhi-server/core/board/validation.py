@@ -26,9 +26,10 @@ FIELDS = {
     "grid": "id columns cells marked",
     "draw": "id back parts alt",
     "countdown": "id ends total",
+    "chess": "id n fen pos last check side legal note",  # Only from the server (core/kids/chess_board.py): board_show refuses it.
     "highlight": "target part",
 }
-OPTIONAL = {"grid": "headers"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
+OPTIONAL = {"grid": "headers", "chess": "arrows"}  # A page loaded before an update of the server ignores these, so the rest must make sense without them.
 # "emoji x y size[ flip][ mood][ pose]". Strict, because it reaches the viewers: faces.tidy brings what the model wrote into this form first and drops
 # unknown words. Only symbol blocks: no letters or digits can pass as a picture. The page draws a mood or pose on a part without it plain.
 PART = re.compile(r"(?![\u200d\ufe0f])[\u200d\ufe0f\u2190-\u2bff\U0001f000-\U0001faff]{1,12}"
@@ -38,6 +39,11 @@ UNSAFE = re.compile(
     r"|\[[^\]]*\]\(", re.I
 )
 MATH = re.compile(r"\\(?:times|div|cdot|frac)(?![A-Za-z])|[0-9A-Za-z+\-*/=×÷·()[\] ^.,{}]")
+
+FEN = re.compile(r"[pnbrqkPNBRQK1-8]{1,8}(?:/[pnbrqkPNBRQK1-8]{1,8}){7} [wb] (?:-|[KQkq]{1,4}) (?:-|[a-h][36]) \d{1,4} \d{1,4}", re.A)
+UCI = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?", re.A)
+POSITION = re.compile(r"[0-9a-f]{12}", re.A)  # the mark of a picture, which a tap sends back
+HALF_MOVES = 600  # the most that the chess service takes
 
 MERGED = 32  # operations in one frame: the server joins the batches of a reply that wait for its first sound
 
@@ -139,6 +145,20 @@ def diagram(op):
             require(edge[key] in ids, f"edge.{key}: unknown node")
 
 
+def chess(op):
+    legal, uci = op["legal"], lambda move: isinstance(move, str) and bool(UCI.fullmatch(move))
+    require(type(op["n"]) is int and 0 <= op["n"] <= HALF_MOVES, f"n: integer, 0-{HALF_MOVES}")
+    require(isinstance(op["fen"], str) and bool(FEN.fullmatch(op["fen"])), "fen: a position")
+    require(isinstance(op["pos"], str) and bool(POSITION.fullmatch(op["pos"])), "pos: 12 hexadecimal digits")
+    require(op["last"] is None or uci(op["last"]), "last: a move or null")
+    require(type(op["check"]) is bool and op["side"] in ("w", "b"), "check, side: true or false, w or b")
+    require(legal is None or isinstance(legal, list) and len(legal) <= 256 and all(map(uci, legal)), "legal: moves or null")
+    arrows = op.get("arrows", [])
+    require(isinstance(arrows, list) and len(arrows) <= 32 and all(uci(a) and len(a) == 4 for a in arrows), "arrows: at most 32, from and to")
+    if op["note"] != "":
+        plain(op["note"], "note", 200)
+
+
 def validate_item(op, kind):
     if "alt" in op:
         plain(op["alt"], "alt", 180)
@@ -181,6 +201,8 @@ def validate_item(op, kind):
     elif kind == "countdown":
         require(type(op["ends"]) is int and 0 < op["ends"] <= 2**42, "ends: Unix time in milliseconds")
         require(type(op["total"]) is int and 1 <= op["total"] <= 3600, "total: 1-3600 seconds")
+    elif kind == "chess":
+        chess(op)
     elif kind == "quiz":
         plain(op["question"], "question", 180)
         choices = op["choices"]
@@ -227,6 +249,7 @@ class Scene:
                 if old and old.get("asset") != op.get("asset"):
                     scene.highlights.pop(key, None)
                 require(len(scene.items) <= 32, "scene: maximum 32 items")
+        require(len(scene.items) == 1 or all(item["op"] != "chess" for item in scene.items.values()), "chess: stands alone")
         require(len(encode(scene.ops())) <= 65536, "scene: exceeds 64 KiB")
         return scene
 

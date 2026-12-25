@@ -22,6 +22,11 @@ def _drew(turn):
     return False
 
 
+# The model takes the example turns before the talk for an earlier meeting, and a newcomer heard "De jó, hogy újra itt vagy".
+_HELLO = re.compile(r"\b(?:szi(?:a|asztok|ó)|szerusz|szervusz|hell[oó]|hali|jó (?:reggelt|napot|estét))\b", re.IGNORECASE)
+FIRST = 'These are the first words of a new talk; nothing above them was said by this person. Greet without "újra", "megint" or "ismét", unless they say that you have met.'
+
+
 def _first(text):
     return next(iter(re.findall(r"\w+", text.casefold())), "")
 
@@ -30,9 +35,9 @@ def introduces(text):
     return bool(re.search(r"\b(?:Mikrobi|Robi) vagyok\b", text or ""))
 
 
-def note(dialogue, met=False):
+def note(dialogue, met=False, first=False):
     """A few words for the dynamic end of the prompt, or "". dialogue: the messages, the user's present one last or followed by tool calls.
-    met: the server's own line has introduced the robot already."""
+    met: the server's own line has introduced the robot already. first: no turn went before, not even one that the server answered."""
     turns = []
     for message in dialogue:
         if getattr(message, "is_temporary", False):  # Built-in examples and reminders: nobody said them.
@@ -41,6 +46,8 @@ def note(dialogue, met=False):
             turns.append([])
         elif turns:
             turns[-1].append(message)
+    if first and not met and len(turns) == 1 and not turns[0] and _HELLO.search(_content(next(m for m in reversed(dialogue) if m.role == "user"))):
+        return FIRST
     met = met or any(introduces(_content(m)) for turn in turns for m in turn if m.role == "assistant")
     once = "You have said your own name already: do not introduce yourself again, not even to somebody new." if met else ""
     openings = []

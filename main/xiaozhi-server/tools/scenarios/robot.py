@@ -32,6 +32,7 @@ class Turn:
     total_s: float = 0.0
     speech_s: float = 0.0                        # how long the real robot would talk
     row: dict = field(default_factory=dict)      # the server's own history entry
+    press: int = 0                               # the child presses the button when so many sentences have begun
 
     @property
     def filler(self):
@@ -96,11 +97,11 @@ class Robot:
         await self._send(type="mcp", payload={"jsonrpc": "2.0", "id": request["id"], "result": result})
         return method == "tools/list"
 
-    async def say(self, text, timeout):
+    async def say(self, text, timeout, press=0):
         """Speak one sentence and listen until the robot would open its microphone again."""
         if self.ws is None:
             await self.connect()
-        turn = self.turn = Turn(text)
+        turn = self.turn = Turn(text, press=press)
         try:
             await self._send(type="listen", state="start", mode="auto")
             for frame in speech_frames(text):
@@ -146,6 +147,8 @@ class Robot:
                 if turn.first_s is None:
                     turn.first_s = time.monotonic() - self.started
                 turn.sentences.append(message.get("text", ""))
+                if len(turn.sentences) == turn.press:
+                    await self._send(type="abort")
             elif message["state"] == "stop" and speaking:
                 return
 
@@ -156,10 +159,10 @@ class BoardViewer:
     def __init__(self, url, robot):
         self.url, self.robot = url, robot
         self.scene = Scene()
-        self.task = None
+        self.task = self.ws = None
 
     async def open(self):
-        ws = await websockets.connect(self.url.replace("http:", "ws:") + "/live")
+        ws = self.ws = await websockets.connect(self.url.replace("http:", "ws:") + "/live")
         await ws.send('{"v":1,"resume":0}')
         self.task = asyncio.create_task(self._watch(ws))
 
@@ -170,6 +173,10 @@ class BoardViewer:
                 self.scene = self.scene.apply(frame["ops"])
                 self.robot.turn.frames.append((round(self.robot.turn.speech_s, 1), self.items()))
                 await ws.send(json.dumps({"v": 1, "ack": frame["seq"]}))
+
+    async def tap(self, uci, n, pos):
+        """A move in the game of chess on the board, as the page sends it."""
+        await self.ws.send(json.dumps({"v": 1, "tap": uci, "n": n, "pos": pos}, separators=(",", ":")))
 
     def items(self):
         return [dict(item) for item in self.scene.items.values()]

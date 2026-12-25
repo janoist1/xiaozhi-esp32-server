@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 LOCAL_TOOLS = ("handle_exit_intent", "story_tempo", "firmware_update", "start_mode", "parent_sign_in")
 HUMOR_TOOLS = ("tell_joke", "get_riddle")
+CHESS_TOOLS = ("chess_start", "chess_move", "chess_undo", "chess_set", "chess_review", "chess_stop")  # Only with a chess service, see core/kids/chess.py.
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ class AgentPolicy:
         if source in ("http", "detect") and raw_name == "departures":
             return "get_departures" in self.grants
         return source == "server_plugin" and (
-            raw_name in LOCAL_TOOLS or raw_name in HUMOR_TOOLS or raw_name in self.grants
+            raw_name in LOCAL_TOOLS or raw_name in HUMOR_TOOLS or raw_name in CHESS_TOOLS or raw_name in self.grants
         )
 
 

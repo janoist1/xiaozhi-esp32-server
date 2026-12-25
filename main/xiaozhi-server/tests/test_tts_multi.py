@@ -121,6 +121,13 @@ def test_selected_engine_and_voice_used():
     assert z.calls[0][1] == "ginevra" and not a.calls
 
 
+def test_every_voice_speaks_the_squares_of_a_chess_board():
+    plain, normal = Fake("azure", {}), Fake("piper", {"normalize": True})
+    for name, engine in (("azure", plain), ("piper", normal)):
+        assert pcm(make({name: engine}, default=name, fallback=[])._post("Bástyával a6-ra lépek.", RATE))
+        assert engine.calls[0][0] == "Bástyával á hatra lépek."
+
+
 def test_isolated_default_and_fallback_skip_legacy_stores():
     from core.log_privacy import private_logs
     first = Fake("first", {"voice": "default-voice", "mode": "error"})

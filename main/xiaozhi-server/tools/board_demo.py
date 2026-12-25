@@ -1,9 +1,13 @@
-"""Run the board alone with a fictional lesson and an ephemeral local link."""
+"""Run the board alone with a fictional lesson, or with a game of chess against a chess service, and an ephemeral local link."""
 import argparse
 import asyncio
+import os
 import secrets
 import sys
+import tempfile
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from aiohttp import web
 
@@ -41,18 +45,30 @@ EXTRA = [
 ]
 
 
-async def main(port, host="127.0.0.1"):
+def new_game():
+    """The robot is asleep here, so its moves are only shown."""
+    from core.kids import chess
+
+    key = chess._key(SimpleNamespace(device_id=DEVICE))
+    chess.store.load(key)
+    chess.store.swap(key, None, chess.Match(moved=time.time()))
+
+
+async def main(port, host="127.0.0.1", chess_url=""):
     token = secrets.token_urlsafe(24)
     routes.links._tokens = {DEVICE: dict(token=token, binding=list(UNSCOPED))}
     board = hub.board(DEVICE)
     board.session = FRAMES[0]["session"]
     app = web.Application()
-    routes.register(app)
+    routes.register(app, config={"chess": {"url": chess_url}} if chess_url else None)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, host, port).start()
         print(f"http://127.0.0.1:{port}/board/{token}", flush=True)
+        if chess_url:
+            new_game()
+            await asyncio.Future()
         steps = [(f["turn"], f["ops"]) for f in FRAMES] + list(enumerate(EXTRA, 3))
         for turn, ops in steps:
             while not board.viewers:
@@ -69,8 +85,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8013)
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside Docker")
+    parser.add_argument("--chess", default="", metavar="URL", help="a chess service: play by tapping")
     args = parser.parse_args()
-    try:
-        asyncio.run(main(args.port, args.host))
-    except KeyboardInterrupt:
-        pass
+    with tempfile.TemporaryDirectory() as folder:
+        if args.chess:
+            os.chdir(folder)  # The game is stored under data/.
+        try:
+            asyncio.run(main(args.port, args.host, args.chess))
+        except KeyboardInterrupt:
+            pass

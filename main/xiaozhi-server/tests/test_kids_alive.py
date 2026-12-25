@@ -27,7 +27,12 @@ SLOTS = {"who.age": {"name"}, "who.age.other": {"name"}, "who.confirm": {"name"}
          "ttt.put": {"cell"}, "ttt.taken.yours": {"cell"}, "ttt.taken.mine": {"cell"}, "word.letter.no": {"letter"}, "word.letter.yes": {"letter"}, "word.letter.yes.small": {"letter"}}
 SLOTS |= {f"group.{key}": {"name"} for key in ("first", "next", "age", "help", "right.name", "shout", "wait", "join.ask", "leave.ask", "left", "stay", "memory.again", "memory.next", "easy", "name.more")}
 SLOTS |= {"ttt.put.small": {"cell"}, "ttt.half.corner": {"one", "other"}, "group.hello": {"names"}, "group.joined": {"name", "after"}, "group.fact.pairs": {"count"}}
-EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}}  # not every line has all
+SLOTS |= {f"chess.{key}": slots for key, slots in {
+    **{f"last.{kind}": slots for kind, slots in (("move", {"piece", "to"}), ("takes", {"piece", "to", "victim"}), ("passing", {"piece", "to"}), ("promotes", {"into", "piece", "to"}), ("promotes.takes", {"into", "piece", "to", "victim"}))},
+    "move": {"piece", "to"}, "takes": {"piece", "to", "victim"}, "passing": {"piece", "to"}, "promotes": {"into", "piece", "to"}, "promotes.takes": {"into", "piece", "to", "victim"}, "where": {"piece"}, "which": {"choices"}, "which.from": {"choices", "piece"}, "which.to": {"choices", "piece"}, "bad": {"piece", "to"}, "bad.any": {"to"}, "bad.own": {"piece"}, "bad.stuck": {"piece"}, "bad.none": {"piece"}, "review.good": {"move"}, "review.turn": {"move"}, "review.better": {"move"}, "review.mine": {"move"}}.items()}
+SLOTS |= {f"chess.{key}": {"piece"} for key in ("hint.piece", "hint.takes", "hint.takes.free", "hint.saves", "hint.attacks", "why.takes", "why.attacks", "why.saves", "praise.saves")}
+SLOTS |= {"chess.sure": {"by", "piece"}, "chess.sure.still": {"move"}, "chess.hint.piece.at": {"at", "piece"}, "chess.hint.move": {"move"}}
+EXAMPLES = {"ttt.turn.teach.small": {"place", "that"}, "ttt.remind.small": {"place"}, "ttt.turn.teach": {"cell", "other", "place"}, "ttt.remind": {"cell", "place"}, "memory.remind": {"one", "two", "this", "that"}, "memory.picture": {"one", "this"}, "chess.praise.takes": {"piece"}}  # not every line has all
 
 
 def has(text, key):
@@ -82,9 +87,9 @@ def test_the_file_is_sound():
 
 def test_every_key_in_the_code_exists():
     source = "".join((kids.ASSETS.parents[2] / "core" / name).read_text(encoding="utf-8") for name in (
-        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py"))
-    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level)\.[a-z.]+)[\"']", source))
-    assert used and used <= lines.catalog().keys()
+        "utils/humor.py", "kids/games.py", "kids/quiz.py", "kids/languages.py", "kids/state.py", "kids/entry.py", "kids/listener.py", "kids/modes.py", "kids/boards.py", "kids/board_offer.py", "kids/chess.py", "kids/chess_teach.py"))
+    used = set(re.findall(r"[\"']((?:memory|ttt|word|quiz|lang|riddle|game|who|board|level|chess)\.[a-z.]+)[\"']", source))
+    assert used and {key for key in used if key != "chess.last"} <= lines.catalog().keys()  # "chess.last" is the beginning of several.
 
 
 def test_a_bag_gives_everything_once_and_nothing_twice_in_a_row():
@@ -957,11 +962,13 @@ def drawing(text):
 
 
 def test_the_note_names_openings_and_repeated_drawings():
-    assert variety.note([]) == variety.note([message("user", "Szia!")]) == ""
+    assert variety.note([], first=True) == variety.note([message("user", "Szia!")]) == variety.note([message("user", "Hány óra van?")], first=True) == ""
+    assert variety.note([message("user", "Szia!")], first=True) == variety.FIRST  # A newcomer heard "De jó, hogy újra itt vagy".
     talk_ = [message("user", "Szia!"), message("assistant", "🙂 Szia, de jó, hogy <itt> vagy!"), message("user", "Mi újság?")]
     assert '["Szia, de jó,"]' in variety.note(talk_) and "drawings" not in variety.note(talk_)
     examples = [message("user", "拜拜", is_temporary=True), message("assistant", "再见", is_temporary=True)]
-    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")]) == ""
+    assert variety.note([*examples, *talk_]) == variety.note(talk_) and variety.note([*examples, message("user", "Szia!")], first=True) == variety.FIRST
+    assert "újra" not in variety.note(talk_) and variety.note([message("user", "Szia!")], met=True, first=True) != variety.FIRST
     drawn = [*drawing("Máris rajzolok egyet!"), *drawing("Máris itt a kutya!"), message("user", "Rajzolj cicát!")]
     assert "2 drawings in a row" in variety.note(drawn)
     assert "drawings" not in variety.note([*drawn, message("assistant", "Rendben."), message("user", "Hány óra van?")])
@@ -2523,13 +2530,13 @@ def test_the_name_of_the_own_pet_stands_in_any_form():
         assert humor.judge_guess(player(_riddle("r0016")), said).action != "correct", said
 
 
-@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!"])
+@pytest.mark.parametrize("text", ["A tesóm nem ovis!", "a tesóm nem ovis", "A húgom már nem ovis!", "A húgom még nem ovis!", "Marci nem ovis!", "Ő nem ovis!", "A tesóm túl ovis ehhez!", "A barátom felnőttes.", "A tesómnak ne ovisat!", "Marcinak ne ovisat!", "Annának ne ovisat!"])
 def test_a_remark_about_somebody_else_is_no_wish(text):
     assert not level.not_small(text)
 
 
 @pytest.mark.parametrize("text", ["A tesóm nem ovis, és én sem vagyok az, ne ovisat!", "A tesóm ovis de nekem ne ovisat!", "Apa szerint ez túl ovis!", "A tesóm azt mondta, nem vagyok ovis!",
-                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis"])
+                                  "Mi nem vagyunk ovisok!", "Robi ne ovisat kérek", "Olyat kérek, ami nem ovis!", "Nem ovis!", "Marci vagyok nem ovis", "Ennek a robotnak mondom, hogy ne ovisat!"])
 def test_a_wish_beside_somebody_else_still_counts(text):
     assert level.not_small(text)
 

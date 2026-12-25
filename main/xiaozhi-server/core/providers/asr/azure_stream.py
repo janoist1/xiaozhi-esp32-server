@@ -518,7 +518,7 @@ class ASRProvider(ASRProviderBase):
             if turn.early is None:
                 from core import early_start
 
-                turn.early = early_start.Watch()
+                turn.early = early_start.Watch(on=(getattr(turn.conn, "config", None) or {}).get("early_start") is True)
             turn.early.tick(turn.conn, turn_repair.whole(turn.conn, _correct(text, self.corrections)), final, kind, turn.last_voice, time.monotonic())
         except Exception as exc:  # It must never end or block a turn.
             logger.warning(f"early start: not watched ({type(exc).__name__})")
@@ -651,6 +651,8 @@ class ASRProvider(ASRProviderBase):
             self._release(turn)
             if self._turn is turn:
                 self._turn = None
+            if turn.early is not None:
+                turn.early.abandon()
             turn.delivered.set()
 
     def save_audio_to_file(self, pcm_data, session_id):
@@ -796,6 +798,8 @@ class ASRProvider(ASRProviderBase):
     def discard_ota_audio(self):
         turn, self._turn = self._turn, None
         if turn:
+            if turn.early is not None:
+                turn.early.abandon()
             self._release(turn)
             with turn.result.lock:
                 turn.result.finals.clear()
@@ -810,6 +814,8 @@ class ASRProvider(ASRProviderBase):
         if not turn or turn.result.sealed:
             return
         self._release(turn)
+        if turn.early is not None:
+            turn.early.abandon()
         self._turn = None
         turn.result.ready.set()
         turn.delivered.set()

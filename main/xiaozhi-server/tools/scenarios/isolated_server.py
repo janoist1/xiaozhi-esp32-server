@@ -91,7 +91,19 @@ def fake_asr():
             self.delete_audio_file = True
 
         async def speech_to_text(self, opus_data, session_id, artifacts=None):
-            return heard(b"".join(opus_data)), None
+            text = heard(b"".join(opus_data))
+            if os.environ.get("EARLY_START") and text:  # As azure_stream does it, but right at the end of the sentence.
+                from core import early_start
+
+                why = early_start.plain(self.conn, text)
+                print(f"early start: {why or 'draft'}", flush=True)
+                if not why:
+                    early_start.start(self.conn, text)
+            return text, None
+
+        async def handle_voice_stop(self, conn, asr_audio_task):
+            self.conn = conn
+            await super().handle_voice_stop(conn, asr_audio_task)
 
     return dict(ASRProvider=ASRProvider)
 

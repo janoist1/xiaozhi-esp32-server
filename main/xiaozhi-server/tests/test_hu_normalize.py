@@ -59,6 +59,7 @@ def test_attach(word, suffix, out):
     ("Az M2-es metró és a 7E busz.", "Az em kettes metró és a hét é busz."),
     ("2 és 3, 2 alma, 50%-kal, 3. emelet, XIII. kerület",
      "kettő és három, két alma, ötven százalékkal, harmadik emelet, tizenharmadik kerület"),
+    ("Bástyával a6-ra lépek, honnan: e1-ről vagy h2-ről? Gyalog e4.", "Bástyával á hatra lépek, honnan: é egyről vagy há kettőről? Gyalog é négy."),
     ("Kb. 2,75 kg", "Körülbelül két egész hetvenöt század kilogramm"),
     ("Wesselényi u.-tól", "Wesselényi utcától"),
     ("2026-12-21-én", "kétezer-huszonhat december huszonegyedikén"),

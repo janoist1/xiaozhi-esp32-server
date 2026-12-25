@@ -29,6 +29,31 @@ Pretended (`isolated_server.py`, `fakes.py`, `robot.py`): speech recognition (th
 of realistic length, played 10× faster), the clock, the robot's device key, Home Assistant, the departures service and the robot's own tools. The server
 listens on 127.0.0.1 and cannot connect anywhere else. Its data folder is new and empty: no live data, robot or key is involved.
 
+## Chess
+
+The chess service is a program of its own (`mikrobi-chess`, on this Mac only). Cases with `seed: {chess: true}` play against the real one:
+
+```bash
+CHESS_URL=http://127.0.0.1:8391 tools/scenarios/run.sh chess_first_moves
+CHESS_URL=http://127.0.0.1:8391 python -m pytest tests/test_chess_service.py   # the recorded answers of the unit tests against the real service
+```
+
+One whole game with the real model; the child's moves come from the chess service and are said in changing Hungarian forms. After each reply the spoken
+move is compared with the stored game. `--child` and `--robot` are levels, `--talk` mixes in other sentences, `--black` gives the child the black pieces:
+
+```bash
+CHESS_URL=http://127.0.0.1:8391 tools/scenarios/chess_game.sh --child 4 --robot 1 --talk
+```
+
+`--taps 5` lets the child tap the first five moves on the board, through the real board socket; the board has to show the stored game and the robot has to say
+its own move by itself. To see and tap the board in a browser, without a robot or a model (the game is in a temporary folder):
+
+```bash
+uv run --no-project --python 3.10 --with aiohttp --with requests --with pyyaml python tools/board_demo.py --port 8394 --chess http://127.0.0.1:8391   # prints the address
+```
+
+Without `CHESS_URL` a run of all scenarios leaves them out and says so. All other scenarios run without chess, as the live robot does.
+
 ## Staying like the live robot
 
 `server_config.yaml` has the live robot's behaviour settings and tools of 2026-12-22. After a change on the robot, list what differs.
@@ -61,6 +86,8 @@ steps:
   - close_board: true        # the board page is closed
   - open_board: true         # it is opened, and the robot listens in silence for up to 5 s: the checks look at what it says or draws by itself
   - wait: true               # the robot listens in silence for up to 5 s, as after open_board: for what it says after its own turn
+  - say: Mesélj egy mesét!
+    press: 6                 # the child presses the button when the sixth sentence begins
   - say: Emlékszel, mit meséltem tegnap?
     expect: {judge: Does the reply recall the football match?}
 ```
@@ -87,7 +114,7 @@ A failing scenario is a result. Tell the owner of the area; do not loosen the ch
 - Times are the Mac's. They show changes and model waits, not the robot's real delay.
 - At 10× the speech ends much sooner than for a person, while the model takes its normal time. Where the two compete (pictures
   that follow a tale), set `speed: 2` or lower.
-- Not covered: Azure's turn-end detection and phrase hints, interrupting, follow-up listening, recognising who speaks.
+- Not covered: Azure's turn-end detection and phrase hints, interrupting by voice, follow-up listening, recognising who speaks.
 - Only the robot can show: microphone, wake word, noise, how the voice sounds, eyes and display, Wi-Fi.
 
 ## Speech recogniser

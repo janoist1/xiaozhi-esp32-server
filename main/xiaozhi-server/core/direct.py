@@ -18,6 +18,7 @@ from core import kids
 from core.agent_policy import isolated
 from core.kids import state
 from core.log_privacy import error_place
+from core.providers.asr import turn_end
 from core.utils import humor, private_speech, spoken_history, turn_record
 from core.utils.hu_normalize import _MONTHS, day_words, number_words
 from core.utils.stop_phrases import fold
@@ -93,15 +94,18 @@ def _number(value):
     return round(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100 else None
 
 
-def _volume(by):
+def _volume(conn, by):
     level = _number((_status((yield _call(STATUS))).get("audio_speaker") or {}).get("volume"))
     if level is None:
         return
     wanted = max(SOFTEST, min(LOUDEST, level + by))
+    tale = getattr(conn, "story_resumes", False)  # Without a text from here the model says the rest: the tale.
     if wanted == level or (wanted > level) != (by > 0):
+        if tale:
+            return
         yield "Ennél hangosabb már nem tudok lenni." if by > 0 else "Ennél halkabb már nem tudok lenni."
         return
-    if str((yield _call(VOLUME, volume=wanted))).strip().lower() == "true":
+    if str((yield _call(VOLUME, volume=wanted))).strip().lower() == "true" and not tale:
         yield f"Rendben, {'hangosabb' if by > 0 else 'halkabb'} lettem."
 
 
@@ -207,24 +211,41 @@ def _wanted_magic(text):
     return " ".join(["egy", *(word.lower() for word in said[:-1]), _PICTURES[words[-1]]]), bag
 
 
+_TRAILS = re.compile(r"(?:[,…–—-]|\.\.)\s*$")  # The recogniser ends so where the voice broke off.
+
+
+def _other_volume(words):
+    """What these words say about the volume, up or down and how much, or None when they say anything else."""
+    after = _AFTER.fullmatch(words)
+    found = next((m for p in _VOLUME if (m := p.fullmatch(after["rest"] if after else words))), None)
+    return {**found.groupdict(), **(after.groupdict() if after else {})} if found else None
+
+
+def louder_or_softer(text):
+    """Whether these words only ask for another volume."""
+    text = humor.without_hesitation(humor._transcript(text)) or ""
+    return not _TRAILS.search(text) and _other_volume(_words(text)) is not None
+
+
 def whole(text):
     """An order that needs nothing more: the volume, or a picture together with its bag. For the end of the turn (turn_end.py)."""
     words = _words(text or "")
-    after = _AFTER.fullmatch(words)
-    return any(p.fullmatch(after["rest"] if after else words) for p in _VOLUME) or " taska" in words and bool((_wanted_magic(text) or ("",))[0])
+    return _other_volume(words) is not None or " taska" in words and bool((_wanted_magic(text) or ("",))[0])
 
 
 def find(conn, query, tools):
     """The request in these words, or None. tools: the names that the model could call in this turn."""
     text = humor.without_hesitation(humor._transcript(query)) or ""
     words = _words(text)
-    if not words or len(words.split()) > 9:
+    if not words or len(words.split()) > 9 or _TRAILS.search(text):
         return None
-    after = _AFTER.fullmatch(words)
-    if {STATUS, VOLUME} <= tools and (found := next((m for p in _VOLUME if (m := p.fullmatch(after["rest"] if after else words))), None)):
-        degree = {**found.groupdict(), **(after.groupdict() if after else {})}
-        size = SMALL if degree.get("small") else LARGE if degree.get("large") else STEP
-        return _volume(size if found["up"] else -size)
+    if HOME in tools and (lamp := _lamp(conn, words)):
+        return lamp
+    if turn_end.classify(text) == "incomplete":  # "Varázsolj egy": the rest may still come.
+        return None
+    if {STATUS, VOLUME} <= tools and (wish := _other_volume(words)):
+        size = SMALL if wish.get("small") else LARGE if wish.get("large") else STEP
+        return _volume(conn, size if wish["up"] else -size)
     if STATUS in tools and _BATTERY.fullmatch(words):
         return _battery()
     for pattern, reply in ((_CLOCK, _clock), (_WEEKDAY, _weekday), (_DATE, _date)):
@@ -235,8 +256,6 @@ def find(conn, query, tools):
         return _say(said) if said else None
     if CAMERA in tools and _SEES.fullmatch(words):
         return _look(text.strip())
-    if HOME in tools and (lamp := _lamp(conn, words)):
-        return lamp
     if MAGIC in tools:
         if _MAGIC_WHAT.fullmatch(words):
             return _say("Varázsoljunk! Mit rajzoljak, és melyik táskára?")
@@ -252,6 +271,14 @@ def _free(conn):
     return (kids.enabled(conn) and not isolated(conn) and state.open_game(conn) is None and not getattr(conn, "lesson", None)
             and not getattr(conn, "kids_question", None) and not getattr(conn, "drawing_to_delete", None)
             and not getattr(conn, "voice_enrollment", None) and not getattr(conn, "voice_saved", None))  # The model has to tell how the learning went.
+
+
+def wanted(conn, query, tools):
+    """Whether the server answers this by itself. Only reads: for a guess at the turn before it has begun."""
+    try:
+        return isinstance(query, str) and _free(conn) and find(conn, query, tools) is not None
+    except Exception:
+        return False
 
 
 def running(conn, sid):
@@ -277,7 +304,7 @@ def responses(conn, query, depth, sid, functions):
         elif running(conn, sid):
             steps, result = conn._direct[1], _result(conn)
             try:
-                step = None if result is None or result == FAILED else steps.send(result)
+                step = None if result is None or str(result).startswith(FAILED) else steps.send(result)
             except StopIteration:
                 step = None
         else:

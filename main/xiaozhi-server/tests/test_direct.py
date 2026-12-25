@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from core import early_start
 from core.kids import lines
 from core.utils import humor
 from tests.test_board_tool import robot, tool  # noqa: F401 (fixtures)
@@ -159,6 +160,13 @@ def test_a_robot_without_the_tool(text):
     assert steps(text, tools=frozenset()) is None
 
 
+@pytest.mark.parametrize("text", [
+    "Varázsolj egy...", "Varázsolj egy", "Varázsolj,", "Varázsolj…", "Hangosabban,", "Kapcsold fel a...", "Kapcsold fel a lámpát,", "Mennyi az", "Mondd újra, hogy",
+    "Varázsolj egy pillangót,", "Varázsolj egy pillangót a", "Varázsolj egy piros", "Mit látsz a", "Hány óra van,"])
+def test_an_unfinished_sentence_starts_nothing(text):
+    assert steps(text, STATUS, "true", here=spoke("Jó", kept="Jó.")) is None
+
+
 # --- The last answer -----------------------------------------------------------------------------------------------------
 
 def spoke(*texts, kept=None, whole=True, **known):
@@ -183,6 +191,9 @@ def test_a_tale_or_half_an_answer_is_not_said_again(here):
 
 # --- A whole turn --------------------------------------------------------------------------------------------------------
 
+SLOW = object()
+
+
 @pytest.fixture
 def house(talk, robot):  # noqa: F811
     real, _, say = talk
@@ -192,6 +203,8 @@ def house(talk, robot):  # noqa: F811
     async def run(conn, data, speaker=None, **_):
         calls.append((data["name"], json.loads(data["arguments"])))
         found = answers[data["name"]]
+        if found is SLOW:
+            await asyncio.Event().wait()
         if isinstance(found, Exception):
             raise found
         if isinstance(found, ActionResponse):
@@ -225,7 +238,66 @@ def test_the_model_tells_a_failure(house, failure):
     real, say, calls, answers = house
     answers.update({direct.STATUS: STATUS, direct.VOLUME: failure})
     say("Hangosabban!", "Ez most nem sikerült.")
-    assert told(real) == "Ez most nem sikerült." and real.said == [] and real.dialogue.dialogue[-2].content == direct.FAILED
+    assert told(real) == "Ez most nem sikerült." and real.said == [] and real.dialogue.dialogue[-2].content.startswith(direct.FAILED)
+    ends = type(real).chat.__globals__["turn_record"].tool_end.call_args_list
+    assert [call.args[4] for call in ends] == [False, True]  # The record of the turn shows the failure.
+
+
+def test_a_tool_that_takes_too_long_is_a_failure_of_a_direct_request(house):
+    real, say, calls, answers = house
+    answers[direct.STATUS] = SLOW
+    with patch.dict(real.config, tool_call_timeout=0):
+        say("Hangosabban!", "Ez most nem sikerült.")
+    assert told(real) == "Ez most nem sikerült." and real.said == [] and direct.VOLUME not in dict(calls)
+
+
+def test_the_model_tells_a_failure_in_its_own_turn_too(house):
+    """The voice read "工具调用请求超时" aloud."""
+    real, say, calls, answers = house
+    answers[direct.VOLUME] = ActionResponse(Action.ERROR, response="工具调用请求超时")
+    call = NS(index=0, id="c1", type="function", function=NS(name=direct.VOLUME, arguments='{"volume": 30}'))
+    real.llm.response_with_functions.side_effect = [iter([(None, [call])]), iter([("Ez most nem sikerült.", None)])]
+
+    async def run():
+        real.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(real.chat, "Legyen a hangerő harminc!")
+    asyncio.run(run())
+    assert told(real) == "Ez most nem sikerült." and real.said == []
+    result = next(m.content for m in reversed(real.dialogue.dialogue) if m.role == "tool")
+    assert result.startswith(direct.FAILED) and "超时" in result
+
+
+def after_a_tale(real, told):
+    """The state behind a tale. told: as the history kept it."""
+    real.story_active, real.story_told, real.config["story_mode"] = True, True, {"enabled": True}
+    real.dialogue.dialogue += [NS(role="user", content="Mesélj!", is_temporary=False, tool_calls=None), NS(role="assistant", content=told, is_temporary=False, tool_calls=None)]
+
+
+@pytest.mark.parametrize("level, asked", [(70, [direct.STATUS, direct.VOLUME]), (100, [direct.STATUS])])
+def test_a_tale_goes_on_after_another_volume(house, level, asked):
+    from core.utils import story_mode
+    real, say, calls, answers = house
+    after_a_tale(real, "Élt egyszer egy kis róka. [félbeszakítva]")
+    answers.update({direct.STATUS: json.dumps(dict(audio_speaker=dict(volume=level))), direct.VOLUME: "true"})
+    say("Hangosabban!", "A róka elindult az erdőbe.")
+    assert [name for name, _ in calls] == asked and told(real) == "A róka elindult az erdőbe." and real.story_active
+    request = real.llm.response_with_functions.call_args.args[1]
+    assert any(story_mode.RESUME in str(m.get("content")) for m in request if m["role"] == "system")
+    say("Mi a kedvenc színed?", "A kék.")
+    assert not real.story_active and not real.story_resumes
+
+
+def test_a_tale_that_was_told_to_its_end_does_not_begin_again(house):
+    real, say, calls, answers = house
+    after_a_tale(real, "Itt a vége, fuss el véle!")
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: "true"})
+    say("Hangosabban!")
+    assert told(real) == "Rendben, hangosabb lettem." and not real.story_active and not real.llm.response_with_functions.called
+
+
+@pytest.mark.parametrize("text", ["Hangosabban!", "Halkabban, Robi!", "Túl halk vagy!"])
+def test_words_about_the_volume(text):
+    assert direct.louder_or_softer(text) and not direct.louder_or_softer("A róka hangosabban kiabált?") and not direct.louder_or_softer("Mesélj hangosabban egy másikat!")
 
 
 def test_the_lamp_speaks_for_itself(house):
@@ -241,7 +313,12 @@ def test_in_a_game_or_beside_a_lesson_nothing_changes(house):
     assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
     real.active_riddle = None
     assert direct.responses(real, "Mennyi az idő?", 0, "s", [])
+    assert direct.wanted(real, "Mennyi az idő?", frozenset()) and not direct.wanted(real, "Miért?", ALL) and not direct.wanted(real, None, ALL)
+    real.intent_type = "function_call"
+    with patch.object(early_start.llm_request, "tools", return_value=[{"function": {"name": n}} for n in ALL]), patch.dict(sys.modules, {"core.direct": direct}), patch.object(sys.modules["core"], "direct", direct):
+        assert early_start._local(real, "Mennyi az idő?") and early_start._local(real, "Hangosabban!") and not early_start._local(real, "Miért?")
     real.lesson = NS()
+    assert not direct.wanted(real, "Mennyi az idő?", ALL)
     assert direct.responses(real, "Mennyi az idő?", 0, "s", []) is None
 
 
@@ -303,6 +380,13 @@ def test_after_a_failure_or_a_look_the_model_may_still_think(name, arguments, re
 def test_while_a_tool_runs_the_phrase_says_what_happens(name, ran, key):
     said, delays, _ = around(name, ActionResponse(Action.REQLLM, "Elindult."), ran=ran, during=True)
     assert (said in lines.catalog()[key]) if key else (said is None and delays[1] == pytest.approx(1.5, abs=0.1))
+
+
+def test_a_direct_answer_is_decided_before_an_early_draft(house):
+    real, say, *_ = house
+    with patch.object(type(real).chat.__globals__["early_start"], "adopt") as adopt:
+        say("Mennyi az idő?")
+        assert told(real).endswith(" van.") and not adopt.called
 
 
 def test_no_confirmation_while_another_tool_may_still_fail():
@@ -442,3 +526,36 @@ def test_a_tool_that_acts_closes_the_microphone_first(held):
     assert [name for name, _ in calls] == [direct.STATUS, direct.VOLUME] and real._held_turn.opened
     hold("Mennyi az akkud?", "s3")
     assert not real._held_turn.opened
+
+
+def test_a_resumed_tale_that_is_cut_again_goes_on_after_the_second_cut(house):
+    real, _, _, answers = house
+    answers.update({direct.STATUS: STATUS, direct.VOLUME: "true"})
+    from tests.test_early_draft import Dialogue, Message
+
+    asked = []
+    type(real).chat.__globals__["Message"], real.dialogue = Message, Dialogue()
+    real.dialogue.put(Message(role="system", content="You are a robot."))
+    after_a_tale(real, "Élt egyszer egy róka. [félbeszakítva]")
+
+    def model(_sid, messages, functions=None):
+        asked.append(json.dumps(messages, ensure_ascii=False, default=str))
+        yield "Elindult az erdőbe. ", None
+        if len(asked) == 1:  # The button, while the model still writes.
+            real._spoken_turn = dict(sid=real.sentence_id, texts=["Elindult az erdőbe."])
+            real._spoken_aborted_sid, real.client_abort = real.sentence_id, True
+        yield "Találkozott a farkassal.", None
+
+    def say(text):
+        async def run():
+            real.loop = asyncio.get_running_loop()
+            await asyncio.to_thread(real.chat, text)
+        asyncio.run(run())
+
+    with patch.object(real.llm, "response_with_functions", model):
+        say("Hangosabban!")
+        kept = [m.content for m in real.dialogue.dialogue if m.role == "assistant" and m.content][-1]
+        real.client_abort = False
+        say("Még hangosabban!")
+    assert kept == "Elindult az erdőbe. [félbeszakítva]" and "farkassal" not in asked[1]
+    assert "Elindult az erdőbe. [félbeszakítva]" in asked[1] and "cut short only because" in asked[1]

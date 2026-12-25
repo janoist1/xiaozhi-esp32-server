@@ -252,6 +252,11 @@ class RobotCompatibility(Fixture):
             self.assertEqual(saved, [(["snapshot"], session)])
         asyncio.run(check())
 
+    def test_the_chess_address_reaches_a_scoped_robot_only_when_it_is_configured(self):
+        b, _ = self.add_devices()
+        self.assertNotIn("chess", project_config(self.config, b))
+        self.assertEqual(project_config({**self.config, "chess": {"url": "http://127.0.0.1:1"}}, b)["chess"], {"url": "http://127.0.0.1:1"})
+
     def test_local_tools_only_and_no_discovery_or_denied_display(self):
         names = ("handle_exit_intent", "story_tempo", "get_lunar", "family_memory")
         functions = {n: NS(description={"function": {"name": n, "description": "original",

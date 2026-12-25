@@ -6,6 +6,7 @@
 """
 import argparse
 import asyncio
+import os
 import shutil
 import sys
 import time
@@ -41,7 +42,13 @@ def chosen(args):
     unknown = [name for name in args.names if name not in files]
     if unknown:
         raise SystemExit(f"No such scenario: {', '.join(unknown)}. There are: {', '.join(files)}")
-    return [load(files[name]) for name in dict.fromkeys(args.names or files)]
+    cases = [load(files[name]) for name in dict.fromkeys(args.names or files)]
+    needy = [case["name"] for case in cases if (case.get("seed") or {}).get("chess")]
+    if needy and not os.environ.get("CHESS_URL"):
+        if args.names:
+            raise SystemExit(f"{', '.join(needy)}: start the chess service and set CHESS_URL to its address.")
+        print(f"Left out, because CHESS_URL is not set: {', '.join(needy)}")
+    return [case for case in cases if case["name"] not in needy or os.environ.get("CHESS_URL")]
 
 
 def report(results, took, folder, repeated, checked):

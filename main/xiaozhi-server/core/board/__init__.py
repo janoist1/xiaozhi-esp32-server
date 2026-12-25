@@ -52,6 +52,23 @@ def _continues(old, parts):
     return 2 * len(before & now) > len(before)
 
 
+class Rate(deque):
+    """At most so many in any second and in any minute."""
+
+    def __init__(self, second, minute):
+        super().__init__()
+        self.second, self.minute = second, minute
+
+    def allow(self):
+        now = time.monotonic()
+        while self and self[0] <= now - 60:
+            self.popleft()
+        if len(self) >= self.minute or len(self) >= self.second and now - self[-self.second] < 1:
+            return False
+        self.append(now)
+        return True
+
+
 class Viewer:
     def __init__(self, generation):
         self.generation = generation
@@ -61,6 +78,8 @@ class Viewer:
         self.close_code = 1000
         self.credit = 2
         self.last_resume = time.monotonic()
+        self.taps, self.tapped = Rate(2, 60), 0  # A page that sends more is out of order, and its socket is closed.
+        self.sent = ""  # the last frame that went to this page
 
     def allow_resume(self):
         now = time.monotonic()
@@ -69,6 +88,12 @@ class Viewer:
         if self.credit < 1:
             return False
         self.credit -= 1
+        return True
+
+    def allow_tap(self):
+        if not self.taps.allow():
+            return False
+        self.tapped += 1
         return True
 
     def discard(self):
@@ -95,9 +120,24 @@ class Board:
         self.revoked = False
         self.viewers = set()
         self.resumes = deque()
+        # Shared by all sockets like the resumes, and kept by reset() and renew(): moves that are tried, and frames sent again after a refused tap.
+        # Beyond them a tap is only dropped, because it may come from a page that did nothing wrong.
+        self.taps, self.answers = Rate(2, 30), Rate(6, 60)
         self.reset()
 
     def reset(self, owner=None):
+        self._begin(owner)
+        if self.viewers:
+            self.publish(1, [{"op": "clear"}], owner=owner)
+
+    def renew(self):
+        """A new session for the next picture, which has to begin with a clear: a long game must not use up the frames of the conversation.
+        What a second may bring stays limited."""
+        times, turn = self.times, self.turn
+        self._begin(self.owner)
+        self.times, self.turn = times, turn
+
+    def _begin(self, owner):
         self.owner = owner
         self.session = secrets.token_urlsafe(18)
         self.seq = self.turn = self.log_bytes = 0
@@ -109,8 +149,6 @@ class Board:
         for viewer in self.viewers:
             viewer.discard()
             viewer.ack = 0
-        if self.viewers:
-            self.publish(1, [{"op": "clear"}], owner=owner)
 
     def allow_resume(self):
         # Shared by all sockets for this binding, including reconnects.
@@ -121,6 +159,10 @@ class Board:
             return False
         self.resumes.append(now)
         return True
+
+    def seen(self, viewer):
+        """Whether this page was sent what the board shows now."""
+        return bool(self.log) and viewer.sent == self.log[-1][2]
 
     def subscribe(self):
         viewer = Viewer(self.generation)
@@ -152,6 +194,8 @@ class Board:
         if not isinstance(ops, list) or not ops or not all(isinstance(op, dict) for op in ops):
             return ops
         scene = self.scene.apply(held) if held else self.scene
+        if ops[0] != {"op": "clear"} and any(op["op"] == "chess" for op in scene.items.values()):
+            ops = [{"op": "clear"}, *ops]  # The game of chess stands alone.
         if self.reply.turn != turn:
             self.reply = Reply(turn)
         cleared = ops[0] == {"op": "clear"}
@@ -190,6 +234,13 @@ class Board:
     def frame(self, seq, turn, ops):
         return dict(v=1, session=self.session, seq=seq, turn=turn, ops=ops)
 
+    def hurried(self, now=None):
+        """Whether this second has had its four frames."""
+        now = time.monotonic() if now is None else now
+        while self.times and self.times[0] <= now - 1:
+            self.times.popleft()
+        return len(self.times) >= 4
+
     def publish(self, turn, ops, *, owner=None, call_id=None):
         if self.owner is not None and owner != self.owner:
             return "stale"
@@ -201,9 +252,7 @@ class Board:
         if call_id and (turn, call_id) in self.calls:
             return "queued"
         now = time.monotonic()
-        while self.times and self.times[0] <= now - 1:
-            self.times.popleft()
-        if self.seq >= 120 or len(self.times) >= 4:
+        if self.seq >= 120 or self.hurried(now):
             return "busy"
 
         data = wire(self.frame(self.seq + 1, turn, ops))

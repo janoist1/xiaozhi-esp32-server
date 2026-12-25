@@ -35,6 +35,14 @@ def test_the_portal_is_on_only_where_the_case_asks_for_it(tmp_path, seed):
     assert bool(portal.origin(config)) is bool(seed) and portal.trusted_proxies(config)
 
 
+@pytest.mark.parametrize("seed, address", [({}, ""), ({"chess": True}, "http://127.0.0.1:1")])
+def test_chess_is_there_only_for_the_cases_that_ask_for_it(tmp_path, monkeypatch, seed, address):
+    from tools.scenarios.sandbox import Sandbox
+
+    monkeypatch.setenv("CHESS_URL", "http://127.0.0.1:1")
+    assert Sandbox(tmp_path / "s", "x", SimpleNamespace(base="b"), seed=seed).chess == address
+
+
 def seen(sentences=(), mode=None, board=()):
     row = {"kids": {"mode": mode}} if mode else {}
     turn = SimpleNamespace(reply=" ".join(sentences), sentences=list(sentences), row=row, frames=[(0, list(board))], device_calls=[])
@@ -89,3 +97,10 @@ def test_any_wording_of_a_prepared_line_will_do():
         for line in lines.catalog()[key]:
             spoken = "Nahát " + line.format(**values).replace("!", "").replace(".", "")
             assert checks.run({"says": key}, seen([spoken])) == [] and checks.run({"says": [key, "game.end"]}, seen([spoken])), line
+
+
+def test_a_long_tale_is_no_question_about_the_person():
+    line = checks.lines.catalog()["who.confirm"][0]
+    first, last = line.split("{name}")[0], line.split("{name}")[-1]
+    assert checks.asked_who(line.replace("{name}", "Kovács Anna Mária")) == "confirm"
+    assert checks.asked_who(f"{first} {'a király kertje ' * 5} {last}") == "no"

@@ -403,7 +403,7 @@ def project_config(config, scope):
     selected = {**config.get("selected_module", {}), **modules}
     result = {k: deepcopy(config[k]) for k in (
         "close_connection_no_voice_time", "tts_timeout", "tool_call_timeout",
-        "tts_audio_send_delay", "enable_wakeup_words_response_cache",
+        "tts_audio_send_delay", "enable_wakeup_words_response_cache", "chess",
     ) if k in config}
     hello = config.get("xiaozhi") or {}
     result.update(
