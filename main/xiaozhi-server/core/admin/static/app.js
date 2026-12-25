@@ -12,7 +12,7 @@ const page = document.querySelector("#page");
 const statusLine = document.querySelector("#status");
 const nav = document.querySelector("nav");
 const tabs = [
-  ["Áttekintés", overview], ["Robot", robotPage], ["Előzmények", historyPage], ["Emlékek", memories],
+  ["Áttekintés", overview], ["Robot", robotPage], ["Előzmények", historyPage], ["Prompt", promptPage], ["Emlékek", memories],
   ["Család", family], ["Hangok", voices], ["Hangolás", tuning], ["Beszédvég", turnEndPage], ["Mese", story], ["Gyerekmódok", kidsPage], ["Eszközök (HA)", home], ["Táska", bag],
   ["Tábla", boards], ["Rajzok", drawings], ["Napló", logs], ["Beállítások", settings]
 ];
@@ -296,10 +296,67 @@ function turn(item, toolsOnly) {
     const flags = row();
     const labels = {aborted: "Megszakítva", wake: "Ébresztés", filler: "Áthidaló mondat", error: "Hiba"};
     for (const [k, label] of Object.entries(labels)) if (item.flags?.[k]) flags.append(badge(label));
+    const sent = el("div", "stack");
+    flags.append(button("Mit kapott a modell?", async () => {
+      if (sent.childElementCount) return sent.replaceChildren();
+      const day = item.ts.slice(0, 10);
+      sent.replaceChildren(...prompts((await api("prompts?" + new URLSearchParams({date: day, id: item.id}))).calls));
+    }));
     flags.append(remove("Forduló törlése", "Törlöd ezt a fordulót?", "history", {date: item.ts.slice(0, 10), id: item.id}));
-    box.append(latency(item.latency), flags);
+    box.append(latency(item.latency), flags, sent);
   }
   return box;
+}
+
+const chars = n => n.toLocaleString("hu") + " karakter";
+const ROLES = {user: "Gyerek", assistant: "Robi", tool: "Eszköz válasza"};
+// The requests of one turn, in the order the model reads them.
+function prompts(calls) {
+  if (!calls) return [small("Ehhez a fordulóhoz nincs eltárolva. Vagy régebbi, vagy a szerver a modell nélkül válaszolt.")];
+  return calls.map((call, i) => {
+    const talk = call.messages.filter(m => m.role !== "system"), rules = call.messages.filter(m => m.role === "system");
+    const said = m => [m.content || "", ...(m.tool_calls || []).map(c => "→ " + c.function.name + " " + c.function.arguments)].filter(Boolean).join("\n");
+    const block = (label, text, open) => {
+      const box = folded(label + " · " + chars(text.length), el("pre", "", text));
+      box.open = !!open;
+      return box;
+    };
+    const moment = rules.length > 1 ? rules.pop() : null;
+    const parts = rules.map((m, n) => block(n ? "Otthon: család, emlékek, tábla" : "Jellem: szabályok, személyiség", m.content));
+    if (!talk.length) talk.push({role: "user", content: ""});
+    const asked = talk.pop();
+    const tools = folded("Eszközök (" + call.tools.length + ") · " + chars(JSON.stringify(call.tools).length), ...call.tools.map(t =>
+      folded(t.function.name, el("p", "", t.function.description || ""), pretty(t.function.parameters || {}))));
+    const length = talk.reduce((sum, m) => sum + said(m).length, 0);
+    const lines = folded("Beszélgetés eddig (" + talk.length + ") · " + chars(length), ...talk.map(m => el("div", "", small(ROLES[m.role] || m.role), el("pre", "", said(m)))));
+    lines.open = true;
+    const now = moment ? [block("Pillanat: ami csak most érvényes", moment.content, true)] : [];
+    const last = el("div", "", small("Erre válaszol · " + (ROLES[asked.role] || asked.role)), el("pre", "", said(asked)));
+    return card(title((i + 1) + ". kérés · " + when(call.at).slice(11)), parts[0] || "", tools, ...parts.slice(1), lines, ...now, last, folded("Az egész nyersen (JSON)", pretty(call)));
+  });
+}
+async function promptPage(view) {
+  const list = el("select"), day = el("select"), content = el("div", "stack");
+  async function show() {
+    if (!list.value) return content.replaceChildren(empty());
+    const id = list.value;
+    const {calls} = await api("prompts?" + new URLSearchParams({date: day.value, id}));
+    if (id === list.value) content.replaceChildren(...prompts(calls));
+  }
+  async function load(date = "") {
+    const data = await api("prompts?" + new URLSearchParams({date}));
+    day.replaceChildren(...(data.days.length ? data.days : [data.date]).map(d => new Option(d, d)));
+    day.value = data.date;
+    list.replaceChildren(...data.turns.map(t => new Option(when(t.ts).slice(11) + " · " + (t.user || "–").slice(0, 70), t.id)));
+    note.textContent = "Pontosan az, amit Robi modellje egy-egy mondatnál megkapott. " + data.keep_days +
+      " napig marad meg, és a forduló törlésével ez is törlődik.";
+    await show();
+  }
+  const note = small("");
+  list.onchange = () => show().catch(showError);
+  day.onchange = () => load(day.value).catch(showError);
+  view.append(note, el("div", "filters", field("Nap", day), field("Mondat", list), button("Legfrissebb", () => load(), "primary")), content);
+  await load();
 }
 
 async function historyPage(view, tool = "") {

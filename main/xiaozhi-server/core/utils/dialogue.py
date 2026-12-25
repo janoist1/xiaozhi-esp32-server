@@ -5,21 +5,24 @@ from datetime import datetime
 
 from core.utils.voiceprint_provider import UNKNOWN_SPEAKER_NAME
 
-# ai-robot: the prompt template puts this marker before its per-turn part (<context>: time, date, memory,
-# speakers). The system prompt is then sent as two system messages, so the part before it stays byte-identical
-# between turns and the AI gateway can cache it (docs/PROMPT_ROUTER.md). No marker: one system message as before.
+# ai-robot: the prompt goes out in layers, the most lasting first, so that the AI gateway can cache each of them
+# (ai-robot/docs/PROMPT_LAYERS.md): character (rules) | home (people, memories) | the talk | moment (time, notes of this turn).
+# The template marks where home and moment begin. Every layer is a system message of its own; the gateway puts the talk before the
+# last one. No marker: one system message as before.
+HOME_MARKER = "<!-- home -->"
 DYNAMIC_MARKER = "<!-- dynamic -->"
 
 
 def split_system_prompt(prompt: str) -> List[str]:
-    """[static, dynamic] at DYNAMIC_MARKER, or [prompt] when there is no usable split."""
+    """[character, home, moment] at the markers without the empty ones, or [prompt] when there is no usable split."""
     static, sep, dynamic = prompt.partition(DYNAMIC_MARKER)
     if not sep:
         return [prompt]
-    static, dynamic = static.rstrip(), dynamic.replace(DYNAMIC_MARKER, "").strip()
+    static, _, home = static.partition(HOME_MARKER)
+    static, home, dynamic = static.rstrip(), home.replace(HOME_MARKER, "").strip(), dynamic.replace(DYNAMIC_MARKER, "").strip()
     if not static or not dynamic:
-        return [(static + "\n\n" + dynamic).strip()]
-    return [static, dynamic]
+        return ["\n\n".join(filter(None, (static, home, dynamic)))]
+    return [static, home, dynamic] if home else [static, dynamic]
 
 
 class Message:

@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import importlib
+import logging
 import os
 import subprocess
 import sys
@@ -47,6 +48,9 @@ class Gateway:
         sys.path.append(str(GATEWAY))
         provider = importlib.import_module("gateway.providers.claude")
 
+        log = logging.getLogger("ai-gateway")  # Tokens and list price of every answer: gateway.log.
+        log.addHandler(logging.FileHandler(folder / "gateway.log", encoding="utf-8"))
+        log.setLevel(logging.INFO)
         provider.web = types.SimpleNamespace(**{**vars(web), "StreamResponse": _Recorded})
 
         class LoggedInClaude(provider.Claude):
@@ -54,7 +58,8 @@ class Gateway:
 
             def _env(self):
                 env = {key: os.environ[key] for key in ("HOME", "USER", "PATH") if key in os.environ}
-                return {**env, "LANG": "C.UTF-8", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+                return {**env, "LANG": "C.UTF-8", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                        "DISABLE_PROMPT_CACHING": "1"}  # As on the live gateway: only its own breakpoints count.
 
         self.claude = LoggedInClaude({"claude_oauth_token": "signed-in", "claude_model": self.model, "claude_pool": 2}, str(folder))
         await self.claude.start()

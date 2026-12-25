@@ -1629,6 +1629,7 @@ class ConnectionHandler:
         history.dialogue = [*self.dialogue.dialogue, Message(role="user", content=humor._transcript(query) or "(lépés)")]
         functions = llm_request.tools(self, sid)
         messages, _ = llm_request.messages(self, history, sid, functions, "" if self.memory is not None else None)
+        turn_record.asked(self, sid, messages, functions)
         over = threading.Event()
 
         def ask():
@@ -1976,12 +1977,15 @@ class ConnectionHandler:
             messages, advertised_tools = llm_request.messages(self, self.dialogue, current_sentence_id, functions, memory_str, speaker_for_system)
             if functions is not None:
                 llm_responses = direct.responses(self, query, depth, current_sentence_id, functions)
-                if llm_responses is None and depth == 0:
-                    llm_responses = early_start.adopt(self, messages, functions, self.logger.bind(tag=TAG))
+                if llm_responses is None:
+                    turn_record.asked(self, current_sentence_id, messages, functions)
+                    if depth == 0:
+                        llm_responses = early_start.adopt(self, messages, functions, self.logger.bind(tag=TAG))
                 llm_responses = llm_responses or self.llm.response_with_functions(
                     self.session_id, messages, functions=functions,
                 )
             else:
+                turn_record.asked(self, current_sentence_id, messages, functions)
                 llm_responses = self.llm.response(self.session_id, messages)
         except Exception as e:
             if self._turn_cancelled(current_sentence_id):

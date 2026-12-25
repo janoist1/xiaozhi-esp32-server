@@ -223,7 +223,8 @@ class TemplateTests(unittest.TestCase):
         self.assertIn("<family>", empty)
         self.assertIn("do not know the people of this home yet", empty)
         known = self.render(family="- Peti: 7 éves")
-        self.assertIn("unconfirmed:\n- Peti: 7 éves", known)
+        self.assertIn("<people>\n- Peti: 7 éves\n</people>", known)
+        self.assertNotIn("<people>\n", empty)
         self.assertIn("source introduced", known)
         self.assertIn("Mikrobi", known)
 

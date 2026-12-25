@@ -27,8 +27,8 @@ def test_budget_order_and_template():
     assert "<memories>" not in template.render(memories="")
     rendered = template.render(memories=expected)
     assert expected in rendered
-    # memories change daily: they must sit after the prompt-cache marker (dynamic part)
-    assert rendered.index("<!-- dynamic -->") < rendered.index("<memories>")
+    # They change daily: between what hardly ever changes and what changes in every turn.
+    assert rendered.index("<!-- home -->") < rendered.index("<memories>") < rendered.index("<!-- dynamic -->")
 
 
 @pytest.fixture

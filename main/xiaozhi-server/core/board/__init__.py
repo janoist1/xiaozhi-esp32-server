@@ -402,6 +402,14 @@ def with_instruction(messages, text=INSTRUCTION):
             break
 
 
+def with_layer(messages, text):
+    """A text that stays the same while it is needed gets a system message of its own before the changing one, so that it can be cached."""
+    system = [i for i, message in enumerate(messages) if message.get("role") == "system"]
+    if len(system) < 2:
+        return with_instruction(messages, text)
+    messages.insert(system[-1], {"role": "system", "content": text})
+
+
 def without_board_calls(messages):
     """Omit board exchanges from this request. Dialogue shares nested call lists."""
     filtered = []

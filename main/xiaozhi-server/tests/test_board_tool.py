@@ -20,6 +20,11 @@ from tools.board_demo import FRAMES
 CAT = {"op": "draw", "id": "pic", "back": "meadow", "parts": ["🐱 50 70 50"], "alt": "Cica a kertben"}
 
 
+def observed(observer):
+    """All it was told, but for the request itself: the owner's Prompt page shows that as it was sent."""
+    return [call for call in observer.mock_calls if call[0] != "asked"]
+
+
 @pytest.fixture
 def tool(monkeypatch):
     monkeypatch.setattr(board.hub, "boards", {})
@@ -135,7 +140,7 @@ def test_memory_wait_freezes_ordinary_tools_but_not_viewers(tool, robot, joins):
         await asyncio.to_thread(conn.chat, "Hello")
         request = conn.llm.response_with_functions.call_args
         assert request.kwargs["functions"] == expected + ([plugin.DESC, plugin.keep.DESC] if joins else [])
-        assert request.args[1][-1]["content"] == "dynamic" + ("\n" + board.INSTRUCTION if joins else "")
+        assert [m["content"] for m in request.args[1]] == ["static", *([board.INSTRUCTION] if joins else []), "dynamic"]
         assert handler.get_functions() == ordinary + [mcp.get_tools.return_value["replacement"].description]
 
     asyncio.run(check())
@@ -198,7 +203,7 @@ def test_unadvertised_board_call_is_unknown_even_if_viewer_joins(robot, native):
         assert b.seq == 0
         conn.tts.tts_one_sentence.assert_not_called()
         for observer in (conn.logger, module.turn_record, module.enqueue_tool_report, conn.dialogue):
-            assert "pizza4" not in str(observer.mock_calls)
+            assert "pizza4" not in str(observed(observer))
 
     asyncio.run(check())
 
@@ -251,7 +256,7 @@ def test_real_chat_dispatch(tool, robot, speech, envelope):
         assert reports[1].args[3] == "queued"
         assert module.turn_record.tool_start.call_args.args[-1] == expected
         assert module.turn_record.tool_end.call_args.args[3] == "queued"
-        for calls in (reports, module.turn_record.mock_calls, conn.dialogue.put.call_args_list, conn.logger.mock_calls,
+        for calls in (reports, observed(module.turn_record), conn.dialogue.put.call_args_list, conn.logger.mock_calls,
                       conn.func_handler.tool_manager.logger.mock_calls):
             assert "pizza4" not in str(calls)
         call_id = module.turn_record.tool_start.call_args.args[2]["id"]

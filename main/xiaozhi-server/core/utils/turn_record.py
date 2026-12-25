@@ -92,6 +92,14 @@ def kids(conn, sid, info):
 
 
 @observe
+def asked(conn, sid, messages, functions):
+    """The request that goes to the model now. A tool call or a remark makes more of them in one turn."""
+    turn = _active(conn, sid)
+    if turn:
+        turn.setdefault("prompts", []).append(dict(at=local_ts(), messages=list(messages), tools=list(functions or ())))
+
+
+@observe
 def tool_start(conn, sid, data, arguments):
     turn = _active(conn, sid)
     if turn:

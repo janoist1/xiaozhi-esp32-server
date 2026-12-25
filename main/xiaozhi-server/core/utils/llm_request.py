@@ -50,9 +50,12 @@ def messages(conn, dialogue, sid, functions, memory=None, speaker=None, first=No
         functions += conn.func_handler.get_board_functions()
     advertised_tools = frozenset(f.get("function", {}).get("name") for f in functions or ())
     if "board_show" in advertised_tools:
-        telling = boards.telling(conn)
-        board.with_instruction(request, boards.STORY_INSTRUCTION if telling else
-                               board.INSTRUCTION + board.drawing_note(conn.device_id, getattr(conn, "scope", None)))
+        if boards.telling(conn):
+            board.with_instruction(request, boards.STORY_INSTRUCTION)
+        else:
+            board.with_layer(request, board.INSTRUCTION)
+            if drawn := board.drawing_note(conn.device_id, getattr(conn, "scope", None)):
+                board.with_instruction(request, drawn.strip())
     else:
         request = board.without_board_calls(request)
     if playing := state.block(conn):

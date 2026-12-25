@@ -186,6 +186,7 @@ def create_app(services, scopes=None, *, ota=None):
     get("overview", overview)
     get("days", lambda s, _: s.history.days())
     get("history", lambda s, q: s.turns(q))
+    get("prompts", lambda s, q: s.prompts(q))
     get("memories", lambda s, _: s.memory_pages())
     get("family", lambda s, _: s.families())
     get("drawings", lambda s, _: s.kept_drawings())

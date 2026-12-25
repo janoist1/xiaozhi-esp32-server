@@ -112,6 +112,15 @@ class Services:
                     memory_bytes=mem.stat().st_size if mem.exists() else 0,
                     today=date.today().isoformat())
 
+    def prompts(self, query):
+        """What the model was sent: of one turn, or the list of the day's turns."""
+        history = self.history
+        if "id" in query:
+            return dict(calls=history.prompt(query["date"], query["id"]))
+        days = history.prompts.days()
+        day = valid_day(query.get("date") or (days[0] if days else date.today().isoformat()))
+        return dict(days=days, date=day, keep_days=history.prompts.keep_days, turns=history.prompt_turns(day))
+
     def turns(self, query):
         start = valid_day(query.get("from", date.today().isoformat()))
         end = valid_day(query.get("to", start))

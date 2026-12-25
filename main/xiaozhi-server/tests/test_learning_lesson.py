@@ -399,8 +399,8 @@ def test_chat_sends_the_lesson_in_the_dynamic_tail_only(tool, robot, conn, viewe
             await asyncio.to_thread(real.chat, text)
         plain, taught = [c.args[1] for c in real.llm.response_with_functions.call_args_list]
         assert "<lesson>" not in json.dumps(plain)
-        assert taught[0]["content"] == "static" and taught[1]["content"].endswith("</lesson>")
-        assert ("A board is connected" in taught[1]["content"]) == viewer
+        assert taught[0]["content"] == "static" and taught[-1]["content"].endswith("</lesson>")
+        assert ("A board is connected" in taught[-1]["content"]) == viewer
 
     asyncio.run(check())
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from core import households
 from core.device_scope import checked_path, private_logs, store_path
 from core.utils.log_redact import safe_payload, safe_text
+from core.utils.prompt_log import PromptLog
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ class HistoryStore:
         if not config.get("_scope_root") and (config.get("voiceprint_local") or store_path(config, "voiceprint").is_dir()):
             from core.voiceid.archive import Archive
             self.voice_archive = Archive(config.get("voiceprint_local") or {})
+        self.prompts = PromptLog(self.root, options, scoped=bool(config.get("_scope_root")))
         self.lock = threading.RLock()
         self.index = {}
         self.pending = queue.Queue(256)
@@ -148,6 +150,7 @@ class HistoryStore:
             path.parent.mkdir(parents=True, exist_ok=True)
             with self._open(path, "at") as out:
                 out.write(line)
+            self.prompts.write(day, row["id"], turn.get("prompts"))
 
     def read(self, day):
         self.pending.join()
@@ -169,6 +172,18 @@ class HistoryStore:
                 except ValueError:
                     log.warning("Skipping malformed history line")
         return rows
+
+    def prompt(self, day, turn_id):
+        self.pending.join()
+        with self.lock:
+            return self.prompts.read(valid_day(day), turn_id)
+
+    def prompt_turns(self, day):
+        """The turns of the day whose requests were kept, newest first."""
+        rows = self.read(day)
+        with self.lock:
+            kept = self.prompts.ids(day)
+        return [dict(id=row["id"], ts=row["ts"], user=row["user"]) for row in reversed(rows) if row["id"] in kept]
 
     def dates(self):
         with self.lock:
@@ -226,6 +241,7 @@ class HistoryStore:
             if not keep:
                 self._remove(day)
                 return True
+            self.prompts.delete(day, removed)
             tmp = path.with_name(".rewrite" + path.suffix)
             if self.config.get("_scope_root"):
                 checked_path(tmp.parent, tmp.name)
@@ -242,6 +258,7 @@ class HistoryStore:
     def _remove(self, day):
         for path in self._paths(day):
             path.unlink(missing_ok=True)
+        self.prompts.remove(day)
         self.index.pop(day, None)
 
     def delete_day(self, day):
@@ -256,11 +273,13 @@ class HistoryStore:
         with self.lock:
             if self.voice_archive:
                 self.voice_archive.delete()
-            for day in self.dates():
+            for day in {*self.dates(), *self.prompts.days()}:
                 self._remove(day)
 
     def housekeeping(self, today=None):
         self.pending.join()
+        with self.lock:
+            self.prompts.expire(today or date.today())
         for day in self.dates():
             age = ((today or date.today()) - date.fromisoformat(day)).days
             try:

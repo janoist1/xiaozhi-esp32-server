@@ -396,10 +396,10 @@ def test_story_prompt_without_a_viewer_has_no_board(live):
         await asyncio.to_thread(real.chat, "Mennyi kettő meg kettő?")
 
     asyncio.run(check())
-    without, tale, chat = [c.args[1][1]["content"] for c in real.llm.response_with_functions.call_args_list]
+    without, tale, chat = ["\n".join(m["content"] for m in c.args[1][1:] if m["role"] == "system") for c in real.llm.response_with_functions.call_args_list]
     assert "board" not in without and "<story>" in without
     assert boards.STORY_INSTRUCTION in tale and board.INSTRUCTION not in tale
-    assert chat == "dynamic\n" + board.INSTRUCTION
+    assert chat == board.INSTRUCTION + "\ndynamic"
 
 
 TALE = ("Egyszer volt egy maci. [[🐻🌲 Maci az erdőben]]\nElindult mézért az erdőbe.\n\n[[🐝 A méhek]]\nA méhek zúgtak a fán. „Kértek?” – kérdezte.\n\n"
