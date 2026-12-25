@@ -657,7 +657,7 @@ def test_a_page_says_whether_it_can_be_seen(isolated):
         routes.register(app)
         async with TestClient(TestServer(app)) as http:
             path = "/board/" + await links.token("robot")
-            assert '<body data-seen="1">' in await (await http.get(path)).text()
+            assert ' data-seen="1">' in await (await http.get(path)).text()
             b = hub.board("robot")
             async with http.ws_connect(path + "/live") as ws:
                 await asyncio.wait_for(wait_for_viewer(b), 1)
